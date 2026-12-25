@@ -81,7 +81,6 @@ describe('the scheduled canary', () => {
     expect(snap.digest.items).toContainEqual({
       source: 'dashboard',
       code: 'canary_not_delivered',
-      severity: 'critical',
       since: '2026-09-29T18:00:00.000Z',
       metrics: { attempts: 2, timed_out: 1, last_http_status: 503 },
     });
@@ -117,7 +116,6 @@ describe('the scheduled canary', () => {
       {
         source: 'dashboard',
         code: 'canary_skipped',
-        severity: 'warning',
         since: '2026-09-29T18:00:00.000Z',
         metrics: { send_paused: 1 },
       },
@@ -152,7 +150,6 @@ describe('the scheduled canary', () => {
       expect.objectContaining({
         source: 'dashboard',
         code: 'canary_skipped',
-        severity: 'warning',
         metrics: { canary_consumer_missing: 1 },
       }),
     );
@@ -266,7 +263,7 @@ describe('the canary switch (CANARY_ENABLED)', () => {
     // Shown on the page as an info item that leaves the level alone ...
     expect(snap.overall).toEqual({
       level: 'ok',
-      items: [{ source: 'dashboard', code: 'canary_disabled', severity: 'info' }],
+      items: [{ source: 'dashboard', code: 'canary_disabled', loss: 'nothing' }],
     });
     // ... and never part of the digest.
     expect(snap.digest.items).toEqual([]);

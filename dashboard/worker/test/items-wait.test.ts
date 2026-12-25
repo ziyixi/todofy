@@ -38,7 +38,7 @@ const sighting = (code: string, first: number, last = first, ticks = 1) => ({
 describe('the wait of a card', () => {
   it('opens the item once a tick sees the error that long after the first that did', () => {
     const { items } = inbox();
-    const blocked = condition('endpoint_blocked', { severity: 'critical' });
+    const blocked = condition('endpoint_blocked', {});
     expect(see(items, NOW, [blocked], HALF_HOUR)).toMatchObject({ created: 0, held: 1 });
     expect(items.find('mail-hero', 'endpoint_blocked')).toBeNull();
     expect(items.sightings()).toEqual([sighting('endpoint_blocked', NOW)]);
@@ -47,7 +47,6 @@ describe('the wait of a card', () => {
       state: 'new',
       first_seen: NOW,
       opened_at: NOW + TICK,
-      critical_at: NOW + TICK,
       openings: [NOW + TICK],
     });
     expect(items.sightings()).toEqual([]);
@@ -162,15 +161,15 @@ describe('an error that passes by itself', () => {
     see(items, NOW, ['capacity_high']);
     expect(tick(items, NOW + TICK)).toMatchObject({ reopened: 0 });
     expect(items.get(1)).toMatchObject({ state: 'closed', reason: 'heals_itself', openings: [NOW] });
-    expect(tick(items, NOW + 2 * TICK, { severity: 'critical' })).toMatchObject({ reopened: 0, held: 1 });
+    expect(tick(items, NOW + 2 * TICK, {})).toMatchObject({ reopened: 0, held: 1 });
     see(items, NOW + 3 * TICK, [], PASSES);
     expect(tick(items, NOW + 4 * TICK)).toMatchObject({ reopened: 0, held: 1 });
     expect(items.get(1)).toMatchObject({ state: 'closed', openings: [NOW] });
     // Nor one a repair run explained, or one the owner set aside.
     items.update(itemOf(items, 'capacity_high'), { state: 'harmless', harmless_until: NOW, active: true });
     expect(tick(items, NOW + 5 * TICK)).toMatchObject({ reopened: 0, held: 1 });
-    items.update(itemOf(items, 'capacity_high'), { state: 'shelved', shelved_until: NOW + 9 * TICK, severity: 'info' });
-    tick(items, NOW + 6 * TICK, { severity: 'critical' });
+    items.update(itemOf(items, 'capacity_high'), { state: 'shelved', shelved_until: NOW + 9 * TICK });
+    tick(items, NOW + 6 * TICK, {});
     expect(items.get(1)).toMatchObject({ state: 'shelved' });
   });
 
@@ -247,7 +246,7 @@ describe("HomeState's ticks", () => {
   it('opens nothing of an app that never worked, and an error it reports after it did', async () => {
     const status = (...codes: string[]) => ({
       ...mailHeroDegraded,
-      signals: codes.map((code) => ({ code, severity: 'warning', metrics: {} })),
+      signals: codes.map((code) => ({ code, metrics: {} })),
     });
     let answer: unknown = null;
     const bindings = {

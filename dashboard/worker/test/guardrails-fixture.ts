@@ -9,13 +9,13 @@
  */
 import { expect } from 'vitest';
 import type { ReadRows } from '../src/items/audit.ts';
-import type { OpsSeverity } from '../src/api-types.ts';
 import { ITEMS_MAX, type Item } from '../src/items/schema.ts';
 import { ItemStore } from '../src/items/store.ts';
 import { Guardrails } from '../src/guardrails/gate.ts';
 import type { MergedScopeEnv, ScopeFetch } from '../src/guardrails/fix-grant.ts';
 import { SWITCHES_KEY, type DocStore, type SwitchesDoc } from '../src/guardrails/switches.ts';
-import { RepairWake, type WakeFetch } from '../src/guardrails/wake.ts';
+import { RepairWake } from '../src/guardrails/wake.ts';
+import type { WakeFetch } from '../src/guardrails/wake-call.ts';
 import { inboxPolicy, parseOpsPolicy, type PolicyState } from '../src/ops-policy.ts';
 import { hashProof, purposeKey, type PasskeyProofs, type PasskeyPurpose, type ProofCheck } from '../src/passkeys.ts';
 import { toBase64Url } from '../src/webauthn.ts';
@@ -326,7 +326,7 @@ export function setSwitches(h: Harness, agent: string | null, command: string | 
 export function newItem(
   h: Harness,
   code: string,
-  options: { app?: string; object?: string; severity?: OpsSeverity; metrics?: Record<string, number> } = {},
+  options: { app?: string; object?: string; metrics?: Record<string, number> } = {},
   now = NOW - HOUR,
 ): Item {
   expect(h.items.count()).toBeLessThan(ITEMS_MAX);
@@ -335,8 +335,7 @@ export function newItem(
       app: options.app ?? 'mail-hero',
       code,
       object: options.object ?? '',
-      severity: options.severity ?? 'warning',
-      signature: JSON.stringify([code, options.object ?? '', options.severity ?? 'warning']),
+      signature: JSON.stringify([code, options.object ?? '']),
       evidence: { codes: [], metrics: options.metrics ?? {}, times: {}, ids: {} },
       linked_to: null,
       linked_until: null,

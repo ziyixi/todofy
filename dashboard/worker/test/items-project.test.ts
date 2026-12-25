@@ -21,6 +21,7 @@ import {
 import { NO_EVIDENCE, RECUR_WINDOW_MS, recurs, type Item } from '../src/items/schema.ts';
 import type { ItemStore } from '../src/items/store.ts';
 import { OPS_APPS } from '../src/ops-client.ts';
+import { REGISTRY } from '../src/registry.ts';
 import { closeStores } from './backup-fixture.ts';
 import { card, DAY, NOW, report } from './items-fixture.ts';
 import { condition, counts, HOUR, inbox, itemOf, opened, see, TICK } from './items-store-fixture.ts';
@@ -36,7 +37,6 @@ function digestInput(apps: Partial<Record<OpsApp, OpsStatus>>, now = NOW): Diges
   return {
     now,
     usage: { configured: true, fresh: true, rows: [], fetched_at: now, consecutive_failures: 0, last_http_status: 200 },
-    desired: { level: 'normal', reason: 'quota_normal', until: null, source: 'auto' },
     guardFailures: Object.fromEntries(OPS_APPS.map((app) => [app, 0])) as Record<OpsApp, number>,
     latestFinished: null,
     lastTickAt: now,
@@ -54,17 +54,15 @@ describe('the conditions', () => {
     const { items } = inbox();
     const digest = finalizeItems(
       candidates(digestInput({ 'mail-hero': mailHeroDegraded as OpsStatus })),
-      new Map(),
+      { cards: REGISTRY.signals, firstSeen: new Map() },
       NOW,
     );
     expect(digest.map((entry) => entry.code)).toEqual(['endpoint_blocked', 'capacity_70']);
     expect(see(items, NOW, digest)).toEqual(counts({ created: 2 }));
     const open = items.open();
-    expect(
-      open.map((item) => [item.id, item.app, item.code, item.object, item.severity, item.critical_at, item.state]),
-    ).toEqual([
-      ['M-1', 'mail-hero', 'endpoint_blocked', '', 'critical', NOW, 'new'],
-      ['M-2', 'mail-hero', 'capacity_70', '', 'warning', null, 'new'],
+    expect(open.map((item) => [item.id, item.app, item.code, item.object, item.state])).toEqual([
+      ['M-1', 'mail-hero', 'endpoint_blocked', '', 'new'],
+      ['M-2', 'mail-hero', 'capacity_70', '', 'new'],
     ]);
     expect(open.map((item) => item.evidence)).toEqual(digest.map(evidenceOf));
     expect(open[0]?.evidence).toEqual({
@@ -90,16 +88,17 @@ describe('the conditions', () => {
     expect(items.open().map((item) => item.etag)).toEqual(open.map((item) => item.etag));
   });
 
-  it('are one per source and code of the observed reasons, the most severe', () => {
-    const rate = (severity: 'warning' | 'critical') =>
-      ({ source: 'cloudflare', code: 'error_rate', severity, since: null, metrics: {}, observed: severity }) as const;
+  it('are one per source and code of the observed reasons, a critical one over the others', () => {
+    const rate = (observed: 'warning' | 'critical') =>
+      ({ source: 'cloudflare', code: 'error_rate', since: null, metrics: {}, observed }) as const;
     const conditions = observedConditions([
-      { ...rate('warning'), target: { view: 'cloudflare', script: 'a' } },
-      { ...rate('critical'), target: { view: 'cloudflare', script: 'b' } },
+      { ...rate('warning'), loss: 'later', target: { view: 'cloudflare', script: 'a' } },
+      { ...rate('critical'), loss: 'now', target: { view: 'cloudflare', script: 'b' } },
+      { ...rate('warning'), loss: 'later', target: { view: 'cloudflare', script: 'c' } },
       {
         source: 'mail-hero',
         code: 'capacity_70',
-        severity: 'warning',
+        loss: 'later',
         since: null,
         metrics: {},
         target: { view: 'home' },
@@ -108,45 +107,17 @@ describe('the conditions', () => {
     expect(conditions).toEqual([rate('critical')]);
     const { items } = inbox();
     expect(see(items, NOW, conditions)).toEqual(counts({ created: 1 }));
-    expect(itemOf(items, 'error_rate', 'cloudflare')).toMatchObject({ severity: 'critical', evidence: NO_EVIDENCE });
+    expect(itemOf(items, 'error_rate', 'cloudflare')).toMatchObject({ evidence: NO_EVIDENCE });
   });
 
-  it('change an open item with a new etag and keep its state; a rise to critical is dated', () => {
+  it('change an open item with a new etag and keep its state', () => {
     const { items } = inbox();
     const item = opened(items, 'delivery_failed', NOW);
-    expect(item.critical_at).toBeNull();
     items.update(item, { state: 'in_progress', report: report() });
-    see(items, NOW + 1, [condition('delivery_failed', { severity: 'critical' })]);
-    expect(items.get(1)).toMatchObject({
-      state: 'in_progress',
-      severity: 'critical',
-      critical_at: NOW + 1,
-      opened_at: NOW,
-      report: report(),
-    });
-    expect(items.get(1)?.signature).toBe(item.signature);
+    see(items, NOW + 1, [condition('delivery_failed', { metrics: { count: 9 } })]);
+    expect(items.get(1)).toMatchObject({ state: 'in_progress', opened_at: NOW, last_seen: NOW + 1, report: report() });
+    expect(items.get(1)?.signature).not.toBe(item.signature);
     expect(items.get(1)?.etag).not.toBe(item.etag);
-    // Still critical with another signature (a semantic count): the rise keeps its time. Below critical: none.
-    see(items, NOW + 2, [condition('delivery_failed', { severity: 'critical', metrics: { count: 9 } })]);
-    expect(items.get(1)).toMatchObject({ critical_at: NOW + 1, last_seen: NOW + 2 });
-    see(items, NOW + 3, ['delivery_failed']);
-    expect(items.get(1)).toMatchObject({ severity: 'warning', critical_at: null });
-  });
-
-  it('date a critical one that comes back on its open item from its return', () => {
-    const { items } = inbox();
-    const critical = [condition('unreachable', { severity: 'critical' })];
-    see(items, NOW, critical);
-    // Present all along, it keeps the time it opened.
-    see(items, NOW + SEEN_STEP_MS, critical);
-    expect(items.get(1)).toMatchObject({ opened_at: NOW, critical_at: NOW, active: true });
-    see(items, NOW + 2 * SEEN_STEP_MS, []);
-    // Back before Home closed the item: the same episode.
-    const back = NOW + 3 * SEEN_STEP_MS;
-    see(items, back, critical);
-    expect(items.get(1)).toMatchObject({ state: 'new', opened_at: NOW, critical_at: back, openings: [NOW] });
-    see(items, back + SEEN_STEP_MS, critical);
-    expect(items.get(1)?.critical_at).toBe(back);
   });
 });
 
@@ -200,7 +171,6 @@ describe('a recovery', () => {
         app: 'dashboard',
         code: 'owner_question',
         object: '00000000-0000-4000-8000-000000000002',
-        severity: 'info',
         signature: 'q',
         evidence: NO_EVIDENCE,
         linked_to: null,
@@ -242,33 +212,15 @@ describe('an ended item', () => {
     expect(items.get(failed.number)).toMatchObject({ state: 'new', opened_at: NOW + 8 });
   });
 
-  it('stays as it was set aside when only its severity is another one: that is its card’s to say', () => {
-    const { items } = inbox();
-    const aside = {
-      closed: {},
-      harmless: { harmless_until: NOW + 5 * DAY },
-      shelved: { shelved_until: NOW + 5 * DAY },
-    };
-    const codes = ['endpoint_blocked', 'capacity_70', 'backup_stale'];
-    Object.entries(aside).forEach(([state, until], n) => {
-      items.update(opened(items, codes[n] ?? '', NOW), { state: state as Item['state'], state_at: NOW, ...until });
-    });
-    const now = codes.map((code) => condition(code, { severity: 'critical' }));
-    expect(see(items, NOW + HOUR, now).reopened).toBe(0);
-    expect(codes.map((code) => itemOf(items, code)).map(({ state, severity }) => ({ state, severity }))).toEqual(
-      Object.keys(aside).map((state) => ({ state, severity: 'critical' })),
-    );
-  });
-
   it('opens again when a free allowance that was set aside while it filled is almost used up', () => {
     const { items } = inbox();
-    const filling = (severity: 'warning' | 'critical') =>
-      condition('d1_rows_read_high', { source: 'cloudflare', severity, metrics: { percent: 80 } });
-    see(items, NOW, [filling('warning')]);
+    const filling = (percent: number) =>
+      condition('d1_rows_read_high', { source: 'cloudflare', metrics: { percent, used: percent, limit: 100 } });
+    see(items, NOW, [filling(80)]);
     const item = itemOf(items, 'd1_rows_read_high', 'cloudflare');
     items.update(item, { state: 'harmless', state_at: NOW, harmless_until: NOW + 5 * DAY });
-    expect(see(items, NOW + HOUR, [filling('warning')]).reopened).toBe(0);
-    expect(see(items, NOW + 2 * HOUR, [filling('critical')]).reopened).toBe(1);
+    expect(see(items, NOW + HOUR, [filling(94)]).reopened).toBe(0);
+    expect(see(items, NOW + 2 * HOUR, [filling(95)]).reopened).toBe(1);
   });
 
   it('that was explained opens again when its condition changed, or its time is over', () => {
@@ -327,28 +279,36 @@ describe('a shelved item', () => {
     expect(items.get(1)?.etag).not.toBe(item.etag);
   });
 
-  it('is back before its time when its condition turns critical, not for any other change', () => {
+  it('is back before its time when its allowance is almost used up, not for any other change', () => {
     const { items } = inbox();
     const used = 'd1_rows_read_high';
-    const seen = (severity: InboxCondition['severity'], at: number) =>
-      see(items, at, [condition(used, { source: 'cloudflare', severity })]);
-    seen('warning', NOW);
+    const seen = (percent: number, at: number) =>
+      see(items, at, [condition(used, { source: 'cloudflare', metrics: { percent, used: percent, limit: 100 } })]);
+    seen(80, NOW);
     const aside = { state: 'shelved', state_at: NOW, shelved_until: NOW + 5 * DAY } as const;
     items.update(itemOf(items, used, 'cloudflare'), aside);
-    seen('info', NOW + 1);
-    expect(items.get(1)).toMatchObject({ state: 'shelved', severity: 'info', critical_at: null });
-    seen('critical', NOW + DAY);
-    expect(items.get(1)).toMatchObject({
-      state: 'new',
-      state_at: NOW + DAY,
-      severity: 'critical',
-      critical_at: NOW + DAY,
-      shelved_until: null,
-    });
-    // One the owner set aside while it was critical stays aside until its time.
-    items.update(itemOf(items, used, 'cloudflare'), aside);
-    seen('critical', NOW + 2 * DAY);
+    seen(90, NOW + 1);
     expect(items.get(1)?.state).toBe('shelved');
+    seen(95, NOW + DAY);
+    expect(items.get(1)).toMatchObject({ state: 'new', state_at: NOW + DAY, shelved_until: null });
+    // One the owner set aside while it was almost used up stays aside until its time.
+    items.update(itemOf(items, used, 'cloudflare'), aside);
+    seen(97, NOW + 2 * DAY);
+    expect(items.get(1)?.state).toBe('shelved');
+  });
+
+  it('is back before its time when a view it is about goes down', () => {
+    const { items } = inbox();
+    const seen = (observed: 'warning' | 'critical', at: number) =>
+      see(items, at, [condition('error_rate', { source: 'cloudflare', observed })]);
+    seen('warning', NOW);
+    items.update(itemOf(items, 'error_rate', 'cloudflare'), {
+      state: 'shelved',
+      state_at: NOW,
+      shelved_until: NOW + 5 * DAY,
+    });
+    seen('critical', NOW + 1);
+    expect(items.get(1)?.state).toBe('new');
   });
 });
 

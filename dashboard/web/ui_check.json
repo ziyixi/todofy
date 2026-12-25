@@ -63,13 +63,6 @@
             "url": "https://mail-hero.ziyixi.science/",
             "access": true,
             "tile_metric": { "kind": "counter", "name": "ingest_today_messages" },
-            "app_only_signals": [
-              "backup_stale",
-              "backup_active",
-              "second_copy_failed",
-              "second_copy_stale",
-              "second_copy_retention_held"
-            ],
             "order": 1,
             "status_type": "ops_v1",
             "host": "mail-hero.ziyixi.science",
@@ -86,13 +79,6 @@
             "url": "https://todofy.ziyixi.science/",
             "access": true,
             "tile_metric": { "kind": "counter", "name": "received_24h" },
-            "app_only_signals": [
-              "backup_stale",
-              "backup_failed",
-              "backup_active",
-              "second_copy_failed",
-              "second_copy_stale"
-            ],
             "order": 2,
             "status_type": "ops_v1",
             "host": "todofy.ziyixi.science",
@@ -109,7 +95,6 @@
             "url": "https://s.ziyixi.science/_/",
             "access": true,
             "tile_metric": { "kind": "latency" },
-            "app_only_signals": ["backup_stale", "backup_failed", "second_copy_failed", "second_copy_stale"],
             "order": 6,
             "status_type": "ops_v1",
             "host": "s.ziyixi.science",
@@ -126,15 +111,6 @@
             "url": "https://watch.ziyixi.science/",
             "access": true,
             "tile_metric": { "kind": "counter", "name": "changes_new" },
-            "app_only_signals": [
-              "maintenance_mode",
-              "backup_stale",
-              "backup_failed",
-              "second_copy_failed",
-              "second_copy_stale",
-              "restore_drill_failed",
-              "restore_drill_stale"
-            ],
             "order": 7,
             "status_type": "ops_v1",
             "host": "watch.ziyixi.science",
@@ -151,7 +127,6 @@
             "url": "https://www.ziyixi.science/",
             "access": false,
             "tile_metric": { "kind": "latency" },
-            "app_only_signals": [],
             "order": 1,
             "status_type": "public_http",
             "host": "www.ziyixi.science",
@@ -168,7 +143,6 @@
             "url": null,
             "access": false,
             "tile_metric": null,
-            "app_only_signals": [],
             "order": 1,
             "status_type": "ops_v1",
             "host": null,
@@ -185,14 +159,6 @@
             "url": null,
             "access": false,
             "tile_metric": null,
-            "app_only_signals": [
-              "newsletter_config_current",
-              "newsletter_config_pending",
-              "newsletter_config_failed",
-              "newsletter_config_stale",
-              "newsletter_config_pinned",
-              "newsletter_config_unobserved"
-            ],
             "order": 2,
             "status_type": "ops_v1",
             "host": null,
@@ -209,7 +175,6 @@
             "url": null,
             "access": true,
             "tile_metric": null,
-            "app_only_signals": [],
             "order": 1,
             "status_type": "self",
             "host": null,
@@ -226,35 +191,6 @@
             "url": "https://fleet.ziyixi.science/",
             "access": true,
             "tile_metric": null,
-            "app_only_signals": [
-              "host_never_seen",
-              "host_stale",
-              "host_missing",
-              "daemon_k3s_inactive",
-              "daemon_k3s_failed",
-              "daemon_k3s_missing",
-              "daemon_k3s_unknown",
-              "daemon_k3s_activating",
-              "daemon_k3s_deactivating",
-              "daemon_cloudflared_inactive",
-              "daemon_cloudflared_failed",
-              "daemon_cloudflared_missing",
-              "daemon_cloudflared_unknown",
-              "daemon_cloudflared_activating",
-              "daemon_cloudflared_deactivating",
-              "daemon_ssh_inactive",
-              "daemon_ssh_failed",
-              "daemon_ssh_missing",
-              "daemon_ssh_unknown",
-              "daemon_ssh_activating",
-              "daemon_ssh_deactivating",
-              "cluster_degraded",
-              "cluster_unavailable",
-              "cluster_unknown",
-              "disk_high",
-              "memory_high",
-              "deployment_pending"
-            ],
             "order": 8,
             "status_type": "ops_v1",
             "host": "fleet.ziyixi.science",
@@ -271,7 +207,6 @@
             "url": null,
             "access": false,
             "tile_metric": null,
-            "app_only_signals": [],
             "order": 3,
             "status_type": "none",
             "host": null,
@@ -288,14 +223,6 @@
             "url": "https://sort.ziyixi.science/",
             "access": true,
             "tile_metric": { "kind": "counter", "name": "pending" },
-            "app_only_signals": [
-              "backup_stale",
-              "backup_failed",
-              "second_copy_failed",
-              "second_copy_stale",
-              "restore_drill_failed",
-              "restore_drill_stale"
-            ],
             "order": 9,
             "status_type": "ops_v1",
             "host": "sort.ziyixi.science",
@@ -312,7 +239,6 @@
             "url": "https://recall.ziyixi.science/",
             "access": true,
             "tile_metric": null,
-            "app_only_signals": ["device_stale", "restore_drill_failed", "restore_drill_stale"],
             "order": 10,
             "status_type": "ops_v1",
             "host": "recall.ziyixi.science",
@@ -329,13 +255,6 @@
             "url": "https://tasks.ziyixi.science/",
             "access": true,
             "tile_metric": null,
-            "app_only_signals": [
-              "backup_stale",
-              "backup_failed",
-              "backup_verify_failed",
-              "second_copy_failed",
-              "second_copy_stale"
-            ],
             "order": 30,
             "status_type": "ops_v1",
             "host": "tasks.ziyixi.science",
@@ -352,16 +271,6 @@
             "url": null,
             "access": true,
             "tile_metric": { "kind": "counter", "name": "active_subscriptions" },
-            "app_only_signals": [
-              "backup_stale",
-              "backup_failed",
-              "backup_verify_failed",
-              "maintenance_mode",
-              "second_copy_failed",
-              "second_copy_stale",
-              "restore_drill_failed",
-              "restore_drill_stale"
-            ],
             "order": 4,
             "status_type": "ops_v1",
             "host": null,
@@ -378,13 +287,6 @@
             "url": null,
             "access": false,
             "tile_metric": null,
-            "app_only_signals": [
-              "host_never_seen",
-              "host_stale",
-              "host_missing",
-              "codex_gateway_unavailable",
-              "deployment_pending"
-            ],
             "order": 5,
             "status_type": "ops_v1",
             "host": null,
@@ -401,12 +303,6 @@
             "url": "https://models.ziyixi.science/",
             "access": true,
             "tile_metric": null,
-            "app_only_signals": [
-              "model_execution_unknown",
-              "backup_stale",
-              "restore_drill_failed",
-              "restore_drill_stale"
-            ],
             "order": 31,
             "status_type": "ops_v1",
             "host": "models.ziyixi.science",
@@ -423,7 +319,6 @@
             "url": "https://news.ziyixi.science/",
             "access": true,
             "tile_metric": null,
-            "app_only_signals": ["access_not_configured", "ui_unavailable", "upstream_not_configured"],
             "order": 11,
             "status_type": "ops_v1",
             "host": "news.ziyixi.science",
@@ -440,23 +335,6 @@
             "url": "https://storage.ziyixi.science/",
             "access": true,
             "tile_metric": null,
-            "app_only_signals": [
-              "maintenance_mode",
-              "backup_stale",
-              "backup_failed",
-              "provider_not_connected",
-              "provider_connection_invalid",
-              "provider_insufficient_space",
-              "provider_unavailable",
-              "provider_error",
-              "quota_warning",
-              "quota_exceeded",
-              "scan_stale",
-              "restore_drill_failed",
-              "restore_drill_stale",
-              "vps_backup_stale",
-              "vps_copy_stale"
-            ],
             "order": 35,
             "status_type": "ops_v1",
             "host": "storage.ziyixi.science",
@@ -473,7 +351,6 @@
             "url": null,
             "access": false,
             "tile_metric": null,
-            "app_only_signals": [],
             "order": 2,
             "status_type": "none",
             "host": null,
@@ -944,9 +821,9 @@
             {
               "source": "todofy",
               "code": "gemini_budget_80",
-              "severity": "warning",
               "since": "2026-09-29T03:20:00.000Z",
               "metrics": { "percent": 82.4 },
+              "loss": "later",
               "target": { "view": "flows", "flow": "mail-to-task", "stage": "consume", "entry": "todofy" }
             }
           ],
@@ -977,7 +854,7 @@
             "reason": "gemini_budget_80",
             "checked_at": "2026-09-29T16:30:04.000Z",
             "consecutive_failures": 0,
-            "top_signals": [{ "code": "gemini_budget_80", "severity": "warning", "since": "2026-09-29T03:20:00.000Z" }],
+            "top_signals": [{ "code": "gemini_budget_80", "since": "2026-09-29T03:20:00.000Z" }],
             "metric": { "kind": "counter", "name": "received_24h", "value": 41 }
           },
           {
@@ -1236,9 +1113,9 @@
             {
               "source": "todofy",
               "code": "gemini_budget_80",
-              "severity": "warning",
               "since": "2026-09-29T03:20:00.000Z",
               "metrics": { "percent": 82.4 },
+              "loss": "later",
               "target": { "view": "flows", "flow": "mail-to-task", "stage": "consume", "entry": "todofy" }
             }
           ],
@@ -1332,7 +1209,6 @@
                 "signals": [
                   {
                     "code": "gemini_budget_80",
-                    "severity": "warning",
                     "since": "2026-09-29T03:20:00.000Z",
                     "metrics": { "percent": 82.4 }
                   }
@@ -1966,9 +1842,9 @@
             {
               "source": "todofy",
               "code": "gemini_budget_80",
-              "severity": "warning",
               "since": "2026-09-29T03:20:00.000Z",
               "metrics": { "percent": 82.4 },
+              "loss": "later",
               "target": { "view": "flows", "flow": "mail-to-task", "stage": "consume", "entry": "todofy" }
             }
           ],
@@ -2856,9 +2732,9 @@
             {
               "source": "todofy",
               "code": "gemini_budget_80",
-              "severity": "warning",
               "since": "2026-09-29T03:20:00.000Z",
               "metrics": { "percent": 82.4 },
+              "loss": "later",
               "target": { "view": "flows", "flow": "mail-to-task", "stage": "consume", "entry": "todofy" }
             }
           ],
@@ -3336,7 +3212,7 @@
               "modes": { "maintenance": false, "backup_active": false },
               "guard": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
               "signals": [
-                { "code": "backup_stale", "severity": "warning", "metrics": {}, "since": "2026-09-28T09:20:00.000Z" }
+                { "code": "backup_stale", "metrics": {}, "since": "2026-09-28T09:20:00.000Z" }
               ],
               "counters": {},
               "last_backup_at": "2026-09-27T03:00:00.000Z",

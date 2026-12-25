@@ -110,7 +110,6 @@ export interface KeptStatus {
 export interface CapabilityCondition {
   readonly source: string;
   readonly code: 'capability_unreported';
-  readonly severity: 'warning';
   readonly metrics: Readonly<Record<string, number>>;
 }
 
@@ -192,7 +191,6 @@ export function capabilityConditions(
   return [...bySource].map(([source, metrics]): CapabilityCondition => ({
     source,
     code: 'capability_unreported',
-    severity: 'warning',
     metrics,
   }));
 }

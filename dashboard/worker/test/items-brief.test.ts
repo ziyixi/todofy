@@ -69,7 +69,6 @@ const question = (overrides: Partial<Item> = {}): Item =>
     app: 'dashboard',
     code: 'owner_question',
     object: '00000000-0000-4000-8000-000000000009',
-    severity: 'info',
     active: false,
     evidence: NO_EVIDENCE,
     ...overrides,

@@ -343,7 +343,7 @@ it("keeps Home's shed through setGuard within ops-v1's bound, reports it, and le
     expect(await rt.ops('setGuard', bad), JSON.stringify(bad)).toEqual({ error: 'invalid_input' });
   const status = await rt.status();
   expect(status.guard).toEqual(answer.ok);
-  expect(status.signals.find((signal) => signal.code === 'guard_shed')).toMatchObject({ severity: 'info' });
+  expect(status.signals.map((signal) => signal.code)).toContain('guard_shed');
 
   // Normal ends it at once.
   expect(await rt.ops('setGuard', { level: 'normal', reason: 'owner_clear', until: null })).toEqual({

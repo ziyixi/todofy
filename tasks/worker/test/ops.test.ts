@@ -125,7 +125,6 @@ test("Ops.status emits gtd_stale when GTD_STALE_MS is exceeded, with the newest 
   expect(status.signals).toEqual([
     {
       code: 'gtd_stale',
-      severity: 'critical',
       metrics: { age_hours: 50 },
     },
   ]);
@@ -183,8 +182,8 @@ test('Ops.status reports the backup, its last check and its second copy', async 
   expect(status).toMatchObject({ health: 'degraded', last_backup_at: '2030-04-15T11:00:00.000Z' });
   expect(status.counters).toMatchObject({ backup_age_seconds: 3600, backup_verify_ok: 0 });
   expect(status.signals).toEqual([
-    { code: 'backup_verify_failed', severity: 'warning', metrics: { part_missing: 1, sha256_mismatch: 1 } },
-    { code: 'second_copy_failed', severity: 'warning', metrics: { quota_exceeded: 1 } },
+    { code: 'backup_verify_failed', metrics: { part_missing: 1, sha256_mismatch: 1 } },
+    { code: 'second_copy_failed', metrics: { quota_exceeded: 1 } },
   ]);
 });
 
@@ -215,7 +214,6 @@ test("Ops.status reports the Mac app's builds, and mac_app_behind once it ran si
   expect(behind.signals).toEqual([
     {
       code: 'mac_app_behind',
-      severity: 'warning',
       metrics: { behind_hours: 7, mac_app_build: 2920, mac_feed_build: 2930 },
     },
   ]);
@@ -225,7 +223,7 @@ test('Ops.status returns DOWN on D1 error and setGuard rejects with invalid_inpu
   const downOps = makeOps({ dbError: true });
   const status = await downOps.status();
   expect(status.health).toBe('down');
-  expect(status.signals).toEqual([{ code: 'status_unavailable', severity: 'critical', metrics: {} }]);
+  expect(status.signals).toEqual([{ code: 'status_unavailable', metrics: {} }]);
 
   await expect(downOps.setGuard({} as never)).rejects.toThrow('invalid_input');
 });

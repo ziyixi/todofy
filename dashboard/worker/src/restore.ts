@@ -42,7 +42,7 @@ import { endRestoredRuns } from './guardrails/ledger.ts';
 import { RETIRED_TABLES } from './guardrails/schema.ts';
 import { WAKE_KEY } from './guardrails/wake.ts';
 import { restartItems } from './items/move.ts';
-import { ITEMS_TABLE } from './items/schema.ts';
+import { ITEMS_TABLE, RETIRED_ITEM_COLUMNS } from './items/schema.ts';
 
 export { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, type RestoreState };
 export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord };
@@ -93,7 +93,11 @@ function freshStart(sql: SqlStorage, _state: RestoreState, now: number): void {
   restartItems(sql, now);
 }
 
-const restore = sqlRestore(backupJob, { finish: freshStart, retiredTables: RETIRED_TABLES });
+const restore = sqlRestore(backupJob, {
+  finish: freshStart,
+  retiredTables: RETIRED_TABLES,
+  retiredColumns: { [ITEMS_TABLE]: RETIRED_ITEM_COLUMNS },
+});
 
 /** What the drill's scratch object runs by itself: a restore's steps, and the state the main object reads back. */
 export const { restoreState, restoreStep } = restore;

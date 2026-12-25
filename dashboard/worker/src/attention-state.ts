@@ -1,7 +1,8 @@
 /** Home-owned reminder dispositions. These never change a source's health or business ledger. */
-import type { Attention, AttentionItem, Badges, Target } from './api-types.ts';
+import { QUOTA_CRITICAL_PERCENT, type Attention, type AttentionItem, type Badges, type Target } from './api-types.ts';
 import { rollupAttention } from './attention-rollup.ts';
 import { ACTIONS_WORKFLOWS } from './github-actions.ts';
+import { reachesPercent } from './guard.ts';
 import { iso } from './time.ts';
 import type { AttentionOccurrence } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 
@@ -65,7 +66,6 @@ export function attentionName(item: AttentionCondition): string {
 
 /** Duration/usage metrics fluctuate inside an episode. Only an explicit semantic count changes it. */
 const CONDITION_METRICS: Readonly<Record<string, readonly string[]>> = {
-  newsletter_unknown: ['unknown_count'],
   newsletter_side_effect_unknown: ['count'],
   parse_failed: ['count'],
   delivery_failed: ['count'],
@@ -77,7 +77,7 @@ const CONDITION_METRICS: Readonly<Record<string, readonly string[]>> = {
   actions_no_runner: ['workflows_waiting'],
 };
 /** Newsletter record batches: a new revision means new records, a lower count alone does not. */
-export const NEWSLETTER_BATCH_CODES: readonly string[] = ['newsletter_unknown', 'newsletter_side_effect_unknown'];
+export const NEWSLETTER_BATCH_CODES: readonly string[] = ['newsletter_side_effect_unknown'];
 /**
  * Whether a Newsletter batch's own records are gone, by the counters of a fresh status: the inbox's recovery of a batch
  * item (state.ts projectInbox). The strip keeps a dismissed batch through a zero count instead (state.ts
@@ -92,17 +92,19 @@ export function newsletterBatchCleared(code: string, counters: Readonly<Record<s
 }
 /** A workflow's failures on main: a new start (failures after a success the reads missed) is a new occurrence. */
 const ACTIONS_FAILED_CODES: readonly string[] = ACTIONS_WORKFLOWS.map((workflow) => workflow.code);
-/** A free allowance almost used up (digest.ts rowCandidates) is something else than one that is only filling. */
-const almostUsedUp = (item: Pick<AttentionItem, 'source' | 'code' | 'severity'>): boolean =>
-  item.source === 'cloudflare' && item.code.endsWith('_high') && item.severity === 'critical';
+/** An allowance almost used up (digest.ts rowCandidates) is something else than one that is only filling. */
+export const almostUsedUp = ({ source, code, metrics }: Pick<AttentionItem, 'source' | 'code' | 'metrics'>): boolean =>
+  source === 'cloudflare' &&
+  code.endsWith('_high') &&
+  metrics.used !== undefined &&
+  metrics.limit !== undefined &&
+  reachesPercent({ used: metrics.used, limit: metrics.limit }, QUOTA_CRITICAL_PERCENT);
 
 /**
  * A condition's meaningful identity: the strip's occurrences and the inbox's items (items/project.ts) change with it.
- * Its severity is no part of it: an error's card gives that, so another card opens nothing that was set aside.
+ * What the owner misses by it is no part of it: another card opens nothing that was set aside.
  */
-export function signature(
-  item: Pick<AttentionItem, 'source' | 'code' | 'severity' | 'since' | 'metrics' | 'observed'>,
-): string {
+export function signature(item: Pick<AttentionItem, 'source' | 'code' | 'since' | 'metrics' | 'observed'>): string {
   const fields = Object.hasOwn(CONDITION_METRICS, item.code) ? (CONDITION_METRICS[item.code] ?? []) : [];
   const counts =
     NEWSLETTER_BATCH_CODES.includes(item.code) && item.metrics.unknown_revision !== undefined
@@ -120,13 +122,12 @@ export function signature(
 
 /** `item` with its occurrence, the fields in the order the wire profile writes them. */
 function answered(
-  { source, code, severity, since, metrics, target, observed, loss }: AttentionItem,
+  { source, code, since, metrics, target, observed, loss }: AttentionItem,
   { name, etag, dismissed_at }: Pick<OccurrenceRow, 'name' | 'etag' | 'dismissed_at'>,
 ): AttentionItem {
   return {
     source,
     code,
-    severity,
     since,
     metrics,
     target,

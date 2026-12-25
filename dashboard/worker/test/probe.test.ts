@@ -183,7 +183,7 @@ describe('a probe that reads an OpsStatus (body ops_v1)', () => {
     health: 'degraded',
     modes: { maintenance: false },
     guard: { level: 'normal', deferred: [] },
-    signals: [{ code: 'backup_stale', severity: 'warning', metrics: {} }],
+    signals: [{ code: 'backup_stale', metrics: {} }],
     counters: { backup_age_hours: 30 },
   } as unknown as OpsStatus;
   /** The contract's reader stands behind this in production (ops-client.ts asAnyStatus); here: version ops-v1 or null. */

@@ -1008,8 +1008,7 @@ guard = false
         shed = (
             '\n[[operations]]\nid = "shed"\ntitle = "延后后台任务"\ndescription = "合成的守护：到期前延后后台任务。"\n'
             'method = "set_guard"\ntier = "T1"\nundo = "expires"\nuntil_max_hours = 36\ncost = { model_microusd = 0 }\n'
-            'expected_signals = [{ source = "demo", code = "guard_shed" }, '
-            '{ source = "dashboard", code = "guard_shed" }]\n'
+            'expected_signals = [{ source = "demo", code = "guard_shed" }]\n'
         )
         self.assertEqual(
             [(op["entry"], op["id"], op["method"]) for op in self.guarded(shed).operations],
@@ -1046,13 +1045,7 @@ guard = false
                 if op["method"] == "set_guard":
                     self.assertEqual(
                         (op["until_max_hours"], op["expected_signals"]),
-                        (
-                            36,
-                            [
-                                {"source": op["entry"], "code": "guard_shed"},
-                                {"source": "dashboard", "code": "guard_shed"},
-                            ],
-                        ),
+                        (36, [{"source": op["entry"], "code": "guard_shed"}]),
                     )
                 elif op["method"] == "home":
                     # Home's own: its test compares the manifest with the table its code runs.

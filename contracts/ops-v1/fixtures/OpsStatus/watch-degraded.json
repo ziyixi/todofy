@@ -19,7 +19,6 @@
   "signals": [
     {
       "code": "scheduler_stale",
-      "severity": "critical",
       "metrics": {
         "hours": 13
       },
@@ -27,7 +26,6 @@
     },
     {
       "code": "watches_broken",
-      "severity": "critical",
       "metrics": {
         "count": 2,
         "cause_http_error": 1,
@@ -37,12 +35,10 @@
     },
     {
       "code": "backup_failed",
-      "severity": "warning",
       "metrics": {}
     },
     {
       "code": "backup_stale",
-      "severity": "warning",
       "metrics": {
         "age_seconds": 345600,
         "has_backup": 1
@@ -50,7 +46,6 @@
     },
     {
       "code": "guard_shed",
-      "severity": "info",
       "metrics": {
         "seconds_left": 39600
       }

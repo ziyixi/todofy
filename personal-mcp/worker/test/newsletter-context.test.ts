@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { newsletterContext } from '../src/newsletter-context.ts';
+import { newsletterContext, type NewsletterContextEnv } from '../src/newsletter-context.ts';
+import type { OpsOwnerToolEnv } from '../src/ops-owner-tools.ts';
 import { remembering } from './records.ts';
 
 const NOW = new Date('2031-03-12T13:30:00Z');
@@ -12,6 +13,32 @@ const task = (id: string, fields: Record<string, unknown> = {}) => ({
   ...fields,
 });
 
+const broken = (id: string, fields: Record<string, unknown> = {}) => ({
+  id,
+  app: 'todofy',
+  title: 'Synthetic error',
+  loss_text: `Synthetic loss ${id}`,
+  handler: 'claude',
+  repaired: false,
+  opened_at: '2031-03-11T22:05:00Z',
+  ...fields,
+});
+
+/** Home as it answers a light brief; `health` as on a usual day unless it says otherwise. */
+function home(items: unknown[] = [], health: Record<string, unknown> = {}) {
+  const modes: unknown[] = [];
+  const HOME_OPS_OWNER = {
+    readBrief: ({ mode }: { mode: unknown }) => {
+      modes.push(mode);
+      return Promise.resolve({
+        broken: { items, omitted: 0 },
+        health: { agent: 'normal', brief_read_at: '2031-03-12T13:00:00Z', repair_unanswered: false, ...health },
+      });
+    },
+  } as unknown as OpsOwnerToolEnv['HOME_OPS_OWNER'];
+  return { HOME_OPS_OWNER, modes };
+}
+
 function backend(answer: () => Response) {
   const queries: string[] = [];
   const TASKS = {
@@ -21,7 +48,8 @@ function backend(answer: () => Response) {
       return Promise.resolve(answer());
     },
   } as unknown as Fetcher;
-  return { env: { TASKS, ...remembering(() => Response.json({})) }, queries };
+  const { HOME_OPS_OWNER } = home([broken('M-1')]);
+  return { env: { TASKS, HOME_OPS_OWNER, ...remembering(() => Response.json({})) }, queries };
 }
 
 const memory = (id: string, fields: Record<string, unknown> = {}) => ({
@@ -70,8 +98,41 @@ it('lists the timed tasks and the real deadlines of the week and what is planned
       ],
     },
     agreements: [],
+    // Something is missing, but the assistant tells the owner itself.
+    missing: [],
     unavailable: [],
   });
+});
+
+it('tells what the owner is missing only while nobody else does: no repair run came, or no report was read', async () => {
+  const { env } = backend(() => Response.json({}));
+  const items = [
+    broken('M-1'),
+    broken('M-2', { repaired: true }),
+    // 07:59 UTC is still the day before in Los Angeles.
+    broken('M-3', { opened_at: '2031-03-10T06:59:00Z', handler: null }),
+    ...['M-4', 'M-5', 'M-6', 'M-7'].map((id) => broken(id)),
+  ];
+  const away = [
+    { repair_unanswered: true },
+    { brief_read_at: '2031-03-11T11:29:59Z' },
+    { brief_read_at: null },
+    { repair_unanswered: undefined, brief_read_at: undefined },
+  ];
+  for (const health of away) {
+    const { HOME_OPS_OWNER, modes } = home(items, health);
+    const { missing, unavailable } = await newsletterContext({ ...env, HOME_OPS_OWNER }, NOW);
+    expect(missing).toEqual([
+      { text: 'Synthetic loss M-1', day: '2031-03-11', time: '15:05' },
+      { text: 'Synthetic loss M-3', day: '2031-03-09', time: '23:59' },
+      { text: 'Synthetic loss M-4', day: '2031-03-11', time: '15:05' },
+      { text: 'Synthetic loss M-5', day: '2031-03-11', time: '15:05' },
+      { text: 'Synthetic loss M-6', day: '2031-03-11', time: '15:05' },
+    ]);
+    expect([unavailable, modes]).toEqual([[], ['light']]);
+  }
+  const reported = home(items, { brief_read_at: '2031-03-11T11:30:00Z' });
+  expect((await newsletterContext({ ...env, ...reported }, NOW)).missing).toEqual([]);
 });
 
 it('hands over the memories meant for the newsletter, and of one that only silences reminders no word', async () => {
@@ -115,8 +176,21 @@ it('names a source it cannot read and still answers the other', async () => {
   const context = await newsletterContext(down.env, NOW);
   expect([context.today.tasks, context.unavailable]).toEqual([[], ['today']]);
   const { env } = backend(() => Response.json({ tasks: [task('today', { deadline: '2031-03-12' })] }));
-  for (const broken of [remembering(() => new Response('', { status: 503 })), { ASSISTANT_MEMORY: undefined }]) {
-    const partial = await newsletterContext({ TASKS: env.TASKS, ...broken } as typeof env, NOW);
-    expect([partial.today.tasks.length, partial.agreements, partial.unavailable]).toEqual([1, [], ['agreements']]);
+  const HOME_OPS_OWNER = {
+    readBrief: () => Promise.reject(new Error('synthetic outage')),
+  } as unknown as OpsOwnerToolEnv['HOME_OPS_OWNER'];
+  const outages: [NewsletterContextEnv, string][] = [
+    [{ ...env, ...remembering(() => new Response('', { status: 503 })) }, 'agreements'],
+    [{ TASKS: env.TASKS, HOME_OPS_OWNER: env.HOME_OPS_OWNER }, 'agreements'],
+    [{ ...env, HOME_OPS_OWNER }, 'missing'],
+  ];
+  for (const [outage, name] of outages) {
+    const partial = await newsletterContext(outage, NOW);
+    expect([partial.today.tasks.length, partial.agreements, partial.missing, partial.unavailable]).toEqual([
+      1,
+      [],
+      [],
+      [name],
+    ]);
   }
 });

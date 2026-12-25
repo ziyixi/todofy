@@ -126,18 +126,18 @@ export function shell(patch: Partial<ShellFields> = {}): ShellFields {
 function attentionItem(
   source: string,
   code: string,
-  severity: AttentionItem['severity'],
+  loss: AttentionItem['loss'],
   target: AttentionItem['target'],
   patch: Partial<AttentionItem> = {},
 ): AttentionItem {
-  return { source, code, severity, since: null, metrics: {}, target, ...patch };
+  return { source, code, since: null, metrics: {}, loss, target, ...patch };
 }
 
 /** Todofy's Gemini budget at 82 %: the one warning of the mockup. */
 export const GEMINI_ITEM: AttentionItem = attentionItem(
   'todofy',
   'gemini_budget_80',
-  'warning',
+  'later',
   { view: 'flows', flow: 'mail-to-task', stage: 'consume', entry: 'todofy' },
   { since: '2026-09-29T03:20:00.000Z', metrics: { percent: 82.4 } },
 );
@@ -145,13 +145,13 @@ export const GEMINI_ITEM: AttentionItem = attentionItem(
 export const UNREACHABLE_ITEM: AttentionItem = attentionItem(
   'todofy',
   'app_unreachable',
-  'critical',
+  'now',
   { view: 'ops', entry: 'todofy' },
   { since: '2026-09-29T16:00:01.000Z', metrics: { consecutive_failures: 2 } },
 );
 
 function warned(items: AttentionItem[], badges: Partial<ShellFields['badges']>): Partial<ShellFields> {
-  const critical = items.some((item) => item.severity === 'critical');
+  const critical = items.some((item) => item.loss === 'now');
   const unknown = items.some((item) => item.observed === 'unknown');
   return {
     attention: { level: critical ? 'critical' : unknown ? 'unknown' : 'warning', items, info: [], held: [] },
@@ -500,7 +500,7 @@ function flowStates(options: { geminiWarning?: boolean; todofyDown?: boolean } =
   const todofyLevel = options.todofyDown ? 'critical' : options.geminiWarning ? 'warning' : 'ok';
   const consumeReason = options.todofyDown ? 'unreachable' : options.geminiWarning ? 'gemini_budget_80' : null;
   const consumeSignals = options.geminiWarning
-    ? [{ code: 'gemini_budget_80', severity: 'warning' as const, since: GEMINI_ITEM.since, metrics: { percent: 82.4 } }]
+    ? [{ code: 'gemini_budget_80', since: GEMINI_ITEM.since, metrics: { percent: 82.4 } }]
     : [];
   return [
     flowState(
@@ -869,7 +869,7 @@ export function oneWarning(): Scenario {
       todofy: {
         level: 'warning',
         reason: 'gemini_budget_80',
-        top_signals: [{ code: 'gemini_budget_80', severity: 'warning', since: GEMINI_ITEM.since }],
+        top_signals: [{ code: 'gemini_budget_80', since: GEMINI_ITEM.since }],
       },
     }),
     flows: flowStates({ geminiWarning: true }),
@@ -909,8 +909,8 @@ export function todofyUnreachable(): Scenario {
  */
 export function observedOnly(): Scenario {
   const items: AttentionItem[] = [
-    attentionItem('todofy', 'unreachable', 'warning', { view: 'home', entry: 'todofy' }, { observed: 'unknown' }),
-    attentionItem('website', 'http_status', 'warning', { view: 'home', entry: 'website' }, { observed: 'warning' }),
+    attentionItem('todofy', 'unreachable', 'now', { view: 'home', entry: 'todofy' }, { observed: 'unknown' }),
+    attentionItem('website', 'http_status', 'now', { view: 'home', entry: 'website' }, { observed: 'warning' }),
   ];
   return scenario(warned(items, { home: 2 }), {
     entries: entries({
@@ -925,7 +925,7 @@ export function analyticsUnavailable(): Scenario {
   const item = attentionItem(
     'dashboard',
     'usage_unavailable',
-    'warning',
+    'later',
     { view: 'cloudflare' },
     { since: '2026-09-29T14:30:02.000Z' },
   );
@@ -937,7 +937,7 @@ export function configDrift(): Scenario {
   const item = attentionItem(
     'dashboard',
     'config_drift',
-    'warning',
+    'later',
     { view: 'cloudflare' },
     {
       since: '2026-09-29T02:30:05.000Z',
@@ -1009,7 +1009,7 @@ export function canaryActive(): Scenario {
 /** CANARY_ENABLED=false with a run still in progress (polled to its end); the strip's info item. */
 export function canaryDisabled(): Scenario {
   const base = canaryActive();
-  const info = attentionItem('dashboard', 'canary_disabled', 'info', { view: 'ops' });
+  const info = attentionItem('dashboard', 'canary_disabled', 'nothing', { view: 'ops' });
   const canary = { ...base.ops.canary, enabled: false, next_scheduled_at: null };
   const attention = { ...base.ops.attention, info: [info] };
   const mail = base.flows.flows[0]!;
@@ -1092,7 +1092,6 @@ export function withLinkOnly(): Scenario {
     url: 'https://link-demo.ziyixi.science/',
     status: { type: 'link_only' },
     tile_metric: null,
-    app_only_signals: [],
     order: 3,
   } as const;
   return {

@@ -512,7 +512,7 @@ provider content is returned. Unit and real-binding runtime tests cover the adap
 Source: `newsletter-console/worker/src/index.ts`. `status()` reports the console's own
 availability: whether an owner request can be verified (edge-auth's `problems` reads the settings alone, no network),
 whether `NEWSLETTER_ORIGIN` is an exact https origin, and whether the page is served: `PUBLIC_HOST` is a plain host name
-(the owner surface answers 404 to every other host) and the static assets answer the page. Each missing one is a critical
+(the owner surface answers 404 to every other host) and the static assets answer the page. Each missing one is a
 signal: `access_not_configured` (whose metrics name the wrong settings), `upstream_not_configured`, `ui_unavailable`. It reads nothing from Newsletter (it cannot without the owner's login), sends nothing and writes
 nothing; the engine is Fleet's `VpsOps` for `newsletter`. No counters, capabilities or backup (the console holds no data);
 `maintenance` is false and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as `NEWSLETTER_CONSOLE`.
@@ -619,8 +619,8 @@ Home's rules explain these. The pause is in RouterEngine's own KV: no D1 stateme
 it for the calls it handles. The private callers' stateless route is held too: each isolate reads the pause from the
 engine at most once a minute, so a pause reaches it within that minute, and a failed read keeps the last answer.
 Refusals: `invalid_argument` (a target, or no until), `until_too_far` (more than 24 hours ahead), `maintenance` (an end
-too). `status()` reports `op_paused` (`seconds_left`, `since`), and health now counts only warning and critical
-signals.
+too). `status()` reports `op_paused` (`seconds_left`, `since`), and health counts only the signals that
+cost the owner something.
 
 ## Money
 

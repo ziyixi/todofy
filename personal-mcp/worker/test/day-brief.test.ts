@@ -87,13 +87,13 @@ const MAIL: Backend = (path) =>
 
 function home(): ReadHomeResponse {
   const AT = '2026-10-21T15:00:00Z';
-  const item = (severity: 'warning' | 'critical') =>
+  const item = (loss: 'now' | 'later') =>
     ({
       source: 'recall',
       code: 'archive_not_connected',
-      severity,
       since: AT,
       metrics: {},
+      loss,
       target: { view: 'ops', entry: 'recall' },
     }) as const;
   return {
@@ -128,8 +128,8 @@ function home(): ReadHomeResponse {
       },
     ],
     attention: [
-      { occurrence_seq: 7, item: item('warning') },
-      { occurrence_seq: 8, item: item('critical') },
+      { occurrence_seq: 7, item: item('later') },
+      { occurrence_seq: 8, item: item('now') },
     ],
     head_seq: 8,
     control_unavailable_count: 0,
@@ -306,7 +306,7 @@ it('reads the whole day in one call with short fields and a report for the morni
         },
       ],
     },
-    home: { generated_at: '2026-10-21T15:00:00Z', attention_count: 2, critical_count: 1, watch_changes_new: 3 },
+    home: { generated_at: '2026-10-21T15:00:00Z', attention_count: 2, missing_now_count: 1, watch_changes_new: 3 },
     action_notices: {
       due: true,
       notices: [

@@ -39,8 +39,7 @@ TEST = re.compile(r"[a-z][a-z0-9-]*(?:/[A-Za-z0-9_.-]+)*/(?:[A-Za-z0-9_-]+\.faul
 # A plugin's card may also name the plugin's own test: the code that reports the error is the same in every app.
 PLUGIN_TEST = re.compile(TEST.pattern + r"|(?:packages|tools)/[a-z][a-z0-9-]*/tests?/[A-Za-z0-9_.-]+")
 
-# What the owner is missing: something now, something once it lasts, or nothing they would notice. ops-v1's severity
-# follows from it (packages/ops-kit): critical, warning, info.
+# What the owner is missing: something now, something once it lasts, or nothing they would notice.
 LOSS = ("now", "later", "nothing")
 # Who repairs it: it passes by itself, a ready operation, the repair run, or a step only the owner can take.
 REPAIR = ("self", "op", "claude", "owner")

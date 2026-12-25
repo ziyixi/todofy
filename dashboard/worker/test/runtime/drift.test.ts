@@ -217,7 +217,6 @@ describe('the daily drift check', () => {
     expect(item).toEqual(
       expect.objectContaining({
         source: 'dashboard',
-        severity: 'warning',
         metrics: { total: 3, scripts: 1, custom_domains: 1, bindings: 1 },
       }),
     );
@@ -562,7 +561,6 @@ describe('the daily drift check', () => {
       expect.objectContaining({
         source: 'dashboard',
         code: 'drift_unavailable',
-        severity: 'warning',
         metrics: { consecutive_failed_days: 2 },
       }),
     );

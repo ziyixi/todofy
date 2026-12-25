@@ -66,10 +66,10 @@ function reminder(
     etag: `a1-0d8f7a9e-1c2b-4d3e-8f4a-${String(n).padStart(12, '0')}`,
     source,
     code,
-    severity: 'warning',
     since: '2026-09-29T15:10:00.000Z',
     metrics: {},
     target,
+    loss: 'now',
     ...patch,
   };
 }
@@ -82,7 +82,7 @@ function withStrip(scenario: Scenario, items: AttentionItem[], lastTickAt?: stri
     ...view,
     attention: {
       ...view.attention,
-      level: items.some((item) => item.severity === 'critical') ? 'critical' : 'warning',
+      level: items.some((item) => item.loss === 'now') ? 'critical' : 'warning',
       items,
     },
     ...(lastTickAt === undefined ? {} : { refresh: { ...view.refresh, last_tick_at: lastTickAt } }),
@@ -175,7 +175,7 @@ describe('应用', () => {
 
   it('counts Home itself as broken once its checks stopped, and says since when', async () => {
     freezeClock();
-    const stale = reminder(1, 'dashboard', 'tick_stale', { view: 'ops' }, { severity: 'critical' });
+    const stale = reminder(1, 'dashboard', 'tick_stale', { view: 'ops' }, {});
     serve(withStrip(healthy(), [stale], '2026-09-29T06:46:00.000Z'));
     renderApp('#/apps');
     expect(await screen.findByText('定时检查从昨天 14:46 起没有运行，下面是那时的数据。')).toBeInTheDocument();
@@ -319,15 +319,7 @@ describe('应用', () => {
           ],
         },
       },
-      [
-        reminder(
-          1,
-          'links',
-          'timeout',
-          { view: 'home', entry: 'links' },
-          { severity: 'critical', observed: 'critical', since: null },
-        ),
-      ],
+      [reminder(1, 'links', 'timeout', { view: 'home', entry: 'links' }, { observed: 'critical', since: null })],
     );
     serve(scenario);
     renderApp('#/apps/links');

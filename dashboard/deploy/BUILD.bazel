@@ -17,6 +17,12 @@ worker_deploy(
             "push-settings.ts",
             "//tools/settings:lib",
         ],
+        "test/watch-home.test.mjs": [
+            "watch-home.ts",
+            "//dashboard/worker/src:watch_home_sources",
+            "//dashboard/worker/test:test_support",
+            "//tools/settings:lib",
+        ],
     },
     worker_name = "home",
     deps = [":source_worker_secret_size_mjs"],

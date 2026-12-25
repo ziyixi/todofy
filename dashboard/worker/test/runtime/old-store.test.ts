@@ -2,7 +2,8 @@
  * The first start of today's Worker on the store of a release before the errors' cards (schema 8; src/items/move.ts), in
  * workerd on the file that release left: its inbox gets the cards' columns, the ops rounds' tables and documents go, and
  * every item it had open starts anew, so the next tick decides by its card who has it, and a repair run takes what waited
- * for an approval before. What was set aside stays so, although its signature began with the severity. An old backup's way to the same is in runtime/backup.test.ts. Synthetic rows only.
+ * for an approval before. What was set aside stays so, although its signature began with the severity, and the columns
+ * only that release used are gone. An old backup's way to the same is in runtime/backup.test.ts. Synthetic rows only.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,6 +13,7 @@ import { OpsInboxSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_servi
 import type { OpsInbox } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type { ReadFixesResponse } from '@ziyixi/proto/dashboard/ops/v1/ops_agent_wire';
 import { afterEach, expect, it } from 'vitest';
+import { RETIRED_ITEM_COLUMNS } from '../../src/items/schema.ts';
 import { expectWire } from '../wire-conformance.ts';
 import { startFlows, type FlowHarness } from './flows.ts';
 import { opsAgentPolicy, stateFile, storeAgentMode } from './harness.ts';
@@ -117,7 +119,7 @@ it('moves the inbox of the release before the cards, and a repair run takes what
   // The first call starts the object on that file: the self-test's item is gone, and nothing waits for an approval.
   expect(
     await home.probeSelect(
-      'SELECT number, state, handler, plan, approved, report, openings, shelved_until FROM ops_items ORDER BY number',
+      'SELECT number, state, handler, report, openings, shelved_until FROM ops_items ORDER BY number',
     ),
   ).toEqual(
     [
@@ -127,8 +129,6 @@ it('moves the inbox of the release before the cards, and a repair run takes what
     ].map((row) => ({
       ...row,
       handler: null,
-      plan: null,
-      approved: null,
       report: null,
       openings: `[${String(OPENED)}]`,
     })),
@@ -136,6 +136,8 @@ it('moves the inbox of the release before the cards, and a repair run takes what
   expect(
     await home.probeSelect("SELECT name FROM sqlite_schema WHERE name LIKE 'ops_rounds%' OR name LIKE 'ops_tokens%'"),
   ).toEqual([]);
+  const kept = await home.probeSelect("SELECT name FROM pragma_table_info('ops_items')");
+  expect(kept.filter(({ name }) => RETIRED_ITEM_COLUMNS.includes(String(name)))).toEqual([]);
   expect(await home.probeDoc('ops_incidents')).toBeNull();
   expect(
     await home.probeSelect(

@@ -47,13 +47,6 @@
         "down"
       ]
     },
-    "Severity": {
-      "enum": [
-        "info",
-        "warning",
-        "critical"
-      ]
-    },
     "GuardLevel": {
       "enum": [
         "normal",
@@ -316,15 +309,11 @@
       "type": "object",
       "required": [
         "code",
-        "severity",
         "metrics"
       ],
       "properties": {
         "code": {
           "$ref": "#/$defs/Code"
-        },
-        "severity": {
-          "$ref": "#/$defs/Severity"
         },
         "metrics": {
           "type": "object",
@@ -745,7 +734,6 @@
       "required": [
         "source",
         "code",
-        "severity",
         "since",
         "metrics"
       ],
@@ -755,9 +743,6 @@
         },
         "code": {
           "$ref": "#/$defs/Code"
-        },
-        "severity": {
-          "$ref": "#/$defs/Severity"
         },
         "since": {
           "$ref": "#/$defs/Timestamp"

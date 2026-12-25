@@ -365,10 +365,8 @@ function checkEntry(c: Check, entry: EntryDef, entryGroups: ReadonlySet<string>,
   checkStatus(add, where, entry, scripts, bindings);
   const status = entry.status;
   const reports = status.type === 'ops_v1' || (status.type === 'public_http' && status.body === 'ops_v1');
-  const own = entry.app_only_signals ?? [];
-  for (const code of own) add(isOpsCode(code), `${where}: app_only_signals code ${code}`);
-  const codes = [...own, ...c.registry.signals.filter((card) => card.source === entry.id)];
-  if (!reports) add(codes.length === 0, `${where}: signals need an ops_v1 status`);
+  if (!reports)
+    add(!c.registry.signals.some((card) => card.source === entry.id), `${where}: signals need an ops_v1 status`);
   checkTileMetric(add, where, entry, scripts, reports);
 }
 

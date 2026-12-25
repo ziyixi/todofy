@@ -142,14 +142,13 @@ describe("the operation of an error's card", () => {
     expect(await queueStep(h, NOW + 30 * MINUTE)).toEqual([run?.run_id]);
   });
 
-  it("takes a timed operation's end from its declaration, and expects its signals until then", async () => {
+  it("takes a timed operation's end from its declaration, and expects its signal until then", async () => {
     const h = await ready();
     const item = opened(h, 'synthetic_load');
     const until = NOW + 36 * HOUR;
     expect(runsOf(h, item)).toMatchObject([{ op: 'shed', until }]);
     expect(item.expects.map((entry) => [entry.app, entry.code, entry.until])).toEqual([
       ['mail-hero', 'guard_shed', until],
-      ['dashboard', 'guard_shed', until],
     ]);
   });
 

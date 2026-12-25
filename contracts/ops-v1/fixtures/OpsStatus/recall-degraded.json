@@ -16,7 +16,6 @@
   "signals": [
     {
       "code": "items_rejected",
-      "severity": "critical",
       "metrics": {
         "count": 3,
         "cause_invalid_item": 3
@@ -24,14 +23,12 @@
     },
     {
       "code": "no_captures",
-      "severity": "critical",
       "metrics": {
         "visits": 12
       }
     },
     {
       "code": "reads_over_budget",
-      "severity": "critical",
       "metrics": {
         "rows_read": 1000000,
         "budget": 1500000
@@ -39,7 +36,6 @@
     },
     {
       "code": "archive_behind",
-      "severity": "warning",
       "metrics": {
         "hours": 26
       },
@@ -47,7 +43,6 @@
     },
     {
       "code": "device_stale",
-      "severity": "warning",
       "metrics": {
         "count": 1,
         "hours": 30
@@ -56,7 +51,6 @@
     },
     {
       "code": "storage_high",
-      "severity": "warning",
       "metrics": {
         "used_mib": 870,
         "budget_mib": 900
@@ -64,7 +58,6 @@
     },
     {
       "code": "upload_over_budget",
-      "severity": "warning",
       "metrics": {}
     }
   ],

@@ -58,6 +58,22 @@ serviceTest('gives a silent, slow, failing or lying app a state of its own, and 
   await service.logged(TICKED, faults.length);
 });
 
+serviceTest('says to GitHub when it last finished a round, and nothing while it finishes none', async (context) => {
+  allHealthy(context);
+  const service = await context.start();
+  await ready(service);
+  const stamp = async () => (await service.sql('DB', "SELECT updated_ms FROM settings WHERE name = 'home_round'"))[0];
+  await round(service);
+  const first = await stamp();
+  expect(first).toMatchObject({ updated_ms: expect.any(Number) as number });
+  await round(service);
+  const second = await stamp();
+  expect(Number(second?.updated_ms)).toBeGreaterThan(Number(first?.updated_ms));
+  // deploy/watch-home.ts reads the row (worker/src/round-stamp.ts): an old one there starts the repair run.
+  await service.advanceClock(3 * 60 * MINUTE);
+  expect(await stamp()).toEqual(second);
+});
+
 serviceTest('ends a round in which nothing answers, within its budget of calls', async (context) => {
   const outside = [
     context.mockHost('https://api.cloudflare.com', 'GET', '/*'),

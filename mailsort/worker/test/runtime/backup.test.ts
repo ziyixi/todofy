@@ -482,7 +482,7 @@ describe('a restored state is history: nothing in flight reaches Gmail again', (
     expect((await target.tick(AT)).code).toBe('restore');
     const during = await target.opsStatus();
     expect(during).toMatchObject({ health: 'down', modes: { maintenance: true } });
-    expect(during.signals).toContainEqual(expect.objectContaining({ code: 'maintenance_mode', severity: 'critical' }));
+    expect(during.signals).toContainEqual(expect.objectContaining({ code: 'maintenance_mode' }));
     await settle(target, AT + SECOND, 'restore');
     const status = await target.backup.getBackupStatus({ name: 'backupStatus' });
     expect(status.restore).toMatchObject({ state: State.SUCCEEDED, backup: 'backups/2026-10-03T000000Z/' });

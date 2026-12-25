@@ -24,7 +24,7 @@ function doc(patch: Partial<OpsStatus>): StatusDoc {
   const status = { last_backup_at: null, counters: {}, signals: [], ...patch } as unknown as OpsStatus;
   return { checked_at: NOW - HOUR, ok: true, error: null, consecutive_failures: 0, status, status_at: NOW - HOUR };
 }
-const signal = (code: string, metrics: Record<string, number> = {}) => ({ code, severity: 'warning', metrics });
+const signal = (code: string, metrics: Record<string, number> = {}) => ({ code, metrics });
 
 /** An app reporting everything: a backup, a copy of it and a passed verification. */
 const FULL = doc({
@@ -90,40 +90,31 @@ describe("an app's backup facts", () => {
   });
 
   it('report a failed copy by its code, a stale one, and a failed verification by its counter or its warning', () => {
-    const failed = appBackup(
-      'watch',
-      doc({ signals: [signal('second_copy_failed', { quota_exceeded: 1 })] } as Partial<OpsStatus>),
-    );
+    const failed = appBackup('watch', doc({ signals: [signal('second_copy_failed', { quota_exceeded: 1 })] }));
     expect(failed.backup?.second_copy).toEqual({ error_code: 'quota_exceeded' });
     // A warning without its code still says the job failed.
-    expect(
-      appBackup('watch', doc({ signals: [signal('second_copy_failed')] } as Partial<OpsStatus>)).backup?.second_copy
-        ?.error_code,
-    ).toBe('unknown');
+    expect(appBackup('watch', doc({ signals: [signal('second_copy_failed')] })).backup?.second_copy?.error_code).toBe(
+      'unknown',
+    );
     const stale = appBackup(
       'links',
       doc({
         ...FULL.status,
         signals: [signal('second_copy_stale', { age_seconds: 300_000, has_copy: 1 })],
-      } as Partial<OpsStatus>),
+      }),
     );
     expect(stale.backup?.second_copy).toEqual({
       copy_time: '2026-11-29T06:00:00Z',
       backup_time: '2026-11-29T05:00:00Z',
       stale: true,
     });
-    const none = appBackup(
-      'links',
-      doc({ signals: [signal('second_copy_stale', { has_copy: 0 })] } as Partial<OpsStatus>),
-    );
+    const none = appBackup('links', doc({ signals: [signal('second_copy_stale', { has_copy: 0 })] }));
     expect(none.backup?.second_copy).toEqual({ stale: true });
     const counters = { ...FULL.status?.counters, backup_verify_ok: 0 };
     expect(appBackup('tasks', doc({ counters })).backup?.verification?.result).toBe('failed');
     expect(
-      appBackup(
-        'tasks',
-        doc({ ...FULL.status, signals: [signal('backup_verify_failed', { part_missing: 1 })] } as Partial<OpsStatus>),
-      ).backup?.verification?.result,
+      appBackup('tasks', doc({ ...FULL.status, signals: [signal('backup_verify_failed', { part_missing: 1 })] })).backup
+        ?.verification?.result,
     ).toBe('failed');
   });
 });
@@ -232,11 +223,10 @@ describe('verification due (src/verify-due.ts)', () => {
         .sort(),
     ).toEqual(['home', 'personal-mcp', 'tasks']);
     expect(verifyDueConditions(REGISTRY, overview, NOW)).toEqual([
-      { source: 'dashboard', code: VERIFY_DUE_CODE, severity: 'info', metrics: { has_verify: 0 }, since: null },
+      { source: 'dashboard', code: VERIFY_DUE_CODE, metrics: { has_verify: 0 }, since: null },
       {
         source: 'tasks',
         code: VERIFY_DUE_CODE,
-        severity: 'info',
         metrics: { has_verify: 1, age_seconds: (VERIFY_DUE_DAYS + 10) * 86_400 },
         since: null,
       },

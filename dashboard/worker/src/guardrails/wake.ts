@@ -23,6 +23,7 @@ import type { PolicyState } from '../ops-policy.ts';
 import { HOUR_MS, MINUTE_MS } from '../time.ts';
 import type { DocStore } from './switches.ts';
 import { newId, sha256 } from './tokens.ts';
+import { isWakeToken, wakeRepair, type WakeFetch } from './wake-call.ts';
 import { capDayStart } from './windows.ts';
 
 /** The wakes' `state` document; a restored store starts without it (restore.ts). */
@@ -35,10 +36,7 @@ export const WAKE_REST_MS = 2 * HOUR_MS;
 /** A run's call this long after a wake answers it: the task may wait for the plan's limits before it starts. */
 export const WAKE_COUNTS_MS = 4 * HOUR_MS;
 export const WAKE_QUIET_MS = 10 * MINUTE_MS;
-export const WAKE_TIMEOUT_MS = 10_000;
 
-const ORIGIN = 'https://api.anthropic.com';
-const TOKEN = /^[A-Za-z0-9_-]{20,512}$/;
 /** What the run reads beside its own prompt, which decides everything (private/ops/prompts/fix-run.md). */
 const TEXT = 'home_wake: Home has work for the repair run, or tries a new key.';
 
@@ -76,8 +74,6 @@ const NO_WAKE: WakeDoc = {
 /** Whether the last wake had both its sends without an answer, or an earlier one since the last answer did. */
 const missed = (doc: WakeDoc): boolean =>
   doc.missed || (doc.sent_at !== null && !doc.answered && doc.sends >= WAKE_SENDS);
-
-export type WakeFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export interface WakeDeps {
   readonly storage: ItemStorage;
@@ -152,7 +148,7 @@ export class RepairWake implements FixWake {
       tried: sends >= WAKE_SENDS ? (this.key?.hash ?? before.tried) : before.tried,
     };
     this.deps.docs.putDoc(WAKE_KEY, sent, now);
-    const code = await this.send(task);
+    const code = await wakeRepair(task, this.deps.token ?? '', TEXT, this.deps.fetcher);
     this.deps.storage.transactionSync(() => {
       if (code !== 'ok' && code !== 'uncertain')
         this.deps.docs.putDoc(WAKE_KEY, { ...sent, count: sent.count - 1, refused: true }, now);
@@ -186,7 +182,7 @@ export class RepairWake implements FixWake {
   /** The task to start, or null while waking is not set up: no valid policy, no task in it, or no token. */
   private task(): string | null {
     const { token } = this.deps;
-    if (token === undefined || !TOKEN.test(token)) return null;
+    if (!isWakeToken(token)) return null;
     return this.deps.policy().policy?.policy.fix_run.wake_task ?? null;
   }
 
@@ -200,32 +196,6 @@ export class RepairWake implements FixWake {
 
   private pause(doc: WakeDoc): number {
     return doc.sends < WAKE_SENDS ? WAKE_ANSWER_MS : WAKE_REST_MS;
-  }
-
-  private async send(task: string): Promise<string> {
-    const fetcher = this.deps.fetcher ?? ((url, init) => globalThis.fetch(url, init));
-    let response: Response;
-    try {
-      response = await fetcher(`${ORIGIN}/v1/claude_code/routines/${task}/fire`, {
-        method: 'POST',
-        redirect: 'manual',
-        headers: {
-          authorization: `Bearer ${this.deps.token ?? ''}`,
-          'anthropic-version': '2023-06-01',
-          'anthropic-beta': 'experimental-cc-routine-2026-04-01',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ text: TEXT }),
-        signal: AbortSignal.timeout(WAKE_TIMEOUT_MS),
-      });
-    } catch {
-      return 'uncertain';
-    }
-    // Never read: the session's link and an error's text stay out of Home.
-    await response.body?.cancel();
-    if (response.ok) return 'ok';
-    // Only a 4xx says for sure that nothing started.
-    return response.status >= 400 && response.status < 500 ? `wake_http_${String(response.status)}` : 'uncertain';
   }
 
   private audit(op: string, params: Readonly<Record<string, number>>, result: string, now: number): void {

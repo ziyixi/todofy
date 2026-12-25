@@ -107,7 +107,6 @@ describe('every method under a draft policy', () => {
         app: 'mail-hero',
         code: 'parse_failed',
         object: '',
-        severity: 'critical',
         signature: '["parse_failed"]',
         evidence: { codes: [], metrics: { failed: 3 }, times: {}, ids: {} },
         linked_to: null,

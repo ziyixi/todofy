@@ -34,6 +34,7 @@ import { ACTIONS_CALLS_PER_TICK } from '../src/api-types.ts';
 import { signature } from '../src/attention-state.ts';
 import { candidates, finalizeItems, type DigestInput } from '../src/digest.ts';
 import { OPS_APPS } from '../src/ops-client.ts';
+import { REGISTRY } from '../src/registry.ts';
 import {
   ENV,
   HOUR,
@@ -234,7 +235,6 @@ describe('a failed run', () => {
       ACTIONS_WORKFLOWS.map(({ code }) => ({
         source: 'dashboard',
         code,
-        severity: 'warning',
         metrics: { timed_out: 1, run_id: failed.id, workflow_id: 70_000_001 },
         since: new Date(NOW - 2 * HOUR).toISOString(),
       })),
@@ -432,7 +432,6 @@ describe('a failed run', () => {
         consecutive_failures: 0,
         last_http_status: 200,
       },
-      desired: { level: 'normal', reason: 'quota_normal', until: null, source: 'auto' },
       latestFinished: null,
       lastTickAt: NOW,
       guardFailures: Object.fromEntries(OPS_APPS.map((app) => [app, 0])) as DigestInput['guardFailures'],
@@ -441,11 +440,10 @@ describe('a failed run', () => {
       ) as DigestInput['apps'],
       actions: doc,
     };
-    expect(finalizeItems(candidates(input), new Map(), NOW)).toEqual([
+    expect(finalizeItems(candidates(input), { cards: REGISTRY.signals, firstSeen: new Map() }, NOW)).toEqual([
       {
         source: 'dashboard',
         code: 'actions_ci_failed',
-        severity: 'warning',
         since: new Date(NOW - HOUR).toISOString(),
         metrics: { failure: 1, run_id: failed.id, workflow_id: 70_000_001 },
       },
@@ -585,7 +583,6 @@ describe('a scheduled workflow', () => {
       {
         source: 'dashboard',
         code: ACTIONS_OVERDUE_CODE,
-        severity: 'warning',
         metrics: {
           workflows_overdue: late.length,
           ...Object.fromEntries(late.map(({ name }) => [`${name}_hours`, shortest + 1])),
@@ -671,7 +668,6 @@ describe('the workflows that must stay enabled', () => {
       {
         source: 'dashboard',
         code: ACTIONS_DISABLED_CODE,
-        severity: 'warning',
         metrics: { workflows_disabled: 2 },
         since: new Date(NOW + HOUR).toISOString(),
       },
@@ -745,7 +741,6 @@ describe('failed reads', () => {
       {
         source: 'dashboard',
         code: ACTIONS_UNAVAILABLE_CODE,
-        severity: 'warning',
         metrics: { consecutive_failures: 2, http_status: 500, rate_limited: 0 },
         since: new Date(NOW).toISOString(),
       },

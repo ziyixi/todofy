@@ -115,6 +115,8 @@ export interface SqlRestoreConfig {
    * push tables). Any other excluded table listed by a manifest is refused, as before.
    */
   retiredTables?: readonly string[];
+  /** By table, the columns this release dropped: older backups still name them, and a restore leaves their values out. */
+  retiredColumns?: Readonly<Record<string, readonly string[]>>;
 }
 
 export interface SqlRestore {
@@ -291,9 +293,15 @@ function resume(storage: BackupStorage, named: string, drill: boolean): StartedR
   return { ok: true, state: restoreState(storage) ?? current };
 }
 
+/** A backup's columns of a table that this release has not dropped. */
+const keptColumns = ({ retiredColumns }: SqlRestoreConfig, table: string, columns: readonly string[]): string[] => {
+  const retired = retiredColumns?.[table] ?? [];
+  return columns.filter((column) => !retired.includes(column));
+};
+
 /**
  * The manifest's families when this release has each table with its columns (and primary key). A retired table
- * (config.retiredTables) that an older backup still holds is not restored.
+ * (config.retiredTables) that an older backup still holds is not restored, nor is a retired column (retiredColumns).
  */
 function manifestTables(
   { backup, config }: RestoreContext,
@@ -313,7 +321,7 @@ function manifestTables(
     const current = store.find((candidate) => candidate.name === table.name);
     if (
       !current ||
-      !table.columns.every((column) => current.columns.includes(column)) ||
+      !keptColumns(config, table.name, table.columns).every((column) => current.columns.includes(column)) ||
       (order === 'key' ? JSON.stringify(table.key) !== JSON.stringify(current.key) : table.columns[0] !== 'rowid')
     )
       return refused('backup_unsupported', table.name);
@@ -433,17 +441,20 @@ function loadKv(storage: BackupStorage, rows: unknown[]): void {
 }
 
 /** Inserts a part's rows and reads them back: the same bytes, or the transaction rolls back. */
-function load({ backup }: RestoreContext, storage: BackupStorage, table: RestoreTable, lines: string[]): void {
+function load({ backup, config }: RestoreContext, storage: BackupStorage, table: RestoreTable, lines: string[]): void {
   const rows = parseRows(lines);
-  if (table.columns === null) {
+  const saved = table.columns;
+  if (saved === null) {
     loadKv(storage, rows);
     return;
   }
-  const columns = table.columns.map((column) => `"${column}"`).join(',');
-  const insert = `INSERT INTO "${table.name}"(${columns}) VALUES (${table.columns.map(() => '?').join(',')})`;
+  const kept = keptColumns(config, table.name, saved);
+  const columns = kept.map((column) => `"${column}"`).join(',');
+  const insert = `INSERT INTO "${table.name}"(${columns}) VALUES (${kept.map(() => '?').join(',')})`;
   const checked: unknown[][] = [];
-  for (const row of rows) {
-    if (!Array.isArray(row) || row.length !== table.columns.length) throw new RestoreFailure('part_unreadable');
+  for (const line of rows) {
+    if (!Array.isArray(line) || line.length !== saved.length) throw new RestoreFailure('part_unreadable');
+    const row: unknown[] = line.filter((_, index) => kept.includes(saved[index] ?? ''));
     const values = row.map(decodeValue);
     try {
       storage.sql.exec(insert, ...values);
@@ -457,7 +468,7 @@ function load({ backup }: RestoreContext, storage: BackupStorage, table: Restore
   if (first === undefined || last === undefined) return;
   let stored: Iterable<unknown[]>;
   if (table.key) {
-    const keyed = { name: table.name, sql: '', columns: table.columns, key: table.key };
+    const keyed = { name: table.name, sql: '', columns: kept, key: table.key };
     stored = backup.tableRows(storage.sql, keyed, {
       from: backup.rowKey(keyed, first),
       through: backup.rowKey(keyed, last),
@@ -471,7 +482,8 @@ function load({ backup }: RestoreContext, storage: BackupStorage, table: Restore
       )
       .raw();
   }
-  if ([...stored].map(rowLine).join('\n') !== lines.join('\n')) throw new RestoreFailure('row_mismatch');
+  const expected = kept.length === saved.length ? lines : checked.map((row) => JSON.stringify(row));
+  if ([...stored].map(rowLine).join('\n') !== expected.join('\n')) throw new RestoreFailure('row_mismatch');
 }
 
 /** The verification, the sequences that must not go back and the app's fresh start, in one transaction; a drill's end. */

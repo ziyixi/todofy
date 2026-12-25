@@ -56,7 +56,7 @@ EXTRA = {
     "native-second-copy-runtime": RESTORE,
     "ops-golden": [
         ":golden/ops-v1.json",
-        "//contracts:ops-v1/legacy/ops-v1.schema.json_data",
+        "//contracts:ops-v1/ops-v1.schema.json_data",
         "//contracts:ops-v1/validate",
     ],
     "retention-contract": CONTRACT_CASES,

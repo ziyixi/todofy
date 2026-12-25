@@ -193,15 +193,14 @@ it('wakes nobody for what a run set aside, while it stays as it is, until its ti
   };
   expect(await r.report(ticket, report, T + 40 * MIN)).toMatchObject({ ok: true, item: { state: 'harmless' } });
 
-  // The hours after: as it was, called worse by its app, with other numbers, gone for one tick, and after a release.
-  const worse = { ...blocked, severity: 'critical' as const };
+  // The hours after: as it was, with other numbers, gone for one tick, and after a release.
   const counted = { ...blocked, metrics: { blocked_minutes: 240 } };
-  const hours = [both, [worse, failed], [counted, failed], [failed], both];
+  const hours = [both, [counted, failed], [failed], both];
   for (const [n, signals] of hours.entries()) {
     const at = T + (n + 1) * HOUR;
     await r.reports('mail-hero', ...signals);
     await r.tick(at);
-    if (n === 3) await r.openHome(at + MIN);
+    if (n === 2) await r.openHome(at + MIN);
     await quiet(r.flows, at);
     await r.reports('mail-hero', ...signals);
     expect([await r.wakes(at + 2 * MIN), await r.tickets(at + 3 * MIN)], `hour ${String(n + 1)}`).toEqual([0, []]);

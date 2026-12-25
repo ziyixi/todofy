@@ -57,7 +57,7 @@ no cron, secret, service or binding to another app; "Infra apply" created the bu
 - **Beside them.** `busy-times.json` is no backup: the times that releases keep clear of
   ([fixed times](assistant-switch.md#fixed-times)), written again from the registry.
 - **Ops.** Home's Personal MCP tile shows `backup_age_seconds` and `last_backup_at`, and raises `backup_stale`
-  (critical: no complete backup for 3 days, counted from the first job while there is none) and `backup_failed`
+  (no complete backup for 3 days, counted from the first job while there is none) and `backup_failed`
   (warning: the last job failed).
 
 ## A backup now (`backup_now`)
@@ -165,7 +165,7 @@ compared byte for byte, and the cursor moves, in one transaction: a failed step 
 Three failed steps in a row fail the restore; the same call resumes it. Until it is done the store answers every
 `/mcp` request with 503 `restore_unfinished`, runs neither its event sources, deliveries nor backup, Ops answers no
 operation run (`unavailable`: a run recorded meanwhile would be a row the verification does not expect), and Home
-shows the app in maintenance (`maintenance_mode`, critical). Its last step writes the verification (each table's rows and
+shows the app in maintenance (`maintenance_mode`). Its last step writes the verification (each table's rows and
 the KV keys against the manifest) to the status, marks every event
 source `restored`, and lets the store back itself up at once.
 

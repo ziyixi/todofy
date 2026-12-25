@@ -257,7 +257,7 @@ Anthropic 停止线同一查询），只用于显示。真实账单要 Admin API
 
 `MAINTENANCE_MODE=true` 时，Ops 返回 `health=down`、`modes.maintenance=true` 和
 `maintenance_mode` 信号，同时保留请求、备份和预算状态。仅暂停后台调用方时，信息提示不影响健康状态。
-D1 或 `RouterEngine` 读不到，或 8 秒内没答完时，Ops 返回 `health=down` 和 critical 级的 `status_unavailable`，不让 Home 等到超时。
+D1 或 `RouterEngine` 读不到，或 8 秒内没答完时，Ops 返回 `health=down` 和 `status_unavailable`，不让 Home 等到超时。
 
 Ops 计数另有 `openai_estimated_month_usd` 与 `gemini_estimated_month_usd`，与各自的停止线同一查询。信号（`ops.ts`）：
 `anthropic_spend_80` 在 Anthropic 本月估算到其停止线（`budget.json`）80% 时出现；`api_spend_limit`

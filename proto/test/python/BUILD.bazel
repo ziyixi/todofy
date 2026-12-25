@@ -188,7 +188,6 @@ unittest_test(
         "//contracts:ops-v1/fixtures/invalid/OpsStatus/mail-content-in-metric.json",
         "//contracts:ops-v1/fixtures/invalid/OpsStatus/missing-guard.json",
         "//contracts:ops-v1/fixtures/invalid/OpsStatus/offset-timestamp.json",
-        "//contracts:ops-v1/fixtures/invalid/OpsStatus/signal-severity-null.json",
         "//contracts:ops-v1/fixtures/invalid/OpsStatus/string-mode.json",
         "//contracts:ops-v1/fixtures/invalid/SetGuardInput/free-text-reason.json",
         "//contracts:ops-v1/fixtures/invalid/SetGuardInput/level-null.json",

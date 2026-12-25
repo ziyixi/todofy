@@ -1,13 +1,14 @@
 """What today's edition reminds the owner of, chosen by date with plain rules.
 
 Two private sources: the items Todofy read out of the owner's mail, and the
-open tasks that have a time or a real deadline, or that the owner put on today
-(the assistant's context, read through Todofy's hooks host). Code alone picks,
-orders and words the block; no model sees these titles, and nothing here is
-logged.
+assistant's context, read through Todofy's hooks host: the open tasks that have
+a time or a real deadline, or that the owner put on today, and what the owner is
+missing now while Claude is away and cannot tell them. Code alone picks, orders
+and words the block; no model sees these titles, and nothing here is logged.
 
 The rules, in the order they decide:
 
+- What the owner is missing now comes first, always and all of it.
 - An appointment shows on its own day, never before in the block above.
 - A deadline shows the day before and on the day; once it has passed, only if
   its mail arrived in the last 24 hours.
@@ -40,6 +41,7 @@ import newsletter.types as types
 Kind = Literal["todo", "account", "event"]
 
 # The block stays readable at a glance, also on a day with a lot of mail.
+MAX_MISSING = 5
 MAX_ACCOUNTS = 6
 MAX_PLANNED = 3
 MAX_COMING = 5
@@ -62,6 +64,7 @@ _TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 _KEY = re.compile(r"[a-z]+\.[a-z]+\.[A-Za-z0-9_-]{1,128}")
 _EVENT_ID = re.compile(r"[A-Za-z0-9_-]{1,100}")
 _SENTENCE = re.compile(r"[^。！？!?]+[。！？!?]?")
+_MISSING_LABEL = "现在就少"
 _IGNORED = re.compile(r"[\W_]+")
 
 
@@ -84,11 +87,21 @@ class Reminder:
 
 
 @dataclasses.dataclass(frozen=True)
+class Missing:
+    """Something the owner is missing now, and since when on their clock."""
+
+    text: str
+    day: datetime.date
+    time: str = ""
+
+
+@dataclasses.dataclass(frozen=True)
 class Context:
     """The assistant's part: dated tasks, and the key prefixes to leave out."""
 
     tasks: tuple[Reminder, ...] = ()
     mutes: tuple[str, ...] = ()
+    missing: tuple[Missing, ...] = ()
     unavailable: frozenset[str] = frozenset()
 
 
@@ -172,6 +185,18 @@ def from_report(tasks: Sequence[Mapping[str, Any]]) -> list[Reminder]:
     return result
 
 
+def _missing(value: object) -> tuple[Missing, ...]:
+    """What the owner is missing; an older assistant's answer has no list."""
+    found = []
+    for entry in value if isinstance(value, list) else []:
+        if not isinstance(entry, Mapping):
+            continue
+        text, day = _line(entry.get("text"), 200), _day(entry.get("day"))
+        if text and day is not None:
+            found.append(Missing(text, day, _time(entry.get("time"))))
+    return tuple(found[:MAX_MISSING])
+
+
 def from_context(value: object, issue_date: datetime.date) -> Context:
     """Read the assistant's answer; raise ValueError when it is not usable."""
     if not isinstance(value, Mapping) or value.get("version") != 1:
@@ -226,7 +251,7 @@ def from_context(value: object, issue_date: datetime.date) -> Context:
         if isinstance(unavailable, list)
         else frozenset()
     )
-    return Context(tuple(tasks), mutes, missing)
+    return Context(tuple(tasks), mutes, _missing(value.get("missing")), missing)
 
 
 def _muted(item: Reminder, mutes: Sequence[str]) -> bool:
@@ -341,6 +366,7 @@ def select(
     mutes: Sequence[str],
     today: datetime.date,
     maximum: int,
+    missing: Sequence[Missing] = (),
 ) -> Selection:
     """Choose, order and word the reminders of one edition.
 
@@ -360,6 +386,13 @@ def select(
     shown = [item for item in due if not item.planned or item in planned]
     shown = shown[:maximum]
     rows = [
+        (
+            f"{_MISSING_LABEL}｜{loss.text}",
+            f"从 {loss.day.month}/{loss.day.day} {loss.time}".rstrip() + " 起",
+        )
+        for loss in missing
+    ]
+    rows += [
         (f"{_place(item, today)[2]}｜{item.title}", item.detail or item.title)
         for item in shown
     ]

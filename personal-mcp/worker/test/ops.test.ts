@@ -234,7 +234,7 @@ describe('the guard', () => {
       set_at: '2026-11-28T11:59:58Z',
       deferred: ['source_checks', 'work_watch_checks'],
     });
-    expect(status.signals).toEqual([{ code: 'guard_shed', severity: 'info', metrics: { seconds_left: 9 * 3600 + 1 } }]);
+    expect(status.signals).toEqual([{ code: 'guard_shed', metrics: { seconds_left: 9 * 3600 + 1 } }]);
     const normal = buildOpsStatus(storeStatus(), NOW);
     expect(normal.guard).toEqual({ level: 'normal', reason: null, until: null, set_at: null, deferred: [] });
     expect(normal.signals).toEqual([]);
@@ -278,8 +278,8 @@ describe('the restore drill', () => {
     expect(failed.health).toBe('degraded');
     expect(failed.counters).not.toHaveProperty('restore_drill_age_hours');
     expect(failed.signals).toEqual([
-      { code: 'restore_drill_failed', severity: 'warning', metrics: { part_missing: 1, age_hours: 1 } },
-      { code: 'restore_drill_stale', severity: 'warning', metrics: { has_passed: 0 } },
+      { code: 'restore_drill_failed', metrics: { part_missing: 1, age_hours: 1 } },
+      { code: 'restore_drill_stale', metrics: { has_passed: 0 } },
     ]);
     expect(STATE_KEYS).toContain(DRILL_KEY);
   });
@@ -335,8 +335,8 @@ it('says how the connection does: its counters, a rejected subscription and the 
       last_delivery_at_ms: NOW + 500,
     },
     signals: [
-      { code: 'source_unavailable', severity: 'critical', metrics: { count: 2 } },
-      { code: 'subscription_rejected', severity: 'critical', metrics: { rpc_code: -32015 } },
+      { code: 'source_unavailable', metrics: { count: 2 } },
+      { code: 'subscription_rejected', metrics: { rpc_code: -32015 } },
     ],
   });
 });
@@ -347,7 +347,7 @@ it('is down, with no capability, while the store does not answer, whose own erro
   expect(await entrypoint.status()).toMatchObject({
     health: 'down',
     capabilities: [],
-    signals: [{ code: 'status_unavailable', severity: 'critical' }],
+    signals: [{ code: 'status_unavailable' }],
   });
   await expect(entrypoint.setGuard({ level: 'normal', reason: 'owner_clear', until: null })).rejects.toThrow(
     /^unavailable$/,

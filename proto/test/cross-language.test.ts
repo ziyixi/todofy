@@ -145,7 +145,6 @@ function builtInTypeScript(): ReadRequest[] {
     signals: [
       {
         code: 'gemini_budget_80',
-        severity: ops.Severity.WARNING,
         metrics: { percent: 82.4, used_tokens: 2_460_000, zeta: 0.0001 },
       },
     ],

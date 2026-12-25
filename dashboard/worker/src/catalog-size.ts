@@ -13,5 +13,5 @@ export const CATALOG_NEAR_LIMIT_PCT = 75;
 export function catalogSizeConditions(bytes: number): InboxCondition[] {
   const used = Math.floor((bytes * 100) / PRIVATE_CATALOG_MAX_BYTES);
   if (used < CATALOG_NEAR_LIMIT_PCT) return [];
-  return [{ source: 'dashboard', code: CATALOG_NEAR_LIMIT_CODE, severity: 'warning', metrics: { percent: used } }];
+  return [{ source: 'dashboard', code: CATALOG_NEAR_LIMIT_CODE, metrics: { percent: used } }];
 }

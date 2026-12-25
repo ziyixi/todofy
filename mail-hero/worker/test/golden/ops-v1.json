@@ -70,7 +70,6 @@
     "signals": [
       {
         "code": "endpoint_blocked",
-        "severity": "critical",
         "metrics": {
           "waiting_deliveries": 3,
           "current_blocked": 1,
@@ -80,21 +79,18 @@
       },
       {
         "code": "parse_failed",
-        "severity": "critical",
         "metrics": {
           "count": 2
         }
       },
       {
         "code": "pending_stale",
-        "severity": "critical",
         "metrics": {
           "oldest_age_seconds": 7200
         }
       },
       {
         "code": "backup_stale",
-        "severity": "warning",
         "metrics": {
           "age_seconds": 144000,
           "has_backup": 1
@@ -102,7 +98,6 @@
       },
       {
         "code": "ingest_quota_80",
-        "severity": "warning",
         "metrics": {
           "messages": 250,
           "bytes": 1,
@@ -113,29 +108,24 @@
       },
       {
         "code": "backup_active",
-        "severity": "info",
         "metrics": {}
       },
       {
         "code": "force_send_paused",
-        "severity": "info",
         "metrics": {}
       },
       {
         "code": "forwarding_off",
-        "severity": "info",
         "metrics": {}
       },
       {
         "code": "guard_shed",
-        "severity": "info",
         "metrics": {
           "seconds_left": 3600
         }
       },
       {
         "code": "send_paused",
-        "severity": "info",
         "metrics": {}
       }
     ],
@@ -186,7 +176,6 @@
     "signals": [
       {
         "code": "capacity_95",
-        "severity": "critical",
         "metrics": {
           "used_bytes": 5368709120,
           "logical_bytes": 5368709120,
@@ -197,14 +186,12 @@
       },
       {
         "code": "delivery_failed",
-        "severity": "critical",
         "metrics": {
           "count": 1
         }
       },
       {
         "code": "endpoint_blocked",
-        "severity": "critical",
         "metrics": {
           "waiting_deliveries": 0,
           "current_blocked": 1,
@@ -213,33 +200,28 @@
       },
       {
         "code": "maintenance_mode",
-        "severity": "critical",
         "metrics": {}
       },
       {
         "code": "parse_failed",
-        "severity": "critical",
         "metrics": {
           "count": 1
         }
       },
       {
         "code": "pending_stale",
-        "severity": "critical",
         "metrics": {
           "oldest_age_seconds": 10800
         }
       },
       {
         "code": "policy_error",
-        "severity": "critical",
         "metrics": {
           "count": 1
         }
       },
       {
         "code": "backup_stale",
-        "severity": "warning",
         "metrics": {
           "age_seconds": 360000,
           "has_backup": 0
@@ -247,7 +229,6 @@
       },
       {
         "code": "ingest_quota_80",
-        "severity": "warning",
         "metrics": {
           "messages": 300,
           "bytes": 268435456,
@@ -258,36 +239,30 @@
       },
       {
         "code": "backup_active",
-        "severity": "info",
         "metrics": {}
       },
       {
         "code": "endpoint_paused",
-        "severity": "info",
         "metrics": {
           "waiting_deliveries": 1
         }
       },
       {
         "code": "force_send_paused",
-        "severity": "info",
         "metrics": {}
       },
       {
         "code": "forwarding_off",
-        "severity": "info",
         "metrics": {}
       },
       {
         "code": "guard_shed",
-        "severity": "info",
         "metrics": {
           "seconds_left": 3600
         }
       },
       {
         "code": "send_paused",
-        "severity": "info",
         "metrics": {}
       }
     ],
@@ -338,14 +313,12 @@
     "signals": [
       {
         "code": "inbound_silent",
-        "severity": "critical",
         "metrics": {
           "age_seconds": 144000
         }
       },
       {
         "code": "ingest_rejecting",
-        "severity": "critical",
         "metrics": {
           "count": 2
         }
@@ -403,7 +376,6 @@
     "signals": [
       {
         "code": "inbound_silent",
-        "severity": "critical",
         "metrics": {
           "age_seconds": 7200,
           "missed": 4
@@ -462,7 +434,6 @@
     "signals": [
       {
         "code": "maintenance_mode",
-        "severity": "critical",
         "metrics": {}
       }
     ],
@@ -510,7 +481,6 @@
     "signals": [
       {
         "code": "status_unavailable",
-        "severity": "critical",
         "metrics": {}
       }
     ],
@@ -546,7 +516,6 @@
     "signals": [
       {
         "code": "status_unavailable",
-        "severity": "critical",
         "metrics": {}
       }
     ],

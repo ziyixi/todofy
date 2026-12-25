@@ -6,7 +6,7 @@
 import { MANIFEST } from '@ziyixi/backup-kit';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RETIRED_TABLES } from '../src/guardrails/schema.ts';
-import { ITEM_STATES, type Item } from '../src/items/schema.ts';
+import { ITEM_STATES, RETIRED_ITEM_COLUMNS, type Item } from '../src/items/schema.ts';
 import { homeBackup, ITEM_NUMBER_GAP, restoreState, restoreStep } from '../src/restore.ts';
 import {
   backupJob,
@@ -102,6 +102,12 @@ const tablesOf = (store: SqliteStore) =>
     .all()
     .map((row) => row.name);
 
+const columnsOf = (store: SqliteStore): string[] =>
+  store.database
+    .prepare("SELECT name FROM pragma_table_info('ops_items')")
+    .all()
+    .map((row) => String(row.name));
+
 /** What must be true of the old items once they are today's, started anew at `at`. */
 function expectMoved(store: SqliteStore, at: number): void {
   const items = itemsOf(store);
@@ -137,6 +143,7 @@ function expectMoved(store: SqliteStore, at: number): void {
   for (const key of ['ops_incidents', 'ops_suggestions', 'repo_layout']) expect(keys).not.toContain(key);
   expect(keys).toContain('kept');
   expect(tablesOf(store).filter((name) => RETIRED_TABLES.includes(String(name)))).toEqual([]);
+  expect(columnsOf(store).filter((name) => RETIRED_ITEM_COLUMNS.includes(name))).toEqual([]);
 }
 
 beforeEach(() => {

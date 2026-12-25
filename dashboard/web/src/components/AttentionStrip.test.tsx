@@ -76,15 +76,15 @@ describe('提醒', () => {
       reason: 'backup_stale',
       consecutive_failures: 0,
       metric: null,
-      top_signals: [{ code: 'backup_stale', severity: 'critical' as const, since }],
+      top_signals: [{ code: 'backup_stale', since }],
     };
     const item = {
       source: 'links',
       code: 'backup_stale',
-      severity: 'critical' as const,
       since,
       metrics: { age_seconds: 345_600, has_backup: 1 },
       target: { view: 'ops' as const, entry: 'links' },
+      loss: 'later' as const,
     };
     const home = {
       ...base.home,
@@ -126,10 +126,10 @@ describe('提醒', () => {
     const item = {
       source: 'dashboard',
       code: 'tick_stale',
-      severity: 'warning' as const,
       since: lastTick,
       metrics: { minutes_since: 180 },
       target: { view: 'ops' as const },
+      loss: 'now' as const,
     };
     const home = {
       ...base.home,

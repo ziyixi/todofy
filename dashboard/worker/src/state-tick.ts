@@ -348,7 +348,7 @@ export abstract class HomeTick extends HomeOverview {
   protected async pollStatuses(now: number, apps: readonly OpsApp[]): Promise<Record<OpsApp, OpsStatus | null>> {
     const observed = perApp<OpsStatus | null>(() => null);
     const [results, sync] = await Promise.all([
-      Promise.all(apps.map(async (app) => [app, await opsStatus(this.env, app, this.registry.signals)] as const)),
+      Promise.all(apps.map(async (app) => [app, await opsStatus(this.env, app)] as const)),
       apps.includes('notion-publish') ? callWebsiteSyncStatus(this.env) : null,
     ]);
     for (const [app, result] of results) {
@@ -718,7 +718,8 @@ export abstract class HomeTick extends HomeOverview {
     const { configured, doc: drift, awaited } = this.driftInput();
     const waiting = configured && awaited ? configurationDrift(drift) : null;
     const firstSeen = this.syncSince([...list, ...(waiting === null ? [] : [waiting])].map(itemKey), now);
-    const rawItems = finalizeItems(list, firstSeen, now, ATTENTION_ROW_LIMIT);
+    const rules = { cards: this.registry.signals, firstSeen, limit: ATTENTION_ROW_LIMIT };
+    const rawItems = finalizeItems(list, rules, now);
     // Records the attention episodes of this tick's conditions (the strip's sequence).
     const { resolved, observed } = this.projectAttention(now, { lastTickAt, candidates: list, items: rawItems });
     const own =
@@ -787,7 +788,7 @@ export abstract class HomeTick extends HomeOverview {
         closable: (item) => this.guardrails.closable(item, now),
         cards: this.registry.signals,
         notYet: this.notYet(now, items, tick),
-        quiet: quietErrors(this.statusDocs(), now),
+        quiet: quietErrors(this.registry.signals, this.statusDocs(), now),
         tick,
       });
       if (result.created + result.reopened + result.unavailable + result.recovered + result.held > 0)
@@ -817,10 +818,7 @@ export abstract class HomeTick extends HomeOverview {
   protected async pollProbes(now: number): Promise<Record<string, string>> {
     const due = this.probed.filter((probe) => probeDue(this.doc<ProbeDoc>(`probe:${probe.id}`), now));
     const results = await Promise.all(
-      due.map(async (probe) => {
-        const read = asEntryStatus(probe.id, this.registry.signals);
-        return [probe, await probeUrl(probe, undefined, undefined, read)] as const;
-      }),
+      due.map(async (probe) => [probe, await probeUrl(probe, undefined, undefined, asEntryStatus)] as const),
     );
     const summary: Record<string, string> = {};
     for (const [probe, result] of results) {

@@ -5,14 +5,19 @@
  */
 import type { StatusDoc } from '../docs.ts';
 import { freshStatus } from '../evaluate.ts';
+import { lossOf, type SignalCard } from '../signal-cards.ts';
 import { keyOf } from './cards.ts';
 
-/** The errors (keyOf) the apps' fresh statuses report as `info`, by their stored statuses. */
-export function quietErrors(statuses: Readonly<Record<string, StatusDoc>>, now: number): ReadonlySet<string> {
+/** Those errors (keyOf) in the apps' fresh statuses, by the errors' cards. */
+export function quietErrors(
+  cards: readonly SignalCard[],
+  statuses: Readonly<Record<string, StatusDoc>>,
+  now: number,
+): ReadonlySet<string> {
   return new Set(
     Object.entries(statuses).flatMap(([source, doc]) =>
       (freshStatus(doc, now)?.signals ?? [])
-        .filter((signal) => signal.severity === 'info')
+        .filter((signal) => lossOf(cards, source, signal.code) === 'nothing')
         .map((signal) => keyOf(source, signal.code)),
     ),
   );

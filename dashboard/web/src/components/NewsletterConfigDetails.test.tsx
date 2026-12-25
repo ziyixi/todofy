@@ -12,9 +12,7 @@ const status = (code?: string): OpsStatus => ({
   health: 'ok',
   modes: { maintenance: false },
   guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
-  signals: code
-    ? [{ code, severity: code.endsWith('failed') || code.endsWith('stale') ? 'warning' : 'info', metrics: {} }]
-    : [],
+  signals: code ? [{ code, metrics: {} }] : [],
   counters: code
     ? {
         newsletter_config_last_attempt_at: NOW.getTime() / 1000 - 300,

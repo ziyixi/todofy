@@ -155,17 +155,15 @@ describe('automatic guard', () => {
     const item = snap.digest.items.find((i) => i.code === 'ai_neurons_high');
     expect(item).toMatchObject({
       source: 'cloudflare',
-      severity: 'critical',
       metrics: { percent: 97, used: 9700, limit: 10_000 },
     });
     expectValid('OpsReportItem', item);
-    expect(snap.digest.items.map((i) => i.code)).not.toContain('guard_shed');
 
-    // 85 %: still reported (warning), still no guard call.
+    // 85 %: still reported, still no guard call.
     h.analytics.answer = aiNeurons(85);
     await h.tick('2026-09-29T12:30:00Z');
     expect(await guardCalls(h)).toEqual({ 'mail-hero': [], todofy: [] });
-    expect((await h.snapshot()).digest.items.find((i) => i.code === 'ai_neurons_high')?.severity).toBe('warning');
+    expect((await h.snapshot()).digest.items.map((i) => i.code)).toContain('ai_neurons_high');
   });
 
   it('still sheds for D1 when only the Workers AI dataset answers a GraphQL error', async () => {

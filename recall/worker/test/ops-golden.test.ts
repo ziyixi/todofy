@@ -183,18 +183,18 @@ test('every answer passes the generated schema', () => {
 });
 
 test('the signals weigh what their cards say: one that costs the owner something makes the status degraded', () => {
-  type Status = { health: string; signals: { code: string; severity: string; metrics: Record<string, number> }[] };
+  type Status = { health: string; signals: { code: string; metrics: Record<string, number> }[] };
   const all = cases() as Record<string, Status>;
   const degraded = all['status/degraded'] as Status;
   expect(degraded.health).toBe('degraded');
-  expect(degraded.signals.map((s) => [s.code, s.severity])).toEqual([
-    ['items_rejected', 'critical'],
-    ['no_captures', 'critical'],
-    ['reads_over_budget', 'critical'],
-    ['archive_behind', 'warning'],
-    ['device_stale', 'warning'],
-    ['storage_high', 'warning'],
-    ['upload_over_budget', 'warning'],
+  expect(degraded.signals.map((s) => s.code)).toEqual([
+    'items_rejected',
+    'no_captures',
+    'reads_over_budget',
+    'archive_behind',
+    'device_stale',
+    'storage_high',
+    'upload_over_budget',
   ]);
   // One device is stale (the other was given up); only the lost items count, not the newer extension's.
   expect(degraded.signals.find((s) => s.code === 'device_stale')?.metrics).toEqual({ count: 1, hours: 30 });
@@ -207,10 +207,7 @@ test('the signals weigh what their cards say: one that costs the owner something
   expect(all['status/ok']).toMatchObject({ health: 'ok', signals: [] });
   expect(all['status/first-day']).toMatchObject({
     health: 'degraded',
-    signals: [
-      { code: 'archive_not_connected', severity: 'warning' },
-      { code: 'no_device', severity: 'info' },
-    ],
+    signals: [{ code: 'archive_not_connected' }, { code: 'no_device' }],
   });
   expect(all['status/archive-behind']).toMatchObject({
     health: 'degraded',
@@ -219,15 +216,15 @@ test('the signals weigh what their cards say: one that costs the owner something
   expect(all['status/archive-catching-up']).toMatchObject({ health: 'ok', signals: [] });
   expect(all['status/archive-not-connected']).toMatchObject({
     health: 'degraded',
-    signals: [{ code: 'archive_not_connected', severity: 'warning', metrics: {} }],
+    signals: [{ code: 'archive_not_connected', metrics: {} }],
   });
   expect(all['status/storage-full']).toMatchObject({
     health: 'degraded',
-    signals: [{ code: 'storage_high', severity: 'warning' }],
+    signals: [{ code: 'storage_high' }],
   });
   expect(all['status/unavailable']).toMatchObject({
     health: 'down',
-    signals: [{ code: 'status_unavailable', severity: 'critical' }],
+    signals: [{ code: 'status_unavailable' }],
   });
 });
 

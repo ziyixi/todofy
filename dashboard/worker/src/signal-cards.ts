@@ -4,7 +4,6 @@
  * plugin.toml of a plugin it uses, or in dashboard/app.toml for Home's own findings; tools/service-catalog/catalog.py
  * writes them all to registry-signals.ts.
  */
-import type { OpsSeverity } from './api-types.ts';
 import type { FlowDef, FlowPlan } from './registry-types.ts';
 
 /** A code of a source: an entry id, `dashboard` or `cloudflare`; in a card, `*` stands for any entry. */
@@ -59,16 +58,12 @@ export function cardOf(cards: readonly SignalCard[], source: string, code: strin
   return index.get(`${source}/${code}`) ?? index.get(`${ANY_SOURCE}/${code}`);
 }
 
-const SEVERITY = { now: 'critical', later: 'warning', nothing: 'info' } as const;
+/** The losses, what costs the owner most first. */
+export const LOSS_RANK: Readonly<Record<Loss, number>> = { now: 0, later: 1, nothing: 2 };
 
 /** What the owner misses by a source's code, as its card says; one without a card may be missed later. */
 export function lossOf(cards: readonly SignalCard[], source: string, code: string): Loss {
   return cardOf(cards, source, code)?.loss ?? 'later';
-}
-
-/** How bad a source's code is, by what its card says the owner misses; one without a card may be missed later. */
-export function severityOf(cards: readonly SignalCard[], source: string, code: string): OpsSeverity {
-  return SEVERITY[lossOf(cards, source, code)];
 }
 
 /** The codes of a source that mean "held by a switch", by its own cards; asked for every entry of every overview. */

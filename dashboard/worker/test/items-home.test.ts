@@ -52,7 +52,7 @@ const reporting = (...codes: string[]) => ({
     status: () =>
       Promise.resolve({
         ...mailHeroDegraded,
-        signals: codes.map((code) => ({ code, severity: 'warning', metrics: { count: 1 } })),
+        signals: codes.map((code) => ({ code, metrics: { count: 1 } })),
       }),
     setGuard: () => Promise.resolve(guardNormal),
   },
@@ -72,8 +72,8 @@ describe('a tick', () => {
       const wait = waitOf(cardOf(REGISTRY.signals, source, code));
       return wait !== null && wait <= last * TICK;
     });
-    const named = (list: readonly { code: string; severity: string }[], app: 'app' | 'source') =>
-      list.map((entry) => `${String((entry as Record<string, unknown>)[app])}/${entry.code} ${entry.severity}`).sort();
+    const named = (list: readonly { code: string }[], app: 'app' | 'source') =>
+      list.map((entry) => `${String((entry as Record<string, unknown>)[app])}/${entry.code}`).sort();
     const rows = inboxOf(store).open();
     expect(named(rows, 'app')).toEqual(expect.arrayContaining(named(due, 'source')));
     expect(due.length).toBeGreaterThan(2);
@@ -125,7 +125,7 @@ describe('a tick', () => {
     await home(store).tick(NOW);
     expect(own()).toBeNull();
     await home(store).tick(NOW + TICK);
-    expect(own()).toMatchObject({ severity: 'critical', state: 'new', active: true });
+    expect(own()).toMatchObject({ state: 'new', active: true });
     expect(own()?.evidence.metrics).toEqual({ missing: 1 });
     await home(store, undefined, `${POLICY_RAW} `).tick(NOW + 2 * TICK);
     expect(own()).toMatchObject({ active: true });
@@ -145,9 +145,7 @@ describe('a tick', () => {
     const newsletter = (packets: number, unknown_revision: number, counters: object = {}) => ({
       ...(newsletterOk as OpsStatus),
       signals:
-        packets === 0
-          ? []
-          : [{ code: SIGNAL, severity: 'warning', metrics: { count: packets, delivery: packets, unknown_revision } }],
+        packets === 0 ? [] : [{ code: SIGNAL, metrics: { count: packets, delivery: packets, unknown_revision } }],
       counters: {
         heartbeat_age_seconds: 0,
         unknown_delivery: 0,

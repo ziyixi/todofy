@@ -74,7 +74,6 @@ export function tick(h: Harness, now: number, present: Present = [], good = now)
   h.docs.putDoc('meta', { last_tick_at: now, last_tick_scheduled: now, last_refresh_at: null }, now);
   const conditions = present.map((entry): InboxCondition => ({
     source: 'mail-hero',
-    severity: 'warning',
     since: null,
     metrics: {},
     ...(typeof entry === 'string' ? { code: entry } : entry),

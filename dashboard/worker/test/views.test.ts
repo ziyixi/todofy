@@ -173,7 +173,6 @@ const DRIFT_HEAVY = driftView(
 const HEAVY_ITEMS: OpsReportItem[] = Array.from({ length: 20 }, (_, i) => ({
   source: i % 2 === 0 ? 'mail-hero' : 'todofy',
   code: `synthetic_condition_${String(i).padStart(2, '0')}`,
-  severity: i < 5 ? 'critical' : 'warning',
   since: '2026-09-29T11:20:00.000Z',
   metrics: { count: 12345, percent: 87.5, age_seconds: 86400 },
 }));
@@ -184,7 +183,6 @@ const HEAVY_SIGNALS: OpsSignal[] = Array.from({ length: 16 }, (_, i) =>
     i < 4
       ? (['delivery_failed', 'parse_failed', 'capacity_85', 'pending_stale'][i] ?? 'x')
       : `future_signal_${String(i)}`,
-    i < 8 ? 'critical' : 'warning',
     { count: 3, percent: 91.2, age_seconds: 7200 },
     '2026-09-29T11:20:00Z',
   ),
@@ -223,9 +221,7 @@ describe('serialization and the ETag', () => {
     expect(serializeView(base({ rev: 43 }), a.etag).body).not.toBeNull();
     expect(
       serializeView(
-        base({}, [
-          { source: 'todofy', code: 'attention', severity: 'warning', since: '2026-09-29T11:20:00.000Z', metrics: {} },
-        ]),
+        base({}, [{ source: 'todofy', code: 'attention', since: '2026-09-29T11:20:00.000Z', metrics: {} }]),
         a.etag,
       ).body,
     ).not.toBeNull();
@@ -484,7 +480,7 @@ describe('the views', () => {
   it('stays within the body budgets on the mockup day (one warning, 14 runs, 5 Workers)', () => {
     const gemini = status('todofy', {
       health: 'degraded',
-      signals: [signal('gemini_budget_80', 'warning', { percent: 82 }, '2026-09-29T11:20:00Z')],
+      signals: [signal('gemini_budget_80', { percent: 82 }, '2026-09-29T11:20:00Z')],
     });
     const ev = input({
       statuses: { 'mail-hero': status('mail-hero'), todofy: gemini, watch: status('watch') },
@@ -493,7 +489,6 @@ describe('the views', () => {
     const item: OpsReportItem = {
       source: 'todofy',
       code: 'gemini_budget_80',
-      severity: 'warning',
       since: '2026-09-29T11:20:00.000Z',
       metrics: { percent: 82 },
     };

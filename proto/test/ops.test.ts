@@ -122,7 +122,7 @@ describe('the rules give the contract’s verdicts', () => {
       { counters: { 'owner@example.com': 1 } },
       { modes: { maintenance: false, 'Subject: hi': true } },
       { capabilities: ['Mail from bob'] },
-      { signals: [{ code: 'parse_failed', severity: 'warning', metrics: { count: 'Subject: Your invoice' } }] },
+      { signals: [{ code: 'parse_failed', metrics: { count: 'Subject: Your invoice' } }] },
       { ui_url: 'https://mail.example.com/?token=secret' },
     ]) {
       expect(() => fromWire(ops.OpsStatusSchema, { ...status, ...leak }), JSON.stringify(Object.keys(leak))).toThrow(
@@ -186,7 +186,7 @@ describe('the services are each app’s entrypoint', () => {
         }
       }
     }
-    expect(checked).toHaveLength(9);
+    expect(checked).toHaveLength(7);
   });
 
   test('a producer cannot write null for a REQUIRED enum or message', () => {

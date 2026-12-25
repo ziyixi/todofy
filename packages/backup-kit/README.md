@@ -128,7 +128,8 @@ copies read old and new backups alike.
 - `clock`, the app's declared job (`(kv) => new ScheduledJob(JOBS['money-backup'], kv)`,
   [worker-jobs](../worker-jobs/README.md)): when a backup runs, is tried again and is given up;
 - `excludedTables`, which a backup leaves out and a restore does not fill (a manifest that lists one is refused, unless
-  the restore names it in `retiredTables`: a table older backups still hold);
+  the restore names it in `retiredTables`: a table older backups still hold; `retiredColumns` names, by table, the
+  columns a release dropped, whose values a restore leaves out);
 - `evidence`, the files of the same bucket that rows name (Books' PDFs, Piano's scores, Traces' days): the manifest lists them, and the
   hosts' second copy holds them too;
 - `order`: `rowid` (Home, Personal MCP: each line starts with the rowid, read up to the max rowid the first step

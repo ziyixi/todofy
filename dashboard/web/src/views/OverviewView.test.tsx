@@ -53,10 +53,10 @@ describe('总览', () => {
       etag: 'a1-0d8f7a9e-1c2b-4d3e-8f4a-000000000001',
       source: 'dashboard',
       code: 'tick_stale',
-      severity: 'critical',
       since: '2026-09-28T06:46:00.000Z',
       metrics: { minutes_since: 2054 },
       target: { view: 'ops' },
+      loss: 'now',
     };
     const home = {
       ...base.home,

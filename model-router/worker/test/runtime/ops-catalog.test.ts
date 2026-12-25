@@ -101,9 +101,8 @@ describe('pause_background_callers through the Ops binding', () => {
     expect([held.state, held.code, held.counters]).toEqual(['succeeded', null, {}]);
     const paused = await h.status();
     const signal = paused.signals.find((item) => item.code === 'op_paused');
-    expect(signal?.severity).toBe('info');
     expect(signal?.metrics.seconds_left).toBeGreaterThan(7000);
-    expect(paused.health, 'an info signal never degrades').toBe('ok');
+    expect(paused.health, 'what costs the owner nothing never degrades').toBe('ok');
 
     for (const app of ['todofy', 'mailsort', 'flows']) {
       const model = app === 'flows' ? 'openai/gpt-6-luna' : gemini;

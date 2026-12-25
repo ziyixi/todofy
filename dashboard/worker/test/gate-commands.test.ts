@@ -286,7 +286,7 @@ describe('a question of the owner’s', () => {
     expect(await command(h, 1, question('合成：昨天的信为什么\n晚了'))).toEqual(asked);
     expect(code(await command(h, 2, question('合成：另一件', 'dashboard')))).toBe('ok');
     expect(h.items.open()).toMatchObject([
-      { app: 'mail-hero', code: 'owner_question', severity: 'info', active: false, owner_note: { relayed: true } },
+      { app: 'mail-hero', code: 'owner_question', active: false, owner_note: { relayed: true } },
       { app: 'dashboard', code: 'owner_question' },
     ]);
     // Their words stay out of the audit.
@@ -310,7 +310,6 @@ describe('a question of the owner’s', () => {
             app: 'mail-hero',
             code: 'synthetic_slow',
             object,
-            severity: 'info',
             signature: object,
             evidence: { codes: [], metrics: {}, times: {}, ids: {} },
             linked_to: null,

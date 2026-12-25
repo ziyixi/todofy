@@ -24,28 +24,24 @@
   "signals": [
     {
       "code": "gmail_auth_failed",
-      "severity": "critical",
       "metrics": {
         "failures": 3
       }
     },
     {
       "code": "breaker_tripped",
-      "severity": "warning",
       "metrics": {
         "applied_today": 150
       }
     },
     {
       "code": "ai_quota_exhausted",
-      "severity": "info",
       "metrics": {
         "deferred": 0
       }
     },
     {
       "code": "guard_shed",
-      "severity": "info",
       "metrics": {
         "seconds_left": 39600
       }

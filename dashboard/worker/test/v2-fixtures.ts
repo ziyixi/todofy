@@ -108,13 +108,8 @@ export function status(app: OpsApp, patch: Partial<OpsStatus> = {}, at = NOW - 2
   };
 }
 
-export function signal(
-  code: string,
-  severity: OpsSignal['severity'],
-  metrics: Record<string, number> = {},
-  since?: string,
-): OpsSignal {
-  return since === undefined ? { code, severity, metrics } : { code, severity, metrics, since };
+export function signal(code: string, metrics: Record<string, number> = {}, since?: string): OpsSignal {
+  return since === undefined ? { code, metrics } : { code, metrics, since };
 }
 
 export function failedStatus(previous: StatusDoc, failures: number, at = NOW - 2 * MIN): StatusDoc {

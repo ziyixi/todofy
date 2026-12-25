@@ -148,7 +148,7 @@ describe('actual sync evidence', () => {
       answering(() => new Response(null, answer));
       const status = await opsStatus(env, now);
       expect(status, name).toMatchObject({ health: 'down' });
-      expect(status.signals, name).toMatchObject([{ code, severity: 'warning', metrics: { [`reason_${cause}`]: 1 } }]);
+      expect(status.signals, name).toMatchObject([{ code, metrics: { [`reason_${cause}`]: 1 } }]);
     }
     const send = answering(() => new Response(null, { status: 500 }));
     const { GITHUB_DISPATCH_TOKEN: _, ...bare } = env;
