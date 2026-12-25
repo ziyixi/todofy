@@ -1,0 +1,20 @@
+# Temporary: how GitHub ends a run whose job reached its time limit, alone and with a gate. Removed before the merge.
+name: Limit probe gated
+on:
+  push:
+    branches: [claude/project-thread-qefpcl]
+    paths: [.github/workflows/limit-probe-gated.yml]
+permissions: {}
+jobs:
+  slow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - run: sleep 300
+  gate:
+    needs: slow
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: exit 1
