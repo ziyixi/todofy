@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { api, describeError } from '../api';
 import { dateLabel, nextWeek, shiftDate, thisWeekend, todayDate } from '../dates';
-import { firstOccurrence, repeatLabel } from '../recurrence-controls';
+import { firstOccurrence, localSchedulePreview, repeatLabel } from '../recurrence-controls';
 import { DATE_ONLY, keepTimeLabel, typedTimeNote, type TypedTime } from '../task-date-actions';
 import { DATE_PANEL_TIMES } from '../ui-spec';
 import type { TakeTyped } from '../useTypedDates';
@@ -369,7 +369,8 @@ function ScheduleExtra({
 
 /** Manages the typed-date input state and async preview/parse flow for SchedulePicker. */
 function useTypedDate(
-  { label, text, timeZone, onOpenChange, onTextChange, onParse, takeTyped }: Props,
+  { label, text, timeZone, onOpenChange, onTextChange, onParse, onRecurrenceChange, takeTyped }: Props,
+  today: string,
   onDate: (date: string) => Promise<void>,
   setError: (error: string) => void,
 ) {
@@ -380,6 +381,7 @@ function useTypedDate(
   const isDeadline = label === 'Deadline';
   const inputText = isDeadline ? deadlineText : text || '';
   const pending = Boolean(inputText.trim()) && !applied;
+  const localPreview = !isDeadline && onRecurrenceChange ? localSchedulePreview(inputText, today) : undefined;
   function setText(next: string) {
     setError('');
     setApplied(false);
@@ -394,6 +396,13 @@ function useTypedDate(
         const taken = await onParse();
         setApplied(true);
         return taken;
+      }
+      if (localPreview) {
+        onRecurrenceChange?.(localPreview.recurrence);
+        await onDate(localPreview.dueDate);
+        setText('');
+        setApplied(true);
+        return true;
       }
       const result = await api.previewDate({ text: inputText, timeZone });
       if (result.recurrence || result.dueDatetime) {
@@ -423,7 +432,7 @@ function useTypedDate(
     return taken;
   }
   useImperativeHandle<TakeTyped['current'], TakeTyped['current']>(takeTyped, () => (pending ? takePending : null));
-  return { inputText, parsing, pending, setText, parseText, takePending };
+  return { inputText, parsing, pending, localPreview, setText, parseText, takePending };
 }
 
 /**
@@ -454,7 +463,7 @@ function useSchedulePanel(props: Props, today: string) {
       onOpenChange(false);
     }
   }
-  const typed = useTypedDate(props, applyDate, setError);
+  const typed = useTypedDate(props, today, applyDate, setError);
   function closePanel(next: boolean) {
     if (!next) {
       setAdjusted(false);
@@ -502,6 +511,7 @@ function useSchedulePanel(props: Props, today: string) {
     error,
     inputText: typed.inputText,
     parsing: typed.parsing,
+    localPreview: typed.localPreview,
     setText: typed.setText,
     parseText: typed.parseText,
     attempt,
@@ -518,8 +528,19 @@ export function SchedulePicker(props: Props) {
   const { label, open, value, disabled, timeZone, preview, typedTime, anchor, icon } = props;
   const { time = '', recurrence } = props;
   const today = todayDate(new Date(), timeZone || undefined);
-  const { error, inputText, parsing, setText, parseText, attempt, choose, changeOpen, changeRecurrence, changeTime } =
-    useSchedulePanel(props, today);
+  const {
+    error,
+    inputText,
+    parsing,
+    localPreview,
+    setText,
+    parseText,
+    attempt,
+    choose,
+    changeOpen,
+    changeRecurrence,
+    changeTime,
+  } = useSchedulePanel(props, today);
   const portal = useRef<HTMLElement | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const isDeadline = label === 'Deadline';
@@ -567,7 +588,7 @@ export function SchedulePicker(props: Props) {
                 input={input}
                 text={inputText}
                 busy={busy}
-                preview={preview}
+                preview={preview || localPreview?.label}
                 typedTime={typedTime}
                 error={error}
                 onText={setText}
@@ -580,6 +601,7 @@ export function SchedulePicker(props: Props) {
                   <RecurrencePicker
                     value={recurrence || ''}
                     date={value || today}
+                    today={today}
                     disabled={busy}
                     onChange={changeRecurrence}
                   />

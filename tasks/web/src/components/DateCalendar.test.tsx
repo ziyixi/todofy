@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DateCalendar } from './DateCalendar';
@@ -157,4 +158,83 @@ it('unlocks Repeat when undated, auto-fills the first matching occurrence, and k
   await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   expect(onChange).toHaveBeenLastCalledWith('');
   expect(onRecurrenceChange).toHaveBeenLastCalledWith('');
+});
+
+it('shows 0ms local live preview for natural recurrence phrases and applies Date + Repeat on Enter', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(new Date('2026-12-25T20:00:00Z'));
+  const onChange = vi.fn();
+  const onRecurrenceChange = vi.fn();
+  const onOpenChange = vi.fn();
+  const Controlled = () => {
+    const [text, setText] = useState('');
+    return (
+      <SchedulePicker
+        label="Date"
+        value=""
+        recurrence=""
+        text={text}
+        onTextChange={setText}
+        open
+        onOpenChange={onOpenChange}
+        disabled={false}
+        timeZone="America/Los_Angeles"
+        onChange={onChange}
+        onRecurrenceChange={onRecurrenceChange}
+      />
+    );
+  };
+  render(<Controlled />);
+  const input = await screen.findByLabelText('Schedule');
+  fireEvent.change(input, { target: { value: 'every 2 months on the 1st saturday' } });
+  expect(screen.getByRole('status').textContent).toBe('Every 2 months · 1st Sat · Starts Sat, Jan 2');
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await waitFor(() => expect(onChange).toHaveBeenCalledWith('2027-01-02'));
+  expect(onRecurrenceChange).toHaveBeenCalledWith('RRULE:FREQ=MONTHLY;INTERVAL=2;BYDAY=+1SA');
+});
+
+it('prefills nth weekday from date, hides Count from completion for fixed anchors, and supports multi-day & Ends', () => {
+  const onChange = vi.fn();
+  // 2026-12-25 is the 4th Friday of December
+  const { rerender } = render(
+    <RecurrencePicker
+      value="RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=25,-1;BYSETPOS=1"
+      date="2026-12-25"
+      today="2026-12-25"
+      disabled={false}
+      onChange={onChange}
+    />,
+  );
+  expect(screen.getByRole('switch', { name: 'Count from completion' })).toBeTruthy();
+  expect(screen.getByText('Next: Mon, Jan 25')).toBeTruthy();
+
+  // Switch to On weekday -> auto-prefills 4th Friday (+4FR)
+  fireEvent.click(screen.getByRole('button', { name: 'On weekday' }));
+  expect(onChange).toHaveBeenLastCalledWith('RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=+4FR');
+
+  // Re-render with nth weekday rule -> Count from completion switch is hidden
+  rerender(
+    <RecurrencePicker
+      value="RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=+4FR"
+      date="2026-12-25"
+      today="2026-12-25"
+      disabled={false}
+      onChange={onChange}
+    />,
+  );
+  expect(screen.queryByRole('switch', { name: 'Count from completion' })).toBeNull();
+
+  // Multi-day picker hides Count from completion and emits BYMONTHDAY=1,15
+  rerender(
+    <RecurrencePicker
+      value="RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=15,-1;BYSETPOS=1"
+      date="2026-12-15"
+      today="2026-12-15"
+      disabled={false}
+      onChange={onChange}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Multiple days' }));
+  fireEvent.click(screen.getByRole('button', { name: '1' }));
+  expect(onChange).toHaveBeenLastCalledWith('RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1,15');
 });

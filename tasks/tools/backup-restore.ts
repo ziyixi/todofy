@@ -26,6 +26,7 @@
  * One made before 0014_task_places.sql restores no moved occurrences' anchors and no places left: both columns empty.
  *
  * A copy made before 0015_reminder_settings.sql uses the default reminder preferences.
+ * A copy made before 0017_completion_recurrence.sql has no completions.recurrence column and restores it empty.
  *
  *   node tools/backup-restore.ts download --out <outside>/restore --remote
  *   node tools/backup-restore.ts config --database-name tasks-restore --database-id <uuid> --out <outside>/restore.toml

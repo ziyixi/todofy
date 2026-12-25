@@ -18,8 +18,16 @@ exports_files(
 
 js_library(
     name = "lib",
-    srcs = [":index.ts"],
-    types = [":index.ts"],
+    srcs = [
+        ":index.ts",
+        ":recurrence-parse.ts",
+        ":recurrence.ts",
+    ],
+    types = [
+        ":index.ts",
+        ":recurrence-parse.ts",
+        ":recurrence.ts",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         "//packages/task-dates:node_modules/chrono-node",
@@ -33,5 +41,9 @@ source_audit_files(
 
 copied_source_files(
     name = "typecheck_sources",
-    srcs = ["index.ts"],
+    srcs = [
+        "index.ts",
+        "recurrence-parse.ts",
+        "recurrence.ts",
+    ],
 )

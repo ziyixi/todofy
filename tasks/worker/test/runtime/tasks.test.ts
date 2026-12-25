@@ -840,3 +840,101 @@ test('#Inbox matches tasks with no project and tasks in the Inbox project; !#Inb
   expect(await titles('@Synthetic inbox scope & !#inbox')).toEqual(['Work item']);
   expect(await titles('@Synthetic inbox scope & #Work')).toEqual(['Work item']);
 });
+
+test('COUNT and UNTIL recurrences advance, decrement, finish permanently, and restore exact COUNT on Undo and Reopen', async () => {
+  // 1. COUNT=3: complete -> COUNT=2 -> Undo -> COUNT=3 & prior date -> complete to COUNT=2 -> COUNT=1 -> permanent complete -> Reopen restores COUNT=1
+  const counted = await createTask('Synthetic counted routine', {
+    due_date: '2030-01-05',
+    recurrence: 'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;COUNT=3',
+  });
+  const req1 = randomUUID();
+  const c2Res = await harness.mutate('POST', `/api/tasks/v1/${counted.name}:complete`, {
+    etag: counted.etag,
+    request_id: req1,
+  });
+  expect(c2Res.status, await c2Res.clone().text()).toBe(200);
+  const c2 = (await c2Res.json()) as WireTask;
+  expect(Boolean(c2.completed)).toBe(false);
+  expect(c2).toMatchObject({
+    due_date: '2030-01-12',
+    recurrence: 'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;COUNT=2',
+  });
+
+  // Undo recurring occurrence restores due_date AND prior COUNT=3 from completions.recurrence
+  const undoRes = await harness.mutate(
+    'PATCH',
+    `/api/tasks/v1/${counted.name}?request_id=${randomUUID()}&update_mask=due_date,due_datetime,due_timezone,deadline,lead_days&etag=${c2.etag}&undo_completion_id=${req1}`,
+    { due_date: '2030-01-05', due_datetime: '', due_timezone: '', deadline: '', lead_days: 0 },
+  );
+  expect(undoRes.status, await undoRes.clone().text()).toBe(200);
+  const undone = (await undoRes.json()) as WireTask;
+  expect(Boolean(undone.completed)).toBe(false);
+  expect(undone).toMatchObject({
+    due_date: '2030-01-05',
+    recurrence: 'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;COUNT=3',
+  });
+
+  // Complete 3 times -> finishes permanently on the 3rd completion
+  let cur = undone;
+  for (const expected of [
+    { done: false, due_date: '2030-01-12', recurrence: 'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;COUNT=2' },
+    { done: false, due_date: '2030-01-19', recurrence: 'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;COUNT=1' },
+    { done: true, due_date: '2030-01-19', recurrence: 'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;COUNT=1' },
+  ]) {
+    const res = await harness.mutate('POST', `/api/tasks/v1/${cur.name}:complete`, {
+      etag: cur.etag,
+      request_id: randomUUID(),
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+    cur = (await res.json()) as WireTask;
+    expect(Boolean(cur.completed)).toBe(expected.done);
+    expect(cur).toMatchObject({ due_date: expected.due_date, recurrence: expected.recurrence });
+  }
+
+  // Reopen restores completed=false with exact COUNT=1 and due_date
+  const reopenedRes = await harness.mutate('POST', `/api/tasks/v1/${cur.name}:reopen`, {
+    etag: cur.etag,
+    request_id: randomUUID(),
+  });
+  expect(reopenedRes.status, await reopenedRes.clone().text()).toBe(200);
+  const reopened = (await reopenedRes.json()) as WireTask;
+  expect(Boolean(reopened.completed)).toBe(false);
+  expect(reopened).toMatchObject({
+    due_date: '2030-01-19',
+    recurrence: 'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;COUNT=1',
+  });
+
+  // 2. UNTIL: advances up to UNTIL date then completes permanently; reopen restores active task
+  const bounded = await createTask('Synthetic until routine', {
+    due_date: '2030-01-01',
+    recurrence: 'RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1,15;UNTIL=20300115',
+  });
+  const midRes = await harness.mutate('POST', `/api/tasks/v1/${bounded.name}:complete`, {
+    etag: bounded.etag,
+    request_id: randomUUID(),
+  });
+  expect(midRes.status, await midRes.clone().text()).toBe(200);
+  const mid = (await midRes.json()) as WireTask;
+  expect(Boolean(mid.completed)).toBe(false);
+  expect(mid.due_date).toBe('2030-01-15');
+
+  const doneRes = await harness.mutate('POST', `/api/tasks/v1/${bounded.name}:complete`, {
+    etag: mid.etag,
+    request_id: randomUUID(),
+  });
+  expect(doneRes.status, await doneRes.clone().text()).toBe(200);
+  const finished = (await doneRes.json()) as WireTask;
+  expect(finished).toMatchObject({ completed: true, due_date: '2030-01-15' });
+
+  const reopenUntil = await harness.mutate('POST', `/api/tasks/v1/${bounded.name}:reopen`, {
+    etag: finished.etag,
+    request_id: randomUUID(),
+  });
+  expect(reopenUntil.status, await reopenUntil.clone().text()).toBe(200);
+  const reopenedUntil = (await reopenUntil.json()) as WireTask;
+  expect(Boolean(reopenedUntil.completed)).toBe(false);
+  expect(reopenedUntil).toMatchObject({
+    due_date: '2030-01-15',
+    recurrence: 'RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1,15;UNTIL=20300115',
+  });
+});

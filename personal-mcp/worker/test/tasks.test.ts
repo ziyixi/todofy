@@ -142,6 +142,32 @@ it('uses native create identities and defaults while retaining explicit dates', 
   expect(client.writes.remembered.get(REQUEST_ID)).toBe('3');
 });
 
+it('creates a recurring Inbox task and auto-fills due_date via previewDate when omitted', async () => {
+  const client = tools((request) => {
+    if (request.path.endsWith('/dates:previewDate')) {
+      return Response.json({
+        due_date: '2027-01-02',
+        recurrence: typeof request.body.text === 'string' ? request.body.text : '',
+      });
+    }
+    return Response.json(task(String(request.query.get('task_id')), request.body));
+  });
+  const result = await client.call('tasks_create_inbox', {
+    request_id: REQUEST_ID,
+    title: 'Synthetic bi-monthly audit',
+    recurrence: 'every 2 months on the 1st saturday',
+  });
+  expect(result.result?.isError).not.toBe(true);
+  expect(result.result?.structuredContent).toMatchObject({
+    task: {
+      id: REQUEST_ID,
+      due_date: '2027-01-02',
+      recurrence: 'every 2 months on the 1st saturday',
+    },
+  });
+  expect(client.seen.map((r) => r.path)).toEqual(['/api/tasks/v1/dates:previewDate', '/api/tasks/v1/tasks']);
+});
+
 it('keeps persisted Step identities across an uncertain response and a new MCP server', async () => {
   const writes = writeState();
   const created = new Map<string, Record<string, unknown>>();

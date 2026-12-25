@@ -1,5 +1,5 @@
 {
-  "about": "Recurrence controls both clients run (web recurrence-controls.ts, Mac Recurrence.swift). Synthetic rules only.",
+  "about": "Recurrence controls both clients run (shared @ziyixi/task-dates/recurrence on web, Mac Recurrence.swift). Synthetic rules only.",
   "read": [
     { "rule": "every day", "date": "2026-10-18", "expect": { "frequency": "daily", "afterCompletion": true } },
     {
@@ -10,10 +10,40 @@
     {
       "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29,-1;BYSETPOS=1",
       "date": "2028-02-29",
-      "expect": { "frequency": "yearly", "month": 2, "monthDay": 29, "preserved": false }
+      "expect": { "frequency": "yearly", "month": 2, "months": [2], "monthDay": 29, "monthDays": [29], "preserved": false }
     },
-    { "rule": "every 6th April", "date": "2026-01-02", "expect": { "month": 4 } },
-    { "rule": "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=5,-1", "date": "2028-02-05", "expect": { "preserved": true } }
+    { "rule": "every 6th April", "date": "2026-01-02", "expect": { "month": 4, "months": [4], "monthDay": 6 } },
+    {
+      "rule": "RRULE:FREQ=MONTHLY;INTERVAL=2;BYDAY=+1SA",
+      "date": "2026-12-25",
+      "expect": { "frequency": "monthly", "interval": 2, "monthlyMode": "weekday", "weekdayOrdinal": 1, "weekdayTarget": "SA", "preserved": false }
+    },
+    {
+      "rule": "RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1",
+      "date": "2026-10-18",
+      "expect": { "frequency": "monthly", "interval": 1, "monthlyMode": "weekday", "weekdayOrdinal": 1, "weekdayTarget": "MO", "preserved": false }
+    },
+    {
+      "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+      "date": "2026-10-18",
+      "expect": { "frequency": "monthly", "monthlyMode": "weekday", "weekdayOrdinal": -1, "weekdayTarget": "weekday", "preserved": false }
+    },
+    {
+      "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=SA,SU;BYSETPOS=1",
+      "date": "2026-10-18",
+      "expect": { "frequency": "monthly", "monthlyMode": "weekday", "weekdayOrdinal": 1, "weekdayTarget": "weekend", "preserved": false }
+    },
+    {
+      "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1,15;UNTIL=20271231",
+      "date": "2026-10-18",
+      "expect": { "frequency": "monthly", "monthlyMode": "day", "monthDays": [1, 15], "endMode": "until", "until": "2027-12-31", "preserved": false }
+    },
+    {
+      "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=1,4,7,10;BYMONTHDAY=15;COUNT=8",
+      "date": "2026-10-18",
+      "expect": { "frequency": "yearly", "months": [1, 4, 7, 10], "monthDays": [15], "endMode": "count", "count": 8, "preserved": false }
+    },
+    { "rule": "RRULE:FREQ=YEARLY;BYWEEKNO=1", "date": "2028-02-05", "expect": { "preserved": true } }
   ],
   "write": [
     {
@@ -29,7 +59,27 @@
     {
       "rule": "RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1",
       "date": "2026-10-18",
-      "expect": "RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1"
+      "expect": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=+1MO"
+    },
+    {
+      "rule": "every 2 months on the 1st saturday",
+      "date": "2026-12-25",
+      "expect": "RRULE:FREQ=MONTHLY;INTERVAL=2;BYDAY=+1SA"
+    },
+    {
+      "rule": "every last weekday",
+      "date": "2026-12-25",
+      "expect": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1"
+    },
+    {
+      "rule": "every 1st and 15th until 2027-12-31",
+      "date": "2026-12-25",
+      "expect": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1,15;UNTIL=20271231"
+    },
+    {
+      "rule": "every saturday for 6 times",
+      "date": "2026-12-25",
+      "expect": "RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;COUNT=6"
     },
     {
       "rule": "RRULE:FREQ=YEARLY;BYMONTH=4;BYMONTHDAY=6",
@@ -41,6 +91,16 @@
       "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29,-1;BYSETPOS=1",
       "date": "2028-02-29",
       "expect": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29,-1;BYSETPOS=1"
+    },
+    {
+      "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=1,4,7,10;BYMONTHDAY=15",
+      "date": "2026-01-02",
+      "expect": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=1,4,7,10;BYMONTHDAY=15"
+    },
+    {
+      "rule": "RRULE:FREQ=YEARLY;BYWEEKNO=1",
+      "date": "2026-10-18",
+      "expect": "RRULE:FREQ=YEARLY;BYWEEKNO=1"
     }
   ],
   "label": [
@@ -59,9 +119,20 @@
     },
     { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=5,-1;BYSETPOS=1", "expect": "Monthly" },
     { "rule": "RRULE:FREQ=MONTHLY;BYMONTHDAY=-1", "expect": "Monthly on the last day" },
-    { "rule": "RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1", "expect": "Custom repeat" },
+    { "rule": "RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1", "expect": "Monthly · 1st Mon" },
+    { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=2;BYDAY=+1SA", "expect": "Every 2 months · 1st Sat" },
+    { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=-1FR", "expect": "Monthly · Last Fri" },
+    { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", "expect": "Monthly · Last weekday" },
+    { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=SA,SU;BYSETPOS=1", "expect": "Monthly · 1st weekend day" },
+    { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1,15", "expect": "Monthly · 1st, 15th" },
+    { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1,15;UNTIL=20271231", "expect": "Monthly · 1st, 15th · until 2027-12-31" },
+    { "rule": "RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;COUNT=6", "expect": "Weekly · 6 times" },
+    { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=11;BYDAY=+4TH", "expect": "Yearly · 4th Thu of Nov" },
+    { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=1,4,7,10;BYMONTHDAY=15", "expect": "Yearly · Jan, Apr, Jul, Oct (15th)" },
     { "rule": "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "expect": "Weekdays" },
-    { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29,-1;BYSETPOS=1", "expect": "Yearly" }
+    { "rule": "RRULE:FREQ=WEEKLY;BYDAY=SA,SU", "expect": "Weekends" },
+    { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29,-1;BYSETPOS=1", "expect": "Yearly" },
+    { "rule": "RRULE:FREQ=YEARLY;BYWEEKNO=1", "expect": "Custom repeat" }
   ],
   "firstDate": [
     { "rule": "", "from": "2026-12-12", "expect": "" },
@@ -76,9 +147,77 @@
     { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=5,-1;BYSETPOS=1", "from": "2026-12-12", "expect": "2027-01-05" },
     { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=-1", "from": "2026-12-12", "expect": "2026-12-31" },
     { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=31,-1;BYSETPOS=1", "from": "2026-02-10", "expect": "2026-02-28" },
+    { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=2;BYDAY=+1SA", "from": "2026-12-25", "expect": "2027-01-02" },
+    { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=-1FR", "from": "2026-12-26", "expect": "2027-01-29" },
+    { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", "from": "2026-02-01", "expect": "2026-02-27" },
+    { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1,15", "from": "2026-12-10", "expect": "2026-12-15" },
     { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=12;BYMONTHDAY=25", "from": "2026-12-12", "expect": "2026-12-25" },
     { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=4;BYMONTHDAY=6", "from": "2026-12-12", "expect": "2027-04-06" },
     { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29,-1;BYSETPOS=1", "from": "2027-01-10", "expect": "2027-02-28" },
-    { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29,-1;BYSETPOS=1", "from": "2028-01-10", "expect": "2028-02-29" }
+    { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29,-1;BYSETPOS=1", "from": "2028-01-10", "expect": "2028-02-29" },
+    { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=11;BYDAY=+4TH", "from": "2026-11-01", "expect": "2026-11-26" },
+    { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=1,4,7,10;BYMONTHDAY=15", "from": "2026-12-20", "expect": "2027-01-15" },
+    { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=15;UNTIL=20261210", "from": "2026-12-12", "expect": "" }
+  ],
+  "preview": [
+    {
+      "text": "every 2 months on the 1st saturday",
+      "from": "2026-12-25",
+      "expect": {
+        "dueDate": "2027-01-02",
+        "recurrence": "RRULE:FREQ=MONTHLY;INTERVAL=2;BYDAY=+1SA",
+        "label": "Every 2 months · 1st Sat · Starts Sat, Jan 2"
+      }
+    },
+    {
+      "text": "every 2 months 1st sat",
+      "from": "2026-12-25",
+      "expect": {
+        "dueDate": "2027-01-02",
+        "recurrence": "RRULE:FREQ=MONTHLY;INTERVAL=2;BYDAY=+1SA",
+        "label": "Every 2 months · 1st Sat · Starts Sat, Jan 2"
+      }
+    },
+    {
+      "text": "every last friday",
+      "from": "2026-12-26",
+      "expect": {
+        "dueDate": "2027-01-29",
+        "recurrence": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=-1FR",
+        "label": "Monthly · Last Fri · Starts Fri, Jan 29"
+      }
+    },
+    {
+      "text": "every last weekday",
+      "from": "2026-02-01",
+      "expect": {
+        "dueDate": "2026-02-27",
+        "recurrence": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+        "label": "Monthly · Last weekday · Starts Fri, Feb 27"
+      }
+    },
+    {
+      "text": "every 1st and 15th until 2027-12-31",
+      "from": "2026-12-10",
+      "expect": {
+        "dueDate": "2026-12-15",
+        "recurrence": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1,15;UNTIL=20271231",
+        "label": "Monthly · 1st, 15th · until 2027-12-31 · Starts Tue, Dec 15"
+      }
+    },
+    {
+      "text": "every saturday for 6 times",
+      "from": "2026-12-25",
+      "expect": {
+        "dueDate": "2026-12-26",
+        "recurrence": "RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;COUNT=6",
+        "label": "Weekly · 6 times · Starts Sat, Dec 26"
+      }
+    },
+    {
+      "text": "tomorrow at 9am",
+      "from": "2026-12-25",
+      "expect": null
+    }
   ]
 }

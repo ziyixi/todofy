@@ -2,15 +2,23 @@ import { expect, test } from 'vitest';
 import {
   TaskDateError,
   addDays,
+  advanceOccurrence,
   clampMonthEnd,
   daysBetween,
+  firstOccurrence,
   localDate,
+  localSchedulePreview,
   nextOccurrence,
+  nextOccurrencePreview,
   previewDate,
+  readRepeat,
   recurrenceAnchor,
   recurrenceRule,
+  repeatLabel,
+  supportsAfterCompletion,
   validDate,
   validTimezone,
+  writeRepeat,
   zonedInstant,
 } from '../src/index.ts';
 
@@ -96,8 +104,11 @@ test('unsupported or unbounded recurrence is rejected rather than silently weake
     'Unsupported recurrence; choose an explicit supported rule',
   );
   for (const rrule of [
-    'RRULE:FREQ=DAILY;COUNT=5',
+    'RRULE:FREQ=DAILY;COUNT=0',
+    'RRULE:FREQ=DAILY;COUNT=1000',
+    'RRULE:FREQ=DAILY;COUNT=5;UNTIL=20270101',
     'RRULE:FREQ=DAILY;UNTIL=20270101T000000Z',
+    'RRULE:FREQ=DAILY;UNTIL=20270230',
     'RRULE:FREQ=DAILY;BYHOUR=9',
     'RRULE:FREQ=DAILY;BYMINUTE=30',
     'RRULE:FREQ=DAILY;BYSECOND=0',
@@ -264,4 +275,146 @@ test('days between calendar dates count across months and backwards', () => {
   expect(daysBetween('2026-02-28', '2026-03-01')).toBe(1);
   expect(daysBetween('2026-10-27', '2026-10-20')).toBe(-7);
   expect(() => daysBetween('2026-02-30', '2026-03-01')).toThrow();
+});
+
+test('RFC 5545 monthly nth/last weekday, business day, weekend day, and multi-day patterns advance accurately', () => {
+  // 1st Saturday every 2 months: Dec 25, 2026 -> Jan 2, 2027 -> Mar 6, 2027 -> May 1, 2027
+  const firstSat = 'RRULE:FREQ=MONTHLY;INTERVAL=2;BYDAY=+1SA';
+  expect(firstOccurrence(firstSat, '2026-12-25')).toBe('2027-01-02');
+  expect(occurrences(firstSat, '2027-01-02', 2)).toEqual(['2027-03-06', '2027-05-01']);
+
+  // Last Friday monthly
+  const lastFri = 'RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=-1FR';
+  expect(firstOccurrence(lastFri, '2026-12-26')).toBe('2027-01-29');
+  expect(occurrences(lastFri, '2027-01-29', 2)).toEqual(['2027-02-26', '2027-03-26']);
+
+  // First & last business day (weekday)
+  const lastBiz = 'RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1';
+  expect(firstOccurrence(lastBiz, '2026-02-01')).toBe('2026-02-27'); // Feb 28 2026 is Saturday
+  expect(occurrences(lastBiz, '2026-02-27', 2)).toEqual(['2026-03-31', '2026-04-30']);
+  const firstBiz = 'RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=1';
+  expect(firstOccurrence(firstBiz, '2026-02-01')).toBe('2026-02-02'); // Feb 1 2026 is Sunday
+
+  // First & last weekend day
+  const firstWknd = 'RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=SA,SU;BYSETPOS=1';
+  const lastWknd = 'RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=SA,SU;BYSETPOS=-1';
+  expect(firstOccurrence(firstWknd, '2026-12-01')).toBe('2026-12-05');
+  expect(firstOccurrence(lastWknd, '2026-12-01')).toBe('2026-12-27');
+
+  // Multi-day 1st and 15th
+  const semiMonthly = 'RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1,15';
+  expect(firstOccurrence(semiMonthly, '2026-12-10')).toBe('2026-12-15');
+  expect(occurrences(semiMonthly, '2026-12-15', 3)).toEqual(['2027-01-01', '2027-01-15', '2027-02-01']);
+
+  // Fixed calendar-anchor patterns disallow Count from completion
+  expect(supportsAfterCompletion(readRepeat(firstSat, '2027-01-02'))).toBe(false);
+  expect(supportsAfterCompletion(readRepeat(semiMonthly, '2026-12-15'))).toBe(false);
+  expect(
+    supportsAfterCompletion(readRepeat('RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=15,-1;BYSETPOS=1', '2026-12-15')),
+  ).toBe(true);
+});
+
+test('RFC 5545 yearly multi-month and nth/last weekday/business day patterns advance per selected month', () => {
+  const quarterly15 = 'RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=1,4,7,10;BYMONTHDAY=15';
+  expect(firstOccurrence(quarterly15, '2026-12-20')).toBe('2027-01-15');
+  expect(occurrences(quarterly15, '2027-01-15', 4)).toEqual(['2027-04-15', '2027-07-15', '2027-10-15', '2028-01-15']);
+  expect(supportsAfterCompletion(readRepeat(quarterly15, '2027-01-15'))).toBe(false);
+
+  // Thanksgiving: 4th Thursday of November
+  const thanksgiving = 'RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=11;BYDAY=+4TH';
+  expect(firstOccurrence(thanksgiving, '2026-11-01')).toBe('2026-11-26');
+  expect(occurrences(thanksgiving, '2026-11-26', 2)).toEqual(['2027-11-25', '2028-11-23']);
+
+  // Last business day of Jan, Apr, Jul, Oct (evaluated per selected month!)
+  const quarterEndBiz = 'RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=1,4,7,10;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1';
+  expect(firstOccurrence(quarterEndBiz, '2026-01-01')).toBe('2026-01-30'); // Jan 31 2026 is Sat
+  expect(occurrences(quarterEndBiz, '2026-01-30', 3)).toEqual(['2026-04-30', '2026-07-31', '2026-10-30']);
+});
+
+test('UNTIL and COUNT end conditions stop cleanly and decrement COUNT on each completion', () => {
+  // UNTIL: stops returning occurrences once next date passes UNTIL
+  const untilRule = 'RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1,15;UNTIL=20270115';
+  const step1 = advanceOccurrence(
+    { dueDate: '2026-12-15', dueDatetime: '', dueTimezone: '', recurrence: untilRule },
+    Date.parse('2026-12-15T12:00:00Z'),
+    'UTC',
+  );
+  expect(step1).toMatchObject({ dueDate: '2027-01-01', recurrence: untilRule });
+  if (!step1) throw new Error('Expected step1');
+  const step2 = advanceOccurrence(step1, Date.parse('2027-01-01T12:00:00Z'), 'UTC');
+  expect(step2).toMatchObject({ dueDate: '2027-01-15', recurrence: untilRule });
+  if (!step2) throw new Error('Expected step2');
+  const ended = advanceOccurrence(step2, Date.parse('2027-01-15T12:00:00Z'), 'UTC');
+  expect(ended).toBeNull();
+
+  // COUNT: decrements COUNT on each completion, returns null on COUNT=1
+  const countRule = 'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;COUNT=3';
+  const c2 = advanceOccurrence(
+    { dueDate: '2027-01-02', dueDatetime: '', dueTimezone: '', recurrence: countRule },
+    Date.parse('2027-01-02T12:00:00Z'),
+    'UTC',
+  );
+  expect(c2).toMatchObject({ dueDate: '2027-01-09', recurrence: 'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;COUNT=2' });
+  if (!c2) throw new Error('Expected c2');
+  const c1 = advanceOccurrence(c2, Date.parse('2027-01-09T12:00:00Z'), 'UTC');
+  expect(c1).toMatchObject({ dueDate: '2027-01-16', recurrence: 'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;COUNT=1' });
+  if (!c1) throw new Error('Expected c1');
+  expect(advanceOccurrence(c1, Date.parse('2027-01-16T12:00:00Z'), 'UTC')).toBeNull();
+
+  // Phrase COUNT also decrements cleanly
+  const p2 = advanceOccurrence(
+    { dueDate: '2027-01-02', dueDatetime: '', dueTimezone: '', recurrence: 'every saturday for 2 times' },
+    Date.parse('2027-01-02T12:00:00Z'),
+    'UTC',
+  );
+  expect(p2).toMatchObject({ dueDate: '2027-01-09', recurrence: 'every saturday for 1 time' });
+  if (!p2) throw new Error('Expected p2');
+  expect(advanceOccurrence(p2, Date.parse('2027-01-09T12:00:00Z'), 'UTC')).toBeNull();
+});
+
+test('natural language phrases and 0ms localSchedulePreview cover all RFC 5545 patterns', () => {
+  expect(localSchedulePreview('every 2 months on the 1st saturday', '2026-12-25')).toEqual({
+    dueDate: '2027-01-02',
+    recurrence: 'RRULE:FREQ=MONTHLY;INTERVAL=2;BYDAY=+1SA',
+    label: 'Every 2 months · 1st Sat · Starts Sat, Jan 2',
+  });
+  expect(localSchedulePreview('every 2 months 1st sat', '2026-12-25')).toEqual({
+    dueDate: '2027-01-02',
+    recurrence: 'RRULE:FREQ=MONTHLY;INTERVAL=2;BYDAY=+1SA',
+    label: 'Every 2 months · 1st Sat · Starts Sat, Jan 2',
+  });
+  expect(localSchedulePreview('every last friday', '2026-12-26')).toEqual({
+    dueDate: '2027-01-29',
+    recurrence: 'RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=-1FR',
+    label: 'Monthly · Last Fri · Starts Fri, Jan 29',
+  });
+  expect(localSchedulePreview('every last weekday', '2026-02-01')).toEqual({
+    dueDate: '2026-02-27',
+    recurrence: 'RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1',
+    label: 'Monthly · Last weekday · Starts Fri, Feb 27',
+  });
+  expect(localSchedulePreview('every 1st and 15th', '2026-12-10')).toEqual({
+    dueDate: '2026-12-15',
+    recurrence: 'RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1,15',
+    label: 'Monthly · 1st, 15th · Starts Tue, Dec 15',
+  });
+  expect(localSchedulePreview('every 1st and 15th until 2027-12-31', '2026-12-10')).toEqual({
+    dueDate: '2026-12-15',
+    recurrence: 'RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1,15;UNTIL=20271231',
+    label: 'Monthly · 1st, 15th · until 2027-12-31 · Starts Tue, Dec 15',
+  });
+  expect(localSchedulePreview('every saturday for 6 times', '2026-12-25')).toEqual({
+    dueDate: '2026-12-26',
+    recurrence: 'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;COUNT=6',
+    label: 'Weekly · 6 times · Starts Sat, Dec 26',
+  });
+  expect(previewDate('every 4th thursday of november', '2026-01-01', 'UTC').dueDate).toBe('2026-11-26');
+  expect(writeRepeat(readRepeat('RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1', '2026-10-18'))).toBe(
+    'RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=+1MO',
+  );
+  expect(repeatLabel('RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1')).toBe('Monthly · 1st Mon');
+  expect(nextOccurrencePreview('RRULE:FREQ=MONTHLY;INTERVAL=2;BYDAY=+1SA', '2027-01-02', '2026-12-25')).toBe(
+    'Next: Sat, Mar 6',
+  );
+  expect(localSchedulePreview('tomorrow at 9am', '2026-12-25')).toBeUndefined();
 });

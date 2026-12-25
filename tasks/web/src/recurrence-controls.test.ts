@@ -11,9 +11,13 @@ it('represents weekly multi-day rules without free text', () => {
   expect(value.days).toEqual(['MO', 'FR']);
   expect(writeRepeat(value)).toBe('RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR');
 });
-it('preserves a custom imported rule until a different frequency is chosen', () => {
-  const rule = 'RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1';
-  expect(writeRepeat(readRepeat(rule, '2026-10-18'))).toBe(rule);
+it('edits nth weekday monthly rules natively and preserves only truly unsupported RRULEs', () => {
+  const nth = 'RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1';
+  expect(writeRepeat(readRepeat(nth, '2026-10-18'))).toBe('RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=+1MO');
+  expect(repeatLabel(nth)).toBe('Monthly · 1st Mon');
+  const unsupported = 'RRULE:FREQ=YEARLY;BYWEEKNO=1';
+  expect(writeRepeat(readRepeat(unsupported, '2026-10-18'))).toBe(unsupported);
+  expect(repeatLabel(unsupported)).toBe('Custom repeat');
 });
 
 it('retains a yearly calendar month even when the current task date was moved', () => {
@@ -36,7 +40,8 @@ it('summarizes rules in words, including the month-end rule the Worker stores', 
   );
   expect(repeatLabel('RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=5,-1;BYSETPOS=1')).toBe('Monthly');
   expect(repeatLabel('RRULE:FREQ=MONTHLY;BYMONTHDAY=-1')).toBe('Monthly on the last day');
-  expect(repeatLabel('RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1')).toBe('Custom repeat');
+  expect(repeatLabel('RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1')).toBe('Monthly · 1st Mon');
+  expect(repeatLabel('RRULE:FREQ=YEARLY;BYWEEKNO=1')).toBe('Custom repeat');
   expect(repeatLabel('RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR')).toBe('Weekdays');
 });
 
@@ -52,5 +57,5 @@ it('edits a clamped Feb 29 yearly rule as yearly and keeps its last-day fallback
   expect([value.frequency, value.month, value.monthDay]).toEqual(['yearly', 2, 29]);
   expect(writeRepeat(value)).toBe(rule);
   expect(repeatLabel(rule)).toBe('Yearly');
-  expect(readRepeat('RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=5,-1', '2028-02-05').preserved).toBeTruthy();
+  expect(readRepeat('RRULE:FREQ=YEARLY;BYWEEKNO=1', '2028-02-05').preserved).toBeTruthy();
 });
