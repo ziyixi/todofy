@@ -1,4 +1,5 @@
 /** What the assistants remember of the owner: every memory with its versions, in whatever state it is. */
+import { DreamOperation_Action as DreamAction } from '@ziyixi/proto/memory/ui/v1/dream_pb';
 import {
   MemoryUiService,
   SaveMemoryResponse_Outcome as Outcome,
@@ -31,8 +32,18 @@ const TRIP = {
   lastDay: '2026-02-03',
 };
 const RULE = { memoryId: 'invented-rule', summary: '周一不开虚构的会', topic: '工作', kind: Kind.DECISION };
+const OLD_EVENT = {
+  memoryId: 'invented-old-event',
+  summary: '一月的虚构展演',
+  topic: 'Trips',
+  kind: Kind.ONGOING,
+  firstDay: '2026-01-01',
+  lastDay: '2026-01-15',
+};
+const DREAM_ID = '77777777-7777-4777-8777-777777777777';
 
 let before: Awaited<ReturnType<typeof revisions>> = [];
+let beforeDreams: unknown[] = [];
 
 export const memory: AppRebuild = {
   name: 'memory',
@@ -40,7 +51,8 @@ export const memory: AppRebuild = {
   async fill(account) {
     await taken(account, () => memories(account));
     const owner = page(account);
-    for (const saved of [LAMP, TRIP, RULE]) expect((await owner.saveMemory(saved)).outcome).toBe(Outcome.ADDED);
+    for (const saved of [LAMP, TRIP, RULE, OLD_EVENT])
+      expect((await owner.saveMemory(saved)).outcome).toBe(Outcome.ADDED);
     // Changed twice and brought back once; linked bidirectionally; one retired; one deleted for good.
     await owner.saveMemory({ memoryId: LAMP.memoryId, summary: '客厅的灯要冷光', newsletter: true });
     await owner.rollbackMemory({ name: `memories/${LAMP.memoryId}`, revisionId: '1' });
@@ -48,8 +60,33 @@ export const memory: AppRebuild = {
     await owner.saveMemory({ memoryId: RULE.memoryId, related: [LAMP.memoryId], retired: true });
     await owner.saveMemory({ memoryId: 'invented-mistake', summary: 'Nothing of the kind', topic: 'Trips' });
     await owner.deleteMemory({ name: 'memories/invented-mistake' });
+    // Run one Memory Dream (enrich + retire expired + ask dedup) and roll back one item.
+    const lampNow = await owner.getMemory({ name: `memories/${LAMP.memoryId}` });
+    await owner.applyMemoryDream({
+      dreamId: DREAM_ID,
+      summary: 'Synthetic weekly dream',
+      operations: [
+        {
+          action: DreamAction.ENRICH,
+          memoryId: LAMP.memoryId,
+          expectedEtag: lampNow.etag,
+          reason: 'synthetic cue',
+          addCues: ['暖光'],
+        },
+        {
+          action: DreamAction.RETIRE_EXPIRED,
+          memoryId: OLD_EVENT.memoryId,
+          expectedEtag: 'r1',
+          reason: 'past last_day',
+        },
+      ],
+      recordedAsks: [{ kind: 'retire_check', memoryIds: [RULE.memoryId] }],
+    });
+    await owner.rollbackMemoryDream({ name: `memoryDreams/${DREAM_ID}`, memoryId: LAMP.memoryId });
     before = await revisions(account);
-    expect(before).toHaveLength(7);
+    expect(before).toHaveLength(11);
+    beforeDreams = (await owner.listMemoryDreams({})).memoryDreams.map(({ $typeName: _, ...row }) => row);
+    expect(beforeDreams).toHaveLength(1);
   },
   // An assistant asks, and saves, before there is anything to answer from: an empty memory would pass for the whole one.
   async early(account) {
@@ -63,9 +100,12 @@ export const memory: AppRebuild = {
   },
   async works(account) {
     expect(await revisions(account)).toEqual(before);
+    const dreams = (await page(account).listMemoryDreams({})).memoryDreams.map(({ $typeName: _, ...row }) => row);
+    expect(dreams).toEqual(beforeDreams);
     const state = Object.fromEntries((await memories(account)).map((memory) => [memory.name, memory.state]));
     expect(state).toEqual({
       'memories/invented-lamp': State.ACTIVE,
+      'memories/invented-old-event': State.RETIRED,
       'memories/invented-rule': State.RETIRED,
       'memories/invented-trip': State.EXPIRED,
     });

@@ -16,6 +16,14 @@ export const MUTE_MAX = 120;
 /** Outgoing links (`related`) per memory, and max backlinks (`referenced_by`) returned on exact lookup. */
 export const RELATED_MAX = 20;
 export const BACKLINKS_MAX = 24;
+/** Memory Dream bounds: max ops/asks per run, text limits, pagination, and run retention (1 year weekly). */
+export const DREAM_OPS_MAX = 50;
+export const DREAM_ASKS_MAX = 30;
+export const DREAM_SUMMARY_MAX = 300;
+export const DREAM_REASON_MAX = 200;
+export const DREAM_ASK_KIND_MAX = 40;
+export const DREAM_RUNS_KEPT = 52;
+export const DREAM_PAGE_MAX = 50;
 /** How many revisions of one memory are kept, the newest. */
 export const REVISIONS_KEPT = 100;
 

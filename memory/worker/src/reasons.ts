@@ -47,6 +47,16 @@ const REASONS: Readonly<Record<Reason, ReasonEntry>> = {
     message: 'one or more target memory_ids do not exist; check memory_look({}) for valid names',
     zh: '关联的目标记忆不存在，请检查名称',
   },
+  DREAM_INVARIANT_VIOLATION: {
+    code: Code.FAILED_PRECONDITION,
+    message: 'this Memory Dream operation violates a safety invariant; ask the owner instead',
+    zh: '这项自动整理违反了安全约束，需要由你本人确认',
+  },
+  DREAM_ID_CONFLICT: {
+    code: Code.ABORTED,
+    message: 'this dream_id was already applied with different request content',
+    zh: '这次整理编号已被用于不同的内容，请使用新编号重试',
+  },
   RESTORE_RUNNING: {
     code: Code.UNAVAILABLE,
     message: 'a backup restore is running or did not finish',

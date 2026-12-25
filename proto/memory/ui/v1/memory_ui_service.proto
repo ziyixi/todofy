@@ -28,8 +28,10 @@ import "common/effect/v1/effect.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
+import "google/api/field_info.proto";
 import "google/api/resource.proto";
 import "google/protobuf/empty.proto";
+import "memory/ui/v1/dream.proto";
 import "memory/ui/v1/memory.proto";
 
 option java_multiple_files = true;
@@ -101,6 +103,45 @@ service MemoryUiService {
   // How often each reader read and wrote on each day of a range (AIP-136): whether the assistants use the memory at all.
   rpc QueryMemoryUse(QueryMemoryUseRequest) returns (QueryMemoryUseResponse) {
     option (google.api.http) = {get: "/api/v1/memories:queryMemoryUse"};
+  }
+
+  // Atomically applies a batch of safe Memory Dream consolidations and/or records owner-question deduplication keys
+  // (AIP-136). Server-enforced invariants reject meaning rewrites, quote edits, or contradictions; idempotent by
+  // dream_id.
+  rpc ApplyMemoryDream(ApplyMemoryDreamRequest) returns (ApplyMemoryDreamResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/memories:applyMemoryDream"
+      body: "*"
+    };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option idempotency_level = IDEMPOTENT;
+  }
+
+  // Lists recorded Memory Dream runs, newest first (AIP-132, AIP-158).
+  rpc ListMemoryDreams(ListMemoryDreamsRequest) returns (ListMemoryDreamsResponse) {
+    option (google.api.http) = {get: "/api/v1/memoryDreams"};
+    option (google.api.method_signature) = "";
+  }
+
+  // One recorded Memory Dream run with all its changes (AIP-131).
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetMemoryDream(GetMemoryDreamRequest) returns (MemoryDream) {
+    option (google.api.http) = {get: "/api/v1/{name=memoryDreams/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Rolls back an entire Memory Dream run or one item (or merge group) within it, restoring content and links without
+  // overwriting any memory edited by the owner after the Dream (AIP-136).
+  // (-- api-linter: core::0162::rollback-response-message-name=disabled
+  //     aip.dev/not-precedent: batch undo returns conflicts and warnings beside the updated MemoryDream. --)
+  rpc RollbackMemoryDream(RollbackMemoryDreamRequest) returns (RollbackMemoryDreamResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=memoryDreams/*}:rollback"
+      body: "*"
+    };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option idempotency_level = IDEMPOTENT;
   }
 }
 
@@ -299,4 +340,89 @@ message MemoryUse {
   int32 search_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // How often it saved something.
   int32 save_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of ApplyMemoryDream.
+message ApplyMemoryDreamRequest {
+  // Caller-generated UUID4 idempotency key for this Dream run.
+  string dream_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_info).format = UUID4
+  ];
+  // Short summary of this Dream run, at most 300 characters.
+  string summary = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Safe auto-consolidation operations to execute atomically, at most 50.
+  repeated DreamOperation operations = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Owner-decision questions raised during this Dream, bound to current revisions to suppress weekly re-asking,
+  // at most 30.
+  repeated DreamAsk recorded_asks = 4 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ApplyMemoryDream.
+message ApplyMemoryDreamResponse {
+  // The recorded Dream run when at least one memory changed; unset on a zero-write no-op.
+  MemoryDream dream = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Number of memory changes applied (including automatic link redirects).
+  int32 applied_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Number of owner-question deduplication entries recorded.
+  int32 recorded_ask_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // True when zero memory writes occurred.
+  bool noop = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // True when this dream_id was previously committed with identical content and replayed without writing.
+  bool replayed = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of ListMemoryDreams.
+message ListMemoryDreamsRequest {
+  // 1 to 50; 50 when zero or more.
+  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
+  // The previous page's next_page_token.
+  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ListMemoryDreams.
+message ListMemoryDreamsResponse {
+  // Recorded Dream runs, newest first.
+  repeated MemoryDream memory_dreams = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Empty on the last page.
+  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of GetMemoryDream.
+message GetMemoryDreamRequest {
+  // memoryDreams/{dream_id}.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "memory.ziyixi.science/MemoryDream"
+  ];
+}
+
+// Input of RollbackMemoryDream.
+// (-- api-linter: core::0162::rollback-request-revision-id-field=disabled
+//     aip.dev/not-precedent: undoes a Memory Dream batch (or one memory/merge group in it), not a single revision_id. --)
+message RollbackMemoryDreamRequest {
+  // memoryDreams/{dream_id}.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "memory.ziyixi.science/MemoryDream"
+  ];
+  // Optional single memory_id to undo (if part of a merge, undoes the whole merge group); empty undoes the whole run.
+  string memory_id = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Optional UUID4 per rollback action (AIP-155).
+  string request_id = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.field_info).format = UUID4
+  ];
+}
+
+// Output of RollbackMemoryDream.
+message RollbackMemoryDreamResponse {
+  // The updated Dream run state after rollback.
+  MemoryDream dream = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Memory IDs restored in this call.
+  repeated string rolled_back_memory_ids = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Items skipped because the owner edited or deleted them after Dream; never overwritten.
+  repeated DreamRollbackConflict conflicts = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Non-fatal notes (such as links skipped because their target was permanently deleted).
+  repeated string warnings = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 }

@@ -126,7 +126,7 @@ API_PACKAGES = {
         ],
         imports = ["common/effect/v1", "modelrouter/inference/v1"],
     ),
-    "memory/ui/v1": _api(files = ["errors", "memory", "memory_ui_service"], imports = ["common/effect/v1"]),
+    "memory/ui/v1": _api(files = ["dream", "errors", "memory", "memory_ui_service"], imports = ["common/effect/v1"]),
     "modelrouter/inference/v1": _api(
         files = ["console", "inference"],
         imports = ["common/effect/v1"],
