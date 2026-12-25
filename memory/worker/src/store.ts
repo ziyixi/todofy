@@ -41,10 +41,22 @@ const SCHEMA: readonly (readonly string[])[] = [
       PRIMARY KEY (day, reader)
     ) WITHOUT ROWID`,
   ],
+  [
+    `ALTER TABLE memories ADD COLUMN related TEXT NOT NULL DEFAULT '[]'`,
+    `ALTER TABLE memories ADD COLUMN merged_into TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE revisions ADD COLUMN related TEXT NOT NULL DEFAULT '[]'`,
+    `ALTER TABLE revisions ADD COLUMN merged_into TEXT NOT NULL DEFAULT ''`,
+    `CREATE TABLE memory_links (
+      source_id TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      PRIMARY KEY (source_id, target_id)
+    ) WITHOUT ROWID`,
+    `CREATE INDEX memory_links_target ON memory_links (target_id, source_id)`,
+  ],
 ];
 export const SCHEMA_VERSION = SCHEMA.length;
 
-/** A memory's row, and a revision's. `cues` and `mutes` are JSON lists. */
+/** A memory's row, and a revision's. `cues`, `mutes` and `related` are JSON lists. */
 export interface MemoryRow extends Record<string, SqlStorageValue> {
   id: string;
   revision: number;
@@ -64,6 +76,8 @@ export interface MemoryRow extends Record<string, SqlStorageValue> {
   created_at: number;
   updated_at: number;
   confirmed_at: number;
+  related: string;
+  merged_into: string;
 }
 
 export interface UseRow extends Record<string, SqlStorageValue> {
@@ -105,11 +119,48 @@ export class Store extends MeteredStore {
     return this.all<MemoryRow>(`SELECT * FROM memories WHERE id > ? ORDER BY id LIMIT ?`, after, limit);
   }
 
-  /** Writes a memory and its new revision, and forgets the revisions that are too many. */
+  /** Writes a memory, its new revision, and its outgoing links, and forgets the revisions that are too many. */
   put(row: MemoryRow): void {
     this.putRow('memories', row);
     this.putRow('revisions', row);
+    this.syncLinks(row.id, JSON.parse(row.related) as string[]);
     this.run(`DELETE FROM revisions WHERE id = ? AND revision <= ?`, row.id, row.revision - REVISIONS_KEPT);
+  }
+
+  /** Synchronizes outgoing `memory_links` rows for `sourceId` in the current transaction. */
+  syncLinks(sourceId: string, targets: readonly string[]): void {
+    this.run(`DELETE FROM memory_links WHERE source_id = ?`, sourceId);
+    for (const targetId of targets) {
+      this.run(`INSERT INTO memory_links (source_id, target_id) VALUES (?, ?)`, sourceId, targetId);
+    }
+  }
+
+  /** Outgoing linked memory_ids of `sourceId`, sorted. */
+  relatedOf(sourceId: string): string[] {
+    return this.all<{ target_id: string }>(
+      `SELECT target_id FROM memory_links WHERE source_id = ? ORDER BY target_id`,
+      sourceId,
+    ).map((row) => row.target_id);
+  }
+
+  /** Incoming backlink memory_ids pointing to `targetId`, sorted. */
+  referencedBy(targetId: string): string[] {
+    return this.all<{ source_id: string }>(
+      `SELECT source_id FROM memory_links WHERE target_id = ? ORDER BY source_id`,
+      targetId,
+    ).map((row) => row.source_id);
+  }
+
+  /** Every memory_id participating in at least one outgoing or incoming link (for the L0/L1 `↔` marker). */
+  linkedIds(): Set<string> {
+    const ids = new Set<string>();
+    for (const row of this.all<{ source_id: string; target_id: string }>(
+      `SELECT source_id, target_id FROM memory_links`,
+    )) {
+      ids.add(row.source_id);
+      ids.add(row.target_id);
+    }
+    return ids;
   }
 
   /** That a memory holds was said again. */
@@ -117,8 +168,15 @@ export class Store extends MeteredStore {
     this.run(`UPDATE memories SET confirmed_at = ? WHERE id = ?`, now, id);
   }
 
-  /** Deletes a memory and its revisions. */
+  /** Deletes a memory, its revisions, and every link from or to it (scrubbing referencing memories' `related`). */
   remove(id: string): void {
+    for (const sourceId of this.referencedBy(id)) {
+      const source = this.memory(sourceId);
+      if (source === undefined) continue;
+      const kept = (JSON.parse(source.related) as string[]).filter((target) => target !== id);
+      this.run(`UPDATE memories SET related = ? WHERE id = ?`, JSON.stringify(kept), sourceId);
+    }
+    this.run(`DELETE FROM memory_links WHERE source_id = ? OR target_id = ?`, id, id);
     this.run(`DELETE FROM memories WHERE id = ?`, id);
     this.run(`DELETE FROM revisions WHERE id = ?`, id);
   }

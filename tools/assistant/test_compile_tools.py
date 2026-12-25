@@ -90,6 +90,53 @@ class CompileToolsTest(unittest.TestCase):
         self.refuses("starts with a ## heading", READ, guide="No heading.")
         self.refuses("0 tools")
 
+    def test_clear_lists_binds_empty_arrays_without_opening_the_field(self) -> None:
+        image = copy.deepcopy(IMAGE)
+        for file in image["file"]:
+            for message in file.get("messageType", []):
+                if message["name"] == "PreviewWatchRequest":
+                    message.setdefault("field", []).append(
+                        {
+                            "name": "cleared_lists",
+                            "number": 99,
+                            "label": "LABEL_REPEATED",
+                            "type": "TYPE_STRING",
+                        }
+                    )
+        preview = {
+            "name": "a_preview",
+            "title": "Preview",
+            "description": "Preview it.",
+            "method": "PreviewWatch",
+            "fields": ["watch"],
+            "clear_lists": "cleared_lists",
+        }
+        plugin = {"entrypoint": "WatchApi", "access": WRITES}
+        compiled = compile_tools.compiled_table(
+            plugin, {"service": "watch.ui.v1.WatchUiService", "tools": [preview]}, "", image
+        )["tools"][0]
+        self.assertEqual(compiled["binding"]["cleared_lists"], "cleared_lists")
+        self.assertNotIn("cleared_lists", compiled["input_schema"])
+        with self.assertRaisesRegex(MethodsError, "needs a method with body: \\*"):
+            table({**READ, "clear_lists": "name"})
+        with self.assertRaisesRegex(MethodsError, "must name a repeated string field"):
+            compile_tools.compiled_table(
+                plugin,
+                {"service": "watch.ui.v1.WatchUiService", "tools": [{**preview, "clear_lists": "watch"}]},
+                "",
+                image,
+            )
+        with self.assertRaisesRegex(MethodsError, "do not open it"):
+            compile_tools.compiled_table(
+                plugin,
+                {
+                    "service": "watch.ui.v1.WatchUiService",
+                    "tools": [{**preview, "fields": ["watch", "cleared_lists"]}],
+                },
+                "",
+                image,
+            )
+
     def test_the_join_keeps_names_apart_and_versions_the_skill(self) -> None:
         one = table(READ, guide="## Watches\n\nLook first.\n")
         with self.assertRaisesRegex(MethodsError, "a_get is in watch and in other"):

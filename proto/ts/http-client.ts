@@ -234,6 +234,8 @@ export interface CatalogBinding {
   readonly body: string;
   /** The request's field mask; empty for none. */
   readonly mask: string;
+  /** Repeated-string field in the body receiving names of body array fields passed as `[]`; empty for none. */
+  readonly clearedLists?: string;
 }
 
 /** A value as it stands in a path or a query. */
@@ -263,6 +265,17 @@ export function encodeWireRequest(
   );
   const body = binding.body === '*' ? rest : binding.body === '' ? undefined : (take(rest, [binding.body]) ?? {});
   if (binding.mask !== '' && isObject(body)) rest[binding.mask] ??= Object.keys(body).join(',');
+  if (binding.clearedLists && isObject(body)) {
+    const empty = Object.entries(body)
+      .filter(([key, value]) => key !== binding.clearedLists && Array.isArray(value) && value.length === 0)
+      .map(([key]) => key);
+    if (empty.length > 0) {
+      const existing = Array.isArray(body[binding.clearedLists])
+        ? (body[binding.clearedLists] as JsonValue[]).filter((item): item is string => typeof item === 'string')
+        : [];
+      body[binding.clearedLists] = [...new Set([...existing, ...empty])];
+    }
+  }
   return {
     url: urlOf({ path: expanded(template, values), query: binding.body === '*' ? [] : parametersOf(rest) }),
     body,

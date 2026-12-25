@@ -257,11 +257,12 @@ describe('the history', () => {
 });
 
 describe('the backup', () => {
-  it('brings the memories back with their history', () =>
+  it('brings the memories back with their history and links', () =>
     withMemory(async (memory) => {
       const { owner, logs } = memory;
       await owner.saveMemory(TEA);
-      await owner.saveMemory({ memoryId: 'tea', detail: 'an invented detail' });
+      await owner.saveMemory(DESK);
+      await owner.saveMemory({ memoryId: 'tea', detail: 'an invented detail', related: ['standing-desk'] });
       await memory.startBackup();
       await until('the backup', () => logs.some((line) => line.includes('"backup":{"done":')));
       await memory.loseEverything();
@@ -270,5 +271,139 @@ describe('the backup', () => {
         return answer.ok && (await answer.text()).includes('an invented detail');
       });
       expect((await owner.listMemoryRevisions({ name: 'memories/tea' })).memories).toHaveLength(2);
+      const exact = await owner.recallMemories({ query: 'tea' });
+      expect(exact.related).toMatchObject([{ memoryId: 'standing-desk', state: State.ACTIVE, flag: '' }]);
+      const reverse = await owner.recallMemories({ query: 'standing-desk' });
+      expect(reverse.referencedBy).toMatchObject([{ memoryId: 'tea', state: State.ACTIVE, flag: '' }]);
+    }));
+
+  it('restores a legacy schema_version=1 backup cleanly into schema_version=2', () =>
+    withMemory(async (memory) => {
+      const { owner } = memory;
+      await owner.saveMemory(TEA);
+      await memory.seedV1BackupAndLose();
+      await until('v1 restore', async () => {
+        const answer = await memory.fetch('/api/v1/memories');
+        return answer.ok && (await answer.text()).includes('Legacy warm light');
+      });
+      const restored = await owner.getMemory({ name: 'memories/legacy-lamp' });
+      expect(restored).toMatchObject({ summary: 'Legacy warm light', related: [], mergedInto: '' });
+      // New links work normally on top of restored v1 memories.
+      await owner.saveMemory(DESK);
+      await owner.saveMemory({ memoryId: 'legacy-lamp', related: ['standing-desk'] });
+      expect((await owner.recallMemories({ query: 'legacy-lamp' })).related).toMatchObject([
+        { memoryId: 'standing-desk', state: State.ACTIVE },
+      ]);
+    }));
+});
+
+describe('associations (related & merged_into)', () => {
+  it('T1: expands 1-hop related and referenced_by safely on A <-> B cycles, keeps index 1-line, and validates links', () =>
+    withMemory(async ({ owner, logs }) => {
+      await owner.saveMemory({ memoryId: 'alpha', summary: '合成条目甲', topic: '家里', detail: '补充细节' });
+      await owner.saveMemory({ memoryId: 'beta', summary: '合成条目乙', topic: '家里', separate: true });
+      await owner.saveMemory({ memoryId: 'gamma', summary: '合成条目丙', topic: '家里', separate: true });
+      await owner.saveMemory({ memoryId: 'delta', summary: '合成条目丁', topic: '饮食', separate: true });
+
+      // Dangling target and self-link are rejected cleanly without leaking private names to logs.
+      expect(await refusal(owner.saveMemory({ memoryId: 'alpha', related: ['no-such-target'] }))).toBe(
+        'LINK_TARGET_NOT_FOUND',
+      );
+      expect(await refusal(owner.saveMemory({ memoryId: 'alpha', related: ['alpha'] }))).toBe('BAD_REQUEST');
+      expect(logs.join('\n')).not.toContain('no-such-target');
+
+      // Build cycle alpha <-> beta, plus beta -> gamma and delta -> alpha.
+      await owner.saveMemory({ memoryId: 'alpha', related: ['beta'] });
+      await owner.saveMemory({ memoryId: 'beta', related: ['alpha', 'gamma'] });
+      await owner.saveMemory({ memoryId: 'delta', related: ['alpha'] });
+
+      // L0 index stays strictly 1 line per memory with single-char ↔ marker and never expands links inline.
+      const index = await owner.recallMemories({});
+      expect(index.list).toContain('- alpha: 合成条目甲 + ↔ ?');
+      expect(index.list).toContain('- beta: 合成条目乙 ↔ ?');
+      expect(index.list).toContain('- gamma: 合成条目丙 ↔ ?');
+      expect(index.hint).toContain('↔');
+
+      // Exact lookup on alpha returns cues + etag + 1-hop related ([beta]) + 1-hop referenced_by ([beta, delta]);
+      // gamma (2 hops away via beta) is NOT expanded, and A <-> B cycle terminates cleanly.
+      const exact = await owner.recallMemories({ query: 'alpha' });
+      expect(exact.memories[0]).toMatchObject({ name: 'memories/alpha', related: ['beta'], etag: 'r2' });
+      expect(exact.related).toMatchObject([{ memoryId: 'beta', summary: '合成条目乙', state: State.ACTIVE, flag: '' }]);
+      expect(exact.referencedBy).toMatchObject([
+        { memoryId: 'beta', summary: '合成条目乙', state: State.ACTIVE, flag: '' },
+        { memoryId: 'delta', summary: '合成条目丁', state: State.ACTIVE, flag: '' },
+      ]);
+      expect(exact.related.map((m) => m.memoryId)).not.toContain('gamma');
+
+      // Omitting `related` preserves existing links; clearing via `clearedLists: ['related']` empties them.
+      await owner.saveMemory({ memoryId: 'alpha', cues: ['甲线索'] });
+      expect((await owner.getMemory({ name: 'memories/alpha' })).related).toEqual(['beta']);
+      await owner.saveMemory({ memoryId: 'alpha', clearedLists: ['related'] });
+      expect((await owner.getMemory({ name: 'memories/alpha' })).related).toEqual([]);
+      expect((await owner.recallMemories({ query: 'alpha' })).related).toEqual([]);
+    }));
+
+  it('T2: preserves link integrity across retire, merge/rename redirect, permanent delete, and rollback', () =>
+    withMemory(async ({ owner }) => {
+      await owner.saveMemory({ memoryId: 'node-old', summary: '旧合成记录', topic: '家里', quote: '旧原话' });
+      await owner.saveMemory({
+        memoryId: 'node-new',
+        summary: '新合成记录',
+        topic: '家里',
+        quote: '新原话',
+        separate: true,
+      });
+      await owner.saveMemory({
+        memoryId: 'node-watcher',
+        summary: '引用旧记录的条目',
+        topic: '饮食',
+        quote: '观察原话',
+        separate: true,
+      });
+      await owner.saveMemory({
+        memoryId: 'node-leaf',
+        summary: '被旧记录指向的叶子',
+        topic: '饮食',
+        separate: true,
+      });
+      await owner.saveMemory({ memoryId: 'node-old', related: ['node-leaf'] });
+      await owner.saveMemory({ memoryId: 'node-watcher', related: ['node-old'] });
+
+      // 1. Retiring a target flags it as [已停用] on 1-hop lookup of its referrer.
+      await owner.saveMemory({ memoryId: 'node-old', retired: true });
+      const retiredView = await owner.recallMemories({ query: 'node-watcher' });
+      expect(retiredView.related).toMatchObject([{ memoryId: 'node-old', state: State.RETIRED, flag: '[已停用]' }]);
+
+      // 2. Restore then merge/rename node-old -> node-new atomically via merged_into.
+      await owner.saveMemory({ memoryId: 'node-old', retired: false });
+      expect(await refusal(owner.saveMemory({ memoryId: 'node-old', mergedInto: 'node-new' }))).toBe('BAD_REQUEST');
+      await owner.saveMemory({ memoryId: 'node-old', retired: true, mergedInto: 'node-new' });
+
+      // Old memory is retired (never deleted), redirects via merged_into & related=[node-new].
+      const oldAfter = await owner.recallMemories({ query: 'node-old' });
+      expect(oldAfter.memories[0]).toMatchObject({
+        state: State.RETIRED,
+        mergedInto: 'node-new',
+        related: ['node-new'],
+      });
+      expect(oldAfter.related).toMatchObject([{ memoryId: 'node-new', state: State.ACTIVE, flag: '' }]);
+
+      // Watcher's incoming link repointed atomically to node-new while preserving its quote and active state.
+      const watcherAfter = await owner.getMemory({ name: 'memories/node-watcher' });
+      expect(watcherAfter).toMatchObject({ related: ['node-new'], quote: '观察原话', state: State.ACTIVE });
+
+      // Surviving node-new absorbed node-old's outgoing link (node-leaf) without self-links.
+      const newAfter = await owner.recallMemories({ query: 'node-new' });
+      expect(newAfter.memories[0]).toMatchObject({ related: ['node-leaf'] });
+      expect(newAfter.referencedBy).toMatchObject([
+        { memoryId: 'node-watcher', state: State.ACTIVE, flag: '' },
+        { memoryId: 'node-old', state: State.RETIRED, flag: '[已停用]' },
+      ]);
+
+      // 3. Permanent owner deletion of node-leaf scrubs dangling link from node-new and rollback skips deleted target.
+      await owner.deleteMemory({ name: 'memories/node-leaf' });
+      expect((await owner.getMemory({ name: 'memories/node-new' })).related).toEqual([]);
+      const rolled = await owner.rollbackMemory({ name: 'memories/node-old', revisionId: '2' });
+      expect(rolled).toMatchObject({ state: State.ACTIVE, mergedInto: '', related: [] });
     }));
 });
