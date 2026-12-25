@@ -15,6 +15,7 @@ export const MCP_METHODS: ReadonlySet<string> = new Set([
   'UpdateTask',
   'DeleteTask',
   'CompleteTask',
+  'PreviewDate',
   'ListChanges',
   'ListFocusDays',
   'MoveFocusStep',
