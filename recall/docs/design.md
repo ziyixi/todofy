@@ -280,7 +280,8 @@ code change and the original CPU/scale/bundle checks.
 ### 5.4 The alarm
 
 The daily alarm runs at 04:00 UTC. Changes while Dropbox is connected schedule an archive pass about an hour later;
-connection and Home's `archive_sync_now` (§9) schedule one immediately and a backlog continues a minute later. It purges deleted-page rows, expires
+connection, deletions (including ones accepted while a pass is running, within today's maintenance allowance) and Home's
+`archive_sync_now` (§9) schedule one immediately and a backlog continues a minute later. It purges deleted-page rows, expires
 small bookkeeping records, demotes old index text when needed, writes the archive, then removes confirmed hot files.
 Maintenance stops at its row allowance and resumes on the next daily run. No separate scheduler runs.
 

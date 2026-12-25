@@ -734,6 +734,93 @@ test('only the topmost header of the receiving server counts, and nothing inside
   assert.equal(blankComments('a (open'), null);
 });
 
+test('Cloudflare dual-SPF (helo + mailfrom) and quoted envelope-from headers are recognized without weakening spoofing guards', async () => {
+  const source = (headers) => spfSource(new Headers(headers), 'gmail.com');
+  // Cloudflare's real ARC-Authentication-Results / Authentication-Results format: separate spf entries for helo and mailfrom.
+  const dualArc =
+    'i=2; mx.cloudflare.net; dkim=pass header.d=gmail.com; ' +
+    'spf=none (mx.cloudflare.net: no SPF records found for mail-ej1-f41.google.com) smtp.helo=mail-ej1-f41.google.com; ' +
+    `spf=pass (mx.cloudflare.net: domain of ${FORWARDED} designates 192.0.2.1 as permitted sender) smtp.mailfrom=${FORWARDED}; ` +
+    'dmarc=pass header.from=example.org';
+  assert.equal(source({ 'ARC-Authentication-Results': dualArc }), 'arc');
+  const trustedDual = await classifySender(
+    { from: FORWARDED, headers: new Headers({ 'ARC-Authentication-Results': dualArc }) },
+    OWNERS,
+  );
+  assert.deepEqual([trustedDual.senderClass, trustedDual.auth], ['trusted', 'arc']);
+  // Quoted smtp.mailfrom (RFC 8601 allows quoted values, e.g. because `+caf_=` contains `=`), quoted local-part, and <...>.
+  assert.equal(
+    source({
+      'Authentication-Results': `mx.cloudflare.net; spf=none smtp.helo=mail-ej1-f41.google.com; spf=pass smtp.mailfrom="${FORWARDED}"`,
+    }),
+    'results',
+  );
+  assert.equal(
+    source({
+      'Authentication-Results':
+        'mx.cloudflare.net; spf=pass smtp.mailfrom="ownername+caf_=inbox=mail.example.org"@gmail.com',
+    }),
+    'results',
+  );
+  assert.equal(
+    source({ 'Authentication-Results': `mx.cloudflare.net; spf=pass smtp.mailfrom=<${FORWARDED}>` }),
+    'results',
+  );
+  // RFC 7208 Received-SPF with quoted envelope-from, client-ip, helo and trailing semicolon.
+  assert.equal(
+    source({
+      'Received-SPF':
+        `pass (mx.cloudflare.net: domain of ${FORWARDED} designates 192.0.2.1 as permitted sender) ` +
+        `client-ip=192.0.2.1; envelope-from="${FORWARDED}"; helo=mail-ej1-f41.google.com; receiver=mx.cloudflare.net;`,
+    }),
+    'received_spf',
+  );
+  // Long lower headers (>8000 bytes) whose slice cuts inside a lower comment must not invalidate the topmost header.
+  const longChain = new Headers();
+  longChain.append('ARC-Authentication-Results', dualArc);
+  longChain.append(
+    'ARC-Authentication-Results',
+    `i=1; mx.google.com; spf=pass (${'x'.repeat(8500)}) smtp.mailfrom=example.org`,
+  );
+  assert.equal(spfSource(longChain, 'gmail.com'), 'arc');
+  // Negative / spoofing guards stay strict.
+  assert.equal(source({ 'Authentication-Results': 'mx.cloudflare.net; spf=pass smtp.helo=gmail.com' }), 'none');
+  assert.equal(
+    source({
+      'Authentication-Results': 'mx.cloudflare.net; spf=fail smtp.mailfrom=gmail.com; spf=pass smtp.mailfrom=gmail.com',
+    }),
+    'none',
+  );
+  assert.equal(
+    source({ 'Authentication-Results': 'mx.cloudflare.net; spf=fail; spf=pass smtp.mailfrom=gmail.com' }),
+    'none',
+  );
+  assert.equal(
+    source({ 'Authentication-Results': 'mx.cloudflare.net; spf=pass smtp.mailfrom="user@gmail.com"@evil.example' }),
+    'none',
+  );
+  assert.equal(
+    source({
+      'Authentication-Results': 'mx.cloudflare.net; spf=pass smtp.mailfrom="user@evil.example" other=gmail.com',
+    }),
+    'none',
+  );
+  assert.equal(
+    source({
+      'Received-SPF':
+        'pass (mx.cloudflare.net: ok) identity=helo; receiver=mx.cloudflare.net; envelope-from="a@gmail.com"',
+    }),
+    'none',
+  );
+  assert.equal(
+    source({
+      'Received-SPF':
+        'pass (mx.cloudflare.net: ok) client-ip=192.0.2.1; envelope-from="a@gmail.com; receiver=mx.cloudflare.net"',
+    }),
+    'none',
+  );
+});
+
 test('the email handler sends the sender class, keeps it with the raw and refuses for good on 403', async () => {
   const e = env();
   const sent = [];

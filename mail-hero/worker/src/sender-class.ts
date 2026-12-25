@@ -23,6 +23,10 @@ export const AUTH_SOURCES: readonly AuthSource[] = ['arc', 'results', 'received_
 const RECEIVER = 'mx.cloudflare.net';
 /** Gmail ignores dots in its own local parts. */
 const DOTLESS_DOMAINS = new Set(['gmail.com', 'googlemail.com']);
+/** Maximum characters scanned from a header's joined value when isolating its topmost entry. */
+const HEADER_SCAN_LIMIT = 8000;
+/** Valid DNS host name (with optional trailing dot) for `smtp.mailfrom` / `envelope-from` domains. */
+const DOMAIN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.?$/;
 
 export interface Sender {
   readonly senderClass: SenderClass;
@@ -63,69 +67,207 @@ export function ownerEnvelope(from: string, owners: readonly unknown[]): boolean
   return false;
 }
 
+/** Updates `( … )` nesting and `" … "` state for one non-escaped character, returning whether it lies in a comment. */
+function stepHeaderState(state: { nesting: number; inQuote: boolean }, char: string): boolean {
+  const wasComment = state.nesting > 0;
+  if (char === '"') state.inQuote = !state.inQuote;
+  else if (!state.inQuote && char === '(') state.nesting++;
+  else if (!state.inQuote && char === ')' && wasComment) state.nesting--;
+  return wasComment || state.nesting > 0;
+}
+
 /**
- * A header value with every comment `( … )` (nested) and quoted string `" … "` turned into spaces, so nothing the
- * sender chose inside them (a quoted envelope local part may hold `;`, `=` or `,`) reads as structure; null when one
- * is left open. A backslash takes the next character along inside either.
+ * A header value with every comment `( … )` (nested) turned into spaces while top-level quoted strings `" … "` stay
+ * intact so quoted addresses (`envelope-from="…"` or `smtp.mailfrom="…"`) remain readable without letting `;`, `=` or
+ * `,` inside them act as structure; null when a comment or quote is left open. With `stopAtComma`, scanning stops at
+ * the first unquoted, uncommented `,` (where Fetch `Headers` joins repeated headers), so lower headers cannot corrupt
+ * or truncate the topmost one.
  */
-export function blankComments(value: string): string | null {
+export function blankComments(value: string, stopAtComma = false): string | null {
   const out: string[] = [];
-  let nesting = 0,
+  const limit = Math.min(value.length, HEADER_SCAN_LIMIT);
+  const state = { nesting: 0, inQuote: false };
+  for (let index = 0; index < limit; index++) {
+    const char = value.charAt(index);
+    const inComment = state.nesting > 0;
+    const emit = (part: string) => out.push(inComment ? ' ' : part);
+    if (stopAtComma && !inComment && !state.inQuote && char === ',') break;
+    if ((inComment || state.inQuote) && char === '\\') {
+      emit(char);
+      if (++index < limit) emit(value.charAt(index));
+      continue;
+    }
+    out.push(stepHeaderState(state, char) ? ' ' : char);
+  }
+  return state.inQuote || state.nesting > 0 ? null : out.join('');
+}
+
+/** The topmost of a header's values (Headers joins repeated ones with ', '), comments blanked; '' when absent/malformed. */
+function topmost(headers: Headers, name: string): string {
+  const joined = headers.get(name);
+  if (joined === null) return '';
+  return (blankComments(joined, true) ?? '').toLowerCase();
+}
+
+/** Splits `value` on `separator`, ignoring occurrences inside `" … "` (with `\` escapes). */
+function splitUnquoted(value: string, separator: string): string[] {
+  const parts: string[] = [];
+  let start = 0,
     inQuote = false;
   for (let index = 0; index < value.length; index++) {
     const char = value.charAt(index);
-    const opaque = inQuote || nesting > 0;
-    if (opaque && char === '\\') {
-      out.push(' ');
-      if (index + 1 < value.length) out.push(' ');
+    if (inQuote && char === '\\') {
       index++;
       continue;
     }
     if (char === '"') inQuote = !inQuote;
-    else if (!inQuote && char === '(') nesting++;
-    else if (!inQuote && char === ')' && nesting > 0) nesting--;
-    else if (!opaque) {
-      out.push(char);
+    else if (!inQuote && char === separator) {
+      parts.push(value.slice(start, index));
+      start = index + 1;
+    }
+  }
+  parts.push(value.slice(start));
+  return parts;
+}
+
+/** Unquotes a single `" … "` quoted-string (with `\` escapes); null when malformed or containing an unescaped quote. */
+function unquoteString(quoted: string): string | null {
+  if (quoted.length < 2 || !quoted.startsWith('"') || !quoted.endsWith('"')) return null;
+  let out = '';
+  for (let index = 1; index < quoted.length - 1; index++) {
+    const char = quoted.charAt(index);
+    if (char === '\\') {
+      if (index + 1 >= quoted.length - 1) return null;
+      out += quoted.charAt(++index);
+    } else if (char === '"') {
+      return null;
+    } else {
+      out += char;
+    }
+  }
+  return out;
+}
+
+/** Strips optional surrounding `< … >` and returns the domain part (or bare domain when allowed). */
+function domainPart(address: string, allowBareDomain: boolean): string | null {
+  let value = address.trim();
+  if (value.startsWith('<') && value.endsWith('>')) value = value.slice(1, -1).trim();
+  const at = value.lastIndexOf('@');
+  if (at === 0 && !allowBareDomain) return null;
+  const candidate = at < 0 ? (allowBareDomain ? value : '') : at === value.length - 1 ? '' : value.slice(at + 1);
+  return candidate && DOMAIN.test(candidate) ? candidate.replace(/\.$/, '') : null;
+}
+
+/** Extracts the lower-case domain from a mailfrom / envelope-from value (plain, `<…>`, `"…"`, or `"local"@domain`). */
+function mailDomain(raw: string, allowBareDomain: boolean): string | null {
+  let value = raw.trim();
+  if (value.startsWith('<') && value.endsWith('>')) value = value.slice(1, -1).trim();
+  if (!value.includes('"')) return domainPart(value, allowBareDomain);
+  const whole = unquoteString(value);
+  if (whole !== null) return domainPart(whole, allowBareDomain);
+  const close = value.lastIndexOf('"');
+  if (!value.startsWith('"') || close <= 0 || value.charAt(close + 1) !== '@') return null;
+  if (unquoteString(value.slice(0, close + 1)) === null) return null;
+  const candidate = value.slice(close + 2);
+  return candidate && DOMAIN.test(candidate) ? candidate.replace(/\.$/, '') : null;
+}
+
+/** Reads one property value from `clause` at `start`, keeping `" … "` quoted segments intact. */
+function readPropValue(clause: string, start: number): { readonly value: string; readonly end: number } | null {
+  let index = start,
+    inQuote = false;
+  while (index < clause.length) {
+    const char = clause.charAt(index);
+    if (inQuote && char === '\\') {
+      index += 2;
       continue;
     }
-    out.push(' ');
+    if (char === '"') inQuote = !inQuote;
+    else if (!inQuote && /\s/.test(char)) break;
+    index++;
   }
-  return inQuote || nesting > 0 ? null : out.join('');
+  return inQuote || index === start ? null : { value: clause.slice(start, index), end: index };
 }
 
-/** The topmost of a header's values (Headers joins repeated ones with ', '), blanked; '' when absent or malformed. */
-function topmost(headers: Headers, name: string): string {
-  const joined = headers.get(name);
-  if (joined === null) return '';
-  return ((blankComments(joined.slice(0, 8000)) ?? '').split(',')[0] ?? '').toLowerCase();
+/** Reads `key = value` pairs from a comment-stripped clause, keeping `" … "` quoted parts intact inside values. */
+function readProperties(clause: string): Array<readonly [string, string]> | null {
+  const props: Array<readonly [string, string]> = [];
+  let index = 0;
+  const skipSpace = () => {
+    while (index < clause.length && /\s/.test(clause.charAt(index))) index++;
+  };
+  while (index < clause.length) {
+    skipSpace();
+    if (index >= clause.length) break;
+    const keyStart = index;
+    while (index < clause.length && /[a-z0-9._/-]/.test(clause.charAt(index))) index++;
+    const key = clause.slice(keyStart, index);
+    skipSpace();
+    if (!key || clause.charAt(index) !== '=') return null;
+    index++;
+    skipSpace();
+    const parsed = readPropValue(clause, index);
+    if (parsed === null) return null;
+    props.push([key, parsed.value]);
+    index = parsed.end;
+  }
+  return props;
 }
 
-/** Whether `results` (an Authentication-Results' resinfo list) has exactly one spf result: pass, for `domain`. */
+/**
+ * Whether `results` (an Authentication-Results' resinfo list) carries an unambiguous `spf=pass` for `domain`'s
+ * envelope sender (`smtp.mailfrom`). Receiving servers such as mx.cloudflare.net also record a separate `spf=…`
+ * entry for `smtp.helo`, which does not authenticate `MAIL FROM` and is ignored when it has no `smtp.mailfrom`.
+ */
 function spfPass(results: readonly string[], domain: string): boolean {
-  const spf = results.filter((result) => /^\s*spf\s*=/.test(result));
-  const only = spf.length === 1 ? (spf[0] ?? '') : '';
-  if (/^\s*spf\s*=\s*([a-z]+)/.exec(only)?.[1] !== 'pass') return false;
-  const mailFrom = /\bsmtp\.mailfrom\s*=\s*(?:\S*@)?([a-z0-9.-]+)/.exec(only);
-  return mailFrom?.[1]?.replace(/\.$/, '') === domain;
+  const spfEntries = results.filter((result) => /^\s*spf\s*=/.test(result));
+  const mailFromEntries: Array<Array<readonly [string, string]>> = [];
+  for (const entry of spfEntries) {
+    const props = readProperties(entry);
+    if (!props || props[0]?.[0] !== 'spf') return false;
+    const hasMailFrom = props.some(([key]) => key === 'smtp.mailfrom');
+    const hasHelo = props.some(([key]) => key === 'smtp.helo');
+    if (!hasMailFrom && hasHelo) continue;
+    mailFromEntries.push(props);
+  }
+  if (mailFromEntries.length !== 1) return false;
+  const props = mailFromEntries[0];
+  if (props?.[0]?.[1] !== 'pass') return false;
+  const mailFroms = props.filter(([key]) => key === 'smtp.mailfrom');
+  const onlyMailFrom = mailFroms.length === 1 ? mailFroms[0]?.[1] : undefined;
+  return onlyMailFrom !== undefined && mailDomain(onlyMailFrom, true) === domain;
+}
+
+/** Whether a comment-stripped topmost `Received-SPF` header says SPF passed for `domain`'s `envelope-from`. */
+function receivedSpfPass(received: string, domain: string): boolean {
+  if (!/^\s*pass\b/.test(received)) return false;
+  const pairs = new Map<string, string>();
+  const clauses = splitUnquoted(received, ';');
+  for (let index = 0; index < clauses.length; index++) {
+    const clause = clauses[index] ?? '';
+    const raw = (index === 0 ? clause.replace(/^\s*pass\b/, '') : clause).trim();
+    if (!raw) continue;
+    const props = readProperties(raw);
+    if (!props || props.length !== 1) return false;
+    const pair = props[0];
+    if (!pair || pairs.has(pair[0])) return false;
+    pairs.set(pair[0], pair[1]);
+  }
+  const identity = pairs.get('identity');
+  if (identity !== undefined && identity !== 'mailfrom') return false;
+  const receiver = pairs.get('receiver')?.replace(/\.$/, '');
+  return receiver === RECEIVER && mailDomain(pairs.get('envelope-from') ?? '', false) === domain;
 }
 
 /** Which of the receiving server's own headers says SPF passed for `domain`. */
 export function spfSource(headers: Headers, domain: string): AuthSource {
-  const arc = topmost(headers, 'arc-authentication-results').split(';');
+  const arc = splitUnquoted(topmost(headers, 'arc-authentication-results'), ';');
   if (/^\s*i\s*=\s*\d+\s*$/.test(arc[0] ?? '') && arc[1]?.trim().split(/\s+/)[0] === RECEIVER) {
     if (spfPass(arc.slice(2), domain)) return 'arc';
   }
-  const results = topmost(headers, 'authentication-results').split(';');
+  const results = splitUnquoted(topmost(headers, 'authentication-results'), ';');
   if (results[0]?.trim().split(/\s+/)[0] === RECEIVER && spfPass(results.slice(1), domain)) return 'results';
-  const received = topmost(headers, 'received-spf');
-  const pairs = new Map<string, string>();
-  for (const pair of received.split(';')) {
-    const match = /^\s*(?:pass\s+)?([a-z-]+)\s*=\s*(\S+)\s*$/.exec(pair);
-    if (match?.[1] && match[2]) pairs.set(match[1], match[2]);
-  }
-  const envelope = split(pairs.get('envelope-from') ?? '');
-  if (/^\s*pass\b/.test(received) && pairs.get('receiver') === RECEIVER && envelope?.domain === domain)
-    return 'received_spf';
+  if (receivedSpfPass(topmost(headers, 'received-spf'), domain)) return 'received_spf';
   return 'none';
 }
 
