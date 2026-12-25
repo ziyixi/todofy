@@ -254,10 +254,10 @@ Private proto packages use the public code-generation rules with explicit packag
 runtime. Private JavaScript builds link the root's `tools/bazel/js-deps` importer; private Python dependencies are
 resolved in the root lock. No application source is copied into the public repository.
 
-Push a private commit before updating the parent's gitlink to it, so every recorded revision can be checked out, and
-land it on the private `main` before the parent change merges; production jobs refuse a pinned commit that is not on
-that `main`.
-[CI/CD](ci-cd.md#private-checks) describes its separate check and cache boundary.
+Push a private commit before updating the parent's gitlink to it, so every recorded revision can be checked out. Once the
+parent change has merged, Settings moves the private `main` to the pinned commit; production jobs refuse one that is not
+on that `main`. [CI/CD](ci-cd.md#a-private-change) describes the steps, and
+[Private checks](ci-cd.md#private-checks) the separate check and cache boundary.
 
 ## Targets
 
@@ -311,5 +311,5 @@ Docker remains a host prerequisite. The [AppArmor compile check](../platform/app
 parser and policy includes. Provider credentials, deployment locks, infrastructure apply, production verification and repair remain
 Actions/operator operations. A successful build does not prove a live rollout.
 
-[HANDOFF](../HANDOFF.md) says where current work and separate business/recovery checks are: one `handoff/<slug>.md`
-per branch or follow-up, checked by `//handoff:check`.
+[HANDOFF](../HANDOFF.md) says where current work is: the open pull requests, and one `handoff/<slug>.md` for each thing
+that stays open after a merge, checked by `//handoff:check`.

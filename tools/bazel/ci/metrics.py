@@ -98,6 +98,8 @@ JOB_RULES = [
         (r"^Website deploy$", "website"),
         # A changed shared recipe's check_only preflight of one Worker: it reads, and deploys nothing.
         (r"^Recipe check \(.+\)( / .+ (production release|receipt only))?$", "recipe-check"),
+        # Deploy's apply of infra/ and the comparison it starts after one that changed something.
+        (r"^(infra deploy|Compare the infrastructure again)$", "infra"),
         (r"^.+ deploy( / .+ (production release|receipt only))?$", "worker-release"),
         (r"^CI gate$", "gate"),
         # A branch push's first job: it force-cancels the branch's older runs and checks nothing.
@@ -115,6 +117,7 @@ PUBLIC_STEP_CATEGORIES = frozenset(
         "account-drill",
         "recipe-check",
         "worker-release",
+        "infra",
         "extension",
         "website",
         "gate",

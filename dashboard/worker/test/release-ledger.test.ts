@@ -474,6 +474,11 @@ describe('the view', () => {
       since: Date.parse('2026-12-15T10:17:00Z'),
     });
     expect(desiredState(desired)).toEqual({ controller: true, source: sha(1), run_id: '4100', converged: 3, units: 8 });
+    // infra/ is one of Deploy's units but no release: it shows as the infrastructure's own state.
+    const infra = { state: 'due', desired: sha(1), observed: sha(3) };
+    const applying = parseDesired({ ...DESIRED, convergence: { ...DESIRED.convergence, infra } });
+    expect(applying?.units.infra?.verdict).toBe('due');
+    expect(desiredState(applying)).toMatchObject({ converged: 3, units: 8 });
     expect(desiredState(null)).toBeNull();
   });
 

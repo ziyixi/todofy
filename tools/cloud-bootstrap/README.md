@@ -146,14 +146,14 @@ python3 tools/cloud-bootstrap/bootstrap.py plan --mode adopt \
 
 ## 日常漂移
 
-环境建好后的对账、自动修复范围、Infra auto apply 与 Infra apply 见 [infra README](../../infra/README.md#drift-report-ci)，
+环境建好后的对账、自动修复范围、自动应用与 Infra apply 见 [infra README](../../infra/README.md#drift-report-ci)，
 每日用空 state 演练新账户首次计划的 `fresh_drill.py` 也写在那里。
 
 出现权限错误时，在正规 Cloudflare/GitHub 登录页补足对应权限后重新运行原命令，不要把 token 发到聊天，也不要继续尝试绕过。输出只含固定错误码、缺失名称、状态和公开 PR URL；它不证明新账户的真实邮件、Codex 登录或端到端业务已验收。
 
 ## 向现有账户新增应用
 
-新应用的资源通常在合入 main 后由 Infra auto apply 创建（[做法](../../infra/README.md#adding-an-app)）。要在合并前从本机创建，
+新应用的资源通常在合入 main 后、第一次发布之前由 Deploy 创建（[做法](../../infra/README.md#adding-an-app)）。要在合并前从本机创建，
 用 `extend`：它复用既有加密 state，只允许显式列出的新资源被创建。私有输入沿用 `adopt` 的值，增加 1 到 10 个
 `create_addresses`，例如：
 

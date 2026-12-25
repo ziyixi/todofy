@@ -1349,8 +1349,6 @@ class Workflow(unittest.TestCase):
                 "checks",
                 "artifacts",
                 "private",
-                # The pin's second private run, with the merge base's public files.
-                "private-order",
                 # A branch's clean VPS drill and its second try: synthetic inputs on throwaway machines, no secret.
                 "vps-drill",
                 "vps-drill-again",
@@ -1367,11 +1365,7 @@ class Workflow(unittest.TestCase):
             with self.subTest(job=name):
                 self.assertEqual(
                     production_reach(block),
-                    (
-                        ["reads a secret", "passes secrets to a called workflow"]
-                        if name in {"private", "private-order"}
-                        else []
-                    ),
+                    ["reads a secret", "passes secrets to a called workflow"] if name == "private" else [],
                 )
 
     def test_the_production_reach_detector(self):

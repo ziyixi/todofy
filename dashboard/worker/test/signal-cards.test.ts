@@ -17,7 +17,6 @@ import { PROBE_ERRORS } from '../src/probe.ts';
 import { REGISTRY } from '../src/registry.ts';
 import { RENEWAL_CODE } from '../src/connection-renewal.ts';
 import { SETTING_REFUSED_CODE } from '../src/settings.ts';
-import type { VaultCopyCondition } from '../src/vault-copy.ts';
 import { VERIFY_DUE_CODE } from '../src/verify-due.ts';
 import { SIGNAL_CARDS } from '../src/registry-signals.ts';
 import { cardOf, withSignals, type SignalCard } from '../src/signal-cards.ts';
@@ -57,11 +56,8 @@ const DIGEST_CODES = [
   CANARY_DISABLED_ITEM.code,
 ];
 
-/** The checks Home runs about any app's entry, its own included (capability-report.ts, vault-copy.ts). */
-const ANY_ENTRY_CHECKS = [
-  ...every<CapabilityCondition['code']>()(['capability_unreported']),
-  ...every<VaultCopyCondition['code']>()(['vault_copy_stale', 'vault_copy_unchecked']),
-];
+/** The checks Home runs about any app's entry, its own included (capability-report.ts). */
+const ANY_ENTRY_CHECKS = every<CapabilityCondition['code']>()(['capability_unreported']);
 
 /**
  * What the digest and the strip raise about an app's entry: its Ops reads and guard writes failing, its status down
@@ -113,7 +109,7 @@ const VERIFYING = REGISTRY.operations
 
 /** Home's item codes by source (`*`: any app's entry). */
 const RAISED: Readonly<Record<string, readonly string[]>> = {
-  '*': [...ENTRY_CODES, ...ANY_ENTRY_CHECKS.filter((code) => code !== 'vault_copy_unchecked')],
+  '*': [...ENTRY_CODES, ...ANY_ENTRY_CHECKS],
   cloudflare: CLOUDFLARE_CODES,
   dashboard: [
     ...DIGEST_CODES,

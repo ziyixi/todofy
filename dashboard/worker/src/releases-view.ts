@@ -130,13 +130,16 @@ function ciRun(ci: LedgerCi | null): CiRun | null {
 }
 
 /** The desired state's header: the controller, the green run it folds and how many units run what it asks (a `due`
- * unit the ledger has since caught up counts, as in unitState). */
+ * unit the ledger has since caught up counts, as in unitState). `infra/` is no release and has its own state
+ * (infraState). */
 export function desiredState(
   desired: LedgerDesired | null,
   released: Readonly<Record<string, LedgerUnit>> | null = null,
 ): DesiredState | null {
   if (desired === null) return null;
-  const verdicts = Object.entries(desired.units).filter(([, unit]) => unit.verdict !== 'untracked');
+  const verdicts = Object.entries(desired.units).filter(
+    ([name, unit]) => unit.verdict !== 'untracked' && name !== 'infra',
+  );
   const settled = ([name, unit]: [string, LedgerDesiredUnit]): boolean =>
     unit.verdict === 'converged' ||
     unit.verdict === 'held' ||

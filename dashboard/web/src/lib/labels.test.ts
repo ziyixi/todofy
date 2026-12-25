@@ -95,10 +95,6 @@ describe('labels', () => {
   it('names the count of refused application keys', () => {
     for (const name of ['machine_refused_today', 'refused']) expect(isKnownCounter(name), name).toBe(true);
   });
-  it("names the metrics of the offline copy's warnings", () => {
-    for (const metric of ['credentials_unmatched', 'credentials_reported', 'fingerprints_invalid'])
-      expect(isKnownCounter(metric), metric).toBe(true);
-  });
   it('names the metrics of a declared capability that is not reported', () => {
     for (const metric of ['backup_unreported_hours', 'second_copy_unreported_hours', 'restore_drill_unreported_days'])
       expect(isKnownCounter(metric), metric).toBe(true);

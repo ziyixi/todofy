@@ -7,9 +7,10 @@ can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-stat
 
 - `state.py`: the job. It reads GitHub's own records only, never Cloudflare or the VPS.
 - `history.py`: the releases of the last two weeks, which `releases.json` alone would forget.
-- `desired.py`, `same_content.py` and `.github/workflows/deploy.yml` determine [what should run](#desired-state).
-- `.github/workflows/deploy-state.yml`: runs it on `main` after each CI, Deploy, private lane, reconcile, Infra apply
-  and Infra auto apply run, every six hours and on demand; on any other branch it only reads and prints.
+- `desired.py`, `same_content.py`, `infra_unit.py`, `infra_newest.py` and `.github/workflows/deploy.yml` determine
+  [what should run](#desired-state).
+- `.github/workflows/deploy-state.yml`: runs it on `main` after each CI, Deploy, private lane, reconcile and Infra
+  apply run, every six hours and on demand; on any other branch it only reads and prints.
 - Home's 发布 tab reads the branch (`desired.json` beside `releases.json`) and shows each unit's desired commit next to
   the one it runs ([Home design §4.4](../../dashboard/docs/design.md#44-production-ledger-for-发布)).
 
@@ -19,7 +20,7 @@ can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-stat
 | --- | --- |
 | `releases.json` | Per release unit (each Worker release unit and each VPS service of the app manifests): the source commit of its newest verified receipt (task `deploy:<unit>`, environment `production`), when it was verified, the run that verified it, and the Worker versions or the VPS release and image digests it verified; `unverified` when a newer receipt has no success status yet. `private`: the parent commit the newest settled run of the [private lane](../../docs/ci-cd.md#private-lane) worked on (its job `Private lane source <commit>`; the lane released every private change up to it, or found none), when it settled and its run; `unverified` (with `run_id`) for a newer lane run still running, deferred behind the private release lock or failed (then with `ended_at`, when it ended). Without a settled run among the lane's 6 newest that did not skip, the newest successful private release record stands in |
 | `history.json` | The releases of the last 15 days, by the `main` commit they were built from, newest first: when the commit was merged (`merged_at`) and when `main`'s CI finished it (`checked_at`), when each unit's release was verified (`units`) and, for one that failed first, at which attempt (`attempts`, from `desired.json`'s `failures` and `retried`: a failed release leaves no receipt). `history.py` adds each release `releases.json` newly names and keeps the file's older ones; a private sub-unit goes by its opaque id. A release replaced before the next record is missing. Home's 发布 page draws its timeline from it |
-| `checks.json` | `main`'s newest CI run that succeeded or failed with each release unit's deploy job conclusion in it (`skipped`: that run did not release it; empty since CI releases nothing, and `desired.json` holds each unit's convergence), a newer CI run on `main` still running, the newest reconcile whose `Require resolved infrastructure drift` job decided after a comparison (a run whose comparison passed over a newer `main` found under its lock compared nothing and is passed over) (its `infrastructure` result, and as `comparison` whether the comparison job itself completed: a failed comparison reached no verdict), the newest successful Infra apply and the newest Infra auto apply run that succeeded or failed |
+| `checks.json` | `main`'s newest CI run that succeeded or failed with each release unit's deploy job conclusion in it (`skipped`: that run did not release it; empty since CI releases nothing, and `desired.json` holds each unit's convergence), a newer CI run on `main` still running, the newest reconcile whose `Require resolved infrastructure drift` job decided after a comparison (a run whose comparison passed over a newer `main` found under its lock compared nothing and is passed over) (its `infrastructure` result, and as `comparison` whether the comparison job itself completed: a failed comparison reached no verdict), the newest successful Infra apply and Deploy's newest own apply (`infra_auto_apply`, from `desired.json`) |
 | `variables.json` | Each variable of `config/github-variables.toml`: its live value (only a SHA-256 for a key) and `match` or `drift` |
 | `README.md` | What the branch is |
 | `desired.json` | Written by Deploy, not by this job ([Desired state](#desired-state)); each record carries it over unchanged |
@@ -103,7 +104,17 @@ every Deploy release reads what to run.
   newer one (GitHub's comparison) and, after a dispatch, verified at or after it; `due` otherwise, `held` under a hold
   it already meets, `unknown` with no verified receipt, `untracked` for what is published without a receipt (the browser
   extension). Units are the receipts' units: each Worker release unit, each VPS service (`target = "vps"` in its
-  `app.toml`), `website`, and `private`.
+  `app.toml`), `website`, `infra` and `private`.
+- **The infrastructure** (`infra`, `infra_unit.py`) comes first: Deploy applies `infra/` before it releases a Worker,
+  so a new application finds its bucket, database and login. It is `due` when the `infra/` tree of the newest folded
+  green commit is not applied yet, or when a reconcile found drift since the last apply (`after`; one that a job's own
+  token dispatched does not count, so a drift that comes straight back gets one apply, not a loop). `applied` is what
+  Deploy applied last; a newer reviewed Infra apply counts as well, and a commit behind it is never applied again. A
+  plan that would remove something is held and counts as applied (`held`): the reconcile keeps reporting it
+  ([infra](../../infra/README.md#apply-p4)). A failed apply waits for a newer green commit or the backoff of a failed
+  release, whichever comes first, and holds no other unit. The job asks again under the infrastructure lock whether its
+  commit is still the newest (`infra_newest.py`): a job run again after a later record, or one that waited while an
+  Infra apply from a newer commit ran, applies nothing.
 - **The private application** (`private`) should run the newest folded green commit: the private lane releases from
   main's newest green commit, whatever changed. Its entry also names the private commit that commit's tree pins
   (`gitlink`, read once per green commit). It runs the commit the lane last settled (`releases.json`), so it is `due`

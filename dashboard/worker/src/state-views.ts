@@ -52,7 +52,6 @@ import { awaitsComparison, configurationFindings, driftView, storedDrift, type D
 import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate.ts';
 import { ACTIONS_CODES, actionsResolved, storedActions, type PrivateWorkflowCheck } from './github-actions.ts';
 import { privateObservedAt, storedLedger } from './release-ledger.ts';
-import { vaultCopy } from './vault-copy.ts';
 import {
   ATTENTION_ROW_LIMIT,
   NEWSLETTER_BATCH_CODES,
@@ -142,7 +141,6 @@ export abstract class HomeViews extends HomeStore {
       privateWorkflows: this.privateWorkflowChecks(),
       usageHistory: this.todaysForecast(now),
       drill: drillRecord(this.ctx.storage.kv),
-      vaultCopy: vaultCopy(this.env.VAULT_FINGERPRINTS),
       capabilityWatch: refreshWatch ? this.refreshCapabilityWatch(stored, { ...probed, ...apps }, now) : stored,
       capabilityReports: this.capabilities,
     });

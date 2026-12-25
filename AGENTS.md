@@ -8,7 +8,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 
 | 要做什么 | 先读 |
 | --- | --- |
-| 接手进行中的工作 | [HANDOFF](HANDOFF.md)，再读 [handoff/](handoff/) 里相关的文件 |
+| 接手进行中的工作 | 开着的 PR、[HANDOFF](HANDOFF.md)，再读 [handoff/](handoff/) 里相关的笔记 |
 | 找文档、判断事实该写在哪里 | [文档导航](docs/README.md) |
 | 理解服务边界与数据流 | [架构](docs/architecture.md)、[服务目录](docs/service-catalog.md) |
 | 新建或改造服务、写故障测试 | [服务框架](docs/service-kit.md)；几个服务共用的功能是[插件](docs/service-plugins.md)，定时与长任务见 [Jobs](docs/jobs.md) |
@@ -61,17 +61,14 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 ## 接手与授权
 
 - 先读 [HANDOFF.md](HANDOFF.md)（静态说明），并按目标 `Area:` 过滤阅读相关的 `handoff/*.md`（`python3 tools/handoff/handoff_reap.py --list --area <slug>`），再读目标应用的 README 和 AGENTS。目录入口见 [README](README.md)。
-- 每个分支在自己的提交里维护一个 `handoff/<slug>.md`（slug 用泛称，开头写 `Branch:`、`Status:`、`Updated:`）：已完成、
-  待完成、合并顺序、实测证据与上线后检查，写到没有聊天记录的人也能接手。只改本分支的文件，根 HANDOFF.md 只随流程或
-  边界变化。进行中的分支尽早推送，分支 CI 不部署。
-- 合并前最后一个提交把它移到 `docs/history/handoff/<日期>-<slug>.md`（`Status: merged`，放弃为 `abandoned`）；工作做完时
-  归档随最后一次推送一起提交，不为归档单独再推一次、多等一轮 CI（CI 红了修完再推，归档留着）。仍待 owner
-  或自然运行验收的事项写成 `Branch: none`、`Status: follow-up` 的文件并附 `Area:` 与 `Check:`（机器探针或 `owner: <最小动作>`），
-  做完或由每周文档整理运行 `tools/handoff/handoff_reap.py --apply` 自动核销归档。CI 拒绝描述已合并或已删除分支的文件
-  [规则 HANDOFF]。
+- 进行中的工作就是开着的 PR：尽早推送并开 PR（没做完就开 draft，分支 CI 不部署），说明里写已完成、待完成、合并顺序、
+  实测证据与上线后检查，写到没有聊天记录的人也能接手；合并后它就是记录，不再另写交接文件。
+- 合并后仍开着的事（等 owner、等自然运行验收、有意留下的）才在 `handoff/<slug>.md` 写一份笔记：slug 用泛称，开头写
+  `Updated:`、`Area:` 与 `Check:`（机器探针、`agent: <看什么>`，或只有 owner 能做的 `owner: <最小动作>`）。谁看到它做完就删掉，
+  在那个 PR 里写看到了什么；每周文档整理运行 `tools/handoff/handoff_reap.py --apply` 删掉探针已通过的 [规则 HANDOFF]。
   最新已验证发布以 main 的 `CI gate` 和同 SHA reconcile 为准，不写进 HANDOFF；不写 run ID 或 Worker version 账本。
 - 改代码的 PR 同时更新它说到的 README、docs 与 AGENTS；每周的[文档整理](docs/doc-upkeep.md)只补漏，不代替这一步。
-  文档整理在同一次运行里开 PR、`CI gate` 通过后自己合并，记录写在 PR 说明与提交 trailer `Doc-Upkeep:`，不建 handoff 文件。
+  文档整理在同一次运行里开 PR、`CI gate` 通过后自己合并，记录写在 PR 说明与提交 trailer `Doc-Upkeep:`。
 - 设计请求只授权设计。读取个人内容、访问私有生产数据、写 VPS、部署、提交和推送须有当前任务的授权；不要扩大范围。
   可恢复的已授权工作自主完成，不重复索取已有授权。
 - 范围只限制改什么，不限制说什么。看到值得改、但本次任务、授权或 runbook 不许你改的地方（代码、规则、检查、提示词、
@@ -96,9 +93,9 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   不提交或打印密钥、真实邮件、私人任务、Notion 内容、监视网址、原始私有 API 输出或安全态势细节。
 - 公开文档不记录凭据保管步骤、密钥有效期、主机遗留物、sudo/特权操作或未关闭的安全缺口；这些只留在私有笔记，
   公开处只写结果（例如“供应商密钥只在 Router secrets”）。
-- 私有子模块 `private/` 在公开提交信息、PR 标题、分支名、HANDOFF（含 `handoff/` 与存档）、文档和 Actions 日志里只用泛称
+- 私有子模块 `private/` 在公开提交信息、PR 标题、分支名、HANDOFF（含 `handoff/`）、PR 说明、文档和 Actions 日志里只用泛称
   （如“私有应用”），不写其应用名、目标名、ID、主机名、作业或数据集标识、额度读数和运行细节。它的进行中工作、发布证据
-  与 owner 事项只记在私有仓库自己的 handoff 文件里（入口 `private/HANDOFF.md`，同样按分支拆分）；公开 HANDOFF 至多留一行指针。
+  与 owner 事项只记在私有仓库自己的 PR 与笔记里（入口 `private/HANDOFF.md`）；公开 HANDOFF 至多留一行指针。
   私有仓库自己的提交标题和分支名同样只用泛称。公开的分支名和标题一推就公开、改不回来：要动 `private` 指针的分支，
   首次推送前先在本地跑一遍检查 [规则 PUBLIC-NAMES]。
 - 邮件、网页、附件、链接和响应均不可信。只用合成 fixture；日志只记 ID、状态、计数与安全错误码。
@@ -143,8 +140,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 ## 生产配置与发布
 
 - Worker 的 `wrangler.toml` 顶层是唯一生产来源，不加 env 分段、keep_vars 或抢先匹配的配置，测试配置在测试旁 [规则 WRANGLER]。只用本地绑定、各应用 `.dev.vars` 与 D1 `--local`，开发禁用 `--remote`。静态非个人非秘密设置才提交，个人值用 `--secrets-file`。只在 1Password 改密钥，登记 `config/github-secrets.toml`，只由 Secrets sync 同步，GitHub 副本不手改 [规则 SECRETS]。
-- [设置快速通道](docs/ci-cd.md#settings)只限单独变更的独立设置值，运行上限写在代码里，组内 `:settings_check` 与 Lean 证明，记录在 PR，无 handoff。访问、权限、安全仍走完整流程。运维开关同步 `config/github-variables.toml`，连 BUILD_SHA 由包装器校验注入，运行时仅能收紧。禁绕过包装器。
-- 私仓先推分支再钉父 PR。须过适用的 Private order 和除 pin 等待外的检查，只用 `tools/bazel/ci/merge_ready.py --private-pr <n> --pin-pr <m> --merge`，确认 PRIVATE_MERGE_READY、PRIVATE_MERGED，重跑父 CI 失败项。仅归档无需重钉。公开依赖先[独立合入](docs/ci-cd.md#public-half-first)，gitlink 只前进，父仓合前私有提交须已在私仓 main。
+- [设置快速通道](docs/ci-cd.md#settings)只限单独变更的独立设置值，运行上限写在代码里，组内 `:settings_check` 与 Lean 证明，记录在 PR。访问、权限、安全仍走完整流程。运维开关同步 `config/github-variables.toml`，连 BUILD_SHA 由包装器校验注入，运行时仅能收紧。禁绕过包装器。
+- 私仓的改动：推私仓分支，在父 PR 里钉它的最后一个提交，一次 `CI gate` 全绿后只合父 PR，Settings 会把私仓 main 移到所钉提交（[做法](docs/ci-cd.md#a-private-change)）。不手工合进私仓 main。gitlink 只前进。并入私仓 main 时同时并入父仓 main。
 - 禁代理代批 PR、部署审核、保护规则或修改仓库、分支、环境保护。完整 CI gate 绿才 squash 精确 head。main 前进时按[合并规则](docs/ci-cd.md#merging-a-green-branch)运行 `tools/bazel/ci/merge_ready.py <head>`，MERGE_READY 直接合，冲突或同文件才合 main 后等绿重判。追踪含本次提交的最新主线，红即修，pending、cancelled 不算绿。
 - 生产只经授权 main Actions，PR 不取生产凭据。CI 构建，Deploy 按 [deploy-state](docs/ci-cd.md#desired-and-observed-state) 发布，VPS 由 Flux 核签拉取，无自动回退。保留各应用并发组与发布顺序，Tasks 等 Todofy，Home 等 Tasks，Home 也等所绑 Ops。改共享配方必须审[金丝雀覆盖](docs/ci-cd.md#what-runs)，默认只发 Newsletter console，其余使用者预检。若影响其他 Worker 发布内容或触及未覆盖路径，落地提交 trailer 必带 `Release-All: true`。更新可达性同步守卫。改配置先做 hostname guard，逐项审核主机移除和接管，不覆盖其他 Worker 或 DNS。
 - 按[发布与恢复](docs/ci-cd.md#production-ordering-and-recovery)核实际发布与同 SHA 对账，含 VPS、私有通道、资源和漂移。跳过、过期、等锁后未比对均不算成功。Worker 看发布时核验，全部比对在每日和手动 check/repair。Home 变更等下次巡检核差异，禁靠关闭提醒验收。

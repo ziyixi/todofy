@@ -207,7 +207,7 @@ model answered is sent once more to that model, with the same masked emails, pro
   labels them. Codex, OpenAI and Gemini selections never compare.
 
 Removing the variable turns the run off, and the sums of the last seven days fall to zero. The one run so far ended on
-2026-12-08 ([record](../../docs/history/handoff/2026-12-08-mailsort-haiku.md)).
+2026-12-08.
 
 ## 6. Existing writes and history
 

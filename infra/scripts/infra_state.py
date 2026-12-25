@@ -187,12 +187,11 @@ BACKUP_PREFIX = "backups"
 APPLY_WORKFLOW, APPLY_REF, APPLY_EVENT = "Infra apply", "refs/heads/main", "workflow_dispatch"
 # That workflow's file, as the reconcile's copy-ready dispatch names it (dispatch_command).
 APPLY_WORKFLOW_FILE = "infra-apply.yml"
-# Where `apply --auto` may run: .github/workflows/infra-auto-apply.yml (its `name:`), started on main by a completed
-# reconcile run that found drift. It takes no expect and no confirmation and exports nothing: it applies only a plan
-# that deletes, replaces and forgets nothing and creates nothing again that disappeared outside OpenTofu, from the
-# commit the workflow chose (the newest green one), and holds any other plan for a reviewed "Infra apply" dispatch
-# (README.md "Apply").
-AUTO_WORKFLOW, AUTO_EVENT = "Infra auto apply", "workflow_run"
+# Where `apply --auto` may run: .github/workflows/deploy.yml (its `name:`) on main, whichever event started it, before
+# it releases a Worker. It takes no expect and no confirmation and exports nothing: it applies only a plan that deletes,
+# replaces and forgets nothing and creates nothing again that disappeared outside OpenTofu, from the commit the workflow
+# chose (the newest green one), and holds any other plan for a reviewed "Infra apply" dispatch (README.md "Apply").
+AUTO_WORKFLOW, AUTO_EVENTS = "Deploy", ("push", "schedule", "workflow_dispatch", "workflow_run")
 AUTO_INPUTS = ("INFRA_APPLY_EXPECT", "INFRA_CONFIRM_DESTRUCTIVE", "VPS_BOOTSTRAP_CERT", "VPS_BOOTSTRAP_CERT_SHA256")
 # Hex digits of the plan fingerprint (plan_fingerprint): what binds a dispatch to the plan the reviewer saw.
 FINGERPRINT_DIGITS = 12
@@ -1453,16 +1452,16 @@ def command_list_backups(args: argparse.Namespace, env: dict[str, str]) -> int:
 
 def require_apply_context(env: dict[str, str], *, auto: bool = False) -> None:
     """Refuses unless this is the "Infra apply" workflow, dispatched on main, on a GitHub Actions runner; with `auto`,
-    the "Infra auto apply" workflow, started on main by a reconcile run, given none of the dispatch's inputs."""
-    workflow, event = (AUTO_WORKFLOW, AUTO_EVENT) if auto else (APPLY_WORKFLOW, APPLY_EVENT)
+    the "Deploy" workflow on main, given none of the dispatch's inputs."""
+    workflow, events = (AUTO_WORKFLOW, AUTO_EVENTS) if auto else (APPLY_WORKFLOW, (APPLY_EVENT,))
     if not (
         on_actions_runner(env)
         and env.get("GITHUB_REF") == APPLY_REF
-        and env.get("GITHUB_EVENT_NAME") == event
+        and env.get("GITHUB_EVENT_NAME") in events
         and env.get("GITHUB_WORKFLOW") == workflow
     ):
         if auto:
-            raise Refused(f'apply --auto runs only in the "{AUTO_WORKFLOW}" workflow after a reconcile run on main')
+            raise Refused(f'apply --auto runs only in the "{AUTO_WORKFLOW}" workflow on main')
         raise Refused(
             f'apply runs only in the "{APPLY_WORKFLOW}" workflow dispatched on main '
             '(infra/README.md "Apply"); locally, run `plan`'
@@ -1499,7 +1498,7 @@ def auto_gate(summary: dict, plan_json: Any) -> tuple[dict[str, int], str | None
 
 
 def github_output(path: Path | None, state: str) -> None:
-    """The reconcile's verdict for the workflow's result job; the apply's outcome for "Infra auto apply"."""
+    """The reconcile's verdict for the workflow's result job; the apply's outcome for "Deploy"."""
     if path is not None:
         with path.open("a", encoding="utf-8") as handle:
             handle.write(f"state={state}\n")
@@ -1881,7 +1880,7 @@ def main(argv: list[str] | None = None) -> int:
     apply.add_argument(
         "--auto",
         action="store_true",
-        help='only in "Infra auto apply": apply a plan that deletes, replaces and forgets nothing, without an expect',
+        help='only in "Deploy": apply a plan that deletes, replaces and forgets nothing, without an expect',
     )
     apply.add_argument(
         "--github-output", type=Path, help="append state=applied, in_sync or held (held: --auto only) to this file"

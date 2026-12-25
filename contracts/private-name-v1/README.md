@@ -47,7 +47,6 @@ only the case they were given, only the first occurrence, the whole text, or the
 | `docs-audit-mask` | the same file's `shown` | mask |
 | `handoff-check` | `tools/handoff/handoff_check.py` `privacy` (R8, lines and file names) | `word` |
 | `handoff-mask` | the same file's `shown` | mask |
-| `merged-log` | `tools/handoff/merged.py` `Message.annotation` (the merged-branch check's public log) | mask |
 
 The private repository's deny-list scan of the parent's handoff files (rule P1, level `word`) and the mask of the
 paths it prints into the public log run the same cases in its own `ci/test_private_name_contract.py`, with each name

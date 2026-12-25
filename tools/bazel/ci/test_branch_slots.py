@@ -64,7 +64,7 @@ class BranchSlotsTests(unittest.TestCase):
                 self.assertEqual(set(branch_slots.slots(number, use)), every)
                 self.assertEqual(len(branch_slots.slots(number, use)), branch_slots.SLOTS)
             starts.add(branch_slots.slots(number, "checks")[0])
-            self.assertEqual(len({branch_slots.slots(number, use)[0] for use in branch_slots.USES}), 5)
+            self.assertEqual(len({branch_slots.slots(number, use)[0] for use in branch_slots.USES}), 4)
         self.assertEqual(starts, every)
 
     def test_the_outputs(self):
@@ -77,11 +77,11 @@ class BranchSlotsTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as printed,
             ):
                 output = Path(directory) / "output"
-                branch_slots.main(["checks", "private_order", "--github-output", str(output)])
+                branch_slots.main(["checks", "private", "--github-output", str(output)])
                 values = dict(line.split("=", 1) for line in output.read_text().splitlines())
                 self.assertEqual(printed.getvalue(), "BRANCH_SLOTS crowded=x runs=1\n")
-                self.assertEqual(list(values), ["checks_slots", "private_order_slots"])
-                for use, value in (("checks", "checks_slots"), ("private_order", "private_order_slots")):
+                self.assertEqual(list(values), ["checks_slots", "private_slots"])
+                for use, value in (("checks", "checks_slots"), ("private", "private_slots")):
                     expected = json.dumps(branch_slots.slots(12, use)) if shared else ""
                     self.assertEqual(values[value], expected)
 
