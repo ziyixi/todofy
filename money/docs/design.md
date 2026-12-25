@@ -40,9 +40,8 @@ The assistant pushes; the app never asks. Personal MCP passes a call to the `Led
   `PreviewBalanceImport` → `CommitBalanceImport`): account name (empty string allowed), optional last digits, account
   kind (including `loan` liability, where positive balances mean debt without sign flipping) and integer-cent balance.
   Missing days may be omitted. Raw transactions stay immutable and `totalsProblem` stays strictly on raw rows; daily
-  account balances let the browser's pure-function rules split CD maturities, pair cross-account transfers, estimate
-  Treasury/bond account interest (`balance_growth - net_transfers_in_out`), and fall back to balance-based equity vesting
-  and retirement contribution estimates while keeping `credit` and `loan` strictly as liabilities.
+  account balances are what the browser's [income rules](#income-rules) read where the ledger has no row for a deposit;
+  `credit` and `loan` stay liabilities there.
 - **Daily account holdings** come by day per `(account, account_ending, security)` (`ReplaceAccountHoldings` from
   Personal MCP, read via paginated `QueryAccountHoldings`, `security` up to 120 characters for tickerless fund names):
   exact fixed-point integer micros (`10^-6` scale) for share/unit count and unit price, zero float drift. Because the
@@ -51,12 +50,11 @@ The assistant pushes; the app never asks. Personal MCP passes a call to the `Led
   drop previously stored days (`range_would_drop_days`), empty `account_ending` when an account name has multiple known
   endings (`ambiguous_account`), positive share/unit counts with zero unit price (`unpriced_holding`; Personal MCP can
   derive unit price from optional total position `value` before sending), and 100× unit-count anomalies
-  (`unit_count_anomaly`, such as short-term Treasury bill face-value vs 100-unit quotes). Same-security transfers across
-  brokerage accounts are paired as internal transfers rather than income. When consecutive complete holding days (`<= 14`
-  days apart, covering at least 50% of positive account balance) exist for a stock plan or retirement account, the
-  browser computes exact vesting `(new_shares - prev_shares) * same_day_price` and retirement contributions
-  `(new_units - prev_units) * unit_price`, while the first holding day, gaps >14 days, and incomplete 401(k) snapshots
-  fall back cleanly to balance-based estimates.
+  (`unit_count_anomaly`, such as short-term Treasury bill face-value vs 100-unit quotes). Such a day is refused whole
+  like any other, and the assistant hands it over once more without that one security: it never changes a quantity, and
+  one odd bill does not keep the other accounts' holdings out. A row with 0 units is allowed: it carries only the price
+  of that day, which is how the past got prices once ([history](#history)). What the browser makes of holdings is under
+  [income rules](#income-rules).
 
 A refusal is an Error with a code and nothing else; the app keeps the last code and its time for each of the four calls
 until the next accepted one of the same kind, and the page shows the newest.
@@ -82,6 +80,11 @@ dialog:
   chunks into temporary staging tables without touching live balances, shows the server-computed per-account table and
   exact added/changed/deleted counts, and atomically replaces `[start_day, end_day]` in one SQLite transaction only
   after explicit confirmation (never touching outside days, `transactions`, or `net_worth`).
+
+The finance app has no past holdings, only past balances and past prices. For the two years before the daily holdings
+began, the ledger was given once, through the same `ReplaceAccountHoldings`: the prices of a broad index fund as rows
+with 0 units (the yardstick of the 401(k) rule below), and the stock plan's shares worked out as balance ÷ price, one
+row a level. A security's price is used whoever holds it, so the daily holdings carry the yardstick on.
 
 ## Storage
 
@@ -124,6 +127,29 @@ The `Ops` entrypoint answers ops-v1 with its signals and no number about money; 
 
 A filled gap or an import does not count as a daily hand-over.
 
+## Income rules
+
+`web/src/model/rules/` runs over the raw rows, balances and holdings each time the page opens, so a better rule corrects
+the whole past. The first lines of each file state its rule; `index.ts` has the order. What they have in common:
+
+- **A price move is never income.** What an account gained counts only as far as prices cannot explain it.
+- **Exact before estimated.** Rows of the ledger come first, then holdings (`(new units - old units) * that day's
+  price`), then balances. What comes from balances is marked 「估算」.
+- **Unknown is said, not guessed.** An unexplained large row or jump is 「待查」 and in no total. Company stock and
+  retirement read 「没有数据」 instead of $0 for months before the ledger's first balance of such an account.
+
+| Income | Counted from | Never counted |
+| --- | --- | --- |
+| Salary | The bank's payroll rows: take-home pay. The finance app has no pre-tax figure | |
+| Company stock | The plan's new shares at that day's price (`holdings.ts`), or its balance rising out of nothing or by a step no price makes (`equity-income.ts`). Before the ledger knows a plan: what its broker sent to the bank after the sale | A sale of shares that were counted when they vested; a rise of the share price |
+| Interest | Rows named so; a CD's payout beyond its principal (`cd-maturity.ts`); a Treasury account's steady growth less transfers, a row a month (`treasury-interest.ts`) | The principal of a CD that matured, on the day it arrives too |
+| 401(k), listed apart | New units, or around each payday the lasting step of the balance with the price moves of the best-fitting security taken off (`market.ts`, `retirement.ts`). A regular deposit must repeat, and a lump must be far beyond what prices do | Market growth; more in a year than the law lets in |
+| Roth IRA, listed apart | The bank's transfer to it | It is the owner's own money, so the total of what was earned leaves it out |
+| Health account | Its "Employee/Employer Contribution" rows, under other income | The fund bought with it the same day |
+
+Transfers are found from both sides where the ledger has both (`sides.ts`), else from the balance that changed by the
+same amount in an account without a row (`balance-transfers.ts`).
+
 ## Page
 
 `web/` is a React page on the shared kits; its charts are drawn with [ui-charts](../../packages/ui-charts/README.md) and
@@ -132,9 +158,11 @@ rule runs in the browser, in `web/src/model` (`web/src/model/rules/`), from the 
 of `QueryNetWorth`, the daily account balances of `QueryAccountBalances`, and the daily holdings of
 `QueryAccountHoldings`. Changing any rule recomputes all loaded history without altering stored raw rows; derived
 figures carry an explicit 「估算」 label, and large unrecognized transactions or unexplained single-day balance jumps are
-isolated under 「待查」 (excluded from both income and spending totals). The page reads twenty-four months at a time:
-the twelve on the month strip and the twelve before them to compare with. It opens from the device
-([offline-shell](../../packages/offline-shell/README.md)), but nothing the ledger answers is kept there. It is light only.
+isolated under 「待查」 (excluded from both income and spending totals). Rows, balances and holdings are read together, and
+no sum is shown before all three are there: without the balances the sums would be wrong, not just incomplete. The page
+reads twenty-four months at a time: the twelve on the month strip and the twelve before them to compare with. It opens
+from the device ([offline-shell](../../packages/offline-shell/README.md)), but nothing the ledger answers is kept there.
+It is light only.
 
 The main board presents the flow chart and three clean panels so income, transfers, and market changes never mix:
 
@@ -144,7 +172,8 @@ The main board presents the flow chart and three clean panels so income, transfe
 - **转来转去的钱** (`TransfersPanel`): internal cross-account moves (brokerage, bank, CD maturity principal, and
   same-security cross-account transfers) shown for visibility and counted in neither income nor spending.
 - **账面涨跌** (`MarketPanel`, placed right beside **净资产** `WorthPanel`): market valuation change, explicitly tagged
-  「不算收入」 and never counted as income.
+  「不算收入」 and never counted as income. It is what remains of the change in net worth after the savings, so it is
+  「估算」 whenever the income is.
 
 One line of facts tops the page, followed by the flow, the earned/transfers row, the months and why-more-or-less charts,
 and the net worth + market change row. The rest is a click away, in one window at a time, its chart first. The line of
