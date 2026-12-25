@@ -50,11 +50,11 @@
     },
     "fleet": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51730790522",
-      "source": "b265f9ef67926fac321b8097d8c53ec60494b3f9",
-      "verified_at": "2026-12-25T05:21:11Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51735471687",
+      "source": "f7243595eeb735aa66d6169bd7650fdba80a121e",
+      "verified_at": "2026-12-25T05:58:40Z",
       "versions": {
-        "fleet": "016144c9-2ccb-4ef1-a83c-b8fdeab0a59b"
+        "fleet": "d5010c0a-8398-498c-bfc8-9adfa68e7204"
       }
     },
     "flows": {
@@ -215,29 +215,29 @@
       "run": "https://github.com/ziyixi/todofy/actions/runs/51730790380",
       "source": "b265f9ef67926fac321b8097d8c53ec60494b3f9",
       "unverified": {
-        "created_at": "2026-12-25T05:55:47Z",
-        "run_id": 51735471493,
+        "created_at": "2026-12-25T05:58:25Z",
+        "run_id": 51735785878,
         "source": "f7243595eeb735aa66d6169bd7650fdba80a121e",
-        "state": "deferred"
+        "state": "in_progress"
       },
       "verified_at": "2026-12-25T05:39:37Z"
     },
     "recall": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51730790522",
-      "source": "b265f9ef67926fac321b8097d8c53ec60494b3f9",
-      "verified_at": "2026-12-25T05:21:12Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51735471687",
+      "source": "f7243595eeb735aa66d6169bd7650fdba80a121e",
+      "verified_at": "2026-12-25T05:58:47Z",
       "versions": {
-        "recall": "3ab782c8-6ad9-49c6-9136-6f589312fce0"
+        "recall": "efeea86d-07a3-4be2-b519-daea613e38d9"
       }
     },
     "storage": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51730790522",
-      "source": "b265f9ef67926fac321b8097d8c53ec60494b3f9",
-      "verified_at": "2026-12-25T05:21:09Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51735471687",
+      "source": "f7243595eeb735aa66d6169bd7650fdba80a121e",
+      "verified_at": "2026-12-25T05:58:42Z",
       "versions": {
-        "storage": "77646c89-d4e3-468c-bdd2-31a2d996a6d8"
+        "storage": "3ccc723a-3fff-4ec1-b0e0-3b3d64e4ec71"
       }
     },
     "tasks": {
