@@ -4,5 +4,5 @@
 ALTER TABLE focus_timer ADD COLUMN ask_after_seconds INTEGER;
 ALTER TABLE focus_timer ADD COLUMN suggested_seconds INTEGER;
 ALTER TABLE focus_timer ADD COLUMN off_computer INTEGER NOT NULL DEFAULT 0 CHECK(off_computer IN (0,1));
--- What the timer counted, when the record was saved with another time; NULL otherwise.
+-- What the timer counted, whatever the record says; NULL for time added by hand and for records older than this file.
 ALTER TABLE focus_entries ADD COLUMN clock_seconds INTEGER;

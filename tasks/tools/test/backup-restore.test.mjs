@@ -67,10 +67,12 @@ function seed(db) {
       VALUES('00000000-0000-4000-8000-000000000009','f','{"title":"it''s"}',1,1);
     INSERT INTO day_steps(day,task_id,position,done_at,created_at,updated_at) VALUES
       ('2026-10-19','t-child',1.5,NULL,1,1),('2026-10-19','t-done',0.75,7,1,7);
-    INSERT INTO focus_entries(id,task_id,day,seconds,started_at,source,area,created_at,updated_at) VALUES
-      ('e-timer','t-done','2026-10-19',1500,5,'timer','work',7,7),('e-manual','t-child','2026-10-18',900,NULL,'manual','',3,3);
+    INSERT INTO focus_entries(id,task_id,day,seconds,clock_seconds,started_at,source,area,created_at,updated_at) VALUES
+      ('e-timer','t-done','2026-10-19',1500,9000,5,'timer','work',7,7),
+      ('e-manual','t-child','2026-10-18',900,NULL,NULL,'manual','',3,3);
     UPDATE focus_timer SET state='paused',task_id='t-child',day='2026-10-19',area='personal',started_at=10,
-      saved_seconds=60,paused_at=12,revision=3,updated_at=12 WHERE id='timer';
+      saved_seconds=60,paused_at=12,ask_after_seconds=5400,suggested_seconds=2700,off_computer=1,revision=3,updated_at=12
+      WHERE id='timer';
     UPDATE tasks SET stage='committed',committed_week='2026-10-19',area='work',lead_days=3,deadline='2026-10-23',
       planning_flags='["active"]' WHERE id='t-parent';
     INSERT INTO task_dependencies(task_id,prerequisite_id,baseline_count,created_at,updated_at,deleted_at) VALUES
@@ -105,11 +107,13 @@ function columns(db, table) {
 
 /** The tasks columns 0006_planning.sql added, which an older backup's tasks lack. */
 const PLANNING_COLUMNS = ['stage', 'committed_week', 'area', 'lead_days', 'planning_flags'];
+const TIMER_ASK_COLUMNS = ['ask_after_seconds', 'suggested_seconds', 'off_computer', 'clock_seconds'];
 /**
  * What the backup stores: two parts per table, skipping the rows `skip` names, as Tasks' own backup lays them out, or
  * with `todofy` as Todofy's copies of Tasks did (under tasks/ of its prefix, beside Todofy's own tables). A backup made
  * before 0006_planning.sql has neither its tables nor its tasks columns (`beforePlanning`); one made before
- * 0007_timer_pause.sql has no focus_timer.paused_at (`beforeTimerPause`).
+ * 0007_timer_pause.sql has no focus_timer.paused_at (`beforeTimerPause`), one from before 0018_timer_ask.sql none of
+ * TIMER_ASK_COLUMNS (`beforeTimerAsk`).
  */
 function backupOf(
   db,
@@ -120,6 +124,7 @@ function backupOf(
     tables: names = RESTORE_ORDER,
     beforePlanning = false,
     beforeTimerPause = false,
+    beforeTimerAsk = false,
     todofy = false,
   } = {},
 ) {
@@ -128,7 +133,8 @@ function backupOf(
     const names = columns(db, name).filter(
       (column) =>
         !(beforePlanning && name === 'tasks' && PLANNING_COLUMNS.includes(column)) &&
-        !(beforeTimerPause && name === 'focus_timer' && column === 'paused_at'),
+        !(beforeTimerPause && name === 'focus_timer' && column === 'paused_at') &&
+        !(beforeTimerAsk && TIMER_ASK_COLUMNS.includes(column)),
     );
     const rows = db
       .prepare(`SELECT ${names.join(',')} FROM ${name} ORDER BY rowid`)
@@ -393,6 +399,31 @@ test('a backup made before the timer kept its pause time restores the paused tim
       );
     },
     { beforeTimerPause: true, todofy: true },
+  ));
+
+test('a backup made before the timer asked restores a session that never asks and records without their clock', () =>
+  withBackup(
+    (root, source) => {
+      const backup = readBackup(root);
+      const target = migrated();
+      target.exec(restoreSql(backup).sql);
+      const restored = dump(target);
+      const before = dump(source);
+      assert.deepEqual(
+        restored.focus_timer.map((row) => ({ ...row })),
+        before.focus_timer.map((row) => ({
+          ...row,
+          ask_after_seconds: null,
+          suggested_seconds: null,
+          off_computer: 0,
+        })),
+      );
+      assert.deepEqual(
+        restored.focus_entries.map((row) => ({ ...row })),
+        before.focus_entries.map((row) => ({ ...row, clock_seconds: null })),
+      );
+    },
+    { beforeTimerAsk: true, todofy: true },
   ));
 
 test('a backup with only some of the Focus tables is refused', () =>

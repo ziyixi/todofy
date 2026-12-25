@@ -423,7 +423,8 @@ long, and its clients ask "Still going?" (`worker/src/focus-ask.ts`, migration `
 The owner's iPhone widget shows today's queue and the timer, and acts through the assistant's connection with the tools
 `focus_get`, `focus_check` and `focus_timer`. Its copy of the day can be half an hour old, so its check names a state, not
 an etag: `CheckFocusStep` makes the step of that day done or open again, answers what stands when it already is, and on a
-recurring task never completes a second occurrence. Starting from there sends `off_computer`, which only says that an idle
+recurring task never completes a second occurrence. It leaves other days alone: a session that counts on another day goes
+on, and a completion of another day is not undone (it refuses, and Tasks' own pages undo it). Starting from there sends `off_computer`, which only says that an idle
 computer means nothing for this session (Pause when away, below).
 
 ## Mail, GTD and the weekly review
@@ -635,9 +636,9 @@ D1 stores the owner's preferences in `reminder_settings`. Masked updates change 
 Its Alarm runs reminders after the jobs. With no devices, delivery reads nothing. A due wake reads the settings,
 then one D1 batch (three statements), and pushes to at most 20
 endpoints; a wake that pushed leaves the backup's steps to the next wake a second later. A task write through the owner
-API or TasksApi clears the cached next time and wakes the object when a device listens, so an edited time is read
-again, also when the write comes while a wake is pushing or backing up. A timed reminder more than 30 minutes late and a
-summary more than three hours late are skipped. A push service
+API, TasksApi or AssistantApi clears the cached next time and wakes the object when a device listens, so an edited time
+is read again, also when the write comes while a wake is pushing or backing up. A timed reminder more than 30 minutes
+late and a summary more than three hours late are skipped. A push service
 that answers 404 or 410 deletes the device; another failure is kept as the device's last error. Task titles travel
 only inside the encrypted push; logs carry none.
 

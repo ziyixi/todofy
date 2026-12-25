@@ -55,7 +55,7 @@ Work 摘要保存必要的决定、结果和来源引用，不复制整封邮件
 | 改任务 | `tasks_update` 使用 `task_id`、当前 `etag`、`request_id` 和 `changes`。只传要改的字段；省略保留原值，空字符串或空数组会清空支持的字段。标签、依赖等数组按完整集合更新。 |
 | 完成或删除 | `tasks_complete`、`tasks_delete` 都需要当前 etag 和 request UUID，且只在用户明确要求时调用。完成会处理未完成子项、循环规则及相关 Focus 用时；删除是连同后代的软删除。先核对用户指的是哪一层事项。`focus_day` 指定完成所属队列日，省略使用 Tasks 的今天。 |
 | 看规划、安排执行 | `plan_get` 返回周目标、下周承诺、分页任务事实和日队列，一页数据不是完整候选列。`focus_get` 读取 1–7 天队列、用时及当前计时器。两者的 `start_day`、`end_day` 都省略时读取本周。 |
-| 勾掉今天的一步、开始或停下计时 | 只在用户要求时做。`focus_check(task_id, day, done)` 按那天的队列设成做完或没做完，不要 etag，重发不会多勾一次；队列里的一步用它，不用 `tasks_complete`。`focus_timer` 的 `name` 固定是 `focusTimer`，`etag` 取自 `focus_get` 的计时器；用户不在电脑前时开始计时带 `off_computer: true`。计时器带 `ask_after_seconds` 而且走过了它，就是可能忘了停：先问用户实际做了多久，再把分钟数换成秒放进 `recorded_seconds`。 |
+| 勾掉今天的一步、开始或停下计时 | 只在用户要求时做。`focus_check(task_id, day, done)` 按那天的队列设成做完或没做完，不要 etag，重发不会多勾一次；队列里的一步用它，不用 `tasks_complete`。`focus_timer` 的 `name` 固定是 `focusTimer`，`etag` 取自 `focus_get` 的计时器；用户不在电脑前时开始计时带 `off_computer: true`。计时器带 `ask_after_seconds` 而且走过了它，就是可能忘了停：先问用户实际做了多久，再把分钟数换成秒放进 `recorded_seconds`（全算就写 14400）；不写只会按 `suggested_seconds` 记。 |
 
 排日队列用 `plan_arrange(request_id, task_id, source_day, destination_day, before_task_id)`。缺省来源日表示新增，缺省
 目标日表示移出，同日表示排序；不填 `before_task_id` 时追加。每日至多 20 项，可安排 Step、Standalone action 或 Quick

@@ -331,6 +331,77 @@ describe('CheckFocusStep', () => {
     expect(await refusal(await check(task, false))).toBe('FAILED_PRECONDITION');
   });
 
+  test('a check about yesterday leaves the session of today alone', async () => {
+    const yesterday = addDays(today(), -1);
+    const task = await step('repeating on both days', { due_date: yesterday, recurrence: 'every day' });
+    await ok(
+      await post('focusDays:moveStep', { request_id: randomUUID(), task_id: task.id, destination_day: yesterday }),
+    );
+    await checked(task, true, { day: yesterday });
+    await start(task);
+    await elapse(20);
+    const again = await checked(task, true, { day: yesterday, recorded_seconds: minutes(5) });
+    expect(again.timer).toMatchObject({ state: 'running', task_id: task.id });
+    expect(marks(await checked(task, true), task)).toEqual(DONE);
+    expect(await entriesOf(task)).toEqual([expect.objectContaining({ seconds: minutes(20) })]);
+  });
+
+  test("opening one day's step never undoes the completion of another", async () => {
+    const yesterday = addDays(today(), -1);
+    const task = await step('twice and then over', {
+      due_date: yesterday,
+      recurrence: 'RRULE:FREQ=DAILY;INTERVAL=1;COUNT=2',
+    });
+    await ok(
+      await post('focusDays:moveStep', { request_id: randomUUID(), task_id: task.id, destination_day: yesterday }),
+    );
+    await checked(task, true, { day: yesterday });
+    expect((await taskNow(task.id)).completed).toBeUndefined();
+    await checked(task, true);
+    const over = await taskNow(task.id);
+    expect(over).toMatchObject({ completed: true, completed_count: 2 });
+    expect(await refusal(await check(task, false, { day: yesterday }))).toBe('FAILED_PRECONDITION');
+    expect(await taskNow(task.id)).toEqual(over);
+    expect(marks(await checked(task, false), task)).toEqual(OPEN);
+    // Completed from a list, its row of another day never said it was done: refused, not answered as open.
+    const plain = await step('completed from a list');
+    await ok(
+      await post(`${plain.name}:complete`, { etag: plain.etag, request_id: randomUUID(), focus_day: yesterday }),
+    );
+    expect(await refusal(await check(plain, false))).toBe('FAILED_PRECONDITION');
+  });
+
+  test('a repeating step that only the timer names is done once, however often it is asked', async () => {
+    const task = await step('repeating, from its menu', { due_date: today(), recurrence: 'every day' }, '');
+    await start(task);
+    await elapse(5);
+    await checked(task, true);
+    const once = await taskNow(task.id);
+    expect(once).toMatchObject({ due_date: addDays(today(), 1), completed_count: 1 });
+    await checked(task, true);
+    await start(task);
+    await elapse(5);
+    expect((await checked(task, true)).timer.state).toBe('idle');
+    expect(await taskNow(task.id)).toEqual(once);
+    expect(await refusal(await check(task, true, { day: addDays(today(), 1) }))).toBe('FAILED_PRECONDITION');
+    // The owner moved it back to today, so today's is open again.
+    const path = `/api/tasks/v1/${task.name}?request_id=${randomUUID()}&update_mask=due_date&etag=${once.etag}`;
+    await ok(await harness.mutate('PATCH', path, { due_date: today() }));
+    await start(task);
+    await elapse(5);
+    await checked(task, true);
+    expect((await taskNow(task.id)).completed_count).toBe(2);
+  });
+
+  test("the time given is the step's own, not that of a step below it", async () => {
+    const parent = await step('checked parent');
+    const child = await step('timed below it', { parent_id: parent.id, kind: 'step', planning_flags: [] }, '');
+    await start(child);
+    await elapse(60);
+    expect((await checked(parent, true, { recorded_seconds: minutes(15) })).timer.state).toBe('idle');
+    expect(await entriesOf(child)).toEqual([expect.objectContaining({ seconds: minutes(60) })]);
+  });
+
   test('a step edited after it was done, or closed by its parent, still opens again', async () => {
     const edited = await step('edited since');
     await checked(edited, true);
@@ -369,6 +440,26 @@ describe('CheckFocusStep', () => {
   });
 });
 
+test('a record made shorter afterwards still says what the clock counted', async () => {
+  const task = await step('saved whole, then corrected', { duration_minutes: 45 }, '');
+  const shorten = async (saved: WireTask) => {
+    const [entry] = await entriesOf(saved);
+    if (!entry) throw new Error('No record');
+    expect(entry.clock_seconds).toBeUndefined();
+    const path = `/api/tasks/v1/${entry.name}?request_id=${randomUUID()}&update_mask=seconds&etag=${entry.etag}`;
+    return ok<WireEntry>(await harness.mutate('PATCH', path, { seconds: minutes(60) }));
+  };
+  await start(task);
+  await elapse(200);
+  await stop({ recorded_seconds: minutes(240) });
+  expect(await shorten(task)).toMatchObject({ seconds: minutes(60), clock_seconds: minutes(200) });
+  const completed = await step('completed whole, then corrected', {}, '');
+  await start(completed);
+  await elapse(70);
+  await ok(await post(`${completed.name}:complete`, { etag: completed.etag, request_id: randomUUID() }));
+  expect(await shorten(completed)).toMatchObject({ seconds: minutes(60), clock_seconds: minutes(70) });
+});
+
 test('the assistant entrypoint admits its two methods and nothing else', async () => {
   const assistant = await harness.mf.getWorker('tasks-assistant');
   const send = (method: string, path: string, body?: object) =>
@@ -379,6 +470,11 @@ test('the assistant entrypoint admits its two methods and nothing else', async (
   const task = await step('checked by the assistant');
   const answer = await send('POST', 'focusDays:checkStep', { task_id: task.id, day: today(), done: true });
   expect(marks((await answer.json()) as Checked, task)).toEqual(DONE);
+  const timed = await step('timed by the assistant');
+  for (const command of [{ action: 'start', task_id: timed.id }, { action: 'stop' }]) {
+    const body = { ...command, etag: (await timer()).etag, request_id: randomUUID() };
+    expect((await send('POST', 'focusTimer:command', body)).status).toBe(200);
+  }
   for (const refused of [
     await send('GET', 'focusTimer'),
     await send('GET', `tasks/${task.id}`),

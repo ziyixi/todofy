@@ -17,6 +17,7 @@ import {
   ReopenTaskRequestSchema,
   type CheckFocusStepRequest,
 } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
+import { localDate } from '@ziyixi/task-dates';
 import { invalid, missing, precondition, storage } from './errors.ts';
 import { checkedRecorded } from './focus-ask.ts';
 import { commandFocusTimer, getFocusTimer } from './focus-timer.ts';
@@ -26,10 +27,13 @@ import { completeTask, reopenTask } from './task-write.ts';
 
 const NOT_QUEUED = "This step is not in the day's queue any more. Refresh and try again.";
 const REPEATS = 'A repeating step can only be undone in Tasks.';
+const OTHER_DAY = 'This step was completed on another day. Open it again in Tasks.';
 
 interface StepRow {
   completed: number;
+  /** The last completion; a repeating task keeps it while it is open for the next occurrence. */
   completed_at: number | null;
+  due_date: string;
   revision: number;
   /** The step's live row on the day: 1 when there is one, and when it was done. */
   queued: number;
@@ -51,7 +55,7 @@ async function readStep(db: D1Database, { taskId, day }: Check): Promise<StepRow
   const row = await storage(() =>
     db
       .prepare(
-        `SELECT t.completed,t.completed_at,t.revision,s.day IS NOT NULL AS queued,s.done_at,
+        `SELECT t.completed,t.completed_at,t.due_date,t.revision,s.day IS NOT NULL AS queued,s.done_at,
           CASE WHEN f.state<>'idle' AND f.task_id=t.id THEN f.day END AS timed_day,f.revision AS timer_revision
         FROM tasks t JOIN focus_timer f ON f.id='timer'
         LEFT JOIN day_steps s ON s.day=? AND s.task_id=t.id AND s.deleted_at IS NULL
@@ -64,11 +68,21 @@ async function readStep(db: D1Database, { taskId, day }: Check): Promise<StepRow
   return row;
 }
 
+/**
+ * Whether the step is done on the day already. A repeating one that the queue does not hold has no row to say so: it
+ * is when it was completed on that day or later and is next due after it.
+ */
+function isDone(step: StepRow, { day, zone }: Check): boolean {
+  if (step.completed || step.done_at !== null) return true;
+  if (step.queued || step.completed_at === null || step.due_date <= day) return false;
+  return localDate(step.completed_at, zone) >= day;
+}
+
 async function setDone(db: D1Database, step: StepRow, check: Check): Promise<void> {
   const { taskId, day, recordedSeconds, now, zone } = check;
-  if (step.completed || step.done_at !== null) {
-    // A repeating step done on this day and timed again: only its new session ends.
-    if (step.timed_day === null) return;
+  if (isDone(step, check)) {
+    // A repeating step done on this day and timed again: only its new session ends, never one of another day.
+    if (step.timed_day !== day) return;
     await commandFocusTimer(
       db,
       create(CommandFocusTimerRequestSchema, {
@@ -95,7 +109,8 @@ async function setDone(db: D1Database, step: StepRow, check: Check): Promise<voi
     }),
     now,
     zone,
-    { recordedSeconds, alsoDay: day },
+    // The time given is this step's; a session of one of its own steps is saved by the usual rule.
+    { recordedSeconds: step.timed_day === null ? undefined : recordedSeconds, alsoDay: day },
   );
 }
 
@@ -115,8 +130,13 @@ async function setOpen(db: D1Database, step: StepRow, { taskId, now, zone }: Che
     if (step.completed) precondition(NOT_QUEUED);
     return;
   }
-  if (step.done_at === null) return;
+  if (step.done_at === null) {
+    if (step.completed) precondition(OTHER_DAY);
+    return;
+  }
   if (!step.completed) precondition(REPEATS);
+  // Only the completion that this day's row names is undone, never a later day's.
+  if (step.done_at !== step.completed_at) precondition(OTHER_DAY);
   const reopen = (undoCompletionId?: string) =>
     reopenTask(
       db,

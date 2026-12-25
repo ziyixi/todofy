@@ -20,7 +20,7 @@ own_records = true
 
 [tools.words]
 done = ""
-recorded_seconds = "If the timer runs on it: how long it really was, whole minutes as seconds."
+recorded_seconds = "If the timer runs on it: how long it really was, whole minutes as seconds; left out: as when focus_timer stops."
 
 [[tools]]
 name = "focus_timer"
@@ -34,5 +34,5 @@ own_records = true
 action = "stop saves the time; finish only ends a pomodoro."
 task_id = "Which step to start."
 target_seconds = "start: a pomodoro of this length, 60 to 14,400; left out: count up."
-recorded_seconds = "stop: how long it really was, whole minutes as seconds; left out: what it counted."
+recorded_seconds = "stop: how long it really was, whole minutes as seconds, 14400 for all it counted; left out: what it counted, but past ask_after_seconds only suggested_seconds."
 off_computer = "start: true unless they work at the computer, which else pauses it when idle."

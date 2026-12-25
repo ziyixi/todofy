@@ -249,7 +249,7 @@ function endTimer({ input, old, next, now }: CommandContext): Transition {
           started_at: old.started_at,
           source: 'timer',
           area: old.area,
-          clock_seconds: seconds === counted ? null : counted,
+          clock_seconds: counted,
           revision: 1,
         }
       : undefined;

@@ -1160,8 +1160,8 @@ message CommandFocusTimerRequest {
     ACTION_PAUSE = 2;
     // Paused to running.
     ACTION_RESUME = 3;
-    // End the session and save its time: recorded_seconds, else what it counted, else, once ask_after_seconds have
-    // passed, its suggested_seconds.
+    // End the session and save its time: recorded_seconds; without it, what it counted, or its suggested_seconds once
+    // ask_after_seconds have passed.
     ACTION_STOP = 4;
     // End a pomodoro that reached its target and save its time, at most the target.
     ACTION_FINISH = 5;

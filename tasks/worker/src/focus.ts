@@ -48,7 +48,7 @@ export interface EntryRow {
   started_at: number | null;
   source: string;
   area: string;
-  /** What the timer counted, when the record was saved with another time. */
+  /** What the timer counted; null for time added by hand and for records older than 0018_timer_ask.sql. */
   clock_seconds: number | null;
   revision: number;
 }

@@ -34,10 +34,12 @@ function secure(response: Response, build: string, cacheControl = 'private, no-s
   if (build) result.headers.set(BUILD_HEADER, build);
   return result;
 }
+/** The writes that complete, reopen or change tasks: the Task methods, and CheckFocusStep. */
+const TASK_WRITES = /^\/api\/tasks\/v1\/(?:tasks(?:$|[/:])|focusDays:checkStep$)/;
 /** A task write may move a reminder: after the response, the jobs object reads the next one again. */
 function afterTaskWrite(request: Request, response: Response | undefined, env: Env, ctx?: ExecutionContext): void {
   if (!ctx || request.method === 'GET' || request.method === 'HEAD' || !response?.ok) return;
-  if (/^\/api\/tasks\/v1\/tasks(?:$|[/:])/.test(new URL(request.url).pathname)) ctx.waitUntil(remindersChanged(env));
+  if (TASK_WRITES.test(new URL(request.url).pathname)) ctx.waitUntil(remindersChanged(env));
 }
 const rpcError = (error: unknown): RpcError =>
   error instanceof RpcError ? error : new RpcError(Code.INTERNAL, 'INTERNAL', 'Unexpected Tasks error');

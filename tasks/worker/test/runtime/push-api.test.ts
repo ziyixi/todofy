@@ -2,7 +2,9 @@
  * The reminder RPCs over the owner API (reminder-api.ts, the jobs object): settings, devices and the test push, with
  * the push services faked by the harness's outbound handler. Synthetic subscriptions only.
  */
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { localDate } from '@ziyixi/task-dates';
 import { base64url } from '../../src/web-push.ts';
 import { startHarness, type Harness } from './harness.ts';
 
@@ -156,4 +158,40 @@ test('an endpoint off the known push services, a malformed key and an 11th devic
   for (const item of list.push_devices)
     expect((await harness.mutate('DELETE', `/api/tasks/v1/${item.name}`)).status).toBe(200);
   expect((await harness.mutate('DELETE', `/api/tasks/v1/${list.push_devices[0]?.name ?? ''}`)).status).toBe(404);
+});
+
+test('a step opened again from its day (CheckFocusStep) reminds again, as a write through the Task methods does', async () => {
+  const post = async (path: string, body: object) => {
+    const response = await harness.mutate('POST', `/api/tasks/v1/${path}`, body);
+    expect(response.status, await response.clone().text()).toBe(200);
+    return (await response.json()) as { id: string; name: string; etag: string };
+  };
+  const lead = 60_000;
+  const settings = await harness.mutate(
+    'PATCH',
+    '/api/tasks/v1/reminderSettings?update_mask=timed,daily_summary,timed_lead_minutes',
+    { name: 'reminderSettings', timed: true, daily_summary: false, timed_lead_minutes: lead / 60_000 },
+  );
+  expect(settings.status).toBe(200);
+  await post('pushDevices', { endpoint: 'https://web.push.apple.com/QStep', display_name: 'Phone', ...(await keys()) });
+  const day = localDate(Date.now(), 'America/Los_Angeles');
+  const task = await post(`tasks?request_id=${randomUUID()}`, {
+    title: 'Synthetic step with a time',
+    planning_flags: ['task'],
+    due_date: day,
+    due_datetime: new Date(Date.now() + lead + 4000).toISOString(),
+    due_timezone: 'America/Los_Angeles',
+  });
+  await post('focusDays:moveStep', { request_id: randomUUID(), task_id: task.id, destination_day: day });
+  await post(`${task.name}:complete`, { etag: task.etag, request_id: randomUUID(), focus_day: day });
+  // The completion's own wake: nothing is due any more.
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const before = pushes.length;
+  await post('focusDays:checkStep', { task_id: task.id, day, done: false });
+  await vi.waitFor(
+    () => {
+      expect(pushes.length).toBe(before + 1);
+    },
+    { timeout: 10_000, interval: 100 },
+  );
 });

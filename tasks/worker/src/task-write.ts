@@ -112,7 +112,7 @@ function settleFocus(
     db
       .prepare(
         `${subtree} INSERT INTO focus_entries(id,task_id,day,seconds,clock_seconds,started_at,source,area,created_at,updated_at)
-        SELECT ?,task_id,day,seconds,CASE WHEN seconds<>counted THEN counted END,started_at,'timer',area,?,? FROM (
+        SELECT ?,task_id,day,seconds,counted,started_at,'timer',area,?,? FROM (
           SELECT *,MIN(counted,COALESCE(?,CASE WHEN counted>=ask_after_seconds THEN suggested_seconds END,counted)) AS seconds
           FROM (SELECT task_id,day,started_at,area,ask_after_seconds,suggested_seconds,
             CAST(MIN(saved_seconds+CASE WHEN state='running' THEN MAX(0,CAST((?-segment_start)/1000 AS INTEGER)) ELSE 0 END,
