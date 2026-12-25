@@ -95,6 +95,7 @@ describe('the BackupObjects allowlist', () => {
     expect([...read]).toEqual(rolling);
 
     const free = MAX_CALLERS - Object.keys(apps).length;
+    expect(free).toBeGreaterThan(0);
     const next = Array.from({ length: free }, (_, index) => `next${String(index)}`);
     const full = callers(JSON.stringify({ ...apps, ...Object.fromEntries(next.map((app) => [app, `${app}-copies`])) }));
     const all = [...rolling, ...next.map((app) => `${app}-copies`)];

@@ -238,7 +238,8 @@ class RepositoryTests(unittest.TestCase):
         names = {(row["app"], row["name"]) for row in rows}
         self.assertIn(("storage", "dropbox_refresh_token"), names)
         self.assertIn(("mailsort", "GMAIL_REFRESH_TOKEN"), names)
-        self.assertIn(("model-router", "ANTHROPIC_ADMIN_KEY"), names)
+        self.assertIn(("website-relay", "GITHUB_DISPATCH_TOKEN"), names)
+        self.assertNotIn(("model-router", "ANTHROPIC_ADMIN_KEY"), names)
         # Held credentials kept out of the vault on purpose stay out of the checklist.
         self.assertNotIn(("codex-gateway", "codex_login"), names)
         # So do the secrets every Home release writes again from the private source.

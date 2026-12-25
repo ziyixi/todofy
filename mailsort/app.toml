@@ -22,7 +22,7 @@ role = "Gmail 分拣与 UI"
 position = 12
 
 [workers.release]
-access_paths = ["/", "/api/v1/labels", "/settings"]
+access_paths = ["/", "/api/v2/labels", "/settings"]
 
 [[entries]]
 id = "mailsort"

@@ -5,7 +5,7 @@
 // - with `wrangler deploy --var NAME:value` (a plain_text var, exactly like a [vars] entry): BUILD_SHA (the
 //   commit), CANARY_ENABLED (the GitHub environment variable DASHBOARD_CANARY_ENABLED; exactly "true" or
 //   "false": unset or empty is refused like every other switch, so a deleted variable can never turn the
-//   canaries back on, docs/setup.md §7) and PASSKEY_REGISTRATION_UNTIL (DASHBOARD_PASSKEY_REGISTRATION_UNTIL: when
+//   canaries back on, docs/setup.md §2) and PASSKEY_REGISTRATION_UNTIL (DASHBOARD_PASSKEY_REGISTRATION_UNTIL: when
 //   the passkey registration window closes, an RFC 3339 UTC instant in whole seconds at most
 //   PASSKEY_WINDOW_MAX_HOURS after this deploy; `closed`, unset, empty or an instant already past all send `closed`,
 //   so a deleted or stale variable can only keep the window shut) and PASSKEY_RECOVERY (DASHBOARD_PASSKEY_RECOVERY:
@@ -85,7 +85,7 @@ const deploy = workerDeploy(import.meta.url, {
   ],
   owner: 'DASHBOARD_ACCESS_OWNER',
   secrets: [
-    // Used only for the GraphQL Analytics API; should be an "Account Analytics: Read" token (docs/setup.md §4).
+    // Used only for the GraphQL Analytics API; should be an "Account Analytics: Read" token (docs/setup.md §2).
     { name: 'CF_ANALYTICS_TOKEN', from: 'DASHBOARD_CF_ANALYTICS_TOKEN', pattern: /^[A-Za-z0-9_-]{20,200}$/ },
     // Optional (docs/setup.md): a fine-grained token, Actions read and public Contents read on this repository, for
     // Home's reads of GitHub (design §4.1, §4.2, fix-grant.ts). Unset or empty sends nothing, so a value the map or an
@@ -101,7 +101,7 @@ const deploy = workerDeploy(import.meta.url, {
   notes: (env) =>
     deployTokenReused(env)
       ? [
-          '::warning title=Broad analytics token::DASHBOARD_CF_ANALYTICS_TOKEN is the deploy token CF_DEPLOY_TOKEN; replace it with an "Account Analytics: Read" token (dashboard/docs/setup.md §4).',
+          '::warning title=Broad analytics token::DASHBOARD_CF_ANALYTICS_TOKEN is the deploy token CF_DEPLOY_TOKEN; replace it with an "Account Analytics: Read" token (dashboard/docs/setup.md §2).',
         ]
       : [],
 });

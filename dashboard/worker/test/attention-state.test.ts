@@ -12,7 +12,7 @@ import {
 } from '../src/attention-state.ts';
 import type { Attention, AttentionItem, CloudflareView } from '../src/api-types.ts';
 import type { Env } from '../src/env.ts';
-import { GUARD_APPS, HomeState, dropRemovedApps, migrateGuardApplied } from '../src/state.ts';
+import { GUARD_APPS, HomeState, dropRemovedApps } from '../src/state.ts';
 import { expectWire } from './wire-conformance.ts';
 
 const NOW = Date.parse('2026-10-03T12:00:00Z');
@@ -256,10 +256,10 @@ describe('Newsletter batch items', () => {
 });
 
 describe('HomeState SQLite migrations and unit edge cases', () => {
-  it('rebuilds a guard_applied table with an app CHECK and drops removed ops-v1 app rows', () => {
+  it('drops removed ops-v1 app rows from guard_applied and state', () => {
     const { database, storage } = fixture();
     database.exec(`CREATE TABLE guard_applied (
-        app TEXT PRIMARY KEY CHECK (app IN ('mail-hero', 'todofy', 'former-app')),
+        app TEXT PRIMARY KEY,
         input TEXT, state TEXT, last_call_at INTEGER, last_error TEXT, consecutive_failures INTEGER NOT NULL DEFAULT 0
       );
       INSERT INTO guard_applied (app, input, consecutive_failures) VALUES
@@ -271,17 +271,8 @@ describe('HomeState SQLite migrations and unit edge cases', () => {
         ('status:former-app', '{}', 1),
         ('guard_override:former-app', '{}', 1);`);
 
-    migrateGuardApplied(storage);
-    // Second call is a no-op once CHECK is gone.
-    migrateGuardApplied(storage);
     dropRemovedApps(storage);
 
-    const ddl = (
-      database.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'guard_applied'").get() as {
-        sql: string;
-      }
-    ).sql;
-    expect(ddl).not.toContain('CHECK');
     const apps = database.prepare('SELECT app FROM guard_applied ORDER BY app').all() as { app: string }[];
     expect(apps.map((r) => r.app)).toEqual(['mail-hero', 'todofy']);
     const formerState = database.prepare("SELECT count(*) AS n FROM state WHERE key GLOB '*former-app'").get() as {

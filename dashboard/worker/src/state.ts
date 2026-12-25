@@ -98,7 +98,6 @@ export {
   USAGE_FORECAST_KEY,
   dropRemovedApps,
   migrateCanaryId,
-  migrateGuardApplied,
 } from './state-store.ts';
 export { CAPABILITY_WATCH_KEY, STATUS_REFRESH_MS, perApp } from './state-views.ts';
 export type { WebsiteSyncOutcome } from './state-tick.ts';

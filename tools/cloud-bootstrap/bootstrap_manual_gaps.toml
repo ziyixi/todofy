@@ -28,7 +28,6 @@ WEBSITE_BOOTSTRAP_APPROVAL = "optional one-time website bootstrap approval flag"
 "home:GITHUB_ACTIONS_TOKEN" = "optional owner-created fine-grained GitHub token (Actions read + public Contents read)"
 "mail-hero:ACCESS_CLIENT_ID" = "optional Access service token client ID for external webhook caller"
 "mail-hero:ACCESS_CLIENT_SECRET" = "optional Access service token client secret for external webhook caller"
-"model-router:ANTHROPIC_ADMIN_KEY" = "optional Anthropic organization admin key for invoice reconciliation"
 "todofy:MAIL_WEBHOOK_TOKEN_SHA256_PREVIOUS" = "optional temporary rotation-window digest for mail webhook rollover"
 
 [shell_cert_sha1]

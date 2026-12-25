@@ -1,6 +1,6 @@
 /**
  * Hash routes of the pages (docs/design.md "Home's pages"; DESIGN 4.10): 总览、事项、应用 (and one page per app)、
- * 发布、用量、备份、流程、请求追踪、定时任务. Hash routing needs no Worker change behind Access. The tabs' earlier routes keep working: v1's section
+ * 发布、用量、备份、流程、请求追踪、后台任务、定时任务. Hash routing needs no Worker change behind Access. The tabs' earlier routes keep working: v1's section
  * anchors (LEGACY_ANCHORS), `#/cloudflare` (now 用量) and `#/ops` (操作与记录, split into 应用 and 事项) are read as
  * their new routes and replaced in place by the canonical hash.
  */

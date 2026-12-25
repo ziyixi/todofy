@@ -42,40 +42,42 @@ export const GRAPHQL_MAX_BYTES = 1_000_000;
  * and `r2opsPaid` were added to measure Workers CPU ms and exclude cross-Worker Service Binding RPCs.
  * Invocation status (`status`) was added to `workers` (limit 200) and `doInv` (limit 250) to split resource
  * limits, client disconnects and script exceptions cleanly and weight `cpu_p50_us` across status buckets.
+ * On 2026-12-25 per-resource dataset limits were raised again (D1 25, Durable Object periodic 50, R2 storage
+ * 50, R2 operations 500) to stay above the account's growing buckets, object classes and databases.
  */
 export const USAGE_QUERY = `query($a: string!, $day: Date!, $start: Time!, $end: Time!, $month: Date!, $billingDay: Date!, $billingStart: Time!) { viewer { accounts(filter: {accountTag: $a}) {
   workers: workersInvocationsAdaptive(limit: 200, filter: {datetime_geq: $start, datetime_leq: $end}) { sum { requests errors subrequests } dimensions { scriptName status } quantiles { cpuTimeP50 cpuTimeP99 } }
   workersMonth: workersInvocationsAdaptive(limit: 200, filter: {datetime_geq: $billingStart, datetime_leq: $end}) { sum { requests cpuTimeUs } dimensions { scriptName } }
-  d1: d1AnalyticsAdaptiveGroups(limit: 10, filter: {date: $day}) { sum { rowsRead rowsWritten readQueries writeQueries } dimensions { databaseId } }
-  d1Month: d1AnalyticsAdaptiveGroups(limit: 10, filter: {date_geq: $billingDay, date_leq: $day}) { sum { rowsRead rowsWritten } dimensions { databaseId } }
-  d1s: d1StorageAdaptiveGroups(limit: 10, filter: {date: $day}) { max { databaseSizeBytes } dimensions { databaseId } }
+  d1: d1AnalyticsAdaptiveGroups(limit: 25, filter: {date: $day}) { sum { rowsRead rowsWritten readQueries writeQueries } dimensions { databaseId } }
+  d1Month: d1AnalyticsAdaptiveGroups(limit: 25, filter: {date_geq: $billingDay, date_leq: $day}) { sum { rowsRead rowsWritten } dimensions { databaseId } }
+  d1s: d1StorageAdaptiveGroups(limit: 25, filter: {date: $day}) { max { databaseSizeBytes } dimensions { databaseId } }
   doInv: durableObjectsInvocationsAdaptiveGroups(limit: 250, filter: {date: $day}) { sum { requests errors } dimensions { scriptName namespaceId status } }
   doInvMonth: durableObjectsInvocationsAdaptiveGroups(limit: 100, filter: {date_geq: $billingDay, date_leq: $day}) { sum { requests } dimensions { scriptName namespaceId } }
-  doPer: durableObjectsPeriodicGroups(limit: 25, filter: {date: $day}) { sum { activeTime rowsRead rowsWritten cpuTime storageDeletes storageReadUnits storageWriteUnits } dimensions { namespaceId } }
-  doPerMonth: durableObjectsPeriodicGroups(limit: 25, filter: {date_geq: $billingDay, date_leq: $day}) { sum { activeTime rowsRead rowsWritten } dimensions { namespaceId } }
+  doPer: durableObjectsPeriodicGroups(limit: 50, filter: {date: $day}) { sum { activeTime rowsRead rowsWritten cpuTime storageDeletes storageReadUnits storageWriteUnits } dimensions { namespaceId } }
+  doPerMonth: durableObjectsPeriodicGroups(limit: 50, filter: {date_geq: $billingDay, date_leq: $day}) { sum { activeTime rowsRead rowsWritten } dimensions { namespaceId } }
   doSto: durableObjectsStorageGroups(limit: 5, filter: {date: $day}) { max { storedBytes } }
-  r2ops: r2OperationsAdaptiveGroups(limit: 250, filter: {date_geq: $month, date_leq: $day}) { sum { requests } dimensions { actionType bucketName } }
-  r2opsPaid: r2OperationsAdaptiveGroups(limit: 250, filter: {date_geq: $billingDay, date_leq: $day}) { sum { requests } dimensions { actionType bucketName } }
-  r2sto: r2StorageAdaptiveGroups(limit: 25, filter: {date: $day}) { max { payloadSize metadataSize objectCount } dimensions { bucketName } }
+  r2ops: r2OperationsAdaptiveGroups(limit: 500, filter: {date_geq: $month, date_leq: $day}) { sum { requests } dimensions { actionType bucketName } }
+  r2opsPaid: r2OperationsAdaptiveGroups(limit: 500, filter: {date_geq: $billingDay, date_leq: $day}) { sum { requests } dimensions { actionType bucketName } }
+  r2sto: r2StorageAdaptiveGroups(limit: 50, filter: {date: $day}) { max { payloadSize metadataSize objectCount } dimensions { bucketName } }
   ai: aiInferenceAdaptiveGroups(limit: 20, filter: {datetime_geq: $start, datetime_leq: $end}) { sum { totalNeurons } dimensions { modelId } }
 } } }`;
 
 /** The `limit` of each dataset in USAGE_QUERY: a dataset returning this many rows is truncated. */
 export const DATASET_LIMITS = {
   workers: WORKERS_QUERY_LIMIT,
-  d1: 10,
-  d1s: 10,
+  d1: 25,
+  d1s: 25,
   doInv: 250,
-  doPer: 25,
+  doPer: 50,
   doSto: 5,
-  r2ops: 250,
-  r2opsPaid: 250,
-  r2sto: 25,
+  r2ops: 500,
+  r2opsPaid: 500,
+  r2sto: 50,
   ai: 20,
   workersMonth: WORKERS_QUERY_LIMIT,
-  d1Month: 10,
+  d1Month: 25,
   doInvMonth: 100,
-  doPerMonth: 25,
+  doPerMonth: 50,
 } as const;
 type Dataset = keyof typeof DATASET_LIMITS;
 /**

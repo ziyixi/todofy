@@ -221,37 +221,48 @@ describe('parseUsage', () => {
   it('marks a dataset that returned as many rows as its limit as truncated', () => {
     const r2Ops = (count: number) =>
       many(count, (i) => ({ actionType: 'GetObject', bucketName: `b${String(i)}`, requests: 1 }));
-    const rows = rowsOf({ r2Ops: r2Ops(250) });
-    expect(row(rows, 'r2_class_b')).toMatchObject({ used: 250, truncated: true });
+    const rows = rowsOf({ r2Ops: r2Ops(DATASET_LIMITS.r2ops) });
+    expect(row(rows, 'r2_class_b')).toMatchObject({ used: DATASET_LIMITS.r2ops, truncated: true });
     expect(row(rows, 'r2_class_b').breakdown).toHaveLength(5);
-    expect(row(rowsOf({ r2Ops: r2Ops(249) }), 'r2_class_b').truncated).toBe(false);
+    expect(row(rowsOf({ r2Ops: r2Ops(DATASET_LIMITS.r2ops - 1) }), 'r2_class_b').truncated).toBe(false);
   });
 
   it("reads the account's current Durable Object classes and buckets untruncated", () => {
-    // The 2026-11-02 account: 13 Durable Object classes and 14 buckets, each bucket with four billed actions this month.
+    // 26 Durable Object classes and 30 buckets, each bucket with ten billed actions this month (300 < 500 cap).
     const rows = rowsOf({
-      doScripts: many(13, (i) => ({ script: `do-${String(i)}`, requests: 100 + i, errors: 0 })),
-      doNamespaces: many(13, (i) => ({
+      doScripts: many(26, (i) => ({ script: `do-${String(i)}`, requests: 100 + i, errors: 0 })),
+      doNamespaces: many(26, (i) => ({
         id: `ns-${String(i)}`,
         activeTimeUs: 1_000_000,
         rowsRead: 1,
         rowsWritten: 1,
       })),
-      r2Ops: many(14, (i) =>
-        ['PutObject', 'ListObjects', 'GetObject', 'HeadObject'].map((actionType) => ({
+      r2Ops: many(30, (i) =>
+        [
+          'PutObject',
+          'ListObjects',
+          'CopyObject',
+          'CreateMultipartUpload',
+          'UploadPart',
+          'GetObject',
+          'HeadObject',
+          'HeadBucket',
+          'UsageSummary',
+          'GetBucketLocation',
+        ].map((actionType) => ({
           actionType,
           bucketName: `b${String(i)}`,
           requests: 1,
         })),
       ).flat(),
-      r2Storage: many(14, (i) => ({ bucketName: `b${String(i)}`, payloadSize: 1000, metadataSize: 0 })),
+      r2Storage: many(30, (i) => ({ bucketName: `b${String(i)}`, payloadSize: 1000, metadataSize: 0 })),
     });
-    expect(row(rows, 'do_requests')).toMatchObject({ used: 13 * 100 + 78, truncated: false });
-    expect(row(rows, 'do_requests').breakdown[0]).toEqual({ name: 'do-12', value: 112 });
+    expect(row(rows, 'do_requests')).toMatchObject({ used: 26 * 100 + 325, truncated: false });
+    expect(row(rows, 'do_requests').breakdown[0]).toEqual({ name: 'do-25', value: 125 });
     expect(row(rows, 'do_duration')).toMatchObject({ truncated: false });
-    expect(row(rows, 'r2_class_a')).toMatchObject({ used: 28, truncated: false });
-    expect(row(rows, 'r2_class_b')).toMatchObject({ used: 28, truncated: false });
-    expect(row(rows, 'r2_storage')).toMatchObject({ used: 14_000, truncated: false });
+    expect(row(rows, 'r2_class_a')).toMatchObject({ used: 150, truncated: false });
+    expect(row(rows, 'r2_class_b')).toMatchObject({ used: 150, truncated: false });
+    expect(row(rows, 'r2_storage')).toMatchObject({ used: 30_000, truncated: false });
     // A full page of the new cap is still a lower bound.
     const full = rowsOf({ doScripts: many(250, (i) => ({ script: `do-${String(i)}`, requests: 1, errors: 0 })) });
     expect(row(full, 'do_requests')).toMatchObject({ used: 250, truncated: true });

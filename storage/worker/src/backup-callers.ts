@@ -6,7 +6,7 @@ import { ClientSchema } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { formatMatches } from '@ziyixi/proto/wire-json';
 
 /** At most this many callers in the allowlist. */
-export const MAX_CALLERS = 16;
+export const MAX_CALLERS = 32;
 export const OWN_NAMESPACE = 'storage-copies';
 const APP = /^[a-z][a-z0-9-]{0,31}$/;
 

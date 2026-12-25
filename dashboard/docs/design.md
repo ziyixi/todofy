@@ -47,8 +47,8 @@ Tool versions and workspace dependencies come from the root locks and Bazel modu
 
 Home has one SQLite-backed Durable Object, HomeState instance `home-v1`, static assets and a half-hour cron. Its one D1
 database (`DB`) holds the ops policy and the private apps' cards (§13). Its R2 bucket, `home-backups` (`BACKUPS`), holds HomeState's
-own backups. Ops bindings address each producer's named entrypoint; Home binds no Tasks entry that creates tasks. The
-website relay has a separate WebsiteSync contract, and Personal MCP a read-only AssistantRecords (§6.1). Fleet projects
+own backups. Ops bindings address each producer's named entrypoint; Home binds no Tasks entry that creates tasks. The website relay has a separate WebsiteSync contract, Personal MCP a read-only AssistantRecords (§6.1) and the trace
+store a read-only TracesApi (§6.2). Fleet projects
 VPS observations; Home does not command a VPS or use business APIs to infer success.
 
 `app.toml` names every service Home calls with its limits; the ops ones are generated from the apps' entries. HomeState
@@ -117,13 +117,11 @@ unknown open-list codes remain readable, while invalid values and unknown closed
 `invalid_output`. Inputs are checked strictly before transmission. Failures become bounded codes, never remote
 text. One failed source does not erase another source's evidence.
 
-The frozen [reviewed query](../worker/test/fixtures/usage-query-reviewed.graphql) preserves the September 29
-field/filter baseline, the September 30 Workers AI dataset addition and the reviewed Worker row cap of 50 from the
-original design. On November 2 the Durable Object and R2 storage caps rose from 10 to 25 and the R2 operation cap
-from 50 to 250, above the account's 13 object classes and 14 buckets (R2 operations are one row per bucket and
-action, free actions included). Only `limit` values changed and rows stay unordered; no `orderBy` was added
+The frozen [reviewed query](../worker/test/fixtures/usage-query-reviewed.graphql) is what `usage.test.ts` compares the
+runtime query with, verbatim after whitespace normalization. Each dataset's row cap (`limit`) stays above the account's
+Workers, databases, object classes and buckets (R2 operations are one row per bucket and action, free actions
+included). Only `limit` values grow as the account adds resources and rows stay unordered; no `orderBy` was added
 because none was checked on the live account. A dataset that fills its cap is still shown as a lower bound.
-`usage.test.ts` compares the runtime query with it verbatim after whitespace normalization.
 This preserves a reviewed reference, not a new live-account verification; current execution is in `usage.ts`.
 
 Usage is one GraphQL query per tick, and at most once per minute on an owner refresh. Non-200/error/malformed,
@@ -374,6 +372,7 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | App record | GetAppRecord: an app's catalog operations with their latest runs, and its items in any state (§19) |
 | Backup overview | GetBackupOverview answers Home's own backup and each ops-v1 app's as its last stored status reported it, each as common.backup.v1's BackupStatus: one entry per app, no app call; refused while a restore is unfinished ([backup](backup.md#the-backup-overview)) |
 | Job overview | GetJobOverview answers every scheduled job the applications declare ([docs/jobs.md](../../docs/jobs.md)), each with the record its application's last stored status held and Home's own: no app call; refused while a restore is unfinished |
+| Releases and the overview | GetReleasesView and GetReleaseHistory (§4.4) and GetSystemOverview (§22) answer from what HomeState stored; only opening 发布 may read the ledger first |
 | The assistant's records | GetSchedulesView: one call to Personal MCP, no object call, nothing kept (§6.1) |
 | Requests | GetRequestCounts, ListRequests and GetRequestWork (one call to the trace store each): no object call, nothing kept (§6.2) |
 
@@ -400,6 +399,11 @@ HomeState builds generated wire types and serializes once. `PreEncoded` passes t
 Worker without another codec pass. Tests strictly decode and re-encode real Worker answers byte for byte. Lists
 respect IDL bounds. ETags combine the state revision and body hash excluding `generated_at`, so time-dependent
 levels cannot produce a stale 304. Responses are `no-store`; the client retains its body/ETag pair itself.
+
+The page and its files open from the device ([`packages/offline-shell`](../../packages/offline-shell/README.md)), and the
+first screen shows the answers it had last until the new ones come: the registry, the views, the overviews, the backup
+status and the histories (`web/src/api/client.ts` `FIRST_SCREEN`). Items, app records, schedules, jobs and requests are
+never kept: they are always asked.
 
 The UI has ten hash-routed pages: 总览 (§22), 应用 (one page per app), 流程, 请求追踪 (§6.2), 定时任务 (§6.1), 后台任务, 事项 and 备份 (§19),
 用量 (the Cloudflare observations with the usage history, §20) and 发布 (§4.4). They stand in the rows of the console's suite
@@ -574,6 +578,8 @@ stale evidence remain explicit.
 last successful ops-v1 answer with every counter, mode, signal and guard, which readHome's entries reduce to a level
 and one metric. `app` is null for an id Home reads no status for, and `entries` lists the ids it does. It reads the
 stored statuses only and calls no app.
+
+`HomeApi.readUsage()` answers the stored usage rows with today's forecasts (§20) and calls no provider.
 
 ## 10. Checks and release
 
