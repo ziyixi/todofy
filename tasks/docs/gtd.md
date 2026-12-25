@@ -28,8 +28,9 @@ New captures stay out of Git ([design QA](../design-qa.md)).
 ## What the numbers mean
 
 - Task/Subtask is `kind=task`; Standalone and Quick remain Tasks. A literal Step is `kind=step`.
-- Routine is independent. For reporting, a Step is also Routine when its direct parent is Routine; stored flags
-  are not changed. Routine occurrences are separate; its time is already included in overall recorded time.
+- Routine is derived from `recurrence` (`recurrence <> ''`). For reporting, a Step is also Routine when its direct
+  parent repeats; stored flags are not changed. Routine occurrences are separate; its time is already included in
+  overall recorded time.
 - Completions count occurrences inside account-local dates. Completing a parent also completes its open children,
   following existing Tasks behavior. Task and Step counts are never added into a score.
 - Task rate counts unique non-Routine Tasks committed to a week whose Sunday falls in the selected dates, and how

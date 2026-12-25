@@ -30,6 +30,12 @@ export interface PlanningRow {
   planning_flags: string;
   deadline: string;
   due_date: string;
+  recurrence: string;
+}
+
+/** A task is a Routine iff it has a non-empty recurrence rule. */
+export function isRoutine(row: Pick<PlanningRow, 'recurrence'>): boolean {
+  return Boolean(row.recurrence.trim());
 }
 
 /** The Monday of a day's week. */
@@ -54,16 +60,16 @@ export function rolledStage(row: Pick<PlanningRow, 'stage' | 'committed_week'>, 
 /** A task's planning fields as Task answers them on `today`, with its flags read once. */
 export interface PlanningView {
   flags: string[];
-  /** The rolled stage, except that a Quick task has none: it is one action of its own, kept in Plan's Quick tray. */
+  /** The rolled stage, except that a Quick or recurring task has none. */
   stage: string;
   /**
    * The Review lane: the stage, or weekly for an unstaged task scheduled, or else with a deadline, before seven days
-   * from today, overdue included, unless it is a standalone or Quick action, on hold or routine.
+   * from today, overdue included, unless it is a standalone or Quick action, on hold or recurring.
    */
   boardStage: string;
-  /** Past the deadline, or inside its lead days while not waiting; never while active or parked. */
+  /** Past the deadline, or inside its lead days while not waiting; never while recurring, active or parked. */
   mustStart: boolean;
-  /** A deadline without lead days, on a task that is neither active nor parked. */
+  /** A deadline without lead days, on a task that is neither recurring, active nor parked. */
   missingLead: boolean;
 }
 /** A day's planning week ID and the day seven days on, which every row's planning fields on that day count from. */
@@ -83,30 +89,34 @@ function planningDay(today: string): PlanningDay {
 }
 export function planningView(row: PlanningRow, today: string): PlanningView {
   const { week, horizon } = planningDay(today);
-  const flags = flagsOf(row);
-  const has = (flag: string) => flags.includes(flag);
-  const stage = has('quick') ? 'none' : rolledStage(row, week);
+  const routine = isRoutine(row);
+  const stored = flagsOf(row).filter((flag) => flag !== 'routine');
+  const flags = FLAGS.filter((flag) => (flag === 'routine' ? routine : stored.includes(flag)));
+  const has = (flag: (typeof FLAGS)[number]) => flags.includes(flag);
+  const stage = routine || has('quick') ? 'none' : rolledStage(row, week);
   const date = row.due_date || row.deadline;
-  const dated = Boolean(date) && !['task', 'quick', 'onhold', 'routine'].some(has) && date < horizon;
+  const dated = Boolean(date) && !(['task', 'quick', 'onhold', 'routine'] as const).some(has) && date < horizon;
   const resting = has('active') || has('parked');
   const days = row.deadline ? daysBetween(today, row.deadline) : 0;
   return {
     flags,
     stage,
-    boardStage: stage === 'none' && dated ? 'weekly' : stage,
+    boardStage: routine ? 'none' : stage === 'none' && dated ? 'weekly' : stage,
     mustStart:
+      !routine &&
       Boolean(row.deadline) &&
       !resting &&
       (days < 0 || (!has('waiting') && row.lead_days > 0 && days <= row.lead_days)),
-    missingLead: Boolean(row.deadline) && !row.lead_days && !resting,
+    missingLead: !routine && Boolean(row.deadline) && !row.lead_days && !resting,
   };
 }
 
-/** Checked, deduplicated planning flags in FLAGS order; quick implies task. */
+/** Checked, deduplicated planning flags in FLAGS order; quick implies task, routine is derived and never stored. */
 export function checkedFlags(flags: readonly string[]): string[] {
   if (flags.includes('blocked')) invalid('Dependencies say what blocks a task; blocked cannot be set');
   for (const flag of flags) if (!(FLAGS as readonly string[]).includes(flag)) invalid('Unknown planning flag');
   const set = new Set(flags);
+  set.delete('routine');
   if (set.has('quick')) set.add('task');
   return FLAGS.filter((flag) => set.has(flag));
 }
@@ -114,8 +124,9 @@ export function checkedFlags(flags: readonly string[]): string[] {
  * A write's planning columns (apply_plan, apply_lead): `next` holds the written values over `old`, the stored row,
  * and `stageWritten` says whether the write named the stage. A stage it did not name takes the rollover, so the next
  * write of a commitment for an ended week stores it as weekly. Newly setting parked clears the stage and active, a
- * Quick task stores no stage (whatever the write names), and no deadline leaves no lead days. A commitment is for
- * membershipWeek's week, which never moves back; any other stage keeps no week.
+ * Quick or recurring task stores no stage (whatever the write names), a recurring task clears parked as well, and no
+ * deadline leaves no lead days. A commitment is for membershipWeek's week, which never moves back; any other stage
+ * keeps no week.
  */
 export function plannedRow<T extends PlanningRow>(old: PlanningRow, next: T, today: string, stageWritten: boolean): T {
   if (!(STAGES as readonly string[]).includes(next.stage)) invalid('Choose a planning stage');
@@ -124,10 +135,15 @@ export function plannedRow<T extends PlanningRow>(old: PlanningRow, next: T, tod
     invalid(`Start ahead takes 0 to ${String(MAX_LEAD_DAYS)} days`);
   const week = planningWeekId(today);
   let flags = checkedFlags(flagsOf(next));
+  const recurring = isRoutine(next);
   let stage = stageWritten ? next.stage : rolledStage(old, week);
   if (flags.includes('parked') && !flagsOf(old).includes('parked')) {
     stage = 'none';
     flags = flags.filter((flag) => flag !== 'active');
+  }
+  if (recurring) {
+    stage = 'none';
+    flags = flags.filter((flag) => flag !== 'parked');
   }
   if (flags.includes('quick')) stage = 'none';
   let committedWeek = '';

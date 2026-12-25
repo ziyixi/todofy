@@ -21,7 +21,8 @@ public enum PlanLogic {
     public static func takesSteps(flags: [String]) -> Bool { !flags.contains("task") && !flags.contains("quick") }
     public static func takesSteps(_ task: TaskItem) -> Bool { takesSteps(flags: task.planningFlags) }
 
-    public static func isParked(_ task: TaskItem) -> Bool { has(task, "parked") }
+    public static func isRoutine(_ task: TaskItem) -> Bool { !task.recurrence.trimmingCharacters(in: .whitespaces).isEmpty }
+    public static func isParked(_ task: TaskItem) -> Bool { !isRoutine(task) && has(task, "parked") }
     public static func waits(_ task: TaskItem) -> Bool { has(task, "waiting") || has(task, "blocked") }
     public static func isSchedulable(_ task: TaskItem) -> Bool { task.kind == "step" || has(task, "task") }
 
@@ -70,7 +71,7 @@ public enum PlanLogic {
     public static func outcomes(_ tasks: [TaskItem]) -> [TaskItem] {
         let byId = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let outcomes = tasks.filter { task in
-            guard lane(task) != "none" else { return false }
+            guard !isRoutine(task), lane(task) != "none" else { return false }
             let chain = [task] + ancestors(task, byId).reversed()
             let found = candidates(chain)
             return found.first?.id == task.id && !found.dropFirst().contains { lane($0) == lane(task) }
@@ -99,6 +100,7 @@ public enum PlanLogic {
 
     /// Ready to start: its start window is open or past, or every prerequisite is done (planningReadiness).
     public static func ready(_ task: TaskItem, today: String) -> Bool {
+        if isRoutine(task) { return false }
         if ["waiting", "blocked", "active", "parked"].contains(where: { has(task, $0) }) { return false }
         if task.dependencies.contains(where: { !$0.done }) { return false }
         if task.mustStart || (!task.deadline.isEmpty && task.deadline < today) { return true }
@@ -204,6 +206,7 @@ public enum PlanLogic {
     /// Why a task Plan shows should start now (planning-ui planningReadiness): past its deadline, in its start
     /// window, or with every prerequisite completed; nil while it waits, runs, is parked or has nothing that says so.
     public static func readiness(_ task: TaskItem, today: String) -> String? {
+        if isRoutine(task) { return nil }
         if ["waiting", "blocked", "active", "parked"].contains(where: { has(task, $0) }) { return nil }
         if task.dependencies.contains(where: { !$0.done }) { return nil }
         if !task.deadline.isEmpty, task.mustStart { return task.deadline < today ? "past" : "window" }

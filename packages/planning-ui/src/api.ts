@@ -45,7 +45,6 @@ const FLAGS: Partial<Record<keyof PlanUpdate, string>> = {
   parked: 'parked',
   quick: 'quick',
   waiting: 'waiting',
-  routine: 'routine',
   onHold: 'onhold',
   blocked: 'blocked',
   singleAction: 'task',

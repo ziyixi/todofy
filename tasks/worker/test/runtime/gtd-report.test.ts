@@ -44,12 +44,12 @@ function report(start = '2030-11-01', end = '2030-11-07', area = '', db = harnes
 }
 async function fixture() {
   await harness.db.exec(
-    `INSERT INTO tasks(id,title,kind,parent_id,area,planning_flags,duration_minutes,completed,created_at,updated_at) VALUES
-    ('parent','Synthetic outcome','task','','work','[]',90,0,1,1),
-    ('step','Synthetic action','step','parent','personal','[]',25,1,1,1),
-    ('other-step','Synthetic open action','step','parent','work','[]',15,0,1,1),
-    ('quick','Synthetic quick task','task','','work','["quick","task"]',10,1,1,1),
-    ('routine','Synthetic routine','task','','work','["routine"]',20,0,1,1);
+    `INSERT INTO tasks(id,title,kind,parent_id,area,planning_flags,due_date,recurrence,duration_minutes,completed,created_at,updated_at) VALUES
+    ('parent','Synthetic outcome','task','','work','[]','','',90,0,1,1),
+    ('step','Synthetic action','step','parent','personal','[]','','',25,1,1,1),
+    ('other-step','Synthetic open action','step','parent','work','[]','','',15,0,1,1),
+    ('quick','Synthetic quick task','task','','work','["quick","task"]','','',10,1,1,1),
+    ('routine','Synthetic routine','task','','work','[]','2030-11-04','every day',20,0,1,1);
     INSERT INTO gtd_week_commitments(week_start,task_id,created_at) VALUES
       ('2030-10-28','parent',1),('2030-11-04','parent',2),('2030-11-04','routine',2);
     INSERT INTO day_steps(day,task_id,position,created_at,updated_at,deleted_at) VALUES
@@ -162,8 +162,13 @@ test('area filtering uses current task classification and each time record saved
     recordedSeconds: 1200,
     completionCount: 0,
   });
-  // Current properties intentionally classify earlier activity too.
+  // Current properties intentionally classify earlier activity too: recurrence drives Routine (legacy flag alone does not).
   await harness.db.prepare("UPDATE tasks SET planning_flags='[\"routine\"]' WHERE id='quick'").run();
+  expect(await report()).toMatchObject({
+    taskCompletionCount: 2,
+    routineCompletionCount: 1,
+  });
+  await harness.db.prepare("UPDATE tasks SET due_date='2030-11-03',recurrence='every day' WHERE id='quick'").run();
   expect(await report()).toMatchObject({
     taskCompletionCount: 1,
     routineCompletionCount: 2,
@@ -222,7 +227,7 @@ test('unassigned Steps and nested Subtasks inherit the nearest current area whil
 
 test('Steps of a Routine parent are excluded from main metrics without changing their saved flags', async () => {
   await fixture();
-  await harness.db.prepare(`UPDATE tasks SET planning_flags='["routine"]' WHERE id='parent'`).run();
+  await harness.db.prepare(`UPDATE tasks SET due_date='2030-11-04',recurrence='every week' WHERE id='parent'`).run();
   const result = await report();
   expect(result).toMatchObject({
     taskCompletionCount: 1,

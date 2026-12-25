@@ -38,9 +38,9 @@ export function stepSiblings(task: PlanningTask, tasks: readonly PlanningTask[])
 /** The literal set-aside label, as the native @parked filter names it; never created here. */
 export const PARKED_LABEL = 'parked';
 
-/** Set aside: in Review's Parked lane, and on no list of commitments or steps. */
+/** Set aside: in Review's Parked lane, and on no list of commitments or steps. Recurring tasks are never parked. */
 export function isParked(task: PlanningTask): boolean {
-  return hasPlanningFlag(task, PARKED_LABEL);
+  return !task.recurring && hasPlanningFlag(task, PARKED_LABEL);
 }
 
 /** Tasks keeps at most this many tasks of one lane's order (planning.ts MAX_LANE_TASKS). */
@@ -79,7 +79,7 @@ function outcomeCandidates(chain: PlanningTask[]): PlanningTask[] {
 
 export function planningOutcomes(tasks: PlanningTask[]): PlanningTask[] {
   const outcomes = tasks.filter((task) => {
-    if (task.stage === 'none') return false;
+    if (task.recurring || task.stage === 'none') return false;
     const chain = [task, ...taskAncestors(task, tasks).reverse()];
     const candidates = outcomeCandidates(chain);
     return candidates[0]?.id === task.id && !candidates.slice(1).some((ancestor) => ancestor.stage === task.stage);

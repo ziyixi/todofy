@@ -14,7 +14,7 @@ test('details show Execution immediately and keep their controls fixed as childr
     area: 'work',
     lead_days: 14,
     // Standalone, not Quick: a Quick task carries no planning stage.
-    planning_flags: ['task', 'waiting', 'routine'],
+    planning_flags: ['task', 'waiting'],
   });
   for (let index = 0; index < 12; index++)
     await createResource(request, 'tasks', {
@@ -42,13 +42,11 @@ test('details show Execution immediately and keep their controls fixed as childr
     name: 'Execution',
     exact: true,
   });
-  const routine = dialog.getByRole('switch', { name: 'Routine', exact: true });
   await expect(execution.getByRole('button', { name: 'Standalone', exact: true, pressed: true })).toBeVisible();
-  await expect(routine).toBeChecked();
+  await expect(dialog.getByRole('switch', { name: 'Routine', exact: true })).toHaveCount(0);
   await expect(selectValue(dialog, 'Planning stage')).toHaveText('Committed');
   const before = await dialog.boundingBox();
   const executionBefore = await execution.boundingBox();
-  const routineBefore = await routine.boundingBox();
   await page.screenshot({
     path: testInfo.outputPath('tasks-details-loading-before.png'),
   });
@@ -68,7 +66,6 @@ test('details show Execution immediately and keep their controls fixed as childr
   expect(afterChildren?.height).toBe(before?.height);
   expect(afterChildren?.y).toBe(before?.y);
   expect(await execution.boundingBox()).toEqual(executionBefore);
-  expect(await routine.boundingBox()).toEqual(routineBefore);
   await expect(execution.getByRole('button')).toHaveCount(3);
   await expect(execution.getByRole('button', { pressed: true })).toHaveCount(1);
   for (const name of ['In progress', 'Waiting', 'On hold', 'Parked'])
@@ -346,7 +343,7 @@ test('narrow task details keep grouped controls and floating labels within the v
     title: `Synthetic narrow details ${crypto.randomUUID()}`,
     stage: 'committed',
     area: 'work',
-    planning_flags: ['task', 'quick', 'waiting', 'routine'],
+    planning_flags: ['task', 'quick', 'waiting'],
   });
   await page.goto(`/?task=${task.id}#/inbox`);
   const dialog = page.getByRole('dialog', {
@@ -357,20 +354,12 @@ test('narrow task details keep grouped controls and floating labels within the v
     name: 'Execution',
     exact: true,
   });
-  const routine = dialog.getByRole('switch', { name: 'Routine', exact: true });
   await expect(execution.getByRole('button', { name: 'Quick', exact: true, pressed: true })).toBeVisible();
   await expect(execution.getByRole('button', { pressed: true })).toHaveCount(1);
-  await expect(routine).toBeChecked();
+  await expect(dialog.getByRole('switch', { name: 'Routine', exact: true })).toHaveCount(0);
   const group = (await execution.boundingBox())!;
-  const toggle = (await routine.boundingBox())!;
   expect(group.x).toBeGreaterThanOrEqual(0);
   expect(group.x + group.width).toBeLessThanOrEqual(600);
-  // Routine has its own row under Execution, as on the Mac.
-  expect(toggle.y).toBeGreaterThanOrEqual(group.y + group.height);
-  expect(toggle.x).toBeGreaterThanOrEqual(0);
-  expect(toggle.x + toggle.width).toBeLessThanOrEqual(600);
-  expect(toggle.width).toBeGreaterThanOrEqual(32);
-  expect(toggle.height).toBeGreaterThanOrEqual(18);
   let previous: { x: number; y: number; width: number; height: number } | undefined;
   for (const name of ['Steps', 'Standalone', 'Quick']) {
     const option = execution.getByRole('button', { name, exact: true });

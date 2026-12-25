@@ -61,7 +61,7 @@ export const TASK_MENU_ITEMS: readonly TaskMenuItem[] = [
 ];
 
 export type DetailsProperty = 'project' | 'date' | 'deadline' | 'start-ahead' | 'priority' | 'labels' | 'estimate';
-export type PlanningRow = 'stage' | 'context' | 'goal' | 'effort' | 'execution' | 'routine';
+export type PlanningRow = 'stage' | 'context' | 'goal' | 'effort' | 'execution';
 /** The details dialog's side column, its Planning group and a step's rows, in order. */
 export const DETAILS_PROPERTIES: readonly DetailsProperty[] = [
   'project',
@@ -72,7 +72,7 @@ export const DETAILS_PROPERTIES: readonly DetailsProperty[] = [
   'labels',
   'estimate',
 ];
-export const PLANNING_ROWS: readonly PlanningRow[] = ['stage', 'context', 'goal', 'effort', 'execution', 'routine'];
+export const PLANNING_ROWS: readonly PlanningRow[] = ['stage', 'context', 'goal', 'effort', 'execution'];
 export const STEP_ROWS: readonly ('date' | 'estimate')[] = ['date', 'estimate'];
 
 /** The date panel's shortcuts and the times it offers under the month. */

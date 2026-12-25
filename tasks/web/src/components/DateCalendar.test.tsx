@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DateCalendar } from './DateCalendar';
 import { SchedulePicker } from './SchedulePicker';
@@ -106,4 +106,55 @@ it('keeps the Enter that ends an input method composition from applying the type
   expect(apply).not.toHaveBeenCalled();
   fireEvent.keyDown(text, { key: 'Enter', keyCode: 13 });
   expect(apply).toHaveBeenCalledOnce();
+});
+
+it('unlocks Repeat when undated, auto-fills the first matching occurrence, and keeps the popover open on calendar clicks while Repeat is active', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  // Saturday, 2026-12-12 in America/Los_Angeles
+  vi.setSystemTime(new Date('2026-12-12T19:00:00Z'));
+  const onChange = vi.fn();
+  const onRecurrenceChange = vi.fn();
+  const onOpenChange = vi.fn();
+  const { rerender } = render(
+    <SchedulePicker
+      label="Date"
+      value=""
+      recurrence=""
+      open
+      onOpenChange={onOpenChange}
+      disabled={false}
+      timeZone="America/Los_Angeles"
+      onChange={onChange}
+      onRecurrenceChange={onRecurrenceChange}
+    />,
+  );
+  // Clicking the Weekdays preset on an undated Saturday auto-fills Monday 2026-12-14 without closing the panel.
+  fireEvent.click(await screen.findByRole('button', { name: 'Weekdays' }));
+  expect(onRecurrenceChange).toHaveBeenCalledWith('RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR');
+  expect(onChange).toHaveBeenCalledWith('2026-12-14');
+  expect(onOpenChange).not.toHaveBeenCalledWith(false);
+
+  // Re-render with the filled date & recurrence: clicking a calendar day updates the date and keeps the panel open.
+  rerender(
+    <SchedulePicker
+      label="Date"
+      value="2026-12-14"
+      recurrence="RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"
+      open
+      onOpenChange={onOpenChange}
+      disabled={false}
+      timeZone="America/Los_Angeles"
+      onChange={onChange}
+      onRecurrenceChange={onRecurrenceChange}
+    />,
+  );
+  fireEvent.click(screen.getByRole('gridcell', { name: 'Tuesday, December 15, 2026' }));
+  expect(onChange).toHaveBeenLastCalledWith('2026-12-15');
+  expect(onOpenChange).not.toHaveBeenCalledWith(false);
+
+  // No date clears date & recurrence and closes immediately.
+  fireEvent.click(screen.getByRole('button', { name: 'No date' }));
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  expect(onChange).toHaveBeenLastCalledWith('');
+  expect(onRecurrenceChange).toHaveBeenLastCalledWith('');
 });

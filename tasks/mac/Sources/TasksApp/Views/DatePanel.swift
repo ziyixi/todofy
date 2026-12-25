@@ -145,6 +145,8 @@ struct DatePanel: View {
     @State private var customTime = false
     /// After the time or repeat rule changed, picking a day keeps the panel open.
     @State private var adjusted = false
+    /// Whether the current date was auto-filled from choosing Repeat on an undated task.
+    @State private var autoDate = false
 
     init(value: DateChoice, deadline: Bool = false, showsTime: Bool = false, showsRepeat: Bool = false,
          typedTime: TypedTimeRule = TypedTimeRule(), onParsed: ((TasksApi.PreviewDateResponse) -> Void)? = nil, onChange: @escaping (DateChoice, Bool) -> Void)
@@ -192,8 +194,27 @@ struct DatePanel: View {
                 }
             }
             KitMenuRow(title: deadline ? "No deadline" : "No date", icon: "xmark", iconColor: Palette.muted) {
+                autoDate = false
                 value = DateChoice()
                 onChange(value, true)
+            }
+            if showsRepeat {
+                KitMenuDivider()
+                RepeatEditor(rule: Binding(get: { value.rule }, set: { rule in
+                    value.rule = rule
+                    adjusted = true
+                    if !rule.isEmpty, value.date.isEmpty || autoDate {
+                        let start = Recurrence.firstDate(rule, from: today)
+                        if !start.isEmpty {
+                            value.date = start
+                            month = String(start.prefix(7)) + "-01"
+                            autoDate = true
+                        }
+                    } else if rule.isEmpty {
+                        autoDate = false
+                    }
+                    onChange(value, false)
+                }), date: value.date.isEmpty ? today : value.date)
             }
             KitMenuDivider()
             monthHeader(shown)
@@ -202,16 +223,6 @@ struct DatePanel: View {
             if showsTime {
                 KitMenuDivider().padding(.top, 4)
                 timeRow
-            }
-            if showsRepeat {
-                if !showsTime { KitMenuDivider().padding(.top, 4) }
-                RepeatEditor(rule: Binding(get: { value.rule }, set: { rule in
-                    value.rule = rule
-                    adjusted = true
-                    onChange(value, false)
-                }), date: value.date.isEmpty ? today : value.date)
-                    .disabled(value.date.isEmpty)
-                    .opacity(value.date.isEmpty ? 0.5 : 1)
             }
         }
         .padding(6)
@@ -354,10 +365,15 @@ struct DatePanel: View {
 
     private func pick(_ date: String) {
         dropped = nil
+        autoDate = false
         value.date = date
-        if date.isEmpty { value.time = "" }
+        if date.isEmpty {
+            value.time = ""
+            value.rule = ""
+        }
         month = String(date.prefix(7)) + "-01"
-        onChange(value, !adjusted)
+        let stayOpen = !date.isEmpty && (adjusted || !value.rule.isEmpty)
+        onChange(value, !stayOpen)
     }
 
     private func parse() {
@@ -493,25 +509,35 @@ private struct DayCell: View {
 }
 
 // ui: date.panel/repeat
-/// The repeat rule (RecurrencePicker) over Recurrence.read/write, the model the web uses: a frequency select, the
-/// interval, weekdays, month and day, and counting from completion.
+/// The repeat rule (RecurrencePicker) over Recurrence.read/write, the model the web uses: a frequency select, quick
+/// one-click presets, the interval, weekdays, month and day, and counting from completion.
 struct RepeatEditor: View {
     @Binding var rule: String
     let date: String
 
+    private static let presets: [(RepeatFrequency, String)] = [
+        (.daily, "Daily"), (.weekdays, "Weekdays"), (.weekly, "Weekly"), (.monthly, "Monthly"),
+    ]
+
     var body: some View {
         let options = Recurrence.read(rule, date: date)
         let custom = options.preserved != nil
+        let weekdays = Recurrence.isWeekdays(options)
+        let shownFrequency: RepeatFrequency = weekdays ? .weekdays : options.frequency
+        let activePreset: RepeatFrequency? = custom ? nil
+            : weekdays ? .weekdays
+            : (options.interval == 1 && !options.afterCompletion && [.daily, .weekly, .monthly].contains(options.frequency)
+                ? options.frequency : nil)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "repeat").font(.system(size: 12)).foregroundStyle(Palette.muted).frame(width: 16)
                 Text("Repeat").font(.system(size: 13)).foregroundStyle(Palette.fg)
                 Spacer(minLength: 4)
                 KitSelect(selection: Binding(
-                    get: { custom ? "custom" : options.frequency.rawValue },
+                    get: { custom ? "custom" : shownFrequency.rawValue },
                     set: { value in
                         guard let frequency = RepeatFrequency(rawValue: value) else { return }
-                        var next = custom ? Recurrence.read("", date: date) : options
+                        var next = (custom || (frequency == .weekly && weekdays)) ? Recurrence.read("", date: date) : options
                         next.frequency = frequency
                         next.preserved = nil
                         rule = Recurrence.write(next)
@@ -519,17 +545,46 @@ struct RepeatEditor: View {
                 ), options: frequencies(custom: custom), plain: true, width: 220, valueColor: Palette.accentFg)
                 .auditLabel("Repeat")
             }
+            HStack(spacing: 5) {
+                ForEach(Self.presets, id: \.0) { frequency, title in
+                    repeatChip(title, on: activePreset == frequency) {
+                        var next = Recurrence.read("", date: date)
+                        next.frequency = frequency
+                        next.interval = 1
+                        next.afterCompletion = false
+                        next.preserved = nil
+                        rule = Recurrence.write(next)
+                    }
+                }
+            }
+            .auditControl("segmented", label: "Repeat presets")
             if custom {
                 Text("Your existing schedule is unchanged. Choose a frequency to replace it.")
                     .font(.system(size: 11.5)).foregroundStyle(Palette.subtle)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 24)
-            } else if ![.none, .weekdays].contains(options.frequency) {
+            } else if ![.none, .weekdays].contains(shownFrequency) {
                 details(options)
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+    }
+
+    private func repeatChip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11.5, weight: on ? .semibold : .regular))
+                .foregroundStyle(on ? Palette.accentFg : Palette.muted)
+                .lineLimit(1)
+                .fixedSize()
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .background(RoundedRectangle(cornerRadius: 6).fill(on ? Palette.accentBg : .clear))
+                .overlay { if !on { RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.border) } }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.kitBare)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func frequencies(custom: Bool) -> [KitOption<String>] {

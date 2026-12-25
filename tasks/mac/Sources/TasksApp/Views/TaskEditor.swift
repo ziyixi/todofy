@@ -418,13 +418,15 @@ struct TaskEditorSheet: View {
         }
     }
 
+    private var isRecurring: Bool { !form.draft.recurrence.trimmingCharacters(in: .whitespaces).isEmpty }
+
     private var planningSummary: String {
         let stage = [
             "parked": "Parked", "quarterly": "This quarter", "monthly": "This month",
             "weekly": "This week", "committed": "Committed",
         ][form.planning.stageChoice]
         let area = Vocabulary.areas.first { $0.0 == form.planning.area && $0.0 != "unassigned" }?.1
-        let parts = [stage ?? "Not planned", area, form.planning.routine ? "Routine" : nil].compactMap { $0 }
+        let parts = [isRecurring ? "Routine" : (stage ?? "Not planned"), area].compactMap { $0 }
         return parts.joined(separator: " · ")
     }
 
@@ -432,12 +434,23 @@ struct TaskEditorSheet: View {
     private var planningFields: some View {
         // feature: task.planning
         // A Quick action goes straight to a day and is never planned by stage: its stage is cleared and greyed out.
-        PropertyRow(icon: "calendar.day.timeline.left", label: "Stage", off: form.planning.quick) {
-            KitSelect(selection: Binding(get: { form.planning.stageChoice }, set: { form.planning.chooseStage($0) }),
-                      options: Vocabulary.stages.map { KitOption(value: $0.0, title: $0.1) }, plain: true, width: 200)
-                .disabled(form.planning.quick)
+        // A recurring task is an automatic Routine excluded from weekly/monthly planning, so Stage is hidden.
+        if isRecurring {
+            HStack(spacing: 9) {
+                Image(systemName: "repeat").font(.system(size: 12)).foregroundStyle(Palette.subtle).frame(width: 15)
+                Text("Recurring task · automatic Routine, excluded from weekly/monthly planning.")
+                    .font(.system(size: 12.5)).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(minHeight: 34, alignment: .leading)
+        } else {
+            PropertyRow(icon: "calendar.day.timeline.left", label: "Stage", off: form.planning.quick) {
+                KitSelect(selection: Binding(get: { form.planning.stageChoice }, set: { form.planning.chooseStage($0) }),
+                          options: Vocabulary.stages.map { KitOption(value: $0.0, title: $0.1) }, plain: true, width: 200)
+                    .disabled(form.planning.quick)
+            }
+            .help(form.planning.quick ? "A Quick action has no planning stage." : "")
         }
-        .help(form.planning.quick ? "A Quick action has no planning stage." : "")
         PropertyRow(icon: "briefcase", label: "Context") {
             KitSelect(selection: Binding(get: { form.planning.area }, set: { form.planning.set(\.area, $0) }),
                       options: Vocabulary.areas.map { KitOption(value: $0.0, title: $0.1) }, plain: true, width: 200)
@@ -463,11 +476,6 @@ struct TaskEditorSheet: View {
             KitSegmented(selection: Binding(get: { form.planning.execution }, set: { form.planning.choose($0, base: edit.base) }),
                          options: ExecutionMode.allCases.map { ($0, $0.title) }, small: true)
                 .help(form.planning.execution.hint)
-                .padding(.leading, 8)
-        }
-        PropertyRow(icon: "arrow.triangle.2.circlepath", label: "Routine") {
-            KitSwitch(isOn: Binding(get: { form.planning.routine }, set: { form.planning.set(\.routine, $0) }),
-                      label: "Routine", showLabel: false)
                 .padding(.leading, 8)
         }
     }

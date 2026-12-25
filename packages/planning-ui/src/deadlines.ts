@@ -50,7 +50,11 @@ export function planningReadiness(
   waitingFor = false,
   dependenciesDone = false,
 ): PlanningReadiness | undefined {
-  if (waitingFor || ['waiting', 'blocked', 'active', 'parked'].some((flag) => hasPlanningFlag(task, flag)))
+  if (
+    task.recurring ||
+    waitingFor ||
+    ['waiting', 'blocked', 'active', 'parked'].some((flag) => hasPlanningFlag(task, flag))
+  )
     return undefined;
   const state = deadlineState(task, today);
   if (state?.kind === 'past' || state?.kind === 'window') return state.kind;

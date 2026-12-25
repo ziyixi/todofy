@@ -33,7 +33,7 @@ const pageSize = z.number().int().min(1).max(100).default(50);
 const pageToken = z.string().max(4096).default('');
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const write = { ...readOnly, readOnlyHint: false };
-const flags = z.array(z.enum(['quick', 'waiting', 'parked', 'active', 'onhold', 'routine', 'task'])).max(7);
+const flags = z.array(z.enum(['quick', 'waiting', 'parked', 'active', 'onhold', 'task'])).max(6);
 
 /** Generated routes and wire JSON remain the only Tasks transport contract. */
 export function createTasksClient(env: TaskToolEnv) {
@@ -281,7 +281,7 @@ function registerTaskChanges(server: McpServer, { tasks, saved }: TaskTools): vo
     {
       title: 'Update task',
       description:
-        'Change only the fields the owner asked to change. What is left out stays. Empty text or an empty list clears.',
+        'Change only the fields the owner asked to change. What is left out stays. Empty text or an empty list clears. Setting recurrence makes a task an automatic Routine with stage none.',
       inputSchema: z.strictObject({ request_id: requestId, task_id: id, etag, changes: changesSchema }),
       annotations: write,
     },

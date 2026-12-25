@@ -63,9 +63,12 @@ It reads a task's children only when its GetTask reply counts some (`child_count
 Task details, which Plan and Focus open too, have an Execution choice: Steps clears `task` and `quick`, Standalone
 sets `task` and clears `quick`, and Quick sets both. The choice does not change `kind`. A Quick action is never planned
 by stage: choosing Quick clears the stage and greys the stage choice out; in details, leaving Quick before saving brings
-back the saved stage (`parity/fixtures/execution.json`). The Worker stores no stage for a Quick task whatever a write
-names, and reads one an older write left as none; `migrations/0012_quick_no_stage.sql` cleared those once. Routine has
-its own switch. Existing Quick state is projected as standalone without a database backfill. Task details expose
+back the saved stage (`parity/fixtures/execution.json`). The Worker stores no stage for a Quick or recurring task
+whatever a write names, and reads one an older write left as none; `migrations/0012_quick_no_stage.sql` cleared Quick
+stages once, and `migrations/0016_routine_from_repeat.sql` cleared recurring stages and legacy manual `routine` flags.
+Routine is derived solely from `recurrence` (there is no manual Routine switch): recurring tasks are automatic Routines
+excluded from weekly/monthly planning, hiding the Stage selector behind a one-line note while keeping Context, Goal,
+Effort and Execution. Existing Quick state is projected as standalone without a database backfill. Task details expose
 the optional estimate for Steps, Standalone and Quick, picked from a list (`parity/fixtures/ui.json` `estimate`).
 Quick keeps clock-time editing; calendar cards carry its existing configured time and timezone, or the Quick label if
 untimed. Missing Quick estimates do not count as unknown, while stored estimates and time records remain intact.
@@ -257,15 +260,17 @@ Main-list subtasks can also be detached as independent tasks. Sidebar drops move
 Inbox, add a chosen label, or schedule Today. They read a fresh task etag and use existing narrow updates;
 project moves preserve descendants. Saved filters have no inferred drop semantics.
 
-Title, description, a Planning group that folds (stage, context, goal, Effort, Execution and Routine), Steps, Subtasks
-and dependencies stay in the main editor. Project, Date, Deadline, Start ahead, priority, labels and Estimate occupy
-the narrow property rail (`parity/fixtures/ui.json` `details`). Start ahead accepts days or weeks before the
-Deadline and feeds Plan Review's Parked area; it does not schedule a notification. `effort` is empty, `deep`
-or `shallow` in Tasks and does not change ordinary labels. Clock time and estimate controls appear only for
-executable items. Untouched imported timed values remain stored.
+Title, description, a Planning group that folds (stage — or a one-line Routine note when repeating — context, goal,
+Effort and Execution), Steps, Subtasks and dependencies stay in the main editor. Project, Date, Deadline, Start ahead,
+priority, labels and Estimate occupy the narrow property rail (`parity/fixtures/ui.json` `details`). Start ahead accepts
+days or weeks before the Deadline and feeds Plan Review's Parked area; it does not schedule a notification. `effort` is
+empty, `deep` or `shallow` in Tasks and does not change ordinary labels. Clock time and estimate controls appear only
+for executable items. Untouched imported timed values remain stored.
 
-Date's Repeat controls select frequency, interval, weekdays, month day, annual month/day and whether an interval
-counts from completion. They serialize into the existing recurrence field; the Worker still advances dates.
+Date's Repeat controls sit above the month grid with one-click presets (Daily, Weekdays, Weekly, Monthly), frequency,
+interval, weekdays, month day, annual month/day and whether an interval counts from completion. Choosing Repeat on an
+undated task automatically fills the first matching occurrence date, and picking a date while Repeat is active keeps
+the panel open. They serialize into the existing recurrence field; the Worker still advances dates.
 Moving the date of a repeating task moves that occurrence and leaves the rule: one that names its days and repeats
 every two or more weeks, months or years keeps its rhythm (`recurrence_anchor`), so an overdue "every 2 weeks on Friday"
 moved to Monday is next due on the Friday it would have been. On a day the rule names, the interval starts there. A rule

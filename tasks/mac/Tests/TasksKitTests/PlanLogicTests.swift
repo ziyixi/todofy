@@ -87,4 +87,30 @@ final class PlanLogicTests: XCTestCase {
         XCTAssertEqual(PlanLogic.dragSource("b", card: "", days: days, today: today), "2026-12-22")
         XCTAssertEqual(PlanLogic.dragSource("c", card: "", days: days, today: today), "")
     }
+
+    /// Recurring tasks are automatic Routines excluded from Plan's outcomes, Parked lane and readiness counts.
+    func testRecurringTasksAreExcludedFromPlanBoardAndReadiness() {
+        let today = "2026-12-11"
+        let recurring = TaskItem.with {
+            $0.id = "routine"
+            $0.title = "Synthetic recurring"
+            $0.recurrence = "RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO"
+            $0.boardStage = "committed"
+            $0.stage = "committed"
+            $0.deadline = "2026-12-09"
+            $0.mustStart = true
+            $0.planningFlags = ["parked"]
+        }
+        XCTAssertTrue(PlanLogic.isRoutine(recurring))
+        XCTAssertFalse(PlanLogic.isParked(recurring))
+        XCTAssertFalse(PlanLogic.ready(recurring, today: today))
+        XCTAssertNil(PlanLogic.readiness(recurring, today: today))
+        XCTAssertTrue(PlanLogic.outcomes([recurring]).isEmpty)
+        let lanes = PlanLogic.boardLanes([recurring], laneOrders: [:], today: today)
+        XCTAssertTrue(lanes.values.allSatisfy(\.isEmpty))
+        let counts = PlanLogic.unplannedDue([recurring], queued: [], today: today)
+        XCTAssertEqual(counts.past, 0)
+        XCTAssertEqual(counts.window, 0)
+        XCTAssertEqual(counts.dependencies, 0)
+    }
 }

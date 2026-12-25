@@ -277,7 +277,6 @@ export interface PlanUpdate {
   parked?: boolean;
   quick?: boolean;
   waiting?: boolean;
-  routine?: boolean;
   onHold?: boolean;
   blocked?: boolean;
   singleAction?: boolean;

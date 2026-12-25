@@ -70,7 +70,7 @@ export async function getPlan(db: D1Database, input: GetPlanRequest, zone: strin
       db
         .prepare(
           `SELECT id FROM tasks INDEXED BY tasks_committed WHERE stage='committed' AND deleted_at IS NULL
-          AND committed_week>? AND completed=0 ORDER BY committed_week LIMIT ${String(NEXT_WEEK_TASKS)}`,
+          AND committed_week>? AND completed=0 AND recurrence='' ORDER BY committed_week LIMIT ${String(NEXT_WEEK_TASKS)}`,
         )
         .bind(week),
     ]),

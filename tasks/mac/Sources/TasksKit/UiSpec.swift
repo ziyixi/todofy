@@ -34,7 +34,7 @@ public enum UiSpec {
 
     /// The details dialog's side column, its Planning group and a step's rows, in order.
     public static let detailsProperties = ["project", "date", "deadline", "start-ahead", "priority", "labels", "estimate"]
-    public static let planningRows = ["stage", "context", "goal", "effort", "execution", "routine"]
+    public static let planningRows = ["stage", "context", "goal", "effort", "execution"]
     public static let stepRows = ["date", "estimate"]
 
     /// The minutes an estimate is picked from in the details dialog (the web's ESTIMATE_MINUTES); 0 is None.

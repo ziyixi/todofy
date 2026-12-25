@@ -171,11 +171,75 @@ export function writeRepeat(value: RepeatOptions): string {
   return result;
 }
 
+/** Days in a Gregorian calendar month (1-indexed). */
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function formatCalendarDay(year: number, month: number, day: number): string {
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/**
+ * The first calendar day on or after `from` (YYYY-MM-DD) that matches `rule` (Mac Recurrence.firstDate).
+ * Used when the owner chooses Repeat before picking a date.
+ */
+export function firstOccurrence(rule: string, from: string): string {
+  if (!rule || !/^\d{4}-\d{2}-\d{2}$/.test(from)) return '';
+  const repeat = readRepeat(rule, from);
+  if (repeat.frequency === 'none') return '';
+  if (repeat.preserved || repeat.afterCompletion || repeat.frequency === 'daily') return from;
+  const year = Number(from.slice(0, 4));
+  const month = Number(from.slice(5, 7));
+  if (repeat.frequency === 'weekdays' || repeat.frequency === 'weekly') {
+    const allowed: readonly string[] = repeat.frequency === 'weekdays' ? REPEAT_DAYS.slice(0, 5) : repeat.days;
+    const base = new Date(`${from}T12:00:00Z`).getTime();
+    for (let offset = 0; offset < 7; offset++) {
+      const candidate = new Date(base + offset * 86_400_000);
+      const code = REPEAT_DAYS[(candidate.getUTCDay() + 6) % 7]!;
+      if (allowed.includes(code)) return candidate.toISOString().slice(0, 10);
+    }
+    return from;
+  }
+  if (repeat.frequency === 'monthly') {
+    for (let offset = 0; offset < 2; offset++) {
+      const total = year * 12 + (month - 1) + offset;
+      const y = Math.floor(total / 12);
+      const m = (total % 12) + 1;
+      const last = daysInMonth(y, m);
+      const d = repeat.monthDay === -1 ? last : Math.min(repeat.monthDay, last);
+      const candidate = formatCalendarDay(y, m, d);
+      if (candidate >= from) return candidate;
+    }
+    return from;
+  }
+  for (let offset = 0; offset < 2; offset++) {
+    const y = year + offset;
+    const last = daysInMonth(y, repeat.month);
+    const d = repeat.monthDay === -1 ? last : Math.min(repeat.monthDay, last);
+    const candidate = formatCalendarDay(y, repeat.month, d);
+    if (candidate >= from) return candidate;
+  }
+  return from;
+}
+
+/** Whether `repeat` is the standard Mon–Fri weekday repeat (either frequency 'weekdays' or weekly MO..FR interval 1). */
+export function isWeekdaysRepeat(repeat: RepeatOptions): boolean {
+  if (repeat.preserved || repeat.afterCompletion || repeat.interval !== 1) return false;
+  if (repeat.frequency === 'weekdays') return true;
+  return (
+    repeat.frequency === 'weekly' &&
+    repeat.days.length === 5 &&
+    REPEAT_DAYS.slice(0, 5).every((day) => repeat.days.includes(day))
+  );
+}
+
 /** The short summary the date picker and task rows show; the rule itself stays in their title. */
 export function repeatLabel(rule: string): string {
   if (!rule) return 'Repeat';
   const repeat = readRepeat(rule, '');
   if (repeat.preserved) return 'Custom repeat';
+  if (isWeekdaysRepeat(repeat)) return 'Weekdays';
   const summary =
     repeat.interval === 1
       ? {

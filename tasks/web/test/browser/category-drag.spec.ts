@@ -198,7 +198,7 @@ test("planning tags come with the rows, each task's own, and never masquerade as
   const planned = {
     stage: 'committed',
     area: 'work',
-    planning_flags: ['routine', 'task'],
+    planning_flags: ['task'],
   };
   const parent = await write('tasks', {
     title: 'Synthetic native properties',
@@ -227,7 +227,7 @@ test("planning tags come with the rows, each task's own, and never masquerade as
   const properties = row.locator('.task-native-properties');
   await expect(row).toBeVisible();
   // The row's first paint has them: no second read, so no shift.
-  for (const tag of ['#Deep', '#Routine', '#Standalone action', '#Committed', 'Apr 22, 2040'])
+  for (const tag of ['#Deep', '#Standalone action', '#Committed', 'Apr 22, 2040'])
     await expect(properties).toContainText(tag);
   await expect(row.locator('.task-real-labels')).toHaveText(`#${label.title}`);
   await row
@@ -240,7 +240,7 @@ test("planning tags come with the rows, each task's own, and never masquerade as
     name: `Subtasks of ${parent.title}`,
     exact: true,
   });
-  await expect(children.locator('.task-native-properties')).toContainText('#Routine');
+  await expect(children.locator('.task-native-properties')).toContainText('#Standalone action');
   expect(todofy).toEqual([]);
   const persisted = await readTask(request, parent.id);
   expect(persisted.label_ids).toEqual([label.id]);

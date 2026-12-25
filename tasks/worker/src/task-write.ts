@@ -35,6 +35,7 @@ const unplanned = {
   planning_flags: '[]',
   deadline: '',
   due_date: '',
+  recurrence: '',
 };
 
 function result(text: string) {

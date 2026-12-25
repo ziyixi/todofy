@@ -1,8 +1,24 @@
 import { useState } from 'react';
-import { Pills, Select, Switch } from '@ziyixi/ui-kit';
+import { Pills, Segmented, Select, Switch } from '@ziyixi/ui-kit';
 import { Repeat2 } from 'lucide-react';
-import { REPEAT_DAYS, readRepeat, writeRepeat, type RepeatOptions, type RepeatFrequency } from '../recurrence-controls';
+import {
+  REPEAT_DAYS,
+  isWeekdaysRepeat,
+  readRepeat,
+  writeRepeat,
+  type RepeatOptions,
+  type RepeatFrequency,
+} from '../recurrence-controls';
 import './recurrence-picker.css';
+
+type RepeatPreset = 'daily' | 'weekdays' | 'weekly' | 'monthly';
+
+const PRESETS: { value: RepeatPreset; label: string }[] = [
+  { value: 'daily', label: 'Daily' },
+  { value: 'weekdays', label: 'Weekdays' },
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'monthly', label: 'Monthly' },
+];
 
 const FREQUENCIES: { value: RepeatFrequency; label: string }[] = [
   { value: 'none', label: 'Does not repeat' },
@@ -74,8 +90,8 @@ function RepeatMonth({ repeat, disabled, update }: { repeat: RepeatOptions; disa
 // feature: task.field.recurrence
 // ui: date.panel/repeat
 /**
- * Repeat, open under the time as on the Mac: the frequency on its own line, then every N days, weeks, months or
- * years, the weekdays, the month and day, and counting from completion, indented under it.
+ * Repeat, open above the month as on the Mac: the frequency on its own line, quick one-click presets, then every N
+ * days, weeks, months or years, the weekdays, the month and day, and counting from completion, indented under it.
  */
 export function RecurrencePicker({
   value,
@@ -91,6 +107,21 @@ export function RecurrencePicker({
   const repeat = readRepeat(value, date);
   const update: Update = (change) => onChange(writeRepeat({ ...repeat, ...change, preserved: undefined }));
   const custom = Boolean(repeat.preserved);
+  const weekdays = isWeekdaysRepeat(repeat);
+  const shownFrequency: RepeatFrequency = weekdays ? 'weekdays' : repeat.frequency;
+  const activePreset: RepeatPreset | '' = custom
+    ? ''
+    : weekdays
+      ? 'weekdays'
+      : repeat.interval === 1 &&
+          !repeat.afterCompletion &&
+          (repeat.frequency === 'daily' || repeat.frequency === 'weekly' || repeat.frequency === 'monthly')
+        ? repeat.frequency
+        : '';
+  const pickPreset = (preset: RepeatPreset) => {
+    const fresh = readRepeat('', date);
+    onChange(writeRepeat({ ...fresh, frequency: preset, interval: 1, afterCompletion: false }));
+  };
   return (
     <div className="repeat-controls">
       <div className="schedule-section-head">
@@ -101,21 +132,39 @@ export function RecurrencePicker({
         <Select<RepeatFrequency | 'custom'>
           label="Repeat"
           plain
-          value={custom ? 'custom' : repeat.frequency}
+          value={custom ? 'custom' : shownFrequency}
           disabled={disabled}
           options={[
             ...FREQUENCIES,
             ...(custom ? [{ value: 'custom' as const, label: 'Existing custom schedule' }] : []),
           ]}
           onChange={(frequency) => {
-            if (frequency !== 'custom') update({ frequency });
+            if (frequency === 'custom') return;
+            if (frequency === 'weekly' && weekdays) {
+              const fresh = readRepeat('', date);
+              onChange(writeRepeat({ ...fresh, frequency: 'weekly', interval: 1, afterCompletion: false }));
+            } else {
+              update({ frequency });
+            }
+          }}
+        />
+      </div>
+      <div className="repeat-presets">
+        <Segmented<RepeatPreset | ''>
+          plain
+          label="Repeat presets"
+          value={activePreset}
+          disabled={disabled}
+          options={PRESETS}
+          onChange={(preset) => {
+            if (preset) pickPreset(preset);
           }}
         />
       </div>
       {custom && (
         <p className="repeat-details muted">Your existing schedule is unchanged. Choose a frequency to replace it.</p>
       )}
-      {!custom && !['none', 'weekdays'].includes(repeat.frequency) && (
+      {!custom && !['none', 'weekdays'].includes(shownFrequency) && (
         <RepeatDetails repeat={repeat} disabled={disabled} update={update} />
       )}
     </div>
