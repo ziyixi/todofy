@@ -15,6 +15,7 @@ tools and declared inputs, without a developer's `node_modules` or a second gene
 | `//proto:python_wheel` | Reproducible stdlib-only Python wheel, excluding test-only namespaces |
 | `//proto:schemas` | Published contract schemas from package-scoped generation |
 | `//proto:check` | Format/lint, API lint and annotation agreement, strict TypeScript compilation, the TypeScript, Python and Go codecs, golden bytes, Schema freshness, mutation guards, determinism and materialization |
+| `//proto/tools:api_lint_test` | Google APIs AIP lint and annotation agreement check for every non-test `.proto` package (fast pre-check when editing `.proto` files) |
 | `//proto:breaking` | Git-baseline compatibility, retirement and wire-profile checks; run with `bazel run //proto:breaking -- BASE` |
 | `//proto:materialized` | Generated-only tree for raw pnpm/uv development |
 
@@ -225,6 +226,7 @@ bazel build //proto/ts:pkg //proto:python_wheel         # canonical TypeScript p
 node proto/tools/ensure.mjs                           # materialize outputs for pnpm/uv source consumers
 bazel run //proto:materialize                          # the same copy, run by Bazel's own Python
 bazel run //proto:write_schemas                        # update published schemas from generated outputs
+bazel test //proto/tools:api_lint_test                 # AIP lint for .proto edits (run alongside //proto:breaking)
 bazel run //proto:breaking -- "$(git merge-base HEAD origin/main)"
 ```
 
@@ -256,7 +258,7 @@ The full `//proto/ts:pkg` is used only when a consumer needs the full package, i
    with a published JSON Schema generates it: add a `Target` to `SCHEMAS` in `tools/gen_schema.py` (with `root` for
    the self-contained schema of one message, and `then` for a generator that copies it) and run `pnpm run schema`,
    then what its `then` names, if anything.
-3. `pnpm run lint && pnpm run api-lint` until clean, then `pnpm run ensure`.
+3. `bazel test //proto/tools:api_lint_test` and `bazel run //proto:breaking -- "$(git merge-base HEAD origin/main)"` (or `pnpm run lint && pnpm run api-lint`) until clean, then `pnpm run ensure`.
 4. Add the contract's fixtures to `test/` and `test/python/` (round trip byte for byte, a strict read refusing every
    invalid fixture, a lenient read tolerating what its consumers do), and a new kind of field or rule to
    `testdata/wire-profile-cases.json` first.

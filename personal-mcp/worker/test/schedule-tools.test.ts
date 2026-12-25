@@ -63,7 +63,7 @@ it('hands a run that starts the owner’s memory, and goes on when it cannot be 
   const asked: string[] = [];
   const memory = remembering((request) => {
     asked.push(`${request.url} ${String(request.headers.get('x-assistant'))}`);
-    return Response.json({ list: '## Synthetic\n- one: Synthetic line', hint: 'Synthetic hint', tidy: '' });
+    return Response.json({ list: '## Synthetic\n- one: Synthetic line', hint: 'Synthetic hint' });
   });
   const { read } = setup(memory);
   await read('schedule_sync', { channel: 'chan_synthetic', tasks: [dueNow('check', 'checkin')] });

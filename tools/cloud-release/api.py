@@ -16,9 +16,15 @@ MAX_BYTES = 1_000_000
 COMPARE_PAGE = "?per_page=1&page=2"
 # A read that got one of these, or no answer, is asked again after each wait: on 2026-12-22 one 500 from GitHub failed
 # a release, which then waited out an hour. This layer never resends writes. Only the receipt recorder
-# may repeat a write after readback. A refusal (4xx) is an answer.
+# may repeat a write after readback. A refusal (4xx) is an answer, except a GitHub Actions run's job listing: on
+# 2026-12-25 freshly created or completed runs answered `/actions/runs/<id>/jobs` with 404 while GitHub's jobs index
+# caught up, failing Deploy, Deploy state and Private lane until retried.
 UNAVAILABLE = frozenset({f"PROVIDER_HTTP_{code}" for code in (500, 502, 503, 504)} | {"PROVIDER_REQUEST_FAILED"})
 READ_AGAIN_SECONDS = (2, 8)
+ACTIONS_RUN_JOBS = re.compile(
+    r"/repos/[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*/actions/runs/[1-9][0-9]*/jobs(?:\?.*)?\Z"
+)
+ACTIONS_JOBS_404_SECONDS = (2, 8, 20)
 
 
 class ReleaseError(ValueError):
@@ -108,15 +114,22 @@ class Api:
                 **({"X-GitHub-Api-Version": "2022-11-28"} if self.provider == "github" else {}),
             },
         )
-        waits = READ_AGAIN_SECONDS if method == "GET" else ()
+        waits, retryable = self._retry_policy(method, path)
         for wait in waits:
             try:
                 return self._answer(request, include_metadata, enveloped)
             except ReleaseError as error:
-                if str(error) not in UNAVAILABLE:
+                if str(error) not in retryable:
                     raise
             self.sleep(wait)
         return self._answer(request, include_metadata, enveloped)
+
+    def _retry_policy(self, method: str, path: str) -> tuple[tuple[int, ...], frozenset[str]]:
+        if method != "GET":
+            return (), UNAVAILABLE
+        if self.provider == "github" and ACTIONS_RUN_JOBS.fullmatch(path):
+            return ACTIONS_JOBS_404_SECONDS, UNAVAILABLE | {"PROVIDER_HTTP_404"}
+        return READ_AGAIN_SECONDS, UNAVAILABLE
 
     def _answer(self, request: urllib.request.Request, include_metadata: bool, enveloped: bool) -> object:
         method = request.get_method()

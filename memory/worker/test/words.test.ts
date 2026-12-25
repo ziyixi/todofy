@@ -46,7 +46,7 @@ describe('likeness', () => {
   it('pairs two memories that say the same', () => {
     const one = memories.find(({ id }) => id === 'no-lamb');
     if (one === undefined) throw new Error('the exam lost a memory');
-    const pairs = closePairs([...memories, { ...one, id: 'no-lamb-again' }], 5);
+    const pairs = closePairs([...memories, { ...one, id: 'no-lamb-again' }]);
     expect(pairs[0]?.map(({ id }) => id)).toEqual(['no-lamb', 'no-lamb-again']);
   });
 });
