@@ -251,8 +251,7 @@ function parseMonthDaysField(raw: string, bySetPos: string | undefined): { days:
       return { days: [], valid: false };
     return { days: [first], valid: true };
   }
-  // Reject malformed 2-day [5, -1] without BYSETPOS only when negative is mixed? Wait: 15,-1 IS valid multi-day ("15th and last day"),
-  // EXCEPT keep legacy parity fixture `RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=5,-1` test! Let's handle in caller or keep consistent.
+  // Multi-day list (including optional -1 for last day, e.g. BYMONTHDAY=1,15 or 15,-1).
   return { days: sortMonthDays(nums), valid: true };
 }
 

@@ -541,6 +541,7 @@ struct RepeatEditor: View {
     let date: String
     let today: String
     @State private var multiOpen = false
+    @State private var untilDraft: String?
 
     private static let presets: [(RepeatFrequency, String)] = [
         (.daily, "Daily"), (.weekdays, "Weekdays"), (.weekly, "Weekly"), (.monthly, "Monthly"),
@@ -776,7 +777,6 @@ struct RepeatEditor: View {
     @ViewBuilder
     private func patternEditor(_ options: RepeatOptions) -> some View {
         let currentDays = Recurrence.sortMonthDays(options.monthDays.isEmpty ? [options.monthDay] : options.monthDays)
-        let showGrid = multiOpen || currentDays.count > 1
         let maxDay = (options.frequency == .yearly && (options.months.isEmpty ? [options.month] : options.months).count == 1)
             ? Recurrence.daysInMonth(year: 2000, month: options.months.first ?? options.month) : 31
         let edgeTarget = options.weekdayTarget == "weekday" || options.weekdayTarget == "weekend"
@@ -818,7 +818,7 @@ struct RepeatEditor: View {
                 }
                 .buttonStyle(.kitLink)
             }
-            if showGrid && multiOpen {
+            if multiOpen {
                 dayGrid(options, currentDays: currentDays, maxDay: maxDay)
             }
         } else {
@@ -894,6 +894,7 @@ struct RepeatEditor: View {
                 get: { options.endMode.rawValue },
                 set: { raw in
                     guard let mode = RepeatEndMode(rawValue: raw) else { return }
+                    untilDraft = nil
                     var next = options
                     next.endMode = mode
                     if mode == .until {
@@ -910,13 +911,15 @@ struct RepeatEditor: View {
         }
         if options.endMode == .until {
             KitTextField(prompt: "YYYY-MM-DD", text: Binding(
-                get: { options.until },
+                get: { untilDraft ?? options.until },
                 set: { raw in
+                    untilDraft = raw
                     guard Recurrence.validCalendarDay(raw) else { return }
                     var next = options
                     next.endMode = .until
                     next.until = raw
                     rule = Recurrence.write(next)
+                    untilDraft = nil
                 }
             ), height: 26)
             .frame(width: 130)
