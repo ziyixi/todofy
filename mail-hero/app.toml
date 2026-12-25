@@ -34,7 +34,6 @@ position = 1
 [entries.status]
 type = "ops_v1"
 binding = "MAIL_HERO"
-guard = true
 [entries.tile_metric]
 kind = "counter"
 name = "ingest_today_messages"
@@ -48,18 +47,6 @@ paths = [""]
 session = "168h"
 
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations").
-[[operations]]
-# ops-v1's guard (contracts/ops-v1 IMPLEMENTATION.md 2.5), reached through setGuard.
-id = "shed"
-title = "延后后台任务"
-description = "到期前延后原件对账、保留期清理和金丝雀清理（各自距上次完整执行最长 48 小时）；收件、解析、投递及其重试照常，到期自动恢复。"
-method = "set_guard"
-tier = "T1"
-undo = "expires"
-until_max_hours = 36
-cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
-expected_signals = [{ source = "mail-hero", code = "guard_shed" }]
-
 [[operations]]
 # ops.catalog.v1 (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md 2.7).
 id = "backup_now"
@@ -211,7 +198,7 @@ order = 2
 
 [[signals]]
 from = "status"
-codes = ["guard_shed", "op_paused"]
+code = "op_paused"
 test = "tools/status/testing/index.ts"
 
 [[signals]]

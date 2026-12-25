@@ -29,7 +29,7 @@ holds it, and a new object's own row says which tables it has.
 | `replay` | Historical replay evaluation rows (stay stored in SQLite and backups, no longer shown) |
 | `label_merge_jobs`, `label_merge_items`, `label_merge_hides` | The finished label consolidation's records |
 | `unread_batch` | The explicit unread batch, its progress and which waiting rows it added (schema 14) |
-| `op_runs` | Home's operation runs (`backup_now`, `mode_off` and `mode_live`, ops.catalog.v1): codes, times and counts only |
+| `op_runs` | Home's operation runs (`backup_now`, ops.catalog.v1): codes, times and counts only |
 
 Not in the backup, by design:
 

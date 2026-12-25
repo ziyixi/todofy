@@ -49,15 +49,12 @@ export function statusFaults(
   others: (test: ServiceTestContext) => void = () => undefined,
   ready?: (service: RunningService) => Promise<void>,
 ): void {
-  serviceTest('tells Home how it is, and refuses a guard it does not understand', async (test) => {
+  serviceTest('tells Home how it is', async (test) => {
     others(test);
     const service = await test.start();
     expect(await status(service)).toMatchObject({ version: 'ops-v1', app });
     await ready?.(service);
     expect((await status(service)).health).not.toBe(Health.DOWN);
-    await expect(service.call({ entrypoint: 'Ops' }, 'setGuard', { level: 'nonsense' })).rejects.toThrow(
-      /invalid_input/u,
-    );
   });
 
   for (const name of reads) {
@@ -78,23 +75,6 @@ export function statusFaults(
 
 const HOUR = 3_600_000;
 const inAnHour = (): string => new Date(Date.now() + HOUR).toISOString();
-
-/** An app with a guard says that it does less for as long as Home asked for it. */
-export function guardFaults(
-  others: (test: ServiceTestContext) => void = () => undefined,
-  ready?: (service: RunningService) => Promise<void>,
-): void {
-  serviceTest('tells Home that it does less, until the time Home named', async (test) => {
-    others(test);
-    const service = await test.start();
-    await ready?.(service);
-    const shed = { level: 'shed', reason: 'synthetic', until: inAnHour() };
-    await service.call({ entrypoint: 'Ops' }, 'setGuard', shed);
-    expect(await reported(service)).toContain('guard_shed');
-    await service.advanceClock(HOUR + 1000);
-    expect(await reported(service)).not.toContain('guard_shed');
-  });
-}
 
 /** An app whose operation `op` pauses some of its work says so for as long as the pause lasts. */
 export function pauseFaults(

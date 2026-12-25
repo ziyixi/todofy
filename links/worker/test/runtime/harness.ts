@@ -3,7 +3,7 @@
  * "links" with a real D1 database (../../../migrations applied and recorded in d1_migrations, as wrangler does), a fake
  * ASSETS binding (the launcher's page at /_/), the backup's LinksBackup object (BACKUP_ALARM, as in production) and on
  * request the backup bucket BACKUPS, the Worker "links-ops" that calls the Ops entrypoint as Home's binding does (its
- * status, setGuard, and ops.catalog.v1's runOp and getOpRun), and an outbound handler for extra routes (a synthetic Access
+ * status and ops.catalog.v1's runOp and getOpRun), and an outbound handler for extra routes (a synthetic Access
  * issuer's keys). With the dev bypass (the default) the
  * owner is signed in over loopback http under /_/, and on a short link only a request carrying an Access token (any
  * CF_Authorization cookie: OWNER_COOKIE) is the owner. All data is synthetic; nothing leaves the process.
@@ -73,7 +73,7 @@ export interface Harness {
   /** Requests the fake ASSETS binding received (path only). */
   readonly assetRequests: string[];
   /** A method of the Ops entrypoint with these arguments, as Home's binding calls it. */
-  ops(method: 'status' | 'setGuard' | 'runOp' | 'getOpRun', ...args: unknown[]): Promise<OpsAnswer>;
+  ops(method: 'status' | 'runOp' | 'getOpRun', ...args: unknown[]): Promise<OpsAnswer>;
   /** Waits until the object's Alarm has completed `count` backups in all (one log line each). */
   backupsDone(count: number): Promise<void>;
   /** A request to "links" over loopback http. */
@@ -144,13 +144,13 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           serviceBindings: { API: { name: 'links', entrypoint: 'LinksApi', props: { access: 'read-write' } } },
           script: `export default { fetch(request, env) { return env.API.fetch(request); } }`,
         },
-        // Home's view: GET answers Ops.status(), /guard its setGuard (which refuses), through the entrypoint; POST /call
-        // {method, args} any method, answering {ok} or {error}.
+        // Home's view through the entrypoint: GET answers Ops.status(); POST /call {method, args} any method, answering
+        // {ok} or {error}.
         {
           name: 'links-ops',
           modules: true,
           compatibilityDate: COMPATIBILITY_DATE,
-          script: `export default {async fetch(request,env){try{if(request.method==='POST'){const {method,args}=await request.json();try{return Response.json({ok:await env.OPS[method](...args)});}catch(error){return Response.json({error:error.message});}}return Response.json(await (new URL(request.url).pathname==='/guard'?env.OPS.setGuard({level:'shed'}):env.OPS.status()));}catch(error){return Response.json({error:error.message},{status:400});}}}`,
+          script: `export default {async fetch(request,env){try{if(request.method==='POST'){const {method,args}=await request.json();try{return Response.json({ok:await env.OPS[method](...args)});}catch(error){return Response.json({error:error.message});}}return Response.json(await env.OPS.status());}catch(error){return Response.json({error:error.message},{status:400});}}}`,
           serviceBindings: { OPS: { name: 'links', entrypoint: 'Ops' } },
         },
       ],

@@ -375,13 +375,10 @@ only, from WatchState's SQLite: `watches_active`, `watches_paused`, `watches_bro
 `changes_new` (counted up to 1,000 through `changes_state`), `fetches_today`, `backup_age_seconds` and
 `last_backup_at` (the daily backup, [backup.md](backup.md)); signals `backup_stale` (no complete backup for 3
 days), `backup_failed`, `watches_broken`,
-`scheduler_stale` (no pass for 12 hours while a watch is to be checked), `guard_shed`, and those of the backup's
+`scheduler_stale` (no pass for 12 hours while a watch is to be checked), and those of the backup's
 [second copy](backup.md#second-copy) and [restore drill](backup.md#the-monthly-drill); mode `maintenance` (always false). Never a
 watch's name, URL, page text or a diff. Its one write: it arms the alarm when none is set, so the dashboard's tick
-(every 30 minutes) restarts a lost scheduler. `setGuard()` (the dashboard's 80 % rule, capability `guard`) defers
-`scheduled_checks` (a scheduled check waits until the watch's last check is a day old: every watch is still checked
-daily) and `daily_sweep` (the sweep of every watch's bounds waits for the shed's end); an owner's check, a pending
-change's confirmation, previews and the owner API go on. With capability `op_catalog` the same
+(every 30 minutes) restarts a lost scheduler. With capability `op_catalog` the same
 entrypoint answers ops.catalog.v1 (`worker/src/op-runs.ts`): `runOp` and `getOpRun` of `backup_now`, a manual run of
 the daily backup's job whose ledger is WatchState's table `op_runs` ([backup.md](backup.md) "Manual backups"), and of
 `pause_checks`, a pause of every scheduled check until its `until` (at most 24 hours; an `until` at or before now ends

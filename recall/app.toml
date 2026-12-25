@@ -37,11 +37,9 @@ worker = "recall"
 url_path = "/"
 position = 15
 [entries.status]
-# Codes and counts only: no URL, host, title or text leaves the Ops entrypoint. No guard: its daily row budget already
-# caps its share, and it refuses setGuard (docs/design.md §9).
+# Codes and counts only: no URL, host, title or text leaves the Ops entrypoint (docs/design.md §9).
 type = "ops_v1"
 binding = "RECALL"
-guard = false
 
 [[access]]
 key = "recall"
@@ -51,7 +49,7 @@ name = "recall"
 paths = [""]
 session = "168h"
 
-# Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"). No guard, so no shed.
+# Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations").
 [[operations]]
 # ops.catalog.v1 (worker/src/ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md 3e): the archive's next pass, now.
 id = "archive_sync_now"

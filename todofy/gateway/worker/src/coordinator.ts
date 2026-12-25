@@ -88,7 +88,6 @@ export interface Coordinator extends Rpc.DurableObjectBranded {
   // ops-v1 (the Ops entrypoint, src/ops.ts). Structured inputs travel as JSON text; the core reads them strictly and
   // writes every answer with the wire JSON profile (worker/src/core/ops.ts).
   ops_status(): Promise<OpsAnswer<ops.OpsStatus>>;
-  ops_set_guard(input: string): Promise<OpsAnswer<ops.GuardState>>;
   ops_canary_result(eventId: string): Promise<OpsAnswer<ops.CanaryResult>>;
   // ops.catalog.v1 (capability op_catalog) on the same entrypoint: the input as JSON text, the run id as it came.
   ops_run_op(input: string): Promise<OpsAnswer<catalog.OpRun>>;

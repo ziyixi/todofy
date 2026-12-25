@@ -445,7 +445,7 @@ describe('ops-v1', () => {
     await h.dispose();
   });
 
-  it('says no_device and archive_not_connected before the first upload and the connection, lists op_catalog alone, and refuses a guard', async () => {
+  it('says no_device and archive_not_connected before the first upload and the connection, and lists op_catalog alone', async () => {
     const status = await h.opsStatus();
     expect(status).toMatchObject({
       version: 'ops-v1',
@@ -459,9 +459,6 @@ describe('ops-v1', () => {
       'archive_not_connected',
       'no_device',
     ]);
-    await expect(
-      h.opsSetGuard({ level: 'shed', reason: 'd1_reads_high', until: new Date(T0 + HOUR).toISOString() }),
-    ).rejects.toThrow('invalid_input');
   });
 
   it('raises device_stale, archive_behind, no_captures, items_rejected and upload_over_budget', async () => {

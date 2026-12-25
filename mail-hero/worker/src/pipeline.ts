@@ -8,7 +8,6 @@ import { RAW_KEY } from './ingest.ts';
 import { runLifecycle } from './lifecycle.ts';
 import { evaluateAlerts } from './alerts.ts';
 import { recordDeletion } from './backup-artifacts.ts';
-import type { OpsDeferral } from './ops-guard.ts';
 import { releaseObjectCapacity, reconcileCapacity } from './capacity.ts';
 import { all, CLAIM_MS, DAY, first, now, stamp, utf8 } from './pipeline-common.ts';
 import { cleanupCanaryContent, deleteMessageContent, purgeDeletedContent } from './pipeline-content.ts';
@@ -483,25 +482,20 @@ export async function runJob(env: Env, job: Job, attempts = 0, sendHeld = false)
 
 /** A maintenance pass's result: the jobs to schedule, and when the next pass runs. */
 type MaintenancePass = { jobs: Job[]; continueSoon: boolean; nextDelayMS?: number };
-/** A shed guard (contracts/ops-v1) defers only cleanup; alert evaluation always runs. A job records its run only
- * once it has caught up, so the 48 h bound covers the whole backlog, not one bounded batch of it: once due, a job
- * keeps its normal cadence until nothing is left. */
-async function alertsPhase(env: Env, deferral?: OpsDeferral): Promise<MaintenancePass> {
+async function alertsPhase(env: Env): Promise<MaintenancePass> {
   await evaluateAlerts(env);
-  if (!deferral?.defers('canary_cleanup')) {
-    // A failure is retried next cycle; it must not hold the phase cycle (repair) on this phase.
-    try {
-      if (!(await cleanupCanaryContent(env))) deferral?.ran('canary_cleanup');
-    } catch {
-      /* next cycle */
-    }
+  // A failure is retried next cycle; it must not hold the phase cycle (repair) on this phase.
+  try {
+    await cleanupCanaryContent(env);
+  } catch {
+    /* next cycle */
   }
   await env.DB.prepare(
     "INSERT INTO maintenance(id,value) VALUES('maintenance_phase','repair') ON CONFLICT(id) DO UPDATE SET value=excluded.value",
   ).run();
   return { jobs: [], continueSoon: false, nextDelayMS: 600_000 };
 }
-async function lifecyclePhase(env: Env, deferral?: OpsDeferral): Promise<MaintenancePass> {
+async function lifecyclePhase(env: Env): Promise<MaintenancePass> {
   // A prior full purge is resumed instead of starting another large batch.
   const deleted = await all<{ id: string }>(
     env,
@@ -513,13 +507,11 @@ async function lifecyclePhase(env: Env, deferral?: OpsDeferral): Promise<Mainten
     await env.DB.prepare('INSERT OR IGNORE INTO maintenance(id,value) VALUES(?,?)')
       .bind(`purged:${pending.id}`, now())
       .run();
-  } else if (!deferral?.defers('lifecycle_retention')) {
-    const lifecycle = await runLifecycle(env, {
+  } else {
+    await runLifecycle(env, {
       deleteContent: (id, version, resolved) => deleteMessageContent(env, id, version, resolved ?? true),
       withMutation: (operation) => operation(),
     });
-    // At most two items a pass: only a pass that left nothing due counts as the job's run.
-    if (!lifecycle.continueSoon) deferral?.ran('lifecycle_retention');
   }
   await env.DB.prepare("UPDATE maintenance SET value='alerts' WHERE id='maintenance_phase'").run();
   return { jobs: [], continueSoon: true, nextDelayMS: 1000 };
@@ -602,11 +594,9 @@ async function reconcileRawPage(env: Env, objects: R2Object[], jobs: Job[]): Pro
   }
 }
 /** Continue recovery pages promptly, but do not rescan an idle bucket every ten minutes merely because the
- * independent alert clock is due. A shed guard defers this safety net (jobs are registered before the R2 write)
- * within its bound: only the start of a new pass. A pass in progress keeps its 10-minute pages, and only a finished
- * pass counts as the job's run, so under a renewed guard a full scan still ends within about 48 h plus its pages
+ * independent alert clock is due: a pass in progress goes on every 10 minutes, a new one starts a day after the last
  * (one read gives both the cursor and the checkpoint). */
-async function reconcileRaw(env: Env, jobs: Job[], deferral?: OpsDeferral): Promise<void> {
+async function reconcileRaw(env: Env, jobs: Job[]): Promise<void> {
   const reconcile = new Map(
     (
       await all<{ id: string; value: string }>(
@@ -617,9 +607,7 @@ async function reconcileRaw(env: Env, jobs: Job[], deferral?: OpsDeferral): Prom
   );
   const cursor = reconcile.get('raw_reconcile_cursor') || undefined,
     after = reconcile.get('raw_reconcile_after');
-  const deferred = !cursor && !!deferral?.defers('raw_reconcile');
-  const due = !deferred && (after === undefined || Number(after) <= Date.now());
-  if (!due) return;
+  if (after !== undefined && Number(after) > Date.now()) return;
   const raw = await env.MAIL_STORE.list({ prefix: 'raw/', limit: 100, ...startAt(cursor) });
   await reconcileRawPage(env, raw.objects, jobs);
   await env.DB.batch([
@@ -631,14 +619,13 @@ async function reconcileRaw(env: Env, jobs: Job[], deferral?: OpsDeferral): Prom
     ).bind(String(Date.now() + (raw.truncated ? 600_000 : DAY))),
   ]);
   await collectOrphans(env);
-  if (!raw.truncated) deferral?.ran('raw_reconcile');
 }
-async function repairPhase(env: Env, deferral?: OpsDeferral): Promise<MaintenancePass> {
+async function repairPhase(env: Env): Promise<MaintenancePass> {
   const date = now();
   const jobs = await parseJobsDue(env, date);
   await repairHolds(env, date);
   jobs.push(...(await deliveryJobsDue(env, date)));
-  await reconcileRaw(env, jobs, deferral);
+  await reconcileRaw(env, jobs);
   await reconcileCapacity(env);
   await env.DB.prepare(
     "INSERT INTO maintenance(id,value) VALUES('maintenance_phase','lifecycle') ON CONFLICT(id) DO UPDATE SET value=excluded.value",
@@ -647,14 +634,14 @@ async function repairPhase(env: Env, deferral?: OpsDeferral): Promise<Maintenanc
 }
 /** Three separate Alarm invocations keep each pass within the 50 D1 queries this
  * app allows one. The short phase handoff is durable; alerts are evaluated every 10 minutes. */
-export async function runMaintenance(env: Env, deferral?: OpsDeferral): Promise<MaintenancePass> {
+export async function runMaintenance(env: Env): Promise<MaintenancePass> {
   if (env.MAINTENANCE_MODE === 'true') return { jobs: [], continueSoon: false };
   const phase =
     (await first<{ value: string }>(env, "SELECT value FROM maintenance WHERE id='maintenance_phase'"))?.value ??
     'repair';
-  if (phase === 'alerts') return alertsPhase(env, deferral);
-  if (phase === 'lifecycle') return lifecyclePhase(env, deferral);
-  return repairPhase(env, deferral);
+  if (phase === 'alerts') return alertsPhase(env);
+  if (phase === 'lifecycle') return lifecyclePhase(env);
+  return repairPhase(env);
 }
 
 /** The message rows that own parsed objects, as orphan collection reads them. */

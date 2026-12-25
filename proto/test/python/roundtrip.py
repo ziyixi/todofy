@@ -34,7 +34,6 @@ MESSAGES = {
         for name in (
             "OpsStatus",
             "GuardState",
-            "SetGuardInput",
             "StartCanaryInput",
             "StartCanaryResult",
             "CanaryDelivery",
@@ -107,7 +106,7 @@ def built() -> list[dict]:
             ),
         ),
         counters={"zeta": 1, "alpha": 2.5, "middle": 3865470566},
-        capabilities=("canary_consumer", "guard"),
+        capabilities=("canary_consumer", "op_catalog"),
     )
     out.append({"message": "ops.v1.OpsStatus", "text": compact(to_wire(status))})
     return out

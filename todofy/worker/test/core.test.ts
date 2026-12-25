@@ -17,7 +17,7 @@ import {
   retryDelay as archiveRetry,
 } from '../src/core/notes-archive.ts';
 import { activeState, settleLost, verdict, Work } from '../src/core/op-catalog.ts';
-import { canaryResult, deferUntil, guardInput, NORMAL_GUARD, opsStatus } from '../src/core/ops.ts';
+import { canaryResult, opsStatus } from '../src/core/ops.ts';
 import { dayCursor, etagVersion, eventCursor, eventFilter, pageSize, UiError } from '../src/core/owner-ui.ts';
 import { cleanSummary, rfc3339 } from '../src/core/render.ts';
 import {
@@ -239,9 +239,6 @@ describe('notes-archive, report-schema, ops & owner-ui', () => {
       })['status'],
     ).toBe('model_output_invalid');
 
-    const nowMs = 1_791_000_000_000;
-    expect(guardInput({ level: 'normal', reason: 'done', until: null }, nowMs).level).toBe('normal');
-    expect(deferUntil(NORMAL_GUARD, 1_791_000_000, 1_790_999_000, 3600)).toBeNull();
     expect(canaryResult(null, { maintenance: false, processingPaused: false, backupActive: false }).state).toBe(
       'not_seen',
     );
@@ -259,7 +256,6 @@ describe('notes-archive, report-schema, ops & owner-ui', () => {
       geminiBudget: 1_000_000,
       geminiCalls: 0,
       backup: { backup: null, verify: null, copy: null },
-      guard: NORMAL_GUARD,
       publicHost: 'todofy.ziyixi.science',
     });
     expect(st.health).toBe('ok');

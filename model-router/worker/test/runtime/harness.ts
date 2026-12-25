@@ -600,8 +600,8 @@ export async function startHarness({
           name: 'router-ops-probe',
           modules: true,
           compatibilityDate: '2026-12-16',
-          // Home's view: status, setGuard, runOp/getOpRun and listSettings through the real Ops service binding.
-          script: `export default {async fetch(request,env){try{const path=new URL(request.url).pathname;const body=request.method==='POST'?await request.json():null;return Response.json(path==='/guard'?await env.OPS.setGuard(body):path==='/run-op'?await env.OPS.runOp(body):path==='/op-run'?await env.OPS.getOpRun(body.run_id):path==='/settings'?await env.OPS.listSettings({}):await env.OPS.status())}catch(error){return Response.json({error:error.message},{status:400})}}}`,
+          // Home's view: status, runOp/getOpRun and listSettings through the real Ops service binding.
+          script: `export default {async fetch(request,env){try{const path=new URL(request.url).pathname;const body=request.method==='POST'?await request.json():null;return Response.json(path==='/run-op'?await env.OPS.runOp(body):path==='/op-run'?await env.OPS.getOpRun(body.run_id):path==='/settings'?await env.OPS.listSettings({}):await env.OPS.status())}catch(error){return Response.json({error:error.message},{status:400})}}}`,
           serviceBindings: { OPS: { name: 'model-router', entrypoint: 'Ops' } },
         },
         ...['todofy', 'mailsort', 'books', 'flows', 'private-app', 'private-jobs', 'unknown'].map((app) => ({

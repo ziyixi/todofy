@@ -1,7 +1,6 @@
 /**
  * contracts/ops-v1 for Storage: the entrypoint `Ops`, which only Home binds. StorageState answers it: the status from
- * its own facts (ops-status.ts), the runs of ops.catalog.v1 from its ledger (op-runs.ts). Storage has no deferrable
- * background work, so it keeps no guard.
+ * its own facts (ops-status.ts), the runs of ops.catalog.v1 from its ledger (op-runs.ts).
  */
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { STATE_NAME, type Env } from './env.ts';

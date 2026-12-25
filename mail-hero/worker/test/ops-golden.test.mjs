@@ -7,9 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { validate } from '../../../contracts/ops-v1/validate.mjs';
-import { OpsGuardStore } from '../src/ops-guard.ts';
 import { buildStatus, canaryDeliveryState, startCanary } from '../src/ops-core.ts';
 
 const GOLDEN = new URL('golden/ops-v1.json', import.meta.url);
@@ -18,23 +16,10 @@ const SCHEMA = JSON.parse(
   readFileSync(new URL('../../../contracts/ops-v1/ops-v1.schema.json', import.meta.url), 'utf8'),
 );
 /** The contract message of each kind of case. */
-const DEFS = { status: 'OpsStatus', guard: 'GuardState', delivery: 'CanaryDelivery', start: 'StartCanaryResult' };
+const DEFS = { status: 'OpsStatus', delivery: 'CanaryDelivery', start: 'StartCanaryResult' };
 const NOW = Date.parse('2026-09-29T12:00:00.000Z');
 const HOUR = 3600_000;
 const iso = (offset) => new Date(NOW + offset).toISOString();
-
-function sqlStorage() {
-  const db = new DatabaseSync(':memory:');
-  return {
-    exec(sql, ...args) {
-      const rows = db
-        .prepare(sql)
-        .all(...args)
-        .map((row) => ({ ...row }));
-      return { toArray: () => rows, one: () => rows[0] };
-    },
-  };
-}
 
 const env = {
   MAINTENANCE_MODE: 'false',
@@ -43,21 +28,12 @@ const env = {
   INGEST_DAILY_BYTE_LIMIT: '268435456',
   PUBLIC_HOST: 'mail.example.org',
 };
-const normalGuard = { level: 'normal', reason: null, until: null, set_at: null, deferred: [] };
-const shedGuard = {
-  level: 'shed',
-  reason: 'd1_reads_high',
-  until: iso(HOUR),
-  set_at: iso(0),
-  deferred: ['raw_reconcile', 'lifecycle_retention', 'canary_cleanup'],
-};
 const coordinator = {
   jobs_pending: 2,
   jobs_failed: 0,
   backup_active: false,
   capacity: { used_bytes: 1000, limit_bytes: 5 * 1024 ** 3 },
   ingest_today: { messages: 4, bytes: 4096 },
-  guard: normalGuard,
 };
 const snapshot = {
   logical_bytes: 900,
@@ -120,13 +96,11 @@ function start(row, variables = {}, queued = null) {
 }
 
 async function cases() {
-  const guard = new OpsGuardStore(sqlStorage());
-  const shedInput = { level: 'shed', reason: 'd1_reads_high', until: iso(6 * HOUR) };
   return {
     'status/ok': status(),
     'status/degraded': status({
       env: { ...env, FORCE_SEND_PAUSED: 'true' },
-      coordinator: { ...coordinator, backup_active: true, ingest_today: { messages: 250, bytes: 1 }, guard: shedGuard },
+      coordinator: { ...coordinator, backup_active: true, ingest_today: { messages: 250, bytes: 1 } },
       snapshot: {
         ...snapshot,
         parse_failed: 2,
@@ -163,7 +137,6 @@ async function cases() {
         ...coordinator,
         backup_active: true,
         ingest_today: { messages: 300, bytes: 268435456 },
-        guard: { ...shedGuard, deferred: [] },
       },
     }),
     // No real mail saved for 40 hours while forwarding, two refused reservations today (intake.ts).
@@ -197,16 +170,11 @@ async function cases() {
     }),
     'status/maintenance': status({ env: { ...env, MAINTENANCE_MODE: 'true' } }),
     'status/unavailable': status({ coordinator: null }),
-    'status/unavailable-shed': status({ snapshot: null, coordinator: { ...coordinator, guard: shedGuard } }),
+    'status/unavailable-snapshot': status({ snapshot: null }),
     'status/no-capacity-no-host': status({
       coordinator: { ...coordinator, capacity: null },
       env: { ...env, PUBLIC_HOST: undefined, INGEST_DAILY_BYTE_LIMIT: 'x' },
     }),
-    'guard/normal': guard.read(NOW),
-    'guard/shed': guard.set(shedInput, NOW),
-    'guard/shed-again': guard.set({ ...shedInput, until: '2026-09-29T18:00:00Z' }, NOW + 60_000),
-    'guard/renewed': guard.set({ ...shedInput, until: iso(8 * HOUR) }, NOW + 60_000),
-    'guard/cleared': guard.set({ level: 'normal', reason: 'quota_recovered', until: null }, NOW + 120_000),
     'delivery/unknown': canaryDeliveryState(null, env, NOW),
     'delivery/pending-first': delivery({}),
     'delivery/pending-retrying': delivery({

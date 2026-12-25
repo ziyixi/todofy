@@ -31,7 +31,6 @@ const MESSAGES: Record<string, DescMessage> = {
   GuardState: ops.GuardStateSchema,
   OpsReportReceipt: ops.OpsReportReceiptSchema,
   OpsStatus: ops.OpsStatusSchema,
-  SetGuardInput: ops.SetGuardInputSchema,
   StartCanaryInput: ops.StartCanaryInputSchema,
   StartCanaryResult: ops.StartCanaryResultSchema,
 };
@@ -135,8 +134,8 @@ describe('the rules give the contract’s verdicts', () => {
 describe('the services are each app’s entrypoint', () => {
   test('methods by service, and how a binding passes their arguments', () => {
     const methods = (service: { method: Record<string, { name: string }> }): string[] => Object.keys(service.method);
-    // Every app: status, setGuard. Mail Hero: the canary producer; Todofy: the consumer.
-    expect(methods(ops.OpsService)).toEqual(['status', 'setGuard']);
+    // Every app: status. Mail Hero: the canary producer; Todofy: the consumer.
+    expect(methods(ops.OpsService)).toEqual(['status']);
     expect(methods(ops.CanaryProducerService)).toEqual(['startCanary', 'canaryDelivery']);
     expect(methods(ops.CanaryConsumerService)).toEqual(['canaryResult']);
     expect(ops.file_ops_v1_ops.services.map((service) => service.name)).toEqual([
@@ -156,10 +155,9 @@ describe('the services are each app’s entrypoint', () => {
     expect(() => fromWireArguments(ops.CanaryConsumerService.method.canaryResult, ['NOT-A-UUID'])).toThrow(
       WireJsonError,
     );
-    const input = { level: 'normal', reason: 'quota_recovered', until: null };
-    expect(
-      toWireArguments(ops.OpsService.method.setGuard, fromWireArguments(ops.OpsService.method.setGuard, [input])),
-    ).toEqual([input]);
+    const input = { run_id: 'canary-2026-09-29' };
+    const { startCanary } = ops.CanaryProducerService.method;
+    expect(toWireArguments(startCanary, fromWireArguments(startCanary, [input]))).toEqual([input]);
   });
 
   test('the bounds producers read are the contract’s', () => {
@@ -186,7 +184,7 @@ describe('the services are each app’s entrypoint', () => {
         }
       }
     }
-    expect(checked).toHaveLength(7);
+    expect(checked).toHaveLength(6);
   });
 
   test('a producer cannot write null for a REQUIRED enum or message', () => {

@@ -36,7 +36,6 @@ position = 44
 # reads the memory and the backup, never a memory.
 type = "ops_v1"
 binding = "MEMORY"
-guard = false
 
 [[access]]
 key = "memory"

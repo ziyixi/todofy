@@ -300,13 +300,12 @@ describe('the operations app.toml declares', () => {
 
   // state.ts refuses a target, an until and another caller itself: test/runtime/ops.test.ts and cleanup.test.ts check
   // those refusals through the real entrypoint (cleanup.test.ts against this table's callers).
-  it('are exactly the ones this code runs, with the facts it holds (capability op_catalog, no guard)', () => {
+  it('are exactly the ones this code runs, with the facts it holds (capability op_catalog)', () => {
     expect(manifest.operations_test).toBe('storage/worker/test/ops.test.ts');
     expect(manifest.operations.map((op) => [op.id, op.method])).toEqual(
       Object.keys(OPERATION_TABLE).map((id) => [id, 'run_op']),
     );
     expect(STORAGE_CAPABILITIES).toContain('op_catalog');
-    expect(STORAGE_CAPABILITIES).not.toContain('guard');
     for (const op of manifest.operations) {
       expect(
         {

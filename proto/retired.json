@@ -308,7 +308,8 @@
     {"service": "mailsort.ui.v2.MailsortUiService", "name": "GetReplayEvaluation", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
     {"service": "dashboard.ui.v1.DashboardUiService", "name": "OverrideGuard", "since": "2026-12-26", "reason": "the brake for Workers Free is gone: the account is on Workers Paid, where nothing triggered it, and the owner never used its button"},
     {"service": "dashboard.ui.v1.DashboardUiService", "name": "SwitchQuotaPlan", "since": "2026-12-26", "reason": "the account is on Workers Paid and Home judges by its allowances alone: there is no other plan to switch to"},
-    {"service": "dashboard.ui.v1.DashboardUiService", "name": "UndoOpsChange", "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"}
+    {"service": "dashboard.ui.v1.DashboardUiService", "name": "UndoOpsChange", "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"},
+    {"service": "ops.v1.OpsService", "name": "SetGuard", "since": "2026-12-26", "reason": "Home's shed is removed: built for the free plan's quotas, nothing triggered it and nobody used it; every app and Home move together"}
   ],
   "messages": [
     {"message": "ops.v1.CredentialFingerprint", "since": "2026-12-24", "reason": "used only by the retired OpsStatus.credentials"},
@@ -508,6 +509,7 @@
     {"message": "dashboard.ui.v1.OverrideGuardResponse", "since": "2026-12-26", "reason": "the output of the retired DashboardUiService.OverrideGuard"},
     {"message": "dashboard.ui.v1.SwitchQuotaPlanRequest", "since": "2026-12-26", "reason": "the input of the retired DashboardUiService.SwitchQuotaPlan"},
     {"message": "dashboard.ui.v1.UndoOpsChangeRequest", "since": "2026-12-26", "reason": "the input of the retired DashboardUiService.UndoOpsChange"},
-    {"message": "dashboard.ui.v1.UndoOpsChangeResponse", "since": "2026-12-26", "reason": "the output of the retired DashboardUiService.UndoOpsChange"}
+    {"message": "dashboard.ui.v1.UndoOpsChangeResponse", "since": "2026-12-26", "reason": "the output of the retired DashboardUiService.UndoOpsChange"},
+    {"message": "ops.v1.SetGuardInput", "since": "2026-12-26", "reason": "the input of the retired SetGuard"}
   ]
 }

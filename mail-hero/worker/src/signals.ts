@@ -10,7 +10,6 @@ export const SIGNALS = {
   endpoint_paused: 'nothing',
   force_send_paused: 'nothing',
   forwarding_off: 'nothing',
-  guard_shed: 'nothing',
   inbound_silent: 'now',
   ingest_quota_80: 'later',
   ingest_rejecting: 'now',

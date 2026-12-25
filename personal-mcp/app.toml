@@ -2,7 +2,7 @@ version = 1
 id = "personal-mcp"
 domain = "platform"
 target = "cloudflare"
-# Compares the operations below with op-runs.ts, guard.ts and the Ops entrypoint's capabilities.
+# Compares the operations below with op-runs.ts and the Ops entrypoint's capabilities.
 operations_test = "personal-mcp/worker/test/ops.test.ts"
 
 [[workers]]
@@ -37,7 +37,6 @@ position = 31
 [entries.status]
 type = "ops_v1"
 binding = "PERSONAL_MCP"
-guard = true
 [entries.tile_metric]
 kind = "counter"
 name = "active_subscriptions"
@@ -192,18 +191,6 @@ attempts = 1
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"), ops.catalog.v1 as
 # @ziyixi/backup-kit's host runs them (contracts/ops-v1 IMPLEMENTATION.md 3h).
 [[operations]]
-# ops-v1's guard (guard.ts; contracts/ops-v1 IMPLEMENTATION.md 3h), reached through setGuard.
-id = "shed"
-title = "延后后台任务"
-description = "到期前把事件来源（任务、邮件、Home 提醒）和 Work 的 Watch 动态的后台检查从每分钟放宽到每 15 分钟，变化不丢、稍后送达；工具调用、订阅、回调投递及其重试、备份照常，到期自动恢复。"
-method = "set_guard"
-tier = "T1"
-undo = "expires"
-until_max_hours = 36
-cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
-expected_signals = [{ source = "personal-mcp", code = "guard_shed" }]
-
-[[operations]]
 id = "backup_now"
 title = "立即备份"
 description = "立即把个人 MCP 的工作记录和定时任务等持久化表完整备份到 R2（不含订阅与投递），只保留最新一份手动备份、不占定时轮转；备份期间工具调用、订阅和事件投递照常，到点的定时备份等它结束再开始。每个 UTC 日最多一次，20 小时内已有完整备份或尚无数据时拒绝。"
@@ -266,11 +253,6 @@ namespace = "personal-mcp-copies"
 by = "self"                    # worker/src/restore.ts: its own restore, monthly, into the scratch object (docs/backup.md)
 
 # What can go wrong here, one card each (docs/service-catalog.md "Signals").
-
-[[signals]]
-from = "status"
-code = "guard_shed"
-test = "tools/status/testing/index.ts"
 
 [[signals]]
 from = "backup"

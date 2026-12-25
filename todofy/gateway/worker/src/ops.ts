@@ -4,8 +4,8 @@
  *
  *   [[services]]  binding = "TODOFY"  service = "todofy"  entrypoint = "Ops"
  *
- * TodofyCore answers every method (coordinator.ts), as `{ok}` or `{error}`: it keeps the guard and the run ledger and
- * does the work (../../../worker/src/runtime/ops.ts, op-catalog.ts). Structured inputs go to it as JSON text, which it
+ * TodofyCore answers every method (coordinator.ts), as `{ok}` or `{error}`: it keeps the run ledger and does the
+ * work (../../../worker/src/runtime/ops.ts, op-catalog.ts). Structured inputs go to it as JSON text, which it
  * reads strictly. A core that fails or does not answer in time rejects `unavailable`. Besides the declared methods Home
  * asks Todofy, the consumer of its synthetic mail, what became of one (CanaryConsumerService).
  */
@@ -35,7 +35,6 @@ async function settled<T>(answer: Promise<OpsAnswer<T>>): Promise<T> {
 export class Ops
   extends opsEntrypoint<Env>({
     status: (env) => settled(coordinator(env).ops_status()),
-    setGuard: async (env, input) => settled(coordinator(env).ops_set_guard(json(input))),
     runs: {
       runOp: async (env, input) => settled(coordinator(env).ops_run_op(json(input))),
       getOpRun: (env, runId) => settled(coordinator(env).ops_get_op_run(runId)),

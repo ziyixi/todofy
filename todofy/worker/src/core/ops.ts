@@ -1,6 +1,6 @@
 /**
- * ops-v1 rules for Todofy (contracts/ops-v1, proto/ops/v1/ops.proto): inputs, guard and status signals. The status is
- * written by `@ziyixi/ops-kit`; here is what Todofy says of itself.
+ * ops-v1 rules for Todofy (contracts/ops-v1, proto/ops/v1/ops.proto): inputs and status signals. The status is written
+ * by `@ziyixi/ops-kit`; here is what Todofy says of itself.
  */
 import { backupReport, type BackupReport } from '@ziyixi/backup-kit/host';
 import {
@@ -17,36 +17,18 @@ import {
   CanaryResultRequestSchema,
   CanaryResultSchema,
   file_ops_v1_ops,
-  GuardLevel,
-  GuardStateSchema,
-  SetGuardInputSchema,
-  type GuardState,
 } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { formatMatches, fromWire, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import { SIGNALS } from '../signals.ts';
 
-export const CAPABILITIES = ['canary_consumer', 'guard', 'op_catalog'] as const;
+export const CAPABILITIES = ['canary_consumer', 'op_catalog'] as const;
 
-const GUARD_MAX_AHEAD = 36 * 3600;
 const MAX_INPUT_CHARS = 32 * 1024;
 
-export const Job = {
-  WEEKLY_BACKUP: 'weekly_backup',
-  RETENTION: 'retention',
-  METRICS_ROLLUP: 'metrics_rollup',
-} as const;
-export type Job = (typeof Job)[keyof typeof Job];
-
-export const DEFERRED: readonly Job[] = [Job.WEEKLY_BACKUP, Job.RETENTION, Job.METRICS_ROLLUP];
-export const JOB_BOUND: Readonly<Record<string, number>> = {
-  [Job.RETENTION]: 72 * 3600,
-  [Job.METRICS_ROLLUP]: 72 * 3600,
-};
-export const BACKUP_BOUND = 36 * 3600;
 export const DUE_BACKLOG = 3600;
 
-/** A guard's timestamp: milliseconds only when there are any. */
+/** When a pause began: milliseconds only when there are any. */
 const timestampMs = (ms: number): string => new Date(ms).toISOString().replace('.000Z', 'Z');
 
 export function loads(text: unknown): unknown {
@@ -68,63 +50,8 @@ function strict<T>(read: () => T): T {
   }
 }
 
-export interface GuardInput {
-  readonly level: 'normal' | 'shed';
-  readonly reason: string;
-  readonly untilMs: number | null;
-}
-
-export function guardInput(value: unknown, nowMs: number): GuardInput {
-  const wanted = strict(() => fromWire(SetGuardInputSchema, value, { strict: true }).message);
-  if (wanted.level === GuardLevel.NORMAL) return { level: 'normal', reason: wanted.reason, untilMs: null };
-  const until = Date.parse(wanted.until ?? '');
-  if (!(until > nowMs && until <= nowMs + GUARD_MAX_AHEAD * 1000)) throw new InvalidInput();
-  return { level: 'shed', reason: wanted.reason, untilMs: until };
-}
-
 export function parseEventId(value: unknown): string {
   return strict(() => fromWire(CanaryResultRequestSchema, { event_id: value }, { strict: true }).message.eventId);
-}
-
-export interface Guard {
-  readonly level: string;
-  readonly reason: string | null;
-  readonly untilMs: number | null;
-  readonly setMs: number | null;
-}
-
-export const NORMAL_GUARD: Guard = { level: 'normal', reason: null, untilMs: null, setMs: null };
-
-export function isShed(guard: Guard, nowMs: number): boolean {
-  return guard.level === 'shed' && guard.untilMs !== null && nowMs < guard.untilMs;
-}
-
-export function guardMessage(guard: Guard, nowMs: number): GuardState {
-  if (!isShed(guard, nowMs) || guard.untilMs === null || guard.setMs === null) {
-    return create(GuardStateSchema, { level: GuardLevel.NORMAL });
-  }
-  return create(GuardStateSchema, {
-    level: GuardLevel.SHED,
-    ...(guard.reason === null ? {} : { reason: guard.reason }),
-    until: timestampMs(guard.untilMs),
-    setAt: timestampMs(guard.setMs),
-    deferred: [...DEFERRED],
-  });
-}
-
-export function guardState(guard: Guard, nowMs: number): opsWire.GuardState {
-  return toWire(GuardStateSchema, guardMessage(guard, nowMs));
-}
-
-export function deferUntil(guard: Guard, now: number, lastRun: number | null, bound: number): number | null {
-  if (!isShed(guard, now * 1000) || lastRun === null || now - lastRun >= bound || guard.untilMs === null) {
-    return null;
-  }
-  return Math.min(Math.ceil(guard.untilMs / 1000), lastRun + bound);
-}
-
-export function completedRun(finished: boolean, nextAt: number, now: number, continueAfter: number): boolean {
-  return finished && nextAt > now + continueAfter;
 }
 
 export interface CanaryRow {
@@ -200,7 +127,6 @@ export interface OpsFacts {
   readonly geminiBudget: number;
   readonly geminiCalls: number;
   readonly backup: BackupReport;
-  readonly guard: Guard;
   readonly publicHost: string;
   readonly opPause?: readonly [number, number] | null;
 }
@@ -217,19 +143,11 @@ function budgetSignals(facts: OpsFacts): SignalFacts<keyof typeof SIGNALS>[] {
   return share >= 95 ? [{ code: 'gemini_budget_95', metrics }] : [{ code: 'gemini_budget_80', metrics }];
 }
 
-/** What the owner or Home holds back now: the guard and a pause. */
-function holdSignals(facts: OpsFacts): SignalFacts<keyof typeof SIGNALS>[] {
-  const { guard, now, opPause } = facts;
-  const out: SignalFacts<keyof typeof SIGNALS>[] = [];
-  if (isShed(guard, now * 1000) && guard.untilMs !== null) {
-    const metrics = { seconds_left: Math.max(Math.floor(guard.untilMs / 1000) - now, 0) };
-    out.push({ code: 'guard_shed', metrics });
-  }
-  if (opPause != null && opPause[0] > now * 1000) {
-    const metrics = { seconds_left: Math.ceil((opPause[0] - now * 1000) / 1000) };
-    out.push({ code: 'op_paused', metrics, since: timestampMs(opPause[1]) });
-  }
-  return out;
+/** What the owner or Home holds back now: a pause. */
+function holdSignals({ now, opPause }: OpsFacts): SignalFacts<keyof typeof SIGNALS>[] {
+  if (opPause == null || opPause[0] <= now * 1000) return [];
+  const metrics = { seconds_left: Math.ceil((opPause[0] - now * 1000) / 1000) };
+  return [{ code: 'op_paused', metrics, since: timestampMs(opPause[1]) }];
 }
 
 function mailSignals(facts: OpsFacts, oldestAge: number): SignalFacts<keyof typeof SIGNALS>[] {
@@ -269,7 +187,6 @@ export function opsStatus(facts: OpsFacts): opsWire.OpsStatus {
   const known = frame(now, facts, facts.publicHost);
   return writeStatus(known, () => ({
     modes: { ...known.knownModes, backup_active: backupActive },
-    guard: guardMessage(facts.guard, now * 1000),
     signals: [
       ...mailSignals(facts, oldestAge),
       ...budgetSignals(facts),
@@ -294,18 +211,12 @@ export function opsStatus(facts: OpsFacts): opsWire.OpsStatus {
   }));
 }
 
-/** The status while D1 does not answer: down, with the guard in force, which the object still knows. */
-export function unavailableStatus(
-  now: number,
-  switches: Switches,
-  guard: Guard,
-  publicHost: string,
-): opsWire.OpsStatus {
+/** The status while D1 does not answer: down. */
+export function unavailableStatus(now: number, switches: Switches, publicHost: string): opsWire.OpsStatus {
   const known = frame(now, switches, publicHost);
   return writeStatus(known, () => ({
     down: true,
     modes: known.knownModes,
-    guard: guardMessage(guard, now * 1000),
     signals: [{ code: 'status_unavailable' }],
     counters: {},
   }));

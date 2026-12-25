@@ -61,7 +61,7 @@ import { watchRestore } from './restore.ts';
 import { errorCode, runAlarm, type AlarmResult } from './scheduler.ts';
 import { HostLocks } from './host-locks.ts';
 import { Store, type RowMeter } from './store.ts';
-import { setGuard, watchStatus, type GuardOutcome } from './ops-status.ts';
+import { watchStatus } from './ops-status.ts';
 import { OPERATION_TABLE, pauseHosts } from './op-runs.ts';
 import program from '../page/page.txt';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
@@ -443,13 +443,6 @@ export class WatchState extends DurableObject<Env> {
       backup: this.backup.report(this.now()),
       drill: drillRecord(this.ctx.storage.kv),
     });
-  }
-
-  /** setGuard(): shed or normal (ops-status.ts); the next alarm pass applies it. */
-  opsSetGuard(input: unknown): GuardOutcome {
-    // A restore counts its rows against the manifest, the guard's meta row too: Home's write waits (Ops: unavailable).
-    if (this.backup.settling()) throw new Error('unavailable');
-    return this.transact(() => setGuard(this.store, input, this.now()));
   }
 
   /**

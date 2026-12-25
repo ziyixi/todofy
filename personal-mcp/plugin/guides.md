@@ -146,9 +146,9 @@ exact_external_id_match 表示按标识符命中。路径按最弱的一环与�
 ## cloud
 
 - `cloud_status({})` 返回 Home 的缓存服务状态和当前未关闭提醒。核对 `generated_at`、各项 `checked_at` 及 `refresh`
-  时间；返回成功不说明来源刚刷新。工具不会刷新服务、关闭提醒或改变降载。
-- `cloud_status({app})` 读一个应用在 Home 缓存的完整 ops-v1 状态：全部计数（counters）、开关（modes）、当前信号、
-  降载和最近备份，`app` 用不带参数时答案里条目的 `id`。要核对某个应用的新计数或信号时用它，不必登录 Home 网页。
+  时间；返回成功不说明来源刚刷新。工具不会刷新服务或关闭提醒。
+- `cloud_status({app})` 读一个应用在 Home 缓存的完整 ops-v1 状态：全部计数（counters）、开关（modes）、当前信号
+  和最近备份，`app` 用不带参数时答案里条目的 `id`。要核对某个应用的新计数或信号时用它，不必登录 Home 网页。
   `app` 为 null 表示 Home 不读这个条目的状态，`entries` 列出可读的条目。它同样不调用应用、不刷新；核对 `checked_at`
   与 `status_at`。
 - `cloud_status({app: "personal-mcp"})` 另带 `connection`：这个连接自己的版本和状态，以及每个工具 90 天里被调用几次。

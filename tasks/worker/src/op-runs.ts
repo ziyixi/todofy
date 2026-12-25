@@ -18,5 +18,5 @@ export const OPERATION_TABLE = {
   // END service-catalog operation-table
 } as const satisfies Readonly<Record<string, OperationFacts>>;
 
-/** What this release supports (contracts/ops-v1 `capabilities`): operation runs, no guard. */
+/** What this release supports (contracts/ops-v1 `capabilities`): operation runs. */
 export const CAPABILITIES = ['op_catalog'] as const;

@@ -36,7 +36,6 @@ position = 5
 # The Ops entrypoint: the database answers, and the daily backup's age and failures (worker/src/ops.ts).
 type = "ops_v1"
 binding = "LINKS"
-guard = false
 [entries.status.probe]
 # Beside it, what only an anonymous request sees: the Custom Domain and the route reach the Worker outside Access.
 # Constant public text before any D1 read; unused links do not imply idle failure.
@@ -99,7 +98,7 @@ catch_up = "latest"
 timeout_minutes = 120
 give_up_hours = 24
 
-# Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"). No guard, so no shed.
+# Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations").
 [[operations]]
 # ops.catalog.v1 (worker/src/ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md 3i): the daily backup's job, now.
 id = "backup_now"

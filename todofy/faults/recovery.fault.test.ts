@@ -41,10 +41,7 @@ serviceTest(
       via: 'agent',
     };
     expect(await service.call(CORE, 'ops_run_op', JSON.stringify(run))).toEqual({ error: 'unavailable' });
-    const guard = { level: 'shed', reason: 'd1_reads_high', until: new Date(Date.now() + 3_600_000).toISOString() };
-    expect(await service.call(CORE, 'ops_set_guard', JSON.stringify(guard))).toMatchObject({ ok: guard });
-    const checked = await service.call(CORE, 'ops_status');
-    expect(checked).toMatchObject({ ok: { modes: { maintenance: true }, guard } });
+    expect(await service.call(CORE, 'ops_status')).toMatchObject({ ok: { modes: { maintenance: true } } });
     await service.call(CORE, 'wake');
     await service.advanceClock(3 * 3_600_000);
     expect(await deliver(service)).toBe(503);

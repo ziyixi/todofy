@@ -30,7 +30,6 @@
   "last_backup_at": null,
   "ui_url": null,
   "capabilities": [
-    "canary_producer",
-    "guard"
+    "canary_producer"
   ]
 }
