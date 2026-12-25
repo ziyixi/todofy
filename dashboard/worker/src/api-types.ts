@@ -9,7 +9,6 @@
  * HomeState writes and the UI reads, field for field. This file only names them for the code (aliases and the
  * parts of a message a builder fills in), and adds what the IDL does not describe:
  *
- * - the transport outside the service: GET /health (HealthResponse);
  * - OpsApp, the apps this build binds (the registry's ops_v1 entries; OpsStatus.app is open on the wire);
  * - the constants of the dashboard's rules (thresholds, budgets, bounds), which are behaviour, not wire.
  *
@@ -221,15 +220,6 @@ export type OpsApp = 'mail-hero' | 'todofy' | 'links' | 'watch' | 'notion-publis
 // prettier-ignore
 export type OpsBinding = 'MAIL_HERO' | 'TODOFY' | 'LINKS' | 'WATCH' | 'NOTION_PUBLISH' | 'NEWSLETTER' | 'FLEET' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'CODEX_GATEWAY' | 'MODEL_ROUTER' | 'NEWSLETTER_CONSOLE' | 'STORAGE' | 'UI' | 'MONEY' | 'TRACES_OPS' | 'BOOKS' | 'PIANO' | 'API' | 'MEMORY' | 'FLOWS';
 // END service-catalog ops-apps
-
-// ---- transport outside the service --------------------------------------------------------------------------
-
-/** GET /health (no app auth; Access still guards the host) -> 200. */
-export interface HealthResponse {
-  readonly service: 'home';
-  readonly status: 'ok';
-  readonly build: string;
-}
 
 // ---- constants shared by the Worker (evaluation) and the UI (explanations) ------------------------------------
 

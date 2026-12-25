@@ -103,4 +103,22 @@ message Memory {
   string revision_id = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
   // AIP-154: changes with every revision.
   string etag = 19 [(google.api.field_behavior) = OPTIONAL];
+  // Other memories this one links to, by their memory_id (at most 20).
+  repeated string related = 20 [(google.api.field_behavior) = OPTIONAL];
+  // When retired by a merge or rename, the surviving memory_id it redirects to.
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: merge redirect field name matching the assistant memory contract. --)
+  string merged_into = 21 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One 1-hop linked memory returned beside an exact-name lookup (never expanded recursively).
+message RelatedMemory {
+  // Linked memory_id (without the `memories/` prefix).
+  string memory_id = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its current one-line summary.
+  string summary = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its current state (`active`, `expired`, or `retired`).
+  Memory.State state = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // `[已停用]` when retired or expired; omitted when active.
+  string flag = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 }

@@ -1,5 +1,12 @@
-load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+# For //tools/ai:lint, whose glob ends at this package.
+js_library(
+    name = "lint_sources",
+    srcs = ["compile.test.mjs"],
+    visibility = ["//tools/ai:__pkg__"],
+)
 
 js_test(
     name = "compile_test",

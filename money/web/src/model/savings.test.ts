@@ -18,9 +18,43 @@ const EVERYDAY = [
 const of = (...transfers: Row[]) => moves([...EVERYDAY, ...transfers]).map(({ place, cents }) => [place, cents]);
 
 describe('accountUses', () => {
-  it('tells an everyday account, a card and a savings account apart by what they do', () => {
-    const uses = accountUses([...EVERYDAY, row('2026-01-09', -5_000, 'transfer', 'Transfer', 'Reserve')]);
-    expect(Object.fromEntries(uses)).toEqual({ Checking: 'daily', Card: 'card', Reserve: 'savings' });
+  it('tells an everyday account, a card, a loan and a savings account apart', () => {
+    const uses = accountUses(
+      [
+        ...EVERYDAY,
+        row('2026-01-09', -5_000, 'transfer', 'Transfer', 'Reserve'),
+        row('2026-01-10', -100_000, 'transfer', 'Loan Payment', 'Auto Loan'),
+      ],
+      undefined,
+      new Map([
+        ['Checking', 'checking'],
+        ['Card', 'credit'],
+        ['Reserve', 'savings'],
+        ['Auto Loan', 'loan'],
+      ]),
+    );
+    expect(Object.fromEntries(uses)).toEqual({
+      Checking: 'daily',
+      Card: 'card',
+      Reserve: 'savings',
+      'Auto Loan': 'loan',
+    });
+  });
+
+  it('never counts loan payments or loan balances as savings moves, and ignores empty account names in place matching', () => {
+    const loanPayment = [
+      ...EVERYDAY,
+      row('2026-01-10', 80_000, 'transfer', 'Monthly Payment', 'Checking'),
+      row('2026-01-11', -80_000, 'transfer', 'Monthly Payment', 'Auto Loan'),
+      row('2026-01-12', -50_000, 'transfer', 'Lonely Loan Credit', 'Auto Loan'),
+    ];
+    const kinds = new Map([
+      ['Checking', 'checking' as const],
+      ['Card', 'credit' as const],
+      ['Auto Loan', 'loan' as const],
+    ]);
+    expect(moves(loanPayment, kinds)).toEqual([]);
+    expect(placeName('Transfer to Broker', [{ account: '（无名称）', bank: { name: '', ending: '' } }])).toBe('Broker');
   });
 });
 

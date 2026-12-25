@@ -38,7 +38,6 @@ def _directory(package: str) -> str:
 def _declared(macro: str, app: str, call: str) -> str:
     """The macro's statements for this app, with the lists the call passes in the place of their parameters."""
     canary = re.search(r"^    canary = True,$", call, re.MULTILINE) is not None
-    named = re.search(r'\bworker_name = "([^"]+)"', call)
     lists = dict(re.findall(r"^\s*(?:worker_\w+\()?(\w+) = (\[[^\[\]]*\])", call, re.MULTILINE))
     named = re.search(r'\bworker_name = "([^"]+)"', call)
     body = _bodies()[macro].replace('" + (worker_name or app)', f'{named[1] if named else app}"')

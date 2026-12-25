@@ -4,6 +4,12 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//packages/go-jobkit:__subpackages__"])
 
+# The codes it declares, which the public log of a private operation may name.
+exports_files(
+    ["job.go"],
+    visibility = ["//tools/bazel/ci:__pkg__"],
+)
+
 # The rules both implementations keep.
 js_library(
     name = "slot_cases",

@@ -22,7 +22,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; when Deploy finds the private application behind; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)). Its other jobs keep the browsers' Ubuntu packages in the Actions cache for CI |
-| [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile and Infra apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and Infra apply results, Deploy's newest apply, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml`; starts Newsletter Content Config or Settings when the version that reads their values changed ([Desired and observed state](#desired-and-observed-state)) |
+| [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile and Infra apply run on `main` that did not skip (one that a job's token started is recorded with the next: GitHub sends no event for it); every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and Infra apply results, Deploy's newest apply, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml`; starts Newsletter Content Config or Settings when the version that reads their values changed ([Desired and observed state](#desired-and-observed-state)) |
 | [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, applies a new `infra/` tree that removes nothing ([infra](../infra/README.md#apply-p4)), then releases each unit that lags (every Worker, Home, the website, and the VPS services, through [Flux](../platform/flux/README.md), from the image digests it recorded), and starts the Private lane when the private application lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)); also dispatches each listed workflow whose schedule GitHub skipped and re-runs a run GitHub gave no machine (below) |
 | [Deploy resume](../.github/workflows/deploy-resume.yml) | Dispatched by Deploy when a release waits out a [busy time](#busy-times) | Sleeps until that time ends, then starts Deploy again; it runs beside Deploy, so no other release waits for it |
 | [Clean VPS drill](../.github/workflows/vps-drill.yml) | Called by CI for a branch that changes a VPS service; on `main` when those paths change; weekly; manual | Installs this commit on clean Ubuntu runners as a new VPS and upgrades K3s there ([the drill](#the-clean-vps-drill)) |
@@ -146,7 +146,7 @@ documentation change as release-free.
 
 The shared Worker release recipe is a facade of its own, `//tools/cloud-release:worker_recipe` (tag `recipe:worker`):
 `worker-release.yml`, the setup actions, the release program ([release.py](../tools/cloud-release/release.py)), the
-Access probe, cf-guard and the shared deploy and secret helpers. No Worker release depends on it; each names it with a `recipe-user:worker` tag. When a `main`
+[probes](../tools/deploy-probes/README.md), cf-guard and the shared deploy and secret helpers. No Worker release depends on it; each names it with a `recipe-user:worker` tag. When a `main`
 push changes it, only its canary, Newsletter console (`recipe-canary:worker`), is selected to release for it. Every
 other user that is not releasing for its own change runs the recipe's read-only `check_only` preflight in
 `Recipe check (<app>)` after the gate. A commit in the cumulative range whose trailer block holds exactly
@@ -162,17 +162,17 @@ The check is narrow. It proves that each user's `prepare` and `preflight` still 
 no user needs a manual change, and it passes when a user's committed configuration differs from live in a way a release
 would update. An application still without a verified release passes unread: nothing of it is live, and its storage may
 not exist yet. For Model Router it also runs the read-only owner-connection check every Model Router release runs, and a
-missing connection fails it. It runs none of the shared deploy and secret helpers, `release.py`, cf-guard, the Access
-probe or `assets-session-retry.sh`. So a recipe change needs `Release-All: true` when it
-changes what the other Workers deploy (a var or secret the shared helpers produce, a deploy flag), or when it touches
-code or a branch the canary does not run. The canary injects only `BUILD_SHA`, names its owner, uses only the `strict`
-guard, deploys static assets and declares no D1 or Durable Object migrations, so it leaves out, among others: D1
-migrations before the deploy (Home, Links, Mail Hero, Model Router, Tasks, Todofy), a deploy without static assets
-(Personal MCP, Todofy's core, Traces, Website relay), no Access paths (these four and API), the steps only one app has
-(Home's private catalog, Model Router's owner connections, Traces' export destination), the owner taken from the app's
-own secret map (`owner: null`, Model Router, Tasks), a Worker without an owner (`owner: false`, Todofy's core, Traces,
-Website relay), the `zeros` and `required` guards (API, Links, Tasks, Watch; Mailsort, Model Router, Personal MCP,
-Recall), `secrets` rows (Fleet, Home, Mail Hero), `derived` secrets (Books, Storage, Traces), `ownerOnly` secrets
+missing connection fails it. It runs none of the shared deploy and secret helpers, `release.py`, cf-guard, the probes or
+`assets-session-retry.sh`. So a recipe change needs `Release-All: true` when it changes what the other Workers deploy (a
+var or secret the shared helpers produce, a deploy flag), or when it touches code or a branch the canary does not run.
+The canary injects only `BUILD_SHA`, names its owner, uses only the `strict` guard, deploys static assets and declares
+no D1 or Durable Object migrations, so it leaves out, among others: D1 migrations before the deploy (Home, Links, Mail
+Hero, Model Router, Tasks, Todofy), a deploy without static assets (Personal MCP, Todofy's core, Traces, Website relay),
+no Access paths (these four and API), the refusal checks of `refuses.sh` (API, Books, Storage, Traces), the steps only
+one app has (Home's private catalog, Model Router's owner connections, Traces' export destination), the owner taken from
+the app's own secret map (`owner: null`, Model Router, Tasks), a Worker without an owner (`owner: false`, Todofy's core,
+Traces, Website relay), the `zeros` and `required` guards (API, Links, Tasks, Watch; Mailsort, Model Router, Personal
+MCP, Recall), `secrets` rows (Fleet, Home, Mail Hero), `derived` secrets (Books, Storage, Traces), `ownerOnly` secrets
 (Mailsort, Recall), a toggle var (Home, Mail Hero, Mailsort, Model Router, Todofy), `BUILD_TREE` (Tasks), Durable Object
 migrations and a release of two Workers (Todofy). When unsure, add the trailer. Without it those Workers keep their
 previous deployment until they next release for a change of their own. A repair is no substitute: it runs only for a
@@ -457,7 +457,8 @@ private repository's K3s README) and each failed cluster command as
 `PRIVATE_DIAGNOSTIC=K3S,FAILURE,<OPERATION>_<REASON>`, again from fixed words only (for example `PATCH_PERMISSION`).
 A private batch job's failure
 code shows as the step `JOB_<CODE>`: every code of the shared job kit (`packages/py-jobkit` `FAILURE_CODES`) is
-accepted as the kit defines it, and a private job's own code only once it is listed in the script's
+accepted as the kit defines it, the job framework's own (`packages/go-jobkit/durable`) are listed in the script's
+`JOB_FRAMEWORK_CODES`, which a test holds to the framework, and a private job's own code only once it is listed in
 `PRIVATE_JOB_CODES`.
 
 A failed private release operation keeps that runner file for diagnosis the way a failing Private Bazel job keeps its

@@ -167,7 +167,7 @@ def k3s_objects(root: Path) -> list[dict]:
 
 
 def manifest_objects(paths: list[Path]) -> list[dict]:
-    """Each object in these k3s manifests, as kind, name, a CronJob's schedule and deadline in seconds, the
+    """Each object in these k3s manifests, as kind, name, a CronJob's schedule, deadline in seconds and suspension, the
     BACKUP_DATABASES it names, the volume claims it mounts, the in-cluster hosts it calls, its labels (with those its
     directory's kustomization.yaml adds) and, for a workload, its Pods' labels (a plain line reader: the manifests keep
     `kind:` and the metadata name at fixed indents). The private repository reads its own with it."""
@@ -189,6 +189,7 @@ def manifest_objects(paths: list[Path]) -> list[dict]:
                     "name": name.group(1).strip("'\""),
                     "schedule": schedule.group(1).strip("'\"") if schedule else "",
                     "deadline": int(deadline.group(1)) if deadline else 0,
+                    "suspended": re.search(r"(?m)^  suspend:\s*true\b", document) is not None,
                     "databases": [item.split("=", 1)[0] for item in databases.group(1).split(",")] if databases else [],
                     "claims": sorted(set(CLAIM_NAME.findall(document))),
                     "hosts": sorted(set(CLUSTER_URL.findall(document))),
@@ -473,7 +474,9 @@ def clock_findings(app: str, manifest: dict, platform: dict, configs: list[dict]
     names with its reason, so that nothing scheduled runs without a record (docs/jobs.md)."""
     jobs = manifest.get("jobs", [])
     crons = {cron for config in configs for cron in config.get("triggers", {}).get("crons", [])}
-    units = {o["name"] for o in objects if o["kind"] == "CronJob" and o["labels"].get(PART_OF_LABEL) == app}
+    # A suspended CronJob is woken by no clock: a release or a person starts it.
+    cronjobs = [o for o in objects if o["kind"] == "CronJob" and not o["suspended"]]
+    units = {o["name"] for o in cronjobs if o["labels"].get(PART_OF_LABEL) == app}
     looks = {scheduled_jobs.looks(job) for job in jobs} | {job["id"] for job in jobs}
     named = set(platform["polls"])
     return [
@@ -1226,8 +1229,9 @@ def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[s
         own_jobs = {o["name"]: o for o in objects[app] if o["kind"] == "CronJob"}
         own_volumes = {o["name"] for o in objects[app] if o["kind"] == "PersistentVolumeClaim"} | generated[app]
         findings.extend(job_findings(app, platform, own_jobs, own_volumes, "它的目录"))
-        domain = read_toml(home / "app.toml").get("domain")
-        findings.extend(private_evidence(app, platform, domain, configs[app], sources[app]))
+        declared = read_toml(home / "app.toml")
+        findings.extend(clock_findings(app, declared, platform, configs[app], objects[app]))
+        findings.extend(private_evidence(app, platform, declared.get("domain"), configs[app], sources[app]))
         findings.extend(data_findings(app, platform, manifest, configs[app], own_volumes))
     findings.extend(ownership_findings(cronjobs, volumes, platforms, "私有仓库"))
     return sorted(set(findings))

@@ -35,11 +35,13 @@ The assistant pushes; the app never asks. Personal MCP passes a call to the `Led
   enough for the past. The source has no total to check these by, so the answer counts the days that held another value
   before (`changed_day_count`). The daily run gives the last two weeks again and again: many changed days mean a value
   copied wrongly, and the assistant reads them once more.
-- **Daily account balances** come by day per account (`ReplaceAccountBalances`): account name, optional last digits,
-  account kind and integer-cent balance. Missing days may be omitted; the answer returns `balance_count` and
-  `changed_count`. Raw transactions stay immutable and `totalsProblem` stays strictly on raw rows; daily account
-  balances let the browser's pure-function rules split CD maturities, pair cross-account transfers and estimate equity
-  vesting and retirement contributions.
+- **Daily account balances** come by day per `(account, account_ending, kind)` (`ReplaceAccountBalances` from Personal
+  MCP, or the owner-only `ledger-balances` v1 UTF-8 JSON file import through `StageBalanceImport` →
+  `PreviewBalanceImport` → `CommitBalanceImport`): account name (empty string allowed), optional last digits, account
+  kind (including `loan` liability, where positive balances mean debt without sign flipping) and integer-cent balance.
+  Missing days may be omitted. Raw transactions stay immutable and `totalsProblem` stays strictly on raw rows; daily
+  account balances let the browser's pure-function rules split CD maturities, pair cross-account transfers and estimate
+  equity vesting and retirement contributions while keeping `credit` and `loan` strictly as liabilities.
 
 A refusal is an Error with a code and nothing else; the app keeps the last code and its time for each of the three calls
 until the next accepted one of the same kind, and the page shows the newest.
@@ -53,10 +55,18 @@ answers is the owner's own data.
 
 ## History
 
-The daily hand-over covers recent days. Older ones come from the finance app's export file, which the page reads in the
-browser and sends to `ImportLedger` a year at a time; each import replaces its days whole, like a hand-over. An export has
-no identifiers, so a transaction the bank later moves from an imported day into a handed-over day can be counted twice at
-that one boundary. Importing up to the day before the first handed-over day, once it is a week old, avoids it.
+The daily hand-over covers recent days. Older ones come from two owner-only browser imports inside the «导入历史»
+dialog:
+
+- **Transaction CSV (`ImportLedger`)**: the finance app's export file, read in the browser and sent a year at a time;
+  each import replaces its days whole, like a hand-over. An export has no identifiers, so a transaction the bank later
+  moves from an imported day into a handed-over day can be counted twice at that one boundary. Importing up to the day
+  before the first handed-over day, once it is a week old, avoids it.
+- **Daily account balances JSON (`StageBalanceImport` → `PreviewBalanceImport` → `CommitBalanceImport`)**: a
+  `ledger-balances` v1 UTF-8 JSON file (up to 100,000 rows). The browser validates every row upfront, uploads bounded
+  chunks into temporary staging tables without touching live balances, shows the server-computed per-account table and
+  exact added/changed/deleted counts, and atomically replaces `[start_day, end_day]` in one SQLite transaction only
+  after explicit confirmation (never touching outside days, `transactions`, or `net_worth`).
 
 ## Storage
 
@@ -66,7 +76,8 @@ One SQLite Durable Object, `MoneyState` (instance `money-v1`):
 | --- | --- |
 | `transactions` | A row a transaction: day, merchant, integer cents (positive leaves the account), kind, category and its parent, account and its last digits, pending, excluded. Key `feed:<source key>` or `import:<day>:<index>` |
 | `net_worth` | Assets and debts in cents, by day |
-| `account_balances` | Daily balance in cents per `(day, account, account_ending)` with its `AccountKind`; included in every backup and restore (`SCHEMA_VERSION = 3`) |
+| `account_balances` | Daily balance in cents per `(day, account, account_ending, kind)` with its `AccountKind`; included in every backup and restore (`SCHEMA_VERSION = 4`; v3 backups with 3-column key restore cleanly) |
+| `balance_import_sessions`, `balance_import_staging` | Temporary staged daily balance imports (auto-pruned after 2 hours, capped at 8 sessions); in no backup |
 | `requests` | Import request IDs answered again for a day (AIP-155); in no backup |
 | `meta` | Schema version, the ranges of days given, the time of the last hand-over that reached now, the time days were last replaced (an open page reads the rows again after it), the last refusal of each kind |
 
@@ -77,9 +88,10 @@ of a name go to their own column (`withAccount` in `ledger.ts`), and the page sh
 ## Limits
 
 `worker/src/limits.ts` has every bound but the 500 rows a hand-over, which the contract states: 93 days a hand-over,
-367 days and 2,000 rows an import (1 MiB), 2,000 rows a page of `SearchTransactions`, 3,661 days of net worth. A year
-is a few thousand rows, so a page load is two or three requests and a few thousand rows read; a daily hand-over writes a
-few hundred rows. The object's Alarm runs only the backup's steps ([backup](backup.md)).
+367 days and 2,000 rows a transaction import (1 MiB), 2,000 rows a page of `SearchTransactions`, 4,000 rows a page of
+`QueryAccountBalances`, 3,661 days of net worth or daily account balances, and up to 100,000 rows (5,000 per staging
+chunk) per staged daily balance import. A year is a few thousand rows, so a page load is a few paginated requests; a
+daily hand-over writes a few hundred rows. The object's Alarm runs only the backup's steps ([backup](backup.md)).
 
 ## State for Home
 

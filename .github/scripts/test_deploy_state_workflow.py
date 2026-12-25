@@ -18,7 +18,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from workflow_sources import job_condition, workflow_data
+from workflow_sources import evaluate, job_condition, workflow_data
 
 REPO = Path(__file__).absolute().parents[2]
 WORKFLOW = REPO / ".github" / "workflows" / "deploy-state.yml"
@@ -140,6 +140,37 @@ class DeployStateWorkflow(unittest.TestCase):
             self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
             self.assertEqual(checkout["with"]["persist-credentials"], "false")
             self.assertNotIn("secrets.", str(job))
+
+    def test_a_run_that_records_nothing_never_replaces_a_waiting_one(self):
+        """GitHub groups a run before any job decides, and a run joining a group replaces the one waiting there."""
+        ended = {
+            "github.event_name": "workflow_run",
+            "github.ref": "refs/heads/main",
+            "github.repository": "ziyixi/todofy",
+            "github.run_id": "4242",
+            "github.event.workflow_run.conclusion": "success",
+            "github.event.workflow_run.head_branch": "main",
+            "github.event.workflow_run.head_repository.full_name": "ziyixi/todofy",
+        }
+        main, idle = "deploy-state-refs/heads/main", "deploy-state-idle-4242"
+        for changes, expected in (
+            ({}, main),
+            ({"github.event.workflow_run.conclusion": "failure"}, main),
+            ({"github.event.workflow_run.conclusion": "cancelled"}, main),
+            ({"github.event.workflow_run.conclusion": "skipped"}, idle),
+            ({"github.event.workflow_run.head_branch": "a-branch"}, idle),
+            ({"github.event.workflow_run.head_repository.full_name": "synthetic-fork/todofy"}, idle),
+        ):
+            with self.subTest(changes=changes):
+                context = {**ended, **changes}
+                self.assertEqual(evaluate(self.data["concurrency"]["group"], context, strict=True), expected)
+                # Exactly the runs that record join main's group.
+                self.assertIs(job_condition(self.jobs["record"], context, strict=True), expected == main)
+        for event, ref in (("schedule", "main"), ("workflow_dispatch", "main"), ("push", "a-branch")):
+            context = {"github.event_name": event, "github.ref": f"refs/heads/{ref}", "github.run_id": "4242"}
+            self.assertEqual(
+                evaluate(self.data["concurrency"]["group"], context, strict=True), f"deploy-state-refs/heads/{ref}"
+            )
 
     def test_a_release_restarts_the_settings_workflows_that_may_wait_for_it(self):
         settings, step = self.jobs["settings"], self.step("settings")

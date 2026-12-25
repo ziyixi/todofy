@@ -309,7 +309,7 @@ class CompositeActions(unittest.TestCase):
         """A change to a script a release runs selects that release: the application's wrapper and its own check are in
         the closure of its tagged release target, and what a step runs for one application alone too. Personal MCP's
         Access probe was once run but not declared, so a change to it selected no release. What the recipe runs for
-        everyone (its programs, the Access probe, cf-guard, assets-session-retry.sh) is declared once, in
+        everyone (its programs, cf-guard, assets-session-retry.sh) or shares (the probes) is declared once, in
         //tools/cloud-release:worker_recipe, which each release names by its recipe-user:worker tag."""
         script = re.compile(r'\bpython3 +"?([^\s"]+\.py)\b|\bnode +(tools/[^\s"]+\.mjs)\b')
         runs = [
@@ -324,6 +324,8 @@ class CompositeActions(unittest.TestCase):
             "tools/cloud-release/assets-session-retry.sh",
             "tools/cf-guard/cf-guard.mjs",
             "tools/deploy-probes/access.sh",
+            "tools/deploy-probes/lookup.sh",
+            "tools/deploy-probes/refuses.sh",
         }
         self.assertIn("tools/cloud-release/release.py", everyone)
         shared = [label_closure(RECIPES["worker"])]
@@ -444,7 +446,8 @@ class CompositeActions(unittest.TestCase):
         for service in services:
             job_name = f"{service}-image"
             job = ci[job_name]
-            self.assertEqual(job["outputs"]["image"], "${{ steps.publish.outputs.image }}")
+            # Only where a later job reads it (tools/service-catalog/tests/test_vps_jobs.py).
+            self.assertIn(job.get("outputs"), (None, {"image": "${{ steps.publish.outputs.image }}"}))
             publish = next(step for step in job["steps"] if step.get("id") == "publish")
             self.assertEqual(publish["uses"], "./.github/actions/publish-image")
             self.assertEqual(publish["with"]["service"], service)

@@ -140,6 +140,31 @@ class StorageTests(unittest.TestCase):
         )
         self.assertEqual(found({**apps, "news": app("platform", volumes=("news-data",))}, manifests), [])
 
+    def test_a_declared_http_call_names_a_proto_service(self):
+        def calls(domain: str, service: str | None) -> domains.App:
+            return domains.App(domain, (), (), {}, ({"app": "tasks", "service": service},))
+
+        tasks = app("work", {"name": "tasks"})
+        contract, key = "tasks.ui.v1.TasksUiService", "news -> tasks (http tasks)"
+        self.assertEqual(found({"news": calls("info", contract), "tasks": tasks}), [])
+        self.assertEqual(found({"news": calls("info", None), "tasks": tasks}), [("DOMAIN_NO_CONTRACT", key)])
+        # Inside one domain a call needs none, and the platform calls no business app through that app's own contract.
+        self.assertEqual(found({"news": calls("work", None), "tasks": tasks}), [])
+        self.assertEqual(
+            found({"news": calls("platform", contract), "tasks": tasks}), [("DOMAIN_PLATFORM_DEPENDS", key)]
+        )
+
+    def test_a_declaration_says_the_contract_of_the_same_call_in_a_manifest(self):
+        manifests = objects(
+            "kind: Deployment\nmetadata:\n  name: tasks\n  labels:\n    app.kubernetes.io/part-of: tasks\n"
+            "---\nkind: Service\nmetadata:\n  name: tasks\n"
+        )
+        source = {"src/client.ts": 'ORIGIN = "http://tasks:8080"'}
+        call = {"app": "tasks", "service": "tasks.ui.v1.TasksUiService"}
+        apps = {"news": domains.App("info", (), (), source, (call,)), "tasks": app("work")}
+        self.assertEqual(found(apps, manifests), [])
+        self.assertEqual([edge.contract for edge in domains.edges_of(apps, manifests)], [call["service"]])
+
 
 class SourceTests(unittest.TestCase):
     def test_the_platform_imports_no_business_contract(self):

@@ -9,6 +9,7 @@ import {
   deltasOf,
   groupBalances,
   INCOME,
+  LIABILITY_KINDS,
   normalizeMerchant,
   SPENDING,
   type BalanceDelta,
@@ -121,7 +122,7 @@ export function flagUnrecognized(
   const grouped = groupBalances(balances);
   for (const points of grouped.values()) {
     const latest = points.at(-1);
-    if (latest === undefined || latest.kind === 'credit') continue;
+    if (latest === undefined || LIABILITY_KINDS.has(latest.kind)) continue;
     const name = displayName(latest.account, latest.accountEnding);
     for (const delta of deltasOf(points, name, MAX_JUMP_GAP_DAYS)) {
       if (explainedDeltas.has(deltaId(delta))) continue;

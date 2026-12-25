@@ -10,7 +10,7 @@ can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-stat
 - `desired.py`, `same_content.py`, `infra_unit.py`, `infra_newest.py` and `.github/workflows/deploy.yml` determine
   [what should run](#desired-state).
 - `.github/workflows/deploy-state.yml`: runs it on `main` after each CI, Deploy, private lane, reconcile and Infra
-  apply run, every six hours and on demand; on any other branch it only reads and prints.
+  apply run that did not skip, every six hours and on demand; on any other branch it only reads and prints.
 - Home's 发布 tab reads the branch (`desired.json` beside `releases.json`) and shows each unit's desired commit next to
   the one it runs ([Home design §4.4](../../dashboard/docs/design.md#44-production-ledger-for-发布)).
 

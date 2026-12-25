@@ -121,7 +121,8 @@ attempts = 1
 ```
 
 An application of ours reached without a proto service, as Todofy's older machine routes are, says why in `no_proto`
-in the place of `service`. `host` picks one of an application's several addresses.
+in the place of `service`; a new call to an app of another [domain](service-catalog.md#domains) must name one. `host`
+picks one of an application's several addresses.
 
 A Worker's code gives the same limits to `outbound` ([worker-kit](../packages/worker-kit/README.md)); a Go program gets
 them with `declared.<Name>.Open(key)`, and a backup its Storage client with `OpenObjects(key)`; a Python program states its own, and a test of its own holds them to the section

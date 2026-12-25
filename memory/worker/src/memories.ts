@@ -20,12 +20,21 @@ import {
   TOPIC_MAX,
   TOPICS_MAX,
 } from './limits.ts';
+import {
+  checkTargetsExist,
+  holds,
+  MEMORY_ID,
+  mergeRelatedLists,
+  normalizeRelated,
+  repointedList,
+  stripMemoryPrefix,
+} from './links.ts';
 import { memoryError } from './reasons.ts';
 import { looksSecret } from './secret.ts';
 import type { MemoryRow, Store } from './store.ts';
 import { closeTo, type Worded } from './words.ts';
 
-const ID = /^[a-z][a-z0-9-]{0,59}$/;
+export { holds } from './links.ts';
 
 export interface Saved {
   readonly outcome: Outcome;
@@ -34,7 +43,7 @@ export interface Saved {
 }
 
 /** The part of a row that a save and a rollback set. */
-type Content = Pick<
+export type Content = Pick<
   MemoryRow,
   | 'summary'
   | 'topic'
@@ -47,6 +56,8 @@ type Content = Pick<
   | 'newsletter'
   | 'mutes'
   | 'retired'
+  | 'related'
+  | 'merged_into'
 >;
 const CONTENT_KEYS = [
   'summary',
@@ -59,7 +70,10 @@ const CONTENT_KEYS = [
   'last_day',
   'newsletter',
   'mutes',
+  'related',
+  'merged_into',
 ] as const satisfies readonly (keyof Content)[];
+const CLEARABLE = new Set(['cues', 'mutes', 'related']);
 
 export const listOf = (json: string): string[] => JSON.parse(json) as string[];
 
@@ -72,16 +86,12 @@ export const worded = (row: MemoryRow): Worded & { readonly row: MemoryRow } => 
   row,
 });
 
-/** Whether readers are handed it on the owner's day `today`. */
-export const holds = (row: MemoryRow, today: string): boolean =>
-  row.retired === 0 && (row.last_day === '' || row.last_day >= today);
-
 function bad(message: string): never {
   throw memoryError('BAD_REQUEST', message);
 }
 
 function memoryId(id: string): string {
-  if (!ID.test(id)) bad('memory_id is 1 to 60 of a-z, 0-9 and -, and starts with a letter');
+  if (!MEMORY_ID.test(id)) bad('memory_id is 1 to 60 of a-z, 0-9 and -, and starts with a letter');
   return id;
 }
 
@@ -90,6 +100,11 @@ function listed(name: 'cues' | 'mutes', given: SaveMemoryRequest, before: string
   if (given[name].length > 0)
     return JSON.stringify([...new Set(given[name].map((item) => item.trim()))].filter(Boolean));
   return given.clearedLists.includes(name) ? '[]' : before;
+}
+
+function relatedOf(given: SaveMemoryRequest, before: string, selfId: string): string {
+  if (given.related.length > 0) return JSON.stringify(normalizeRelated(given.related, selfId));
+  return given.clearedLists.includes('related') ? '[]' : before;
 }
 
 /** One line, whatever breaks the caller's text had. */
@@ -108,13 +123,22 @@ const NEW: Content = {
   newsletter: 0,
   mutes: '[]',
   retired: 0,
+  related: '[]',
+  merged_into: '',
 };
 
 /** What a save makes of the memory: what it gives, else what was. */
-function content(given: SaveMemoryRequest, before: Content, today: string): Content {
+function content(
+  given: SaveMemoryRequest,
+  before: Content,
+  today: string,
+  selfId: string,
+  mergedInto: string,
+): Content {
   const summary = line(given.summary ?? before.summary);
   // Another text was said on another day and in other words than the one before.
   const said = summary === before.summary ? before : { quote: '', first_day: today };
+  const retired = Number(given.retired === true);
   return {
     summary,
     topic: line(given.topic ?? before.topic),
@@ -126,7 +150,9 @@ function content(given: SaveMemoryRequest, before: Content, today: string): Cont
     last_day: given.lastDay ?? before.last_day,
     newsletter: Number(given.newsletter ?? before.newsletter),
     mutes: listed('mutes', given, before.mutes),
-    retired: Number(given.retired === true),
+    retired,
+    related: mergedInto !== '' ? JSON.stringify([mergedInto]) : relatedOf(given, before.related, selfId),
+    merged_into: retired === 0 ? '' : mergedInto || before.merged_into,
   };
 }
 
@@ -170,7 +196,12 @@ export interface Writing {
 }
 
 /** Writes the next revision of a memory. */
-function revise({ store, writer, now }: Writing, id: string, next: Content, before: MemoryRow | undefined): MemoryRow {
+export function revise(
+  { store, writer, now }: Writing,
+  id: string,
+  next: Content,
+  before: MemoryRow | undefined,
+): MemoryRow {
   const change = (): Change => {
     if (before === undefined) return Change.ADDED;
     if (before.retired === next.retired) return Change.EDITED;
@@ -194,35 +225,90 @@ function changed(next: Content, before: MemoryRow): boolean {
   return next.retired !== before.retired || CONTENT_KEYS.some((key) => next[key] !== before[key]);
 }
 
+function validateMergeTarget(
+  raw: string,
+  selfId: string,
+  retired: boolean | undefined,
+  rows: readonly MemoryRow[],
+  today: string,
+): MemoryRow | undefined {
+  if (raw === '') return undefined;
+  if (retired !== true) bad('merged_into requires retired=true');
+  const targetId = stripMemoryPrefix(raw);
+  if (!MEMORY_ID.test(targetId) || targetId === selfId) bad('merged_into must name another memory');
+  const target = rows.find((row) => row.id === targetId);
+  if (target === undefined) throw memoryError('LINK_TARGET_NOT_FOUND');
+  if (!holds(target, today)) bad('merged_into target must be active');
+  return target;
+}
+
+function applyMergeRedirect(writing: Writing, before: MemoryRow, target: MemoryRow, absorbed: readonly string[]): void {
+  const { store } = writing;
+  const absorbedJson = JSON.stringify(absorbed);
+  if (absorbedJson !== target.related) {
+    revise(writing, target.id, { ...contentOf(target), related: absorbedJson }, target);
+  }
+  for (const sourceId of store.referencedBy(before.id)) {
+    if (sourceId === before.id || sourceId === target.id) continue;
+    const source = store.memory(sourceId);
+    if (source === undefined) continue;
+    const nextLinks = JSON.stringify(repointedList(listOf(source.related), sourceId, before.id, target.id));
+    const nextMergedInto = source.merged_into === before.id ? target.id : source.merged_into;
+    if (nextLinks !== source.related || nextMergedInto !== source.merged_into) {
+      revise(writing, sourceId, { ...contentOf(source), related: nextLinks, merged_into: nextMergedInto }, source);
+    }
+  }
+}
+
+function checkBefore(before: MemoryRow | undefined, request: SaveMemoryRequest): void {
+  if (before !== undefined) {
+    checkEtag(request.etag, before);
+    return;
+  }
+  if (request.retired !== undefined || request.etag !== '' || request.mergedInto !== '')
+    throw memoryError('NOT_FOUND', 'no memory has this name; the list shows the names');
+}
+
+function similarRows(rows: readonly MemoryRow[], next: Content, today: string): MemoryRow[] {
+  const holding = rows.filter((row) => holds(row, today)).map(worded);
+  return closeTo(holding, { summary: next.summary, cues: listOf(next.cues) }).map(({ row }) => row);
+}
+
 export function saveMemory(writing: Writing, request: SaveMemoryRequest): Saved {
   const { store, now } = writing;
-  const id = memoryId(request.memoryId.replace(/^memories\//, ''));
-  if (request.clearedLists.some((name) => name !== 'cues' && name !== 'mutes')) bad('cleared_lists: cues or mutes');
+  const id = memoryId(stripMemoryPrefix(request.memoryId));
+  if (request.clearedLists.some((name) => !CLEARABLE.has(name))) bad('cleared_lists: cues, mutes or related');
   const today = ownerDay(now);
   const rows = store.memories();
   const before = rows.find((row) => row.id === id);
-  if (before === undefined && (request.retired !== undefined || request.etag !== ''))
-    throw memoryError('NOT_FOUND', 'no memory has this name; the list shows the names');
-  if (before !== undefined) checkEtag(request.etag, before);
-  const next = content(request, before ?? NEW, today);
+  checkBefore(before, request);
+  const target = validateMergeTarget(request.mergedInto, id, request.retired, rows, today);
+  const next = content(request, before ?? NEW, today, id, target?.id ?? '');
   checkContent(next);
+  checkTargetsExist(listOf(next.related), new Set(rows.map((row) => row.id)));
+  const absorbed =
+    target !== undefined && before !== undefined
+      ? mergeRelatedLists(listOf(target.related), listOf(before.related), new Set([id, target.id]))
+      : null;
   if (before !== undefined && !changed(next, before)) {
     store.confirm(id, now);
     return { outcome: Outcome.CONFIRMED, row: { ...before, confirmed_at: now } };
   }
   checkRoom(rows, before === undefined, next.topic);
   if (before === undefined && !request.separate) {
-    const holding = rows.filter((row) => holds(row, today)).map(worded);
-    const similar = closeTo(holding, { summary: next.summary, cues: listOf(next.cues) });
-    if (similar.length > 0) return { outcome: Outcome.NOT_SAVED_SIMILAR, similar: similar.map(({ row }) => row) };
+    const similar = similarRows(rows, next, today);
+    if (similar.length > 0) return { outcome: Outcome.NOT_SAVED_SIMILAR, similar };
   }
   const row = revise(writing, id, next, before);
+  if (target !== undefined && before !== undefined && absorbed !== null) {
+    applyMergeRedirect(writing, before, target, absorbed);
+  }
   return { outcome: before === undefined ? Outcome.ADDED : Outcome.CHANGED, row };
 }
 
 /** The memory a resource name names. */
 export function named(store: Store, name: string): MemoryRow {
-  const row = store.memory(name.replace(/^memories\//, ''));
+  const row = store.memory(stripMemoryPrefix(name));
   if (row === undefined) throw memoryError('NOT_FOUND');
   return row;
 }
@@ -238,9 +324,18 @@ export function rollbackMemory(
     ? writing.store.revision(before.id, Number(request.revisionId))
     : undefined;
   if (from === undefined) throw memoryError('REVISION_NOT_FOUND');
-  const next: Content = { ...pick(from), retired: 0 };
+  const existing = new Set(writing.store.memories().map((row) => row.id));
+  const safeRelated = listOf(from.related).filter((target) => target !== before.id && existing.has(target));
+  const next: Content = {
+    ...pick(from),
+    related: JSON.stringify(safeRelated),
+    merged_into: '',
+    retired: 0,
+  };
   return changed(next, before) ? revise(writing, before.id, next, before) : before;
 }
+
+export const contentOf = (row: MemoryRow): Content => ({ ...pick(row), retired: row.retired });
 
 const pick = (row: MemoryRow): Omit<Content, 'retired'> =>
   Object.fromEntries(CONTENT_KEYS.map((key) => [key, row[key]])) as Omit<Content, 'retired'>;

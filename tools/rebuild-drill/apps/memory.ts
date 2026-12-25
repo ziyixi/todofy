@@ -41,14 +41,15 @@ export const memory: AppRebuild = {
     await taken(account, () => memories(account));
     const owner = page(account);
     for (const saved of [LAMP, TRIP, RULE]) expect((await owner.saveMemory(saved)).outcome).toBe(Outcome.ADDED);
-    // Changed twice and brought back once; one that no longer holds; one that was deleted for good.
+    // Changed twice and brought back once; linked bidirectionally; one retired; one deleted for good.
     await owner.saveMemory({ memoryId: LAMP.memoryId, summary: '客厅的灯要冷光', newsletter: true });
     await owner.rollbackMemory({ name: `memories/${LAMP.memoryId}`, revisionId: '1' });
-    await owner.saveMemory({ memoryId: RULE.memoryId, retired: true });
+    await owner.saveMemory({ memoryId: LAMP.memoryId, related: [RULE.memoryId] });
+    await owner.saveMemory({ memoryId: RULE.memoryId, related: [LAMP.memoryId], retired: true });
     await owner.saveMemory({ memoryId: 'invented-mistake', summary: 'Nothing of the kind', topic: 'Trips' });
     await owner.deleteMemory({ name: 'memories/invented-mistake' });
     before = await revisions(account);
-    expect(before).toHaveLength(6);
+    expect(before).toHaveLength(7);
   },
   // An assistant asks, and saves, before there is anything to answer from: an empty memory would pass for the whole one.
   async early(account) {
@@ -73,8 +74,11 @@ export const memory: AppRebuild = {
   async afterSnapshot(account) {
     const owner = page(account);
     const { list } = await owner.recallMemories({});
-    expect(list).toContain(LAMP.summary);
+    expect(list).toContain(`${LAMP.summary} + ↔`);
     expect(list).not.toContain(RULE.summary);
+    const exact = await owner.recallMemories({ query: LAMP.memoryId });
+    expect(exact.related).toMatchObject([{ memoryId: RULE.memoryId, state: State.RETIRED, flag: '[已停用]' }]);
+    expect(exact.referencedBy).toMatchObject([{ memoryId: RULE.memoryId, state: State.RETIRED, flag: '[已停用]' }]);
     const [found] = (await owner.recallMemories({ query: '灯泡' })).memories;
     expect(found?.name).toBe(`memories/${LAMP.memoryId}`);
     const { memory: again } = await owner.saveMemory({ memoryId: RULE.memoryId, retired: false });

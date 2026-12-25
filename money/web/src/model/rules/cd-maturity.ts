@@ -10,8 +10,10 @@ import {
   deltaId,
   groupBalances,
   INCOME,
+  LIABILITY_KINDS,
   steadyBalances,
   TRANSFER,
+  type BalanceKind,
   type BalancePoint,
   type ClassifiedEntry,
 } from './types.ts';
@@ -25,6 +27,7 @@ const CLOSED_STALE_DAYS = 3;
 
 interface ClosedCd {
   readonly key: string;
+  readonly kind: BalanceKind;
   readonly displayName: string;
   readonly anchorDay: string;
   readonly fromDay: string | null;
@@ -39,12 +42,13 @@ function findClosedCds(
   const grouped = groupBalances(balances);
   const closed: ClosedCd[] = [];
 
-  for (const [key, rawPoints] of grouped) {
+  for (const rawPoints of grouped.values()) {
     const points = steadyBalances(rawPoints);
     const first = points[0];
-    if (first === undefined) continue;
+    if (first === undefined || points.some((point) => LIABILITY_KINDS.has(point.kind))) continue;
     const isCd = points.some((point) => point.kind === 'cd') || CD_NAME.test(first.account);
     if (!isCd) continue;
+    const key = accountKey(first.account, first.accountEnding);
 
     let hadZeroTransition = false;
     for (let index = 1; index < points.length; index++) {
@@ -55,6 +59,7 @@ function findClosedCds(
         hadZeroTransition = true;
         closed.push({
           key,
+          kind: curr.kind,
           displayName: displayName(curr.account, curr.accountEnding),
           anchorDay: curr.day,
           fromDay: prev.day,
@@ -72,6 +77,7 @@ function findClosedCds(
     ) {
       closed.push({
         key,
+        kind: last.kind,
         displayName: displayName(last.account, last.accountEnding),
         anchorDay: last.day,
         fromDay: null,
@@ -115,7 +121,8 @@ export function splitCdMaturity(
     const cd = closed[matchIndex];
     if (cd === undefined) return [entry];
     used.add(matchIndex);
-    if (cd.fromDay !== null) explainedDeltas.add(deltaId({ key: cd.key, fromDay: cd.fromDay, toDay: cd.anchorDay }));
+    if (cd.fromDay !== null)
+      explainedDeltas.add(deltaId({ key: cd.key, kind: cd.kind, fromDay: cd.fromDay, toDay: cd.anchorDay }));
     const payout = -entry.amountCents;
     const interest = payout - cd.principalCents;
     const principalRow: ClassifiedEntry = {

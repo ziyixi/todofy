@@ -99,11 +99,6 @@ function jsonMeta(name: string, value: unknown): string {
   return `<meta name="${name}" content="${json}">`;
 }
 
-/** The rows as the page's `<meta>`. */
-export function shellAppsMeta(rows: Rows): string {
-  return jsonMeta(SHELL_APPS_META, rows);
-}
-
 function isHtml(response: Response): boolean {
   return (response.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() === 'text/html';
 }

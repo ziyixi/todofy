@@ -58,10 +58,10 @@ export function estimateEquityIncome(
   const estimated: ClassifiedEntry[] = [];
   const explainedDeltas = new Set<string>(alreadyExplained);
 
-  for (const [key, points] of grouped) {
-    if (accountsWithTx.has(key)) continue;
+  for (const points of grouped.values()) {
     const latest = points.at(-1);
     if (latest === undefined || latest.kind !== 'stock_plan') continue;
+    if (accountsWithTx.has(accountKey(latest.account, latest.accountEnding))) continue;
     const name = displayName(latest.account, latest.accountEnding);
     const deltas = deltasOf(points, name, MAX_VEST_GAP_DAYS);
     const dailyPct = typicalDailyMovePct(deltas);

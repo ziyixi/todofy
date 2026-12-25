@@ -42,6 +42,11 @@ const REASONS: Readonly<Record<Reason, ReasonEntry>> = {
     message: 'the memory has no such revision',
     zh: '找不到这个旧版本',
   },
+  LINK_TARGET_NOT_FOUND: {
+    code: Code.INVALID_ARGUMENT,
+    message: 'one or more target memory_ids do not exist; check memory_look({}) for valid names',
+    zh: '关联的目标记忆不存在，请检查名称',
+  },
   RESTORE_RUNNING: {
     code: Code.UNAVAILABLE,
     message: 'a backup restore is running or did not finish',

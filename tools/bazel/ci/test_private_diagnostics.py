@@ -1,6 +1,7 @@
 """Synthetic private output cannot carry messages, identities or counts into public logs."""
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -225,6 +226,18 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             (0, "::notice::PRIVATE_DIAGNOSTIC=RELEASE,RETRY,REGISTRY_READ_HTTP_503\n", ""),
         )
 
+    def test_every_code_of_the_job_framework_is_a_step(self):
+        declared = Path(__file__).absolute().parents[3] / "packages/go-jobkit/durable/job.go"
+        codes = re.findall(r'^\t\t"([a-z_]+)":', declared.read_text(encoding="utf-8"), re.MULTILINE)
+        self.assertIn("job_busy", codes)
+        self.assertEqual(sorted(codes), sorted(diagnostics.JOB_FRAMEWORK_CODES))
+        for code in codes:
+            with self.subTest(code=code):
+                self.assertEqual(
+                    diagnostics.observations({"event": "private_step", "step": "job_" + code, "outcome": "failed"}),
+                    {("STEP", "JOB_" + code.upper(), "FAILED")},
+                )
+
     def test_operation_steps_project_only_fixed_names_and_outcomes(self):
         """A private operation's progress leaves the boundary as STEP,<STEP>,<OUTCOME>; any other value stays."""
         self.assertEqual(
@@ -251,7 +264,7 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             "replica",
             "weekly",
             "structure",
-            "job_store_busy",
+            "job_job_busy",
             "job_upload_refused",
             "job_restore_pending",
             "job_workspace_diverged",
@@ -289,6 +302,7 @@ class PrivateDiagnosticsTests(unittest.TestCase):
         for changes in (
             {"step": "synthetic-private-name"},
             {"step": "job_synthetic"},
+            {"step": "job_store_busy"},
             {"step": "ROLLOUT"},
             {"outcome": "done"},
             {"step": ["rollout"]},

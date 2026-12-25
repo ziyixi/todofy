@@ -22,7 +22,10 @@ const ACCOUNT_KINDS: readonly AccountKind[] = [
   AccountKind.RETIREMENT_401K,
   AccountKind.ROTH_IRA,
   AccountKind.OTHER,
+  AccountKind.LOAN,
 ];
+const INT32_MIN = -0x80000000;
+const INT32_MAX = 0x7fffffff;
 
 /** One account's balance on a day, as the feed receives it. */
 export interface AccountBalance {
@@ -76,14 +79,32 @@ export function entryProblem(entry: Entry, range: DayRange): 'invalid' | 'outsid
   return entry.day < range.start || entry.day > range.end ? 'outside' : null;
 }
 
-/** What an account balance entry breaks, or null. */
+/** Normalizes an account name for daily balances: collapses whitespace/U+FFFD and allows empty string. */
+export function normalizeBalanceAccount(text: string): string {
+  return text.replace(/[\s\uFFFD]+/gu, ' ').trim();
+}
+
+/** Canonical primary-key identity for one daily account balance: (day, account, account_ending, kind). */
+export function balanceKey(day: string, account: string, ending: string, kind: number): string {
+  return `${day}\0${account}\0${ending}\0${String(kind)}`;
+}
+
+/** Normalizes a balance entry's account name and extracts trailing last digits consistently across feed and import. */
+export function normalizeBalance<T extends { readonly account: string; readonly accountEnding: string }>(entry: T): T {
+  const account = normalizeBalanceAccount(entry.account);
+  return withAccount({ ...entry, account });
+}
+
+/** What an account balance entry breaks, or null. Empty account name is allowed. */
 export function balanceProblem(balance: AccountBalance, range: DayRange): 'invalid' | 'outside' | null {
   if (
     !isDay(balance.day) ||
-    !filled(balance.account, LABEL_MAX) ||
+    balance.account.length > LABEL_MAX ||
     !ENDING.test(balance.accountEnding) ||
     !ACCOUNT_KINDS.includes(balance.kind) ||
-    !Number.isSafeInteger(balance.balanceCents)
+    !Number.isInteger(balance.balanceCents) ||
+    balance.balanceCents < INT32_MIN ||
+    balance.balanceCents > INT32_MAX
   )
     return 'invalid';
   return balance.day < range.start || balance.day > range.end ? 'outside' : null;

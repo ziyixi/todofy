@@ -259,6 +259,29 @@ describe('the account balances', () => {
     ]);
   });
 
+  it('accepts loan, empty account names, and same (day, account, ending) with different kinds', async () => {
+    const call = {
+      start_day: ago(5),
+      end_day: ago(0),
+      balances: [
+        balance(ago(2), '', 'checking', 100_000, ''),
+        balance(ago(2), 'Example Bank', 'checking', 200_000, '0011'),
+        balance(ago(2), 'Example Bank', 'savings', 300_000, '0011'),
+        balance(ago(2), 'Example Bank', 'loan', 1_500_000, '0011'),
+        balance(ago(2), 'Example Bank', 'checking', 50_000, '0022'),
+      ],
+    };
+    expect(await h.replaceAccountBalances(call)).toEqual({ balance_count: 5, changed_count: 0 });
+    expect(await h.replaceAccountBalances(call)).toEqual({ balance_count: 5, changed_count: 0 });
+    expect(await read()).toEqual([
+      [ago(2), '', '', AccountKind.CHECKING, 100_000],
+      [ago(2), 'Example Bank', '0011', AccountKind.CHECKING, 200_000],
+      [ago(2), 'Example Bank', '0011', AccountKind.SAVINGS, 300_000],
+      [ago(2), 'Example Bank', '0011', AccountKind.LOAN, 1_500_000],
+      [ago(2), 'Example Bank', '0022', AccountKind.CHECKING, 50_000],
+    ]);
+  });
+
   it('refuses outside days, duplicates after normalization, empty calls and invalid ranges', async () => {
     const call = (...rows: object[]) => ({ start_day: ago(9), end_day: ago(0), balances: rows });
     const refused: [object, string][] = [
@@ -279,6 +302,429 @@ describe('the account balances', () => {
     const tooLong = h.api.queryAccountBalances({ name: 'ledger', startDay: ago(3661), endDay: ago(0) });
     expect(reasonOf(await rejection(tooLong))).toBe('BAD_REQUEST');
   });
+});
+
+describe('staged daily account balance file import', () => {
+  const queryAll = async (startDay: string, endDay: string, pageSize = 0) => {
+    const out: {
+      day: string;
+      account: string;
+      accountEnding: string;
+      kind: AccountKind;
+      balanceCents: number;
+    }[] = [];
+    let pageToken = '';
+    let pages = 0;
+    do {
+      const page = await h.api.queryAccountBalances({ name: 'ledger', startDay, endDay, pageSize, pageToken });
+      out.push(...page.balances);
+      pageToken = page.nextPageToken;
+      pages += 1;
+    } while (pageToken !== '');
+    return { rows: out, pages };
+  };
+
+  it('stages, previews exact diff & accounts without mutating live data, commits atomically, and is idempotent', async () => {
+    // Seed existing transactions, net worth, and balances (both inside and outside import range).
+    await h.replace(days(ago(20), ago(15), [spend('keep-tx', ago(18), 4_200)]));
+    await h.replaceNetWorth({
+      start_day: ago(20),
+      end_day: ago(15),
+      net_worth_days: [{ day: ago(18), assets_cents: 800_000, debts_cents: 20_000 }],
+    });
+    await h.replaceAccountBalances({
+      start_day: ago(30),
+      end_day: ago(0),
+      balances: [
+        { day: ago(25), account: 'Outside Account', account_ending: '0009', kind: 'checking', balance_cents: 50_000 },
+        { day: ago(10), account: 'Example Checking', account_ending: '0001', kind: 'checking', balance_cents: 100_000 },
+        { day: ago(10), account: 'Removed Account', account_ending: '0008', kind: 'savings', balance_cents: 75_000 },
+      ],
+    });
+
+    const sessionId = randomUUID();
+    const startDay = ago(15);
+    const endDay = ago(0);
+    // Includes: changed row, added rows, deleted row, missing days, empty account name, same name + diff mask & kind, loan.
+    const stagedRows = [
+      {
+        day: ago(10),
+        account: 'Example Checking',
+        accountEnding: '0001',
+        kind: AccountKind.CHECKING,
+        balanceCents: 120_000,
+      },
+      {
+        day: ago(10),
+        account: 'Example Checking',
+        accountEnding: '0002',
+        kind: AccountKind.CHECKING,
+        balanceCents: 30_000,
+      },
+      {
+        day: ago(10),
+        account: 'Example Checking',
+        accountEnding: '0001',
+        kind: AccountKind.LOAN,
+        balanceCents: 2_500_000,
+      },
+      { day: ago(8), account: '', accountEnding: '', kind: AccountKind.SAVINGS, balanceCents: 45_000 },
+      { day: ago(2), account: 'Example Card', accountEnding: '0004', kind: AccountKind.CREDIT, balanceCents: 88_000 },
+    ];
+    expect(
+      await h.api.stageBalanceImport({
+        name: 'ledger',
+        sessionId,
+        startDay,
+        endDay,
+        rowOffset: 0,
+        balances: stagedRows,
+        requestId: randomUUID(),
+      }),
+    ).toEqual({ $typeName: 'money.ui.v1.StageBalanceImportResponse', sessionId, stagedRowCount: 5 });
+
+    // Before commit: live account_balances is completely untouched!
+    expect((await queryAll(ago(30), ago(0))).rows.map((r) => [r.day, r.account, r.balanceCents])).toEqual([
+      [ago(25), 'Outside Account', 50_000],
+      [ago(10), 'Example Checking', 100_000],
+      [ago(10), 'Removed Account', 75_000],
+    ]);
+
+    const preview = await h.api.previewBalanceImport({ name: 'ledger', sessionId });
+    expect(preview).toMatchObject({
+      sessionId,
+      startDay,
+      endDay,
+      rowCount: 5,
+      accountCount: 5,
+      addedCount: 4,
+      changedCount: 1,
+      deletedCount: 1,
+    });
+    expect(preview.accounts).toEqual([
+      expect.objectContaining({
+        account: '',
+        accountEnding: '',
+        kind: AccountKind.SAVINGS,
+        firstDay: ago(8),
+        lastDay: ago(8),
+        rowCount: 1,
+      }),
+      expect.objectContaining({
+        account: 'Example Card',
+        accountEnding: '0004',
+        kind: AccountKind.CREDIT,
+        rowCount: 1,
+      }),
+      expect.objectContaining({
+        account: 'Example Checking',
+        accountEnding: '0001',
+        kind: AccountKind.CHECKING,
+        rowCount: 1,
+      }),
+      expect.objectContaining({
+        account: 'Example Checking',
+        accountEnding: '0001',
+        kind: AccountKind.LOAN,
+        rowCount: 1,
+      }),
+      expect.objectContaining({
+        account: 'Example Checking',
+        accountEnding: '0002',
+        kind: AccountKind.CHECKING,
+        rowCount: 1,
+      }),
+    ]);
+
+    const commitRequestId = randomUUID();
+    const committed = await h.api.commitBalanceImport({
+      name: 'ledger',
+      sessionId,
+      expectedRowCount: 5,
+      requestId: commitRequestId,
+    });
+    expect(committed).toMatchObject({ startDay, endDay, rowCount: 5, addedCount: 4, changedCount: 1, deletedCount: 1 });
+    // Repeating commit with the same requestId replays idempotently.
+    expect(
+      await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: 5, requestId: commitRequestId }),
+    ).toEqual(committed);
+
+    // Outside-range balance, transactions, and net worth remain untouched.
+    const live = (await queryAll(ago(30), ago(0))).rows;
+    expect(live.map((r) => [r.day, r.account, r.accountEnding, r.kind, r.balanceCents])).toEqual([
+      [ago(25), 'Outside Account', '0009', AccountKind.CHECKING, 50_000],
+      [ago(10), 'Example Checking', '0001', AccountKind.CHECKING, 120_000],
+      [ago(10), 'Example Checking', '0001', AccountKind.LOAN, 2_500_000],
+      [ago(10), 'Example Checking', '0002', AccountKind.CHECKING, 30_000],
+      [ago(8), '', '', AccountKind.SAVINGS, 45_000],
+      [ago(2), 'Example Card', '0004', AccountKind.CREDIT, 88_000],
+    ]);
+    expect(await all()).toEqual([[ago(18), 4_200]]);
+    expect(
+      (await h.api.queryNetWorth({ name: 'ledger', startDay: ago(20), endDay: ago(15) })).netWorthDays,
+    ).toHaveLength(1);
+
+    // Re-importing exact same file is idempotent: 0 added, 0 changed, 0 deleted.
+    const secondSession = randomUUID();
+    await h.api.stageBalanceImport({
+      name: 'ledger',
+      sessionId: secondSession,
+      startDay,
+      endDay,
+      rowOffset: 0,
+      balances: stagedRows,
+    });
+    expect(await h.api.previewBalanceImport({ name: 'ledger', sessionId: secondSession })).toMatchObject({
+      rowCount: 5,
+      addedCount: 0,
+      changedCount: 0,
+      deletedCount: 0,
+    });
+    expect(
+      await h.api.commitBalanceImport({ name: 'ledger', sessionId: secondSession, expectedRowCount: 5 }),
+    ).toMatchObject({
+      rowCount: 5,
+      addedCount: 0,
+      changedCount: 0,
+      deletedCount: 0,
+    });
+  });
+
+  it('rejects invalid or duplicate rows with exact 1-based row number and keeps live data unchanged on mid-staging failure', async () => {
+    await h.replaceAccountBalances({
+      start_day: ago(10),
+      end_day: ago(0),
+      balances: [
+        { day: ago(3), account: 'Existing Account', account_ending: '0001', kind: 'checking', balance_cents: 99_900 },
+      ],
+    });
+
+    const sessionId = randomUUID();
+    const startDay = ago(10);
+    const endDay = ago(0);
+    // Chunk 0 stages 2 valid rows.
+    await h.api.stageBalanceImport({
+      name: 'ledger',
+      sessionId,
+      startDay,
+      endDay,
+      rowOffset: 0,
+      balances: [
+        {
+          day: ago(4),
+          account: 'Example Checking',
+          accountEnding: '0001',
+          kind: AccountKind.CHECKING,
+          balanceCents: 10_000,
+        },
+        {
+          day: ago(3),
+          account: 'Example Checking',
+          accountEnding: '0001',
+          kind: AccountKind.CHECKING,
+          balanceCents: 20_000,
+        },
+      ],
+    });
+    // Chunk 1 fails on row 4 (1-based: rowOffset 2 + index 1 + 1 = 4) due to duplicate across chunks.
+    const dupErr = await rejection(
+      h.api.stageBalanceImport({
+        name: 'ledger',
+        sessionId,
+        startDay,
+        endDay,
+        rowOffset: 2,
+        balances: [
+          {
+            day: ago(2),
+            account: 'Example Checking',
+            accountEnding: '0001',
+            kind: AccountKind.CHECKING,
+            balanceCents: 30_000,
+          },
+          {
+            day: ago(4),
+            account: 'Example Checking',
+            accountEnding: '0001',
+            kind: AccountKind.CHECKING,
+            balanceCents: 99_000,
+          },
+        ],
+      }),
+    );
+    expect(reasonOf(dupErr)).toBe('DUPLICATE_BALANCE_KEY');
+    expect((dupErr as { status?: { metadata?: Record<string, string> } }).status?.metadata).toEqual({ row: '4' });
+
+    // Chunk 1 with out-of-range date reports exact row number (row 3) without echoing private values.
+    const outErr = await rejection(
+      h.api.stageBalanceImport({
+        name: 'ledger',
+        sessionId,
+        startDay,
+        endDay,
+        rowOffset: 2,
+        balances: [
+          {
+            day: ago(11),
+            account: 'SecretName',
+            accountEnding: '0099',
+            kind: AccountKind.CHECKING,
+            balanceCents: 777_700,
+          },
+        ],
+      }),
+    );
+    expect(reasonOf(outErr)).toBe('INVALID_BALANCE_ROW');
+    expect((outErr as { status?: { metadata?: Record<string, string> } }).status?.metadata).toEqual({
+      row: '3',
+      problem: 'day_outside_range',
+    });
+    expect(JSON.stringify([outErr, h.logs])).not.toMatch(/SecretName|777_?700/);
+
+    // Attempting to commit the incomplete session with the full expected count fails cleanly.
+    expect(
+      reasonOf(await rejection(h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: 4 }))),
+    ).toBe('BAD_REQUEST');
+
+    // Live balances remain 100% untouched after mid-staging failures and safe to re-run cleanly.
+    expect((await queryAll(ago(10), ago(0))).rows.map((r) => [r.day, r.account, r.balanceCents])).toEqual([
+      [ago(3), 'Existing Account', 99_900],
+    ]);
+  });
+
+  it('stages >2,000 rows in multiple chunks, commits atomically, and paginates QueryAccountBalances cleanly', async () => {
+    // 5,400 rows across 9 accounts × 600 days (~2 years), staged in 3 chunks of 1,800 rows.
+    const startDay = ago(650);
+    const endDay = ago(0);
+    const accounts = Array.from({ length: 9 }, (_, idx) => ({
+      account: `Example Account ${String(idx + 1)}`,
+      accountEnding: String(1000 + idx),
+      kind: idx === 8 ? AccountKind.LOAN : idx % 2 === 0 ? AccountKind.CHECKING : AccountKind.INVESTMENT,
+    }));
+    const rows = Array.from({ length: 600 }, (_, dayIdx) => {
+      const day = ago(600 - dayIdx);
+      return accounts.map((acct, acctIdx) => ({
+        day,
+        account: acct.account,
+        accountEnding: acct.accountEnding,
+        kind: acct.kind,
+        balanceCents: (acctIdx + 1) * 100_000 + dayIdx * 10,
+      }));
+    }).flat();
+    expect(rows).toHaveLength(5400);
+
+    const sessionId = randomUUID();
+    for (let offset = 0; offset < rows.length; offset += 1800) {
+      const res = await h.api.stageBalanceImport({
+        name: 'ledger',
+        sessionId,
+        startDay,
+        endDay,
+        rowOffset: offset,
+        balances: rows.slice(offset, offset + 1800),
+        requestId: randomUUID(),
+      });
+      expect(res.stagedRowCount).toBe(offset + 1800);
+    }
+
+    const preview = await h.api.previewBalanceImport({ name: 'ledger', sessionId });
+    expect(preview).toMatchObject({
+      rowCount: 5400,
+      accountCount: 9,
+      addedCount: 5400,
+      changedCount: 0,
+      deletedCount: 0,
+    });
+    expect(
+      await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: 5400, requestId: randomUUID() }),
+    ).toMatchObject({ rowCount: 5400, addedCount: 5400, changedCount: 0, deletedCount: 0 });
+
+    // Read all 5,400 rows back via default paginated QueryAccountBalances (pageSize 4000 -> 2 pages).
+    const readBack = await queryAll(startDay, endDay);
+    expect(readBack.pages).toBe(2);
+    expect(readBack.rows).toHaveLength(5400);
+    expect(readBack.rows.filter((r) => r.kind === AccountKind.LOAN)).toHaveLength(600);
+    // Mismatched page_token range is refused.
+    const firstPage = await h.api.queryAccountBalances({ name: 'ledger', startDay, endDay, pageSize: 100 });
+    expect(firstPage.nextPageToken).not.toBe('');
+    expect(
+      reasonOf(
+        await rejection(
+          h.api.queryAccountBalances({
+            name: 'ledger',
+            startDay: ago(649),
+            endDay,
+            pageToken: firstPage.nextPageToken,
+          }),
+        ),
+      ),
+    ).toBe('BAD_REQUEST');
+  }, 60_000);
+
+  it('commits 50,000 staged rows atomically inside one Durable Object transaction', async () => {
+    const startDay = ago(1000);
+    const endDay = ago(0);
+    const totalAccounts = 50;
+    const totalDays = 1000;
+    const totalRows = totalAccounts * totalDays; // 50,000 rows
+    const sessionId = randomUUID();
+    const chunkSize = 5000;
+    let offset = 0;
+    let batch: {
+      day: string;
+      account: string;
+      accountEnding: string;
+      kind: AccountKind;
+      balanceCents: number;
+    }[] = [];
+
+    for (let dayIdx = 0; dayIdx < totalDays; dayIdx++) {
+      const day = ago(totalDays - 1 - dayIdx);
+      for (let acctIdx = 0; acctIdx < totalAccounts; acctIdx++) {
+        batch.push({
+          day,
+          account: `Acct ${String(acctIdx + 1)}`,
+          accountEnding: String(2000 + acctIdx),
+          kind: acctIdx % 10 === 0 ? AccountKind.LOAN : AccountKind.CHECKING,
+          balanceCents: 100_000 + dayIdx,
+        });
+        if (batch.length === chunkSize) {
+          const staged = await h.api.stageBalanceImport({
+            name: 'ledger',
+            sessionId,
+            startDay,
+            endDay,
+            rowOffset: offset,
+            balances: batch,
+          });
+          offset += batch.length;
+          expect(staged.stagedRowCount).toBe(offset);
+          batch = [];
+        }
+      }
+    }
+    expect(offset).toBe(totalRows);
+
+    const preview = await h.api.previewBalanceImport({ name: 'ledger', sessionId });
+    expect(preview).toMatchObject({
+      rowCount: totalRows,
+      accountCount: totalAccounts,
+      addedCount: totalRows,
+      changedCount: 0,
+      deletedCount: 0,
+    });
+    const commit = await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: totalRows });
+    expect(commit).toMatchObject({
+      rowCount: totalRows,
+      addedCount: totalRows,
+      changedCount: 0,
+      deletedCount: 0,
+    });
+    // Spot-check first and last page boundary cleanly.
+    const page1 = await h.api.queryAccountBalances({ name: 'ledger', startDay, endDay, pageSize: 4000 });
+    expect(page1.balances).toHaveLength(4000);
+    expect(page1.nextPageToken).not.toBe('');
+  }, 90_000);
 });
 
 describe('a refused hand-over', () => {

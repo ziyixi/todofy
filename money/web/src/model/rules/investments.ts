@@ -4,7 +4,15 @@
  * - Transfers into investment/brokerage accounts and HSA fund purchases are never spending; they are reclassified
  *   as transfers/investments (and internal fund buys inside an HSA/investment account do not create fake withdrawals).
  */
-import { accountKey, normalizeMerchant, SPENDING, TRANSFER, type BalanceKind, type ClassifiedEntry } from './types.ts';
+import {
+  accountKey,
+  LIABILITY_KINDS,
+  normalizeMerchant,
+  SPENDING,
+  TRANSFER,
+  type BalanceKind,
+  type ClassifiedEntry,
+} from './types.ts';
 
 const INVESTMENT_ACCOUNT_KINDS = new Set<BalanceKind>([
   'investment',
@@ -86,6 +94,7 @@ function matchInvestmentDestination(
 }
 
 function isInternalFundBuy(entry: ClassifiedEntry, kind: BalanceKind | undefined): boolean {
+  if (kind !== undefined && LIABILITY_KINDS.has(kind)) return false;
   const isHsa = kind === 'hsa' || HSA_ACCOUNT_NAME.test(entry.account);
   const isInvestmentAccount =
     kind === 'investment' || kind === 'stock_plan' || INVESTMENT_ACCOUNT_NAME.test(entry.account);

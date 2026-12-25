@@ -1,5 +1,5 @@
 name: private-catalog
-description: Generate the selected private revision's catalogue, and optionally its compiled ops policy, on the protected runner.
+description: Generate the selected private revision's catalogue on the protected runner.
 inputs:
   source-root:
     description: Checked parent source directory

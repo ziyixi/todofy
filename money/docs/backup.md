@@ -13,10 +13,11 @@ newest 30 complete backups stay
 ([retention contract](../../contracts/backup-retention-v1/README.md)).
 
 - Format `money-backup-v1`: `backups/<job start>/tables/<table>/<n>.ndjson.gz`, the manifest last, then `latest.json`.
-- Left out: the `requests` table (import request IDs, answered again for a day only) and two `meta` rows, the schema
-  version and the last refusal.
+- Left out: the `requests` table (import request IDs, answered again for a day only), temporary balance import staging
+  tables (`balance_import_sessions`, `balance_import_staging`), and two `meta` rows, the schema version and the last
+  refusal.
 - A new table is backed up without a change here; it needs a primary key. A change of a table raises `SCHEMA_VERSION`
-  in `worker/src/store.ts`.
+  in `worker/src/store.ts` (`SCHEMA_VERSION = 4`; backups created under v1, v2, and v3 restore cleanly into v4).
 - An empty store writes no backup, so the newest one always holds real data.
 
 ## Second copy

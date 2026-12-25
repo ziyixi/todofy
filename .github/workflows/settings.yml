@@ -73,7 +73,7 @@ jobs:
 
   # The pull request that moved the pin checked this policy with Home's own parser (private-check.yml), and this job
   # first moves the private main to the pinned commit, since every production job takes only commits on it. Home checks
-  # the policy again; one it refuses, such as a format that waits for its release, leaves the policy of its last release
+  # the policy again; one it refuses, such as a format that waits for its release, leaves the last policy it accepted
   # in force.
   home:
     name: Home

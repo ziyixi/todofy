@@ -8,13 +8,21 @@ export const IMPORT_MAX_DAYS = 367;
 export const IMPORT_MAX_ROWS = 2000;
 /** The largest and the default page of SearchTransactions. */
 export const SEARCH_PAGE_MAX = 2000;
+/** The largest and the default page of QueryAccountBalances. */
+export const BALANCE_PAGE_MAX = 4000;
 /** The longest range of net worth one call replaces or reads, in days. */
 export const NET_WORTH_MAX_DAYS = 3661;
 /** The longest range of daily account balances one call replaces or reads, in days. */
 export const ACCOUNT_BALANCES_MAX_DAYS = 3661;
+/** The most daily balance rows one StageBalanceImport chunk accepts. */
+export const BALANCE_IMPORT_CHUNK_MAX = 5000;
+/** The most daily balance rows one staged balance import session holds. */
+export const BALANCE_IMPORT_MAX_ROWS = 100_000;
+/** The most concurrent uncommitted balance import staging sessions kept in MoneyState. */
+export const BALANCE_IMPORT_MAX_SESSIONS = 8;
 /** The most missing ranges GetLedger lists. */
 export const MISSING_RANGES_MAX = 20;
-/** The owner API's largest request body: an import of IMPORT_MAX_ROWS rows. */
+/** The owner API's largest request body: an import of IMPORT_MAX_ROWS rows or one balance chunk. */
 export const MAX_BODY_BYTES = 1024 * 1024;
 
 /** Text bounds of a transaction, in UTF-16 code units. */
@@ -32,3 +40,5 @@ export const FEED_REACH_MS = 2 * DAY_MS;
 export const FEED_STALE_MS = 50 * HOUR_MS;
 /** How long a request ID is answered again (AIP-155). */
 export const REQUEST_ID_TTL_MS = DAY_MS;
+/** How long an uncommitted balance import staging session stays before auto-pruning. */
+export const BALANCE_IMPORT_TTL_MS = 2 * HOUR_MS;

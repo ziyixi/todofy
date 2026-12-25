@@ -10,7 +10,7 @@ import { APPS, GROUPS, type ShellApp } from './apps.ts';
 import { ICONS } from './icon-paths.ts';
 import { SHELL_ROWS_MAX } from './inject.ts';
 
-export { SHELL_APPS_META, SHELL_ROWS_MAX, shellAppsMeta } from './inject.ts';
+export { SHELL_APPS_META, SHELL_ROWS_MAX } from './inject.ts';
 export type { ShellApp } from './apps.ts';
 
 /** Where a page keeps the last rows it was given, for a load whose Worker could not ask Home. */

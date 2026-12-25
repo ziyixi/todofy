@@ -381,11 +381,12 @@ replayed it. It reads only job conclusions and those two fixed log lines, names 
 writes nothing except a `--save-snapshot` outside the repository (`--snapshot` recomputes one offline).
 
 `metrics.py durations` rebuilds the shard weights from Bazel's `PASSED in Ns` summary lines in the `Bazel (workerd-N)`
-and `Bazel (browser-N)` job logs of the last 40 successful `main` pushes (`--runs`), taking each label's median in whole
-seconds. Its one write is the `--output` file (stdout without it); it accepts only public `//` labels and leaves the
-file untouched when it finds no times. Refresh the committed file when shard times drift apart or after adding several
-workerd or browser tests; a stale file only costs balance, never coverage, and planning stays offline and
-deterministic.
+and `Bazel (browser-N)` job logs of the last 200 successful `main` pushes (`--runs`), taking each label's median in whole
+seconds. Most of those pushes reuse their branch's tests and have no such log, so a short window misses many tests. Its
+one write is the `--output` file (stdout without it); it accepts only public `//` labels and leaves the file untouched
+when it finds no times. Refresh the committed file when shard times drift apart or after adding several workerd or
+browser tests, and delete the lines of targets that are gone (`bazel query 'tests(//...)'` lists the ones there are). A
+stale file only costs balance, never coverage, and planning stays offline and deterministic.
 
 ```sh
 git fetch origin main

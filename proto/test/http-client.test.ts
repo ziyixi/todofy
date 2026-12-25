@@ -209,6 +209,21 @@ describe('a request laid out by a catalog, without its type', () => {
       url: '/v1/shelves/s1:move',
       body: { to: 'x' },
     });
+    const save = {
+      verb: 'POST',
+      path: '/v1/items:save',
+      body: '*',
+      mask: '',
+      clearedLists: 'cleared_lists',
+    };
+    expect(encodeWireRequest(save, { id: 'a', related: [], cues: ['x'] })).toEqual({
+      url: '/v1/items:save',
+      body: { id: 'a', related: [], cues: ['x'], cleared_lists: ['related'] },
+    });
+    expect(encodeWireRequest(save, { id: 'a', cues: ['x'] })).toEqual({
+      url: '/v1/items:save',
+      body: { id: 'a', cues: ['x'] },
+    });
   });
 
   test('refuses a name that would reach another address', () => {

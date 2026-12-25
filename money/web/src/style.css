@@ -165,6 +165,10 @@ body {
   margin: 0 0 6px;
 }
 
+.import-tabs {
+  margin: -4px 0 14px;
+}
+
 .import {
   display: grid;
   justify-items: start;
@@ -179,9 +183,94 @@ body {
   width: 100%;
 }
 
-.import:has(input:focus-visible) > label {
+.import:has(input:focus-visible) > label,
+.balance-picker-row:has(input:focus-visible) > label {
   outline: 2px solid var(--pc-focus);
   outline-offset: 2px;
+}
+
+.balance-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.balance-progress {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+}
+
+.balance-preview {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.balance-diff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.balance-table-wrap {
+  width: 100%;
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-m);
+  background: var(--pc-surface);
+}
+
+.balance-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--pc-text-s);
+}
+
+.balance-table th,
+.balance-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--pc-line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.balance-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--pc-surface-2);
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  font-weight: 600;
+}
+
+.balance-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.balance-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.balance-table th.balance-num,
+.balance-table td.balance-num {
+  text-align: right;
+}
+
+.balance-mono {
+  font-family: var(--pc-font-mono);
+  font-size: var(--pc-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.balance-unnamed {
+  color: var(--pc-muted);
 }
 
 .problem {

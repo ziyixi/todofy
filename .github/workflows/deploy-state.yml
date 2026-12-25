@@ -26,8 +26,17 @@ on:
 permissions:
   contents: read
 
+# Records are written one at a time. GitHub groups a run before any job decides, and a run joining a group replaces the
+# one waiting there. A run that `record` below will skip gets a group of its own, so it never takes the place of one
+# that records.
 concurrency:
-  group: deploy-state-${{ github.ref }}
+  group: >-
+    ${{ (github.event_name == 'workflow_run'
+        && (github.event.workflow_run.conclusion == 'skipped'
+          || github.event.workflow_run.head_branch != 'main'
+          || github.event.workflow_run.head_repository.full_name != github.repository))
+      && format('deploy-state-idle-{0}', github.run_id)
+      || format('deploy-state-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:

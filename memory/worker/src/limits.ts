@@ -13,6 +13,9 @@ export const CUES_MAX = 12;
 export const CUE_MAX = 40;
 export const MUTES_MAX = 20;
 export const MUTE_MAX = 120;
+/** Outgoing links (`related`) per memory, and max backlinks (`referenced_by`) returned on exact lookup. */
+export const RELATED_MAX = 20;
+export const BACKLINKS_MAX = 24;
 /** How many revisions of one memory are kept, the newest. */
 export const REVISIONS_KEPT = 100;
 

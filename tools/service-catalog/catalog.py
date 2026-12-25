@@ -849,8 +849,8 @@ def _load_worker(state: _Loading, app: str, manifest: dict, raw: object) -> None
 
 
 def _worker_secret_lists(worker: dict, app: str) -> None:
-    # Secrets every release writes again from its own inputs (Home's private registration and ops policy): still
-    # manual to the secrets map, but a rebuild makes them again, so the vault checklist leaves them out.
+    # Secrets every release writes again from its own inputs (Home's private registration): still manual to the secrets
+    # map, but a rebuild makes them again, so the vault checklist leaves them out.
     written = worker.get("release_secrets", [])
     require(
         isinstance(written, list)
@@ -1953,6 +1953,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         ci_jobs.artifact_uploads_region(catalog),
         "      #",
     )
+    ci = replace_region(ci, "dispatch-options", vps_jobs.dispatch_options_region(catalog), "          #")
     ci = replace_region(ci, "vps-image-outputs", vps_jobs.image_outputs_region(catalog), "      #")
     ci = replace_region(ci, "vps-images", vps_jobs.images_region(catalog), "  #")
     deploy_path = ".github/workflows/deploy.yml"
