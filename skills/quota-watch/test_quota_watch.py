@@ -90,7 +90,7 @@ class ReadQuotaTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fake_cli = Path(tmp) / "fake-claude"
             fake_cli.write_text(
-                f"#!{sys.executable}\nimport sys\nsys.stdout.write({SAMPLE_STREAM!r} + '\\n')\n",
+                f"#!/bin/sh\ncat <<'EOF'\n{SAMPLE_STREAM}\nEOF\n",
                 encoding="utf-8",
             )
             fake_cli.chmod(fake_cli.stat().st_mode | stat.S_IXUSR)
