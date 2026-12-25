@@ -534,8 +534,6 @@
 {"checked_at": null, "merged_at": "2026-12-10T12:58:00Z", "source": "80e5f302dcc2015191882843f39a080db999c83e", "units": {"dashboard": "2026-12-10T13:13:34Z", "personal-mcp": "2026-12-10T13:12:37Z", "storage": "2026-12-10T13:10:22Z", "tasks": "2026-12-10T13:11:36Z"}},
 {"checked_at": "2026-12-10T12:46:40Z", "merged_at": "2026-12-10T12:41:49Z", "source": "bdd9b366d1d4529ce91a25751ab2e62fdc81d6fb", "units": {"dashboard": "2026-12-10T12:56:16Z", "private": "2026-12-10T12:53:17Z"}},
 {"checked_at": null, "merged_at": "2026-12-10T12:20:00Z", "source": "0a70564b26873e8e9770973909872c2122bc3f8b", "units": {"newsletter-console": "2026-12-10T12:26:30Z"}},
-{"checked_at": null, "merged_at": "2026-12-10T12:01:25Z", "source": "e507009ac3ec01f654d8f1b2f3bac1cd65fe043e", "units": {"codex-gateway": "2026-12-10T12:10:54Z", "platform": "2026-12-10T12:12:20Z"}},
-{"checked_at": "2026-12-10T11:53:12Z", "merged_at": "2026-12-10T11:50:50Z", "source": "c3f0a6cc45a1eef4bc1e10bb0bcb2c684654fa67", "units": {"dashboard": "2026-12-10T12:00:46Z"}},
-{"checked_at": null, "merged_at": "2026-12-10T11:23:32Z", "source": "c08a37fc3b4104098d4f7b52f1a92f3707cd52b6", "units": {"fleet": "2026-12-10T11:38:47Z", "links": "2026-12-10T11:39:37Z", "mail-hero": "2026-12-10T11:39:43Z", "mailsort": "2026-12-10T11:40:23Z", "model-router": "2026-12-10T11:39:40Z", "newsletter-console": "2026-12-10T11:40:23Z", "personal-mcp": "2026-12-10T11:43:03Z", "platform": "2026-12-10T11:45:59Z", "private": "2026-12-10T11:53:11Z", "recall": "2026-12-10T11:38:43Z", "storage": "2026-12-10T11:38:51Z", "tasks": "2026-12-10T11:41:32Z", "todofy": "2026-12-10T11:40:40Z", "watch": "2026-12-10T11:42:18Z", "website-relay": "2026-12-10T11:38:39Z"}}
+{"checked_at": null, "merged_at": "2026-12-10T12:01:25Z", "source": "e507009ac3ec01f654d8f1b2f3bac1cd65fe043e", "units": {"codex-gateway": "2026-12-10T12:10:54Z", "platform": "2026-12-10T12:12:20Z"}}
 ]
 }
