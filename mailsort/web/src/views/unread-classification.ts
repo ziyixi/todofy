@@ -41,10 +41,8 @@ type ModelFacts = ReturnType<typeof modelFacts>;
 
 /** A running batch held by the model's budget or configuration. */
 function budgetHold(status: ServiceStatus, { provider, claude, modelError }: ModelFacts): string | null {
-  const budget = status.claudeBudget;
-  if (claude && budget?.providerLimitReached === true) return 'Anthropic 工作区已达到消费上限，等待额度恢复后继续。';
-  if (claude && budget !== undefined && budget.limitUsd > 0 && budget.spentUsd >= budget.limitUsd)
-    return '本月模型预算已用完，等待下个月继续。';
+  if (claude && status.claudeBudget?.providerLimitReached === true)
+    return '已到模型路由给 Claude 的花费上限，等下一期预算开始后继续。';
   if (status.classifier?.configured === false)
     return `${classificationProviderName(provider)} 尚未配置，等待配置完成后继续。`;
   if (MODEL_CONFIG_ERRORS.has(modelError)) return `最近一次模型请求：${classifierErrorMessage(provider, modelError)}。`;

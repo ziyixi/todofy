@@ -228,7 +228,6 @@ describe('the owner API', () => {
         'unsure_today',
         'pending',
         'claude_spent_usd',
-        'claude_monthly_limit_usd',
       ]),
     );
     expect(status['counters']).not.toHaveProperty('review_pending');
@@ -562,7 +561,7 @@ describe('classification provider settings and status', () => {
 
   it('defaults legacy settings to Codex and preserves mode, limits and existing work when switching', async () => {
     await h.sql(
-      `INSERT OR REPLACE INTO meta (key, value) VALUES ('settings', ?), ('next_model_at', ?), ('claude_limited_month', '2026-10'), ('claude_error', 'claude_spend_limit')`,
+      `INSERT OR REPLACE INTO meta (key, value) VALUES ('settings', ?), ('next_model_at', ?), ('claude_error', 'claude_spend_limit')`,
       JSON.stringify({ mode: 'live', runWriteLimit: 3, dailyWriteLimit: 19, etag: 'legacy' }),
       String(T0 + HOUR),
     );
@@ -602,9 +601,7 @@ describe('classification provider settings and status', () => {
       dailyWriteLimit: 19,
     });
     expect(await h.sql(`SELECT value FROM meta WHERE key = 'next_model_at'`)).toEqual([{ value: String(T0) }]);
-    expect(
-      await h.sql(`SELECT key FROM meta WHERE key IN ('claude_limited_month', 'claude_error') ORDER BY key`),
-    ).toEqual([{ key: 'claude_error' }, { key: 'claude_limited_month' }]);
+    expect(await h.sql(`SELECT value FROM meta WHERE key = 'claude_error'`)).toEqual([{ value: 'claude_spend_limit' }]);
     expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).unreadClassification).toBeUndefined();
     expect(h.up.gmail.calls).toHaveLength(0);
     expect(h.up.claude.calls).toHaveLength(0);
@@ -664,7 +661,7 @@ describe('classification provider settings and status', () => {
 
   it('reports selected Codex configuration and success separately from preserved Claude usage and refusal', async () => {
     await h.sql(
-      `INSERT OR REPLACE INTO meta (key, value) VALUES ('settings', ?), ('claude_error', 'claude_spend_limit'), ('claude_limited_month', '2026-10'),
+      `INSERT OR REPLACE INTO meta (key, value) VALUES ('settings', ?), ('claude_error', 'claude_spend_limit'),
       ('codex_error', 'codex_503'), ('codex_last_request_at', ?), ('codex_last_success_at', ?), ('next_model_at', ?)`,
       JSON.stringify({ classificationProvider: 'codex' }),
       String(T0),

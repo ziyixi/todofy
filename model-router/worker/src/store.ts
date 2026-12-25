@@ -16,7 +16,14 @@ import {
   type ListRequestsRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { keepsContent, PRIVATE_CALLER_APPS, providerFor } from './catalog.ts';
-import { capWindowStart, type Budget, type PremiseBreach, type PremiseKind, type SpendProvider } from './budget.ts';
+import {
+  capWindowStart,
+  type Budget,
+  type Cycle,
+  type PremiseBreach,
+  type PremiseKind,
+  type SpendProvider,
+} from './budget.ts';
 import { withoutFiles } from './pictures.ts';
 import { currentBudget } from './settings.ts';
 import type { Env } from './types.ts';
@@ -148,7 +155,6 @@ interface RollupEntry {
   readonly app: string;
   readonly model: string;
   readonly state: string;
-  readonly month: string;
   readonly hourMs: number;
   readonly expireMs: number;
   maxCompletedMs: number;
@@ -181,7 +187,6 @@ function addToRollup(stored: RequestRecord, generation: Generation, completedMs:
       app: stored.app,
       model: generation.model,
       state: stored.state,
-      month: new Date(hourMs).toISOString().slice(0, 7),
       hourMs,
       expireMs: millis(stored.contentExpireTime),
       maxCompletedMs: completedMs,
@@ -230,19 +235,22 @@ export type { SpendProvider };
 const SPEND_PREFIX: Record<SpendProvider, string> = { openai: 'openai/', anthropic: 'claude-', gemini: 'gemini-' };
 // Each total names its provider's partial index (migrations 0005, 0006 and 0008): the GLOB must stay a literal that
 // matches the index's WHERE clause, or SQLite scans requests_started instead.
-const MONTHLY_COST: Record<SpendProvider, string> = {
-  openai: monthlyCostSql("model GLOB 'openai/*'"),
-  anthropic: monthlyCostSql("model GLOB 'claude-*'"),
-  gemini: monthlyCostSql("model GLOB 'gemini-*'"),
+const LIMITED_COST: Record<SpendProvider, string> = {
+  openai: limitedCostSql("model GLOB 'openai/*'"),
+  anthropic: limitedCostSql("model GLOB 'claude-*'"),
+  gemini: limitedCostSql("model GLOB 'gemini-*'"),
 };
-/** One breach of a budget premise into its month's row (migration 0009): count it, keep the largest estimate. */
+/**
+ * One breach of a budget premise into its cycle's row: count it, keep the largest estimate. Migration 0009 named the
+ * column `month`, when a cycle was a calendar month; it holds the cycle's name.
+ */
 export const PREMISE_BREACH_UPSERT = `INSERT INTO budget_breaches (month,app,kind,count,max_microusd,bound_microusd,last_ms)
   VALUES (?1,?2,?3,1,?4,?5,?6)
   ON CONFLICT (month,app,kind) DO UPDATE SET count = count + 1, max_microusd = max(max_microusd, excluded.max_microusd),
     bound_microusd = excluded.bound_microusd, last_ms = max(last_ms, excluded.last_ms)`;
 export const PREMISE_BREACHES_SELECT = `SELECT app, kind, count, max_microusd, last_ms FROM budget_breaches
   WHERE month = ?1 OR (kind = 'batch' AND last_ms >= ?2) ORDER BY month, app, kind`;
-export function monthlyCostSql(models: string): string {
+export function limitedCostSql(models: string): string {
   return `SELECT COALESCE(sum(json_extract(
       COALESCE(json_extract(generation_json,'$.generation'),generation_json),
       '$.usage.estimated_cost_microusd')),0) AS cost
@@ -250,14 +258,15 @@ export function monthlyCostSql(models: string): string {
 }
 
 /**
- * Unflushed in-memory microusd of one provider buffered for the private callers' hourly D1 rollups in the active UTC
- * month: every private caller's, or one caller's when `app` names it.
+ * Unflushed in-memory microusd of one provider buffered for the private callers' hourly D1 rollups in `cycle`: every
+ * private caller's, or one caller's when `app` names it. A cycle starts on a whole hour (budget.ts), so an hour is in one.
  */
-export function pendingPrivateCost(provider: SpendProvider, monthSuffix: string, app?: string): number {
+export function pendingPrivateCost(provider: SpendProvider, cycle: Cycle, app?: string): number {
   let sum = 0;
   for (const entry of privateRollups.values()) {
     if (
-      entry.month === monthSuffix &&
+      entry.hourMs >= cycle.startMs &&
+      entry.hourMs < cycle.endMs &&
       entry.model.startsWith(SPEND_PREFIX[provider]) &&
       (app === undefined || entry.app === app)
     )
@@ -272,26 +281,21 @@ export class Store {
     this.env = env;
   }
 
-  /** The monthly budget in force (settings.ts). */
+  /** The budget in force (settings.ts). */
   budget(): Promise<Budget> {
     return currentBudget(this.env.DB);
   }
 
-  /** One provider's recorded estimate for the UTC month of `now`, in microusd. */
-  async monthlyCost(provider: SpendProvider, now = Date.now()): Promise<number> {
-    const date = new Date(now);
-    const start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
-    const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
-    return (await this.env.DB.prepare(MONTHLY_COST[provider]).bind(start, end).first<number>('cost')) ?? 0;
+  /** One provider's recorded estimate for `cycle`, in microusd. */
+  async cycleCost(provider: SpendProvider, { startMs, endMs }: Cycle): Promise<number> {
+    return (await this.env.DB.prepare(LIMITED_COST[provider]).bind(startMs, endMs).first<number>('cost')) ?? 0;
   }
   /** One caller's share of that estimate (the same partial index, then its app), from its cap window's start. */
-  async monthlyCallerCost(app: string, provider: SpendProvider, now = Date.now()): Promise<number> {
-    const date = new Date(now);
-    const start = capWindowStart(await this.budget(), app, now);
-    const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+  async cycleCallerCost(app: string, provider: SpendProvider, cycle: Cycle): Promise<number> {
+    const start = capWindowStart(await this.budget(), app, cycle);
     return (
-      (await this.env.DB.prepare(`${MONTHLY_COST[provider]} AND app = ?`)
-        .bind(start, end, app)
+      (await this.env.DB.prepare(`${LIMITED_COST[provider]} AND app = ?`)
+        .bind(start, cycle.endMs, app)
         .first<number>('cost')) ?? 0
     );
   }
@@ -315,23 +319,23 @@ export class Store {
     );
   }
 
-  /** Records one breach of a budget premise (budget.ts PremiseKind) in its UTC month (migration 0009). */
+  /** Records one breach of a budget premise (budget.ts PremiseKind) in its cycle (migration 0009). */
   async recordPremiseBreach(
-    breach: { month: string; app: string; kind: PremiseKind; costMicrousd: number; boundMicrousd: number },
+    breach: { cycle: string; app: string; kind: PremiseKind; costMicrousd: number; boundMicrousd: number },
     now = Date.now(),
   ): Promise<void> {
-    const { month, app, kind, costMicrousd, boundMicrousd } = breach;
+    const { cycle, app, kind, costMicrousd, boundMicrousd } = breach;
     await this.env.DB.prepare(PREMISE_BREACH_UPSERT)
-      .bind(month, app, kind, Math.round(costMicrousd), Math.round(boundMicrousd), now)
+      .bind(cycle, app, kind, Math.round(costMicrousd), Math.round(boundMicrousd), now)
       .run();
   }
   /**
-   * The breaches recorded in one UTC month (`YYYY-MM`), at most one row per caller and kind, and an earlier month's batch
-   * breaches since `batchSinceMs` (a batch is booked in the month it started, so one may settle in the next).
+   * The breaches recorded in one cycle (by its name), at most one row per caller and kind, and an earlier cycle's batch
+   * breaches since `batchSinceMs` (a batch is booked in the cycle it started in, so one may settle in the next).
    */
-  async premiseBreaches(month: string, batchSinceMs: number): Promise<PremiseBreach[]> {
+  async premiseBreaches(cycle: string, batchSinceMs: number): Promise<PremiseBreach[]> {
     const { results } = await this.env.DB.prepare(PREMISE_BREACHES_SELECT)
-      .bind(month, batchSinceMs)
+      .bind(cycle, batchSinceMs)
       .all<{ app: string; kind: PremiseKind; count: number; max_microusd: number; last_ms: number }>();
     return results.map((row) => ({
       app: row.app,
@@ -342,19 +346,17 @@ export class Store {
     }));
   }
   /**
-   * One caller's recorded estimate for the UTC month of `now` over every limited provider, in microusd: its budget
+   * One caller's recorded estimate for `cycle` over every limited provider, in microusd: its budget
    * cap's spend, counted from its cap window's start (budget.ts capWindowStart). Read through requests_app_started, the
-   * caller's own rows of the month.
+   * caller's own rows of the cycle.
    */
-  async monthlyCallerTotal(app: string, now = Date.now()): Promise<number> {
-    const date = new Date(now);
-    const start = capWindowStart(await this.budget(), app, now);
-    const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+  async cycleCallerTotal(app: string, cycle: Cycle): Promise<number> {
+    const start = capWindowStart(await this.budget(), app, cycle);
     return (
       (await this.env.DB.prepare(
-        monthlyCostSql(`app = ? AND (model GLOB 'openai/*' OR model GLOB 'claude-*' OR model GLOB 'gemini-*')`),
+        limitedCostSql(`app = ? AND (model GLOB 'openai/*' OR model GLOB 'claude-*' OR model GLOB 'gemini-*')`),
       )
-        .bind(app, start, end)
+        .bind(app, start, cycle.endMs)
         .first<number>('cost')) ?? 0
     );
   }

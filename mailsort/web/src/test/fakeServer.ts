@@ -394,8 +394,6 @@ export class FakeServer {
               claudeBudget: create(ClaudeBudgetSchema, {
                 model: 'claude-opus-5-5',
                 effort: 'medium',
-                month: '2026-10',
-                limitUsd: 20,
                 spentUsd: 0.5234,
                 inputTokens: 24000,
                 outputTokens: 1200,

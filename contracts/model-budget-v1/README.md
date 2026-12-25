@@ -1,12 +1,13 @@
 # Model budget v1
 
-When the Model Router may start a model call. The owner sets one monthly total for every model call; the Router
-answers "may this caller start a call now?" before each one. The rule, what it guarantees and why it needs an
-in-flight limit live in one Lean file, [ModelBudget.lean](ModelBudget.lean). Nothing is generated from Lean.
+When the Model Router may start a model call. The owner sets one total for every model call per budget cycle, a month
+long, from the day the provider's credit is refilled; the Router answers "may this caller start a call now?" before each
+one. The rule, what it guarantees and why it needs an in-flight limit live in one Lean file,
+[ModelBudget.lean](ModelBudget.lean). Nothing is generated from Lean.
 
 ## Rule
 
-- An ordinary call starts only while the caller's recorded estimated spend this month is below its monthly cap and
+- An ordinary call starts only while the caller's recorded estimated spend in the cycle is below its cap and
   fewer than its in-flight limit of its ordinary calls are running (`AdmitOk`; `admitRule`).
 - A reserved call (a private batch, priced at its most before it is sent) starts only while spend plus its
   reservation stays below the cap (`ReserveOk`; `reserveRule`). The reservation counts as spend until the call
@@ -14,8 +15,8 @@ in-flight limit live in one Lean file, [ModelBudget.lean](ModelBudget.lean). Not
 
 What it buys:
 
-- `month_bound`: however calls start, finish and settle, a caller whose admission keeps the rule, whose ordinary calls
-  each cost at most `M` and whose reserved calls settle at or below their reservation ends the month at or below
+- `cycle_bound`: however calls start, finish and settle, a caller whose admission keeps the rule, whose ordinary calls
+  each cost at most `M` and whose reserved calls settle at or below their reservation ends the cycle at or below
   `cap + inflight limit × M`.
 - `no_inflight_cap_overshoots` and `spent_only_reserve_overshoots`: a rule that checks spend alone lets a burst of
   ordinary calls, or one large batch, overshoot any bound.
@@ -24,27 +25,30 @@ What it buys:
 
 ## The Router
 
-- Declaration: `model-router/settings/budget.json`, the one place a cap changes: the total, each provider's monthly
+- Declaration: `model-router/settings/budget.json`, the one place a cap changes: the total, each provider's
   stop (Anthropic, OpenAI, Gemini) and, for every caller the Router admits, `cap_usd`, `inflight` and
-  `per_call_usd` (and `private-jobs`'s Anthropic yield level). A caller may also name `counted_from`, an instant
-  from which its spend counts in that UTC month (`budget.ts` `capWindowStart`): the caps took effect on 2026-12-11,
-  and spend made before then under no cap does not use up December's caps of Newsletter, Todofy and Mailsort. The
-  bounds above then hold for the spend counted from that instant; from the next month on the whole month counts.
-  `months` may give one UTC month (`YYYY-MM`) its own total, provider stops and callers' caps and yield levels
-  (`budget.ts` `callerBudget`, `providerStop`); every other month keeps the base amounts, so an owner's one-month raise
-  ends on its own when the month does.
+  `per_call_usd` (and `private-jobs`'s Anthropic yield level).
+- Cycle: `cycle` holds the total and when a cycle starts: `day` of every month (1 to 28), `time` and `utc_offset`. The
+  owner's start on the 23rd at 16:00 UTC−08:00, when the Claude API credit is refilled (owner, 2026-12-25). The offset is
+  fixed: with daylight saving time in California the cycle still starts at 00:00 UTC on the 24th, 17:00 on the wall
+  clock, so a cycle is made of whole UTC days like the Router's usage page. The start must be a whole hour of UTC, since
+  a private caller's calls are recorded per UTC hour. Spend is the sum of the recorded calls since the start, so a changed
+  start counts again from the records; nothing is reset.
+- `cycles` may give one cycle, named by the date it starts on (`2026-12-23`), its own total, provider stops and callers'
+  caps and yield levels (`budget.ts` `callerBudget`, `providerStop`); every other cycle keeps the base amounts, so an
+  owner's raise for one cycle ends on its own when the cycle does. A date on which no cycle starts is refused.
 - Implementation: `budget.ts` `admit`, used by `generation.ts` for every generation on a limited provider and every
   private batch. `//model-router/worker/test:budget_test` checks it on every case below;
   `//model-router/worker/test:settings_test` checks that budget.json names exactly the callers the Router admits.
 - Gate: `Gate.lean` + `budget_facts.py` + `budget_gate.py`, run as `//model-router:budget_gate_test` (the Router's own
-  check, since shared code names no application): for the base budget and every month under `months`, each on its
+  check, since shared code names no application): for the base budget and every cycle under `cycles`, each on its
   own, Lean proves by `decide` that the callers' `cap + inflight × per_call` add up to at most the total, that every caller has a cap and in-flight room, that each provider stop is
   within the total and that a yield level sits below the Anthropic stop (`gateAll_fits` turns a passing gate into
   `bill_within_budget`'s premise for each of them).
 
 ## Premises the Router cannot prove here
 
-`month_bound` and `bill_within_budget` hold only while these do. The Router checks the first two on its own data as
+`cycle_bound` and `bill_within_budget` hold only while these do. The Router checks the first two on its own data as
 calls and batches settle; nothing reads the bill (an individual Console organization has no Admin API, and the owner
 keeps it), so the last two stay stated, not checked:
 
@@ -67,10 +71,10 @@ keeps it), so the last two stay stated, not checked:
   provider's, counts at that amount in its isolate only.
 - The bill is at most the Router's estimate (Router estimates ran about 25% above the Console bill in December 2026).
 
-A recorded breach shows in the Router's ops-v1 status, so Home sees it: counters `budget_calls_over_bound_month` and
-`budget_batches_over_reservation_month`, and the warning `budget_premise_broken` while either is above zero
+A recorded breach shows in the Router's ops-v1 status, so Home sees it: counters `budget_calls_over_bound_cycle` and
+`budget_batches_over_reservation_cycle`, and the warning `budget_premise_broken` while either is above zero
 (`budget.ts` `premiseReport`). A call breach stays until the caller's `per_call_usd` is above the largest estimate
-recorded this UTC month (the gate then checks the bounds still add up) or the month ends; a batch breach stays a week
+recorded this cycle (the gate then checks the bounds still add up) or the cycle ends; a batch breach stays a week
 after the last one. The check is evidence, never admission: it refuses no call.
 
 ## Cases
@@ -85,7 +89,7 @@ fill the cap, reserved calls take a slot).
 
 The same file holds 150 multi-step ledger traces (30 of ordinary calls only, 120 with reserved batches among them), each
 step with the admission and the ledger after it; `//model-router/worker/test:budget-contract_test` replays them against
-the Router's own store. The exporter also refuses traces that miss one of seven broken ledgers or end above the month
+the Router's own store. The exporter also refuses traces that miss one of seven broken ledgers or end above the cycle
 bound.
 
 `bazel test //contracts/model-budget-v1:check` runs the proofs: warnings as errors, no declared axioms, every theorem

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { timestampFromDate } from '@ziyixi/proto/protobuf/wkt';
 import { startHarness, present, bge, testBudget } from './harness.ts';
-import { monthTotal } from '../../src/budget.ts';
+import { cycleTotal } from '../../src/budget.ts';
 
 const DAY = 86_400_000;
 const haiku = 'claude-haiku-5-5';
@@ -106,7 +106,7 @@ describe('What the console draws of the recorded calls', () => {
       ['private-jobs', haiku, 100, 97, 3, 5000, false],
       ['todofy', haiku, 1, 1, 0, 100, false],
     ]);
-    expect(summary.totalCapMicrousd).toBe(monthTotal(testBudget, Date.now()));
+    expect(summary.totalCapMicrousd).toBe(cycleTotal(testBudget, Date.now()));
   });
 
   it('gives each caller the speed of its own text calls over seven days, whatever the filters', async () => {

@@ -80,7 +80,7 @@ test('a refusal is told in the page’s words, and an expired login leads to loa
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(refusal(status, reason)));
     return (await api.getRequest('requests/synthetic').catch((failure: unknown) => failure)) as ApiError;
   };
-  expect((await told(429, 'CALLER_SPEND_LIMIT')).message).toMatch(/^该调用方本月的预算已用完/);
+  expect((await told(429, 'CALLER_SPEND_LIMIT')).message).toMatch(/^该调用方本期的预算已用完/);
   expect((await told(400, 'INVALID_PARAMETER')).message).toBe('最大输出 token 要在 1 到 64000 之间。');
   expect((await told(404, 'REQUEST_NOT_FOUND')).message).toMatch(/记录已经不在了/);
   expect((await told(400, 'SYNTHETIC_REASON')).message).toBe('请求失败（SYNTHETIC_REASON）');

@@ -80,7 +80,7 @@ requests had succeeded with known token counts but no optional estimate. Mailsor
 before parsing the classification. No real mail or retained inference body was read for this diagnosis.
 
 `f72e447e` accepts valid results independently of optional accounting for every provider. Unknown usage remains
-absent; existing pre-call known-spend checks and known-cost recording remain. Unit and real-workerd regressions
+absent; known-cost recording remains. Unit and real-workerd regressions
 first reproduced the failure, then confirmed OpenAI/Google/Claude Gmail writes with no price, applied ledgers and
 no fictitious zero-cost accounting. Existing JSON/ID validation, Claude spend-limit and Gmail error cases passed.
 Worker/UI/type/lint/runtime/smoke checks passed. [Main release](https://github.com/ziyixi/todofy/actions/runs/40909752359)
