@@ -27,12 +27,13 @@ import { EmptySchema, timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { cursorOf } from '@ziyixi/worker-kit/status';
 import { callerOf, SCHEDULE } from './caller.ts';
-import { addDays, isDay, ownerDay, weekOf } from './days.ts';
+import { addDays, isDay, ownerDay } from './days.ts';
 import { applyMemoryDream } from './dream.ts';
 import { canonicalRequestHash, dreamMessage, UUID4 } from './dream-helpers.ts';
 import { rollbackMemoryDream } from './dream-rollback.ts';
-import { DREAM_PAGE_MAX, PAGE_MAX, USE_DAYS_MAX } from './limits.ts';
+import { BACKLINKS_MAX, DREAM_PAGE_MAX, PAGE_MAX, USE_DAYS_MAX } from './limits.ts';
 import {
+  backlinksHint,
   EMPTY_HINT,
   EXPIRED_HINT,
   LIST_HINT,
@@ -139,18 +140,12 @@ const revisionCursor = (value: unknown): RevisionCursor | null =>
     ? [value[0], value[1], value[2]]
     : null;
 
-/** Computes tidy clues: always when `includeTidy` is set, else once a week for a scheduled run. */
-function tidyFor(call: Call, allRows: readonly MemoryRow[], scheduled: boolean, includeTidy: boolean): string {
-  if (allRows.length === 0) return '';
-  const asked = () => call.env.store.dreamAskKeys();
-  if (includeTidy) return tidyText(allRows, call.now, asked());
-  return scheduled && call.env.store.startTidying(weekOf(ownerDay(call.now)))
-    ? tidyText(allRows, call.now, asked())
-    : '';
-}
+/** What to tidy, for a reader that asks for it. */
+const tidyFor = (call: Call, allRows: readonly MemoryRow[], includeTidy: boolean): string =>
+  includeTidy && allRows.length > 0 ? tidyText(allRows, call.now, call.env.store.dreamAskKeys()) : '';
 
-/** The whole memory as a reader gets it; for a scheduled run once a week (or on demand) with what to tidy. */
-function wholeList(call: Call, scheduled: boolean, includeTidy: boolean): RecallMemoriesResponse {
+/** The whole memory as a reader gets it. */
+function wholeList(call: Call, includeTidy: boolean): RecallMemoriesResponse {
   const { env, now } = call;
   const today = ownerDay(now);
   const all = env.store.memories();
@@ -159,7 +154,7 @@ function wholeList(call: Call, scheduled: boolean, includeTidy: boolean): Recall
   return create(RecallMemoriesResponseSchema, {
     list: listText(rows, now, undefined, linked),
     hint: rows.length === 0 ? EMPTY_HINT : LIST_HINT,
-    tidy: tidyFor(call, all, scheduled, includeTidy),
+    tidy: tidyFor(call, all, includeTidy),
   });
 }
 
@@ -174,7 +169,7 @@ function topicList(call: Call, topic: string, includeTidy: boolean): RecallMemor
   return create(RecallMemoriesResponseSchema, {
     list,
     hint: list === '' ? missingTopicHint(topicNames(rows)) : TOPIC_HINT,
-    tidy: tidyFor(call, all, false, includeTidy),
+    tidy: tidyFor(call, all, includeTidy),
   });
 }
 
@@ -192,12 +187,12 @@ function found(call: Call, query: string, includeTidy: boolean): RecallMemoriesR
   const byId = exact === undefined ? null : new Map(all.map((row) => [row.id, row]));
   const related =
     exact === undefined || byId === null ? [] : relatedMessages(call.env.store.relatedOf(exact.id), byId, today);
-  const referencedBy =
-    exact === undefined || byId === null ? [] : backlinkMessages(call.env.store.referencedBy(exact.id), byId, today);
+  const linking = exact === undefined ? [] : call.env.store.referencedBy(exact.id);
+  const referencedBy = byId === null ? [] : backlinkMessages(linking, byId, today);
   return create(RecallMemoriesResponseSchema, {
     memories,
-    hint: memories.length === 0 ? NOTHING_HINT : '',
-    tidy: tidyFor(call, all, false, includeTidy),
+    hint: memories.length === 0 ? NOTHING_HINT : linking.length > BACKLINKS_MAX ? backlinksHint(linking.length) : '',
+    tidy: tidyFor(call, all, includeTidy),
     related,
     referencedBy,
   });
@@ -218,7 +213,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MemoryUiService>, Call> = 
         if (env.store.holdsAny()) env.store.countUse(ownerDay(now), reader, query === '' ? 'lists' : 'searches');
         if (query !== '') return found(call, query, request.includeTidy);
         if (topic !== '') return topicList(call, topic, request.includeTidy);
-        return wholeList(call, request.scheduledRun, request.includeTidy);
+        return wholeList(call, request.includeTidy);
       }),
     );
   },

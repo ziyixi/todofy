@@ -570,6 +570,44 @@ describe('Memory Dream: invariants, idempotency, rollback, and backups', () => {
       expect(fetched.summary).toBe('First run');
     }));
 
+  it('leaves the last confirmation as it was: tidying, undoing and mending links confirm nothing', () =>
+    withMemory(async (memory) => {
+      const assistant = memory.assistant('synthetic-dream');
+      const desk = { memoryId: 'standing-desk', summary: '打算换一张可以升降的桌子', topic: '家里' };
+      await memory.owner.saveMemory({ ...desk, kind: Kind.ONGOING, quote: '想换张升降桌' });
+      await memory.owner.saveMemory({ memoryId: 'old-shop', summary: 'Invented furniture shop', topic: '家里' });
+      await memory.pass(35);
+      const unconfirmed = async () => (await memory.owner.recallMemories({})).list.includes('后没有确认');
+      expect(await unconfirmed()).toBe(true);
+      await assistant.applyMemoryDream({
+        dreamId: UUID_1,
+        operations: [
+          {
+            action: Action.ENRICH,
+            memoryId: 'standing-desk',
+            expectedEtag: 'r1',
+            reason: 'synthetic link',
+            addCues: ['desk'],
+            addRelated: ['old-shop'],
+          },
+        ],
+      });
+      expect(await unconfirmed()).toBe(true);
+      await memory.owner.deleteMemory({ name: 'memories/old-shop', etag: 'r1' });
+      expect(await unconfirmed()).toBe(true);
+      // The owner says that it still holds, then so does a merge with one confirmed later.
+      await memory.owner.saveMemory(desk);
+      expect(await unconfirmed()).toBe(false);
+      await memory.pass(35);
+      await memory.owner.saveMemory({ ...desk, memoryId: 'desk-again', kind: Kind.ONGOING, separate: true });
+      const merge = { action: Action.MERGE, memoryId: 'desk-again', expectedEtag: 'r1', reason: 'the same' };
+      await assistant.applyMemoryDream({
+        dreamId: UUID_2,
+        operations: [{ ...merge, targetMemoryId: 'standing-desk', targetExpectedEtag: 'r3' }],
+      });
+      expect(await unconfirmed()).toBe(false);
+    }));
+
   it('restores legacy v1 and v2 backups cleanly into schema_version=3', () =>
     withMemory(async (memory) => {
       // v1 -> v3

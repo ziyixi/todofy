@@ -17,7 +17,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { ownerDay } from './days.ts';
 import { dreamMessage, parseSnapshot, UUID4 } from './dream-helpers.ts';
 import { MEMORY_ID, stripMemoryPrefix } from './links.ts';
-import { etagOf, listOf, revise, type Content, type Writing } from './memories.ts';
+import { amend, etagOf, listOf, type Content, type Writing } from './memories.ts';
 import { memoryError } from './reasons.ts';
 import type { DreamChangeRow, MemoryRow, Store } from './store.ts';
 
@@ -106,7 +106,7 @@ function restoreOne(writing: Writing, row: DreamChangeRow, existing: ReadonlySet
     related: JSON.stringify(safeLinks),
     merged_into: mergedInto,
   };
-  const updated = revise(writing, row.memory_id, next, current);
+  const updated = amend(writing, current, next);
   writing.store.markDreamChangeRolledBack(row.dream_id, row.seq, writing.now, updated.revision);
   return row.memory_id;
 }

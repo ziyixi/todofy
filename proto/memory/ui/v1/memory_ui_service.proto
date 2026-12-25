@@ -149,11 +149,11 @@ service MemoryUiService {
 message RecallMemoriesRequest {
   // A sentence or words, in Chinese or English, or a memory's name. Leave it out for the whole list.
   string query = 1 [(google.api.field_behavior) = OPTIONAL];
-  // A scheduled run asks. Once a week its answer also says what to tidy.
+  // A scheduled run asks: its reads are counted as `schedule`, whichever assistant runs it.
   bool scheduled_run = 2 [(google.api.field_behavior) = OPTIONAL];
   // One exact topic name from the list, to expand all of its active memories. Mutually exclusive with query.
   string topic = 3 [(google.api.field_behavior) = OPTIONAL];
-  // Include tidy clues on demand, without waiting for or consuming the weekly schedule lock.
+  // Also answer what to tidy.
   bool include_tidy = 4 [(google.api.field_behavior) = OPTIONAL];
 }
 
@@ -165,10 +165,10 @@ message RecallMemoriesResponse {
   // With a query: the memories that match, the best first, at most 8. Without what only the page needs: the cues, the
   // revision and its times.
   repeated Memory memories = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // What to do next, when there is something: how to read a line, available topics, or that nothing matched.
+  // What to do next, when there is something: how to read a line, available topics, that nothing matched, or how many
+  // memories link to the one asked for when not all are shown.
   string hint = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // For a scheduled run once a week, or when include_tidy is set: what looks double, old or unconfirmed, and what to do
-  // about it.
+  // With include_tidy: what looks double, old or unconfirmed, and what to do about it.
   string tidy = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When query names one memory exactly: 1-hop outgoing linked memories. Never recurses.
   repeated RelatedMemory related = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
