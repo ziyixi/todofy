@@ -7,7 +7,8 @@
 # latest runs on main of every workflow whose `watch` is "home" (dashboard/worker/src/github-actions.ts) and opens one
 # ops item per failing workflow, one while any is overdue and one while GitHub gives a run no machine; Home handles those
 # items by their cards like any other (the `actions_*` cards of dashboard/app.toml). Deploy's job `schedules`
-# (.github/scripts/redispatch.py) starts such a run without a machine again by itself.
+# (.github/scripts/redispatch.py) starts such a run without a machine again by itself, and once one that reached a job's
+# time limit.
 #
 #   file           the workflow's file under .github/workflows/ of `repository`.
 #   repository     "public" (this one) or "private" (the private repository; its own test checks its files).
@@ -32,7 +33,7 @@
 #   redispatch_hours  optional, with overdue_hours and without events: once the workflow's newest run on main that a
 #                  schedule started, or a workflow's job token dispatched, is older than this, Deploy's job `schedules`
 #                  (.github/scripts/redispatch.py, after every CI run on main and hourly) dispatches it on main, so a
-#                  schedule GitHub skipped still runs and Home counts that run like a scheduled one. At least 6 hours
+#                  schedule GitHub skipped still runs and Home counts that run like a scheduled one. At least 2 hours
 #                  and at most overdue_hours - 6; only for a workflow whose dispatch without inputs does what its
 #                  schedule does (not the reconcile, whose scheduled run also repairs).
 
@@ -114,7 +115,7 @@ purpose = "Writes a changed run-time setting, the monthly model budget or the op
 schedule = ["27 * * * *"]
 watch = "home"
 overdue_hours = 30
-redispatch_hours = 6
+redispatch_hours = 2
 
 [[workflow]]
 file = "secrets-sync.yml"

@@ -908,10 +908,8 @@ def unowned_findings(catalog: Catalog, callers: dict[str, str], rows: dict[str, 
 
 def signal_findings(catalog: Catalog) -> list[Finding]:
     """What the signal cards leave out: a dependency whose failure no card reports, a shared card whose operation no app
-    has, a new card without a fault test, and a baseline entry that is no longer true. The cards' own shape is refused
-    as they load (signals.load), and a test that is not there, or does not name the code, where the whole repository is
-    staged (.github/scripts/check_generated.py)."""
-    known, unproven = signals.read_baseline(catalog.root), signals.unproven(catalog.signals)
+    has, and a card without a fault test. The cards' own shape is refused as they load (signals.load), and a test that
+    is not there, or does not name the code, where the whole repository is staged (check_generated.py)."""
     findings = []
     for name in signals.uncovered_dependencies(catalog.signals, catalog.apps, signals.read_by_home(catalog.apps)):
         app, _, dependency = name.partition("/")
@@ -920,33 +918,27 @@ def signal_findings(catalog: Catalog) -> list[Finding]:
     for plugin, code in signals.idle_operations(catalog.root, catalog.apps):
         hint = f"插件 {plugin} 的 {code} 写的 op，用它的应用没有一个有这个 T1 操作：改对名字，或加上操作"
         findings.append(Finding("PLATFORM_SIGNAL_OPERATION", "", "signals", hint))
-    for key in sorted(unproven - known):
+    for key in sorted(signals.unproven(catalog.signals)):
         hint = f"{key} 的报错卡没有 test：写一个会触发它的故障测试（docs/service-catalog.md#signals）"
         findings.append(Finding("PLATFORM_SIGNAL_UNPROVEN", key.partition("/")[0], "signals", hint))
-    for key in sorted(known - unproven):
-        hint = f"{key} 已经有测试或没有了：运行 python3 tools/service-catalog/completeness.py --write-baseline"
-        findings.append(Finding("PLATFORM_SIGNAL_BASELINE", key.partition("/")[0], "signals", hint))
     return findings
 
 
 def private_signal_findings(catalog: Catalog, root: Path) -> list[Finding]:
-    """The same of the private apps' cards (signals.load_private), whose baseline is in the private checkout `root`;
-    nothing before the first of them has cards."""
+    """The same of the private apps' cards (signals.load_private); nothing before the first of them has cards."""
     private = signals.manifests(root)
     found = signals.load_private(catalog.root, catalog.apps, private)
     if not found.all():
         return []
     every = signals.Signals({**catalog.signals.emitted, **found.emitted}, catalog.signals.home)
     uncovered = signals.uncovered_dependencies(every, private, signals.read_by_home(catalog.apps))
-    known, unproven = signals.read_baseline(root, signals.PRIVATE_BASELINE), signals.unproven(found)
     # A plugin's card names the plugin's own test, which is public.
     missing = set(signals.missing_tests(found, root)) & set(signals.missing_tests(found, catalog.root))
     return [
         Finding(code, key.partition("/")[0], "signals", f"{key}：docs/service-catalog.md#signals")
         for code, keys in (
             ("PLATFORM_SIGNAL_DEPENDENCY", uncovered),
-            ("PLATFORM_SIGNAL_UNPROVEN", unproven - known),
-            ("PLATFORM_SIGNAL_BASELINE", known - unproven),
+            ("PLATFORM_SIGNAL_UNPROVEN", signals.unproven(found)),
             ("PLATFORM_SIGNAL_TEST", missing),
         )
         for key in sorted(keys)
@@ -1324,9 +1316,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--names", action="store_true", help="with --private: print each finding in full (a local run only)"
     )
-    parser.add_argument(
-        "--write-baseline", action="store_true", help="drop the cards that have a test now from the signal baseline"
-    )
     args = parser.parse_args(argv)
     try:
         catalog = load_catalog(args.root) if args.root is not None else load_catalog()
@@ -1337,10 +1326,6 @@ def main(argv: list[str] | None = None) -> int:
             # A refused declaration's message and a traceback name private paths: CI prints a fixed code only.
             root = args.private.resolve()
             try:
-                if args.write_baseline:
-                    cards = signals.load_private(catalog.root, catalog.apps, signals.manifests(root))
-                    known = signals.read_baseline(root, signals.PRIVATE_BASELINE) & signals.unproven(cards)
-                    (root / signals.PRIVATE_BASELINE).write_text(signals.baseline_text(known), encoding="utf-8")
                 findings = private_check(root, catalog.platform, workload_aliases(k3s_objects(catalog.root)))
                 findings += private_signal_findings(catalog, root)
             except (CatalogError, signals.SignalError) as error:
@@ -1361,9 +1346,6 @@ def main(argv: list[str] | None = None) -> int:
         if args.vault_checklist:
             print(json.dumps(vault_checklist(catalog), ensure_ascii=False, indent=2))
             return 0
-        if args.write_baseline:
-            known = signals.read_baseline(catalog.root) & signals.unproven(catalog.signals)
-            (catalog.root / signals.BASELINE).write_text(signals.baseline_text(known), encoding="utf-8")
         findings = check(catalog)
     except (CatalogError, signals.SignalError) as error:
         print(error, file=sys.stderr)

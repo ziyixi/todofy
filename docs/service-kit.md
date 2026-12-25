@@ -214,7 +214,8 @@ around every time of the day the service itself knows, such as the one of a dail
 comes in over another Worker's service binding, with the `props` that binding carries, and `service.call({ entrypoint:
 'Ops' }, 'status')` calls one method of an entrypoint. `service.receiveMail({ from, to, raw })` hands it a mail as Email
 Routing does. `service.call({ binding: 'TodofyCore', object: 'inbox-v1' }, 'wake')` calls one of a Durable Object; one
-that only another Worker binds goes by its class name. `worker_faults(beside = ["//todofy/faults:service"])` runs the
+that only another Worker binds goes by its class name. Every object also takes `'serviceTestDatabaseSize'` with a number of
+bytes, the size the platform names for its database from then on, since no test can fill one to its limit. `worker_faults(beside = ["//todofy/faults:service"])` runs the
 app's other Worker too, bound as in production; `binding('DB')` then reaches either one's bindings. `streamed(text)` as an argument arrives as a stream.
 
 `dependencies` in the test's context lists what app.toml declares, so that one test can hold every dependency to a rule:

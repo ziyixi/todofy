@@ -6,98 +6,347 @@
       "code": "actions_ci_failed",
       "name": "ci",
       "overdue_hours": 0,
-      "event": ""
+      "event": "",
+      "limit_minutes": {
+        "* / * production release": [
+          15
+        ],
+        "* / * receipt only": [
+          15
+        ],
+        "* / Build and test pinned private sources": [
+          5
+        ],
+        "* / Drill tests (*)": [
+          60
+        ],
+        "* / Install a clean host and restore": [
+          90
+        ],
+        "* / New account drill gate": [
+          5
+        ],
+        "* / Plan and check private targets": [
+          35
+        ],
+        "* / Rebuild for a new account and plan its tests": [
+          30
+        ],
+        "* / Test private targets shard *": [
+          35
+        ],
+        "* / Upgrade K3s with its own upgrade Job": [
+          25
+        ],
+        "Bazel (*)": [
+          45
+        ],
+        "Build artifact (*, *)": [
+          30
+        ],
+        "CI gate": [
+          5
+        ],
+        "Cancel superseded runs": [
+          5
+        ],
+        "Changes": [
+          30
+        ],
+        "Defer Home to the private lane": [
+          5
+        ],
+        "Prepare private verification": [
+          5
+        ],
+        "Recall extension release": [
+          5
+        ],
+        "VPS bootstrap bundle": [
+          10
+        ],
+        "books-convert image": [
+          15
+        ],
+        "codex-gateway image": [
+          15
+        ],
+        "kv-store image": [
+          15
+        ],
+        "newsletter image": [
+          15
+        ],
+        "platform image": [
+          15
+        ]
+      }
     },
     {
       "file": "deploy.yml",
       "code": "actions_deploy_failed",
       "name": "deploy",
       "overdue_hours": 24,
-      "event": ""
+      "event": "",
+      "limit_minutes": {
+        "* / * production release": [
+          15
+        ],
+        "* / * receipt only": [
+          15
+        ],
+        "* / Release pinned private sources": [
+          45,
+          200
+        ],
+        "Compare the infrastructure again": [
+          5
+        ],
+        "Fail while a release waits after its failure": [
+          5
+        ],
+        "Go on once the waiting releases may": [
+          5
+        ],
+        "Read what production should run": [
+          10
+        ],
+        "Record what a dispatched run released": [
+          5
+        ],
+        "Record what production should run": [
+          10
+        ],
+        "Start the private lane": [
+          5
+        ],
+        "Start what GitHub skipped or gave no machine": [
+          5
+        ],
+        "Website deploy": [
+          5
+        ],
+        "books-convert deploy": [
+          40
+        ],
+        "codex-gateway deploy": [
+          70
+        ],
+        "infra deploy": [
+          20
+        ],
+        "kv-store deploy": [
+          40
+        ],
+        "newsletter deploy": [
+          60
+        ],
+        "platform deploy": [
+          40
+        ]
+      }
     },
     {
       "file": "deploy-state.yml",
       "code": "actions_deploy_state_failed",
       "name": "deploy_state",
       "overdue_hours": 30,
-      "event": ""
+      "event": "",
+      "limit_minutes": {
+        "Publish the settings that waited for a release": [
+          5
+        ],
+        "Read what production runs": [
+          10
+        ],
+        "Record what production runs": [
+          10
+        ]
+      }
     },
     {
       "file": "personal-cloud-reconcile.yml",
       "code": "actions_reconcile_failed",
       "name": "reconcile",
       "overdue_hours": 48,
-      "event": ""
+      "event": "",
+      "limit_minutes": {
+        "* / * production release": [
+          15
+        ],
+        "* / * receipt only": [
+          15
+        ],
+        "Compare the VPS runtime": [
+          60
+        ],
+        "Infrastructure comparison and routine repair": [
+          20
+        ],
+        "Require resolved infrastructure drift": [
+          5
+        ],
+        "Require the private lane result": [
+          5
+        ],
+        "Select current main and requested operation": [
+          5
+        ],
+        "Verify complete account resource registration": [
+          5
+        ]
+      }
     },
     {
       "file": "private-ops.yml",
       "code": "actions_private_ops_failed",
       "name": "private_ops",
       "overdue_hours": 840,
-      "event": "schedule"
+      "event": "schedule",
+      "limit_minutes": {
+        "* / Release pinned private sources": [
+          45,
+          200
+        ],
+        "Select the pinned private source": [
+          5
+        ]
+      }
     },
     {
       "file": "content-config.yml",
       "code": "actions_content_config_failed",
       "name": "content_config",
       "overdue_hours": 0,
-      "event": ""
+      "event": "",
+      "limit_minutes": {
+        "publish": [
+          10
+        ],
+        "validate": [
+          10
+        ]
+      }
     },
     {
       "file": "settings.yml",
       "code": "actions_settings_failed",
       "name": "settings",
       "overdue_hours": 30,
-      "event": ""
+      "event": "",
+      "limit_minutes": {
+        "Home": [
+          5
+        ],
+        "Model Router": [
+          5
+        ]
+      }
     },
     {
       "file": "secrets-sync.yml",
       "code": "actions_secrets_sync_failed",
       "name": "secrets_sync",
       "overdue_hours": 24,
-      "event": ""
+      "event": "",
+      "limit_minutes": {
+        "Copy 1Password into GitHub secrets": [
+          10
+        ]
+      }
     },
     {
       "file": "code-backup.yml",
       "code": "actions_code_backup_failed",
       "name": "code_backup",
       "overdue_hours": 48,
-      "event": ""
+      "event": "",
+      "limit_minutes": {
+        "Back up both repositories and restore them from a local copy": [
+          60
+        ],
+        "Back up both repositories and restore them from the copy": [
+          60
+        ]
+      }
     },
     {
       "file": "dependency-audit.yml",
       "code": "actions_dependency_audit_failed",
       "name": "dependency_audit",
       "overdue_hours": 48,
-      "event": ""
+      "event": "",
+      "limit_minutes": {
+        "Audit the locked dependencies": [
+          10
+        ],
+        "Keep the packages of *": [
+          60
+        ]
+      }
     },
     {
       "file": "vps-drill.yml",
       "code": "actions_vps_drill_failed",
       "name": "vps_drill",
       "overdue_hours": 216,
-      "event": ""
+      "event": "",
+      "limit_minutes": {
+        "Install a clean host and restore": [
+          90
+        ],
+        "Upgrade K3s with its own upgrade Job": [
+          25
+        ]
+      }
     },
     {
       "file": "account-drill.yml",
       "code": "actions_account_drill_failed",
       "name": "account_drill",
       "overdue_hours": 216,
-      "event": ""
+      "event": "",
+      "limit_minutes": {
+        "Drill tests (*)": [
+          60
+        ],
+        "New account drill gate": [
+          5
+        ],
+        "Rebuild for a new account and plan its tests": [
+          30
+        ]
+      }
     },
     {
       "file": "branch-cleanup.yml",
       "code": "actions_branch_cleanup_failed",
       "name": "branch_cleanup",
       "overdue_hours": 216,
-      "event": ""
+      "event": "",
+      "limit_minutes": {
+        "Delete finished branches": [
+          10
+        ]
+      }
     },
     {
       "file": "tasks-mac.yml",
       "code": "actions_tasks_mac_failed",
       "name": "tasks_mac",
       "overdue_hours": 0,
-      "event": ""
+      "event": "",
+      "limit_minutes": {
+        "Build and test": [
+          40
+        ],
+        "Compare the app with the one already built": [
+          10
+        ],
+        "Publish": [
+          10
+        ]
+      }
     }
   ],
   "enabled": [
