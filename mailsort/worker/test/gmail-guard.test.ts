@@ -35,7 +35,6 @@ function ownership(
     rows,
     ownedLabelIds: () => new Set([OWNED]),
     plannedPaths: () => new Set([...PLANNED].map((path) => (path === OWNED_PATH ? ownedPath : path))),
-    plannedPath: (labelId) => (labelId === OWNED ? ownedPath : null),
     ledger: (messageId, labelId) => rows[`${messageId}:${labelId}`] ?? null,
   };
 }
@@ -65,6 +64,7 @@ describe('the closed table refuses everything outside it', () => {
     ['POST', `${BASE}/settings/forwardingAddresses`, '{}'],
     ['PUT', `${BASE}/settings/vacation`, '{}'],
     ['DELETE', `${BASE}/labels/${OWNED}`],
+    ['PATCH', `${BASE}/labels/${OWNED}`, JSON.stringify({ name: OWNED_PATH })],
     ['PUT', `${BASE}/labels/${OWNED}`, JSON.stringify({ name: OWNED_PATH })],
     ['POST', `${BASE}/threads/t1/modify`, JSON.stringify({ addLabelIds: [OWNED] })],
     ['POST', `${BASE}/threads/t1/trash`],
@@ -125,7 +125,6 @@ describe('the closed table refuses everything outside it', () => {
         '{"name":"订阅","name":"Work","labelListVisibility":"labelShow","messageListVisibility":"show"}',
       ),
     ).toBe('body_not_canonical');
-    expect(refused('PATCH', `${BASE}/labels/${OWNED}`, '{"name":"Work","name":"订阅"}')).toBe('body_not_canonical');
     // The canonical text of the same value passes, and the independent table agrees on both.
     const canonical = JSON.stringify({ addLabelIds: [OWNED], removeLabelIds: ['INBOX'] });
     expect(refused('POST', url, canonical, own)).toBe('accepted');
@@ -240,38 +239,6 @@ describe('the closed table refuses everything outside it', () => {
         JSON.stringify({ name: '订阅', labelListVisibility: 'labelHide', messageListVisibility: 'show' }),
       ),
     ).toBe('labels_create');
-  });
-
-  it('renames an owned label only to the path its store plans for it', () => {
-    // A rename: the store holds the new path first (api.ts renameInGmail).
-    const renaming = ownership({}, 'Newsletters');
-    expect(refused('PATCH', `${BASE}/labels/${OWNED}`, JSON.stringify({ name: 'Newsletters' }), renaming)).toBe(
-      'accepted',
-    );
-    expect(
-      allowedOperation('PATCH', `${BASE}/labels/${OWNED}`, JSON.stringify({ name: 'Newsletters' }), {
-        owned: new Set([OWNED]),
-        planned: renaming.plannedPaths(),
-        ledger: () => null,
-      }),
-    ).toBe('labels_patch');
-    expect(refused('PATCH', `${BASE}/labels/${OWNED}`, JSON.stringify({ name: OWNED_PATH }))).toBe('accepted');
-    // Another label's path, a parent, a name nobody planned, the legacy prefix: never.
-    for (const name of ['开发/CI通知', '开发', 'Work', '分拣/订阅', '分拣', 'Inbox', '订阅 ']) {
-      expect(refused('PATCH', `${BASE}/labels/${OWNED}`, JSON.stringify({ name }), renaming), name).toBe(
-        'labels_patch',
-      );
-    }
-    // Only an owned label: never the owner's, never a system one, whatever the name.
-    expect(refused('PATCH', `${BASE}/labels/Label_8`, JSON.stringify({ name: OWNED_PATH }))).toBe('label_not_owned');
-    expect(refused('PATCH', `${BASE}/labels/INBOX`, JSON.stringify({ name: OWNED_PATH }))).toBe('label_not_owned');
-    expect(
-      refused(
-        'PATCH',
-        `${BASE}/labels/${OWNED}`,
-        JSON.stringify({ name: OWNED_PATH, labelListVisibility: 'labelShow' }),
-      ),
-    ).toBe('body_key');
   });
 
   it('lists Spam only as the bounded rescue window', () => {
@@ -456,10 +423,8 @@ describe('every request the client makes is in the table', () => {
     await client.labels();
     await client.createLabel('Home & Auto');
     await client.createLabel('Development');
-    await client.renameLabel(OWNED, OWNED_PATH);
     // A name the store does not plan never reaches fetch.
     await expect(client.createLabel('Work')).rejects.toBeInstanceOf(GmailRefused);
-    await expect(client.renameLabel(OWNED, '开发/CI通知')).rejects.toBeInstanceOf(GmailRefused);
     rows[`${MESSAGE}:${OWNED}`] = { state: 'intended', archived: true };
     await client.classify(MESSAGE, { labelId: OWNED, archived: true });
     rows[`${MESSAGE}:${OWNED}`] = { state: 'undo_intended', archived: true };
@@ -494,7 +459,6 @@ describe('every request the client makes is in the table', () => {
         'message_get',
         'labels_list',
         'labels_create',
-        'labels_patch',
         'message_modify',
       ]),
     );

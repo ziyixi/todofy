@@ -1,8 +1,7 @@
 /**
  * Sender authentication from Gmail's Authentication-Results header (RFC 8601; ../../docs/design.md §4.3): whether
- * DMARC passed aligned with the From domain (`authenticated`). The model reads it, a trust label needs it (with a
- * trusted domain), and a review choice teaches a trusted domain only for a mail that has it: a look-alike or forged
- * mail can copy a sender's address and words, not its domain's DMARC result.
+ * DMARC passed aligned with the From domain (`authenticated`). The model reads it: a look-alike or forged mail can copy
+ * a sender's address and words, not its domain's DMARC result.
  *
  * Only the topmost header counts, and only when Gmail wrote it (authserv-id mx.google.com): a sender can put any
  * number of Authentication-Results headers into its own message, below the one the receiving server adds on top.

@@ -15,8 +15,7 @@
  *
  * Labels are created in Gmail by their single English name just before the first write that needs them. A
  * write never takes over a Gmail label this app did not make: when Gmail already has a label of a label's exact path,
- * the label stays pending (`gmail_name_taken`) and the row fails (`label_name_taken`) until the owner renames the
- * label or adopts that Gmail label (从 Gmail 同步, api.ts syncLabels, the only place a label is adopted).
+ * the label stays pending (`gmail_name_taken`) and the row fails (`label_name_taken`).
  *
  * Nor does a write add a label the mail already carries (`already_labelled`), so an undo never takes off a label that
  * was there before: the labels its intent recorded, and for an adopted label (the owner's own, which they may put on
@@ -32,6 +31,7 @@ import { effectiveLedgerRow } from './label-identity.ts';
 import { priorityGmailIds, PRIORITY_IDS } from './priority.ts';
 import { setCurrentLabels } from './feedback.ts';
 import {
+  flatName,
   GmailRefused,
   GoogleError,
   isUserLabelId,
@@ -40,7 +40,6 @@ import {
   type LabelWrite,
 } from './gmail.ts';
 import { WRITE_ATTEMPTS_MAX } from './limits.ts';
-import { ownerPath } from './paths.ts';
 import { noteGoogleError } from './session.ts';
 import { timeId } from './ids.ts';
 import { utcDay, type LabelRow, type LedgerRow, type Store } from './store.ts';
@@ -227,12 +226,12 @@ export function setNameTaken(store: Store, labelId: string, taken: boolean, now:
 /**
  * The label's Gmail ID, creating the label in Gmail when it is still pending. Null when it went
  * missing, or when its path is taken (`gmail_name_taken`): Gmail has a label of that name that is not its own (the
- * owner's, a system label, another label's here renamed to it in Gmail). Such a label is never adopted here, only by
- * the owner's 从 Gmail 同步. The one exception is a parent this app made, with no sublabels left: its own, so linked.
+ * owner's, a system label, another label's here renamed to it in Gmail). The one exception is a parent this app made,
+ * with no sublabels left: its own, so linked.
  */
 export async function ensureGmailLabel(ctx: WriteContext, label: LabelRow): Promise<string | null> {
   if (label.gmail_state === 'linked' && label.gmail_id !== null) return label.gmail_id;
-  if (label.gmail_state === 'missing' || ownerPath(label.display_name) !== label.display_name) return null;
+  if (label.gmail_state === 'missing' || !flatName(label.display_name)) return null;
   // One read of Gmail's labels, then only what is missing.
   const labels = await ctx.gmail.labels();
   const existing = userLabelsByName(labels);
@@ -273,24 +272,12 @@ export interface WriteOutcome {
 function fail(store: Store, row: LedgerRow, code: string): void {
   store.run(`UPDATE ledger SET state = 'failed', last_code = ? WHERE id = ?`, code, row.id);
   // An auto write that failed for good (in this pass or a later retry) leaves its decision only recorded, as in
-  // shadow mode: the mail stays in the inbox as it is. The review queue holds uncertain mail only.
+  // shadow mode: the mail stays in the inbox as it is.
   if (row.origin === 'auto')
     store.run(
       `UPDATE decisions SET outcome = 'suggested' WHERE message_id = ? AND outcome = 'applied'`,
       row.message_id,
     );
-}
-
-/**
- * Fails the automatic writes of a mail still waiting for Gmail (`owner_chose`): the owner has chosen another label for
- * it, which no later pass may override (contracts/mailsort-lifecycle-v1). Run inside the caller's transaction.
- */
-export function cancelAutomatic(store: Store, messageId: string): void {
-  const rows = store.all<LedgerRow>(
-    `SELECT * FROM ledger WHERE message_id = ? AND origin = 'auto' AND state = 'intended' ORDER BY id`,
-    messageId,
-  );
-  for (const row of rows) fail(store, row, 'owner_chose');
 }
 
 /** A stopped unread batch keeps confirmed writes and cancels only its own outstanding intents. */

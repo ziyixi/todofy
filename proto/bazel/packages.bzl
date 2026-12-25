@@ -120,7 +120,6 @@ API_PACKAGES = {
             "mailsort_ui_service",
             "overview",
             "prompt",
-            "replay",
             "review",
             "status",
         ],

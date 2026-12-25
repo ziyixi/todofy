@@ -1,18 +1,18 @@
 /**
- * MailsortState's SQLite storage (../../docs/design.md §6): labels and their trusted domains, the pending queue,
- * decisions, the review queue, historical examples, the ledger of Gmail writes, the daily usage, the feedback queue,
- * the replay results, the AIP-155 request log and Home's operation runs (op-runs.ts), in the Durable Object's own
- * database (no D1, no KV); backup.ts copies every table to R2 daily.
+ * MailsortState's SQLite storage (../../docs/design.md §6): labels, the pending queue, decisions, the ledger of Gmail
+ * writes, the daily usage, the feedback queue, the AIP-155 request log, Home's operation runs (op-runs.ts), and
+ * retained historical tables (review, examples, trusted_domains, replay, flow, label_aliases), in the Durable Object's
+ * own database (no D1, no KV); backup.ts copies every table to R2 daily.
  * Synchronous (the Durable Object's SQL API), so the writes of one `transactionSync` are atomic: the history cursor
  * advances in the same transaction that queues the mails it covers.
  *
- * Every table is bounded (limits.ts): LABELS_MAX labels, historical examples and trusted domains that only shrink;
- * decisions and the ledger for DECISIONS_KEPT_MS, their content (subject, sender, summary, the sender's domain) and the
- * review queue for CONTENT_KEPT_MS; the replay for REPLAY_KEPT_MS; the daily usage and the retired flow counters for
- * USAGE_KEPT_DAYS; request IDs for a day; operation runs for @ziyixi/ops-kit's retention, at most its MAX_RUNS started
- * and MAX_REFUSED refused ones. `prune` runs once per UTC day in every mode, off included (pipeline.ts retain).
- * Examples (masked summaries) and trusted domains are what the retired learning path kept: they stay until deleted,
- * never pruned. The sender of a decision is kept only as a salted hash (mask.ts senderHash).
+ * Every table is bounded (limits.ts): decisions and the ledger for DECISIONS_KEPT_MS, their content (subject, sender,
+ * summary, the sender's domain) and legacy review rows for CONTENT_KEPT_MS; legacy replay rows for REPLAY_KEPT_MS; the
+ * daily usage and the retired flow counters for USAGE_KEPT_DAYS; request IDs for a day; operation runs for
+ * @ziyixi/ops-kit's retention, at most its MAX_RUNS started and MAX_REFUSED refused ones. `prune` runs once per UTC day
+ * in every mode, off included (pipeline.ts retain). Old stored rows from retired topic/example/trusted-domain tables
+ * stay stored in SQLite and backups and are no longer shown. The sender of a decision is kept only as a salted hash
+ * (mask.ts senderHash).
  *
  * Nothing here logs. Rows hold the owner's personal data (subjects, senders, domains); they leave the object only
  * through the owner API behind Access, and the masked text only to the selected model through Model Router.
@@ -628,34 +628,6 @@ export interface DecisionRow extends Record<string, SqlStorageValue> {
   verdict_at: number | null;
 }
 
-export interface ReviewRow extends Record<string, SqlStorageValue> {
-  id: string;
-  message_id: string;
-  /** Only `unsure` since schema version 5; resolved items of the other kinds stay their 14 days. */
-  kind: 'suggestion' | 'unsure' | 'audit';
-  state: 'pending' | 'confirmed' | 'corrected' | 'skipped';
-  suggested_label: string | null;
-  candidates: string;
-  decider: string;
-  unsure_reason: string;
-  resolved_label: string | null;
-  subject: string;
-  sender: string;
-  receive_time: number;
-  create_time: number;
-  resolve_time: number | null;
-}
-
-export interface ExampleRow extends Record<string, SqlStorageValue> {
-  id: string;
-  label_id: string;
-  summary: string;
-  origin: 'correction' | 'confirmation' | 'weak_accept';
-  message_id: string | null;
-  embedding: ArrayBuffer | null;
-  create_time: number;
-}
-
 export type LedgerState = 'intended' | 'applied' | 'failed' | 'undo_intended' | 'undone';
 
 export interface LedgerRow extends Record<string, SqlStorageValue> {
@@ -953,35 +925,6 @@ export class Store extends MeteredStore {
     this.run(`UPDATE labels SET update_time = ?, etag = ? WHERE id = ?`, now, newEtag(now), id);
   }
 
-  exampleCounts(): Map<string, number> {
-    return new Map(
-      this.all<{ label_id: string; n: number }>(`SELECT label_id, count(*) AS n FROM examples GROUP BY label_id`).map(
-        (row) => [row.label_id, row.n],
-      ),
-    );
-  }
-
-  // ---- trusted domains ------------------------------------------------------------------------------------------------
-
-  /** A label's trusted domains, sorted. */
-  trustedDomains(labelId: string): string[] {
-    return this.all<{ domain: string }>(
-      `SELECT domain FROM trusted_domains WHERE label_id = ? ORDER BY domain`,
-      labelId,
-    ).map((row) => row.domain);
-  }
-
-  /** Every label's trusted domains (one read), each list sorted. */
-  allTrustedDomains(): Map<string, string[]> {
-    const out = new Map<string, string[]>();
-    for (const row of this.all<{ label_id: string; domain: string }>(
-      `SELECT label_id, domain FROM trusted_domains ORDER BY label_id, domain`,
-    )) {
-      out.set(row.label_id, [...(out.get(row.label_id) ?? []), row.domain]);
-    }
-    return out;
-  }
-
   // ---- pending ----------------------------------------------------------------------------------------------------------
 
   enqueue(messageId: string, now: number): void {
@@ -1001,14 +944,7 @@ export class Store extends MeteredStore {
     );
   }
 
-  /** IDs a new label may not take: the labels' own and those of deleted labels (retired_labels). */
-  takenLabelIds(): Set<string> {
-    return new Set(
-      this.all<{ id: string }>(`SELECT id FROM labels UNION SELECT id FROM retired_labels`).map((row) => row.id),
-    );
-  }
-
-  /** Paths of every label (the tree rule: paths.ts treeConflict). */
+  /** Planned Gmail names of the current labels (session.ts Ownership.plannedPaths). */
   labelPaths(exceptId = ''): string[] {
     return this.all<{ display_name: string }>(
       `SELECT display_name FROM labels WHERE id != ? AND id NOT IN (SELECT source_id FROM label_aliases)`,
@@ -1020,19 +956,6 @@ export class Store extends MeteredStore {
 
   decision(messageId: string): DecisionRow | undefined {
     return this.one<DecisionRow>(`SELECT * FROM decisions WHERE message_id = ?`, messageId);
-  }
-
-  // ---- review ------------------------------------------------------------------------------------------------------------
-
-  review(id: string): ReviewRow | undefined {
-    return this.one<ReviewRow>(`SELECT * FROM review WHERE id = ?`, id);
-  }
-
-  pendingReviewOf(messageId: string): ReviewRow | undefined {
-    return this.one<ReviewRow>(
-      `SELECT * FROM review WHERE message_id = ? AND state = 'pending' ORDER BY id DESC LIMIT 1`,
-      messageId,
-    );
   }
 
   // ---- ledger ------------------------------------------------------------------------------------------------------------

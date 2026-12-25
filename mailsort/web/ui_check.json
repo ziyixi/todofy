@@ -49,8 +49,7 @@
         "decided_count": 50,
         "auto_count": 40,
         "no_label_count": 5,
-        "unsure_count": 5,
-        "shown_count": 2
+        "unsure_count": 5
       }
     },
     "GET /api/v2/labels?page_size=50": {
@@ -106,7 +105,6 @@
         "last_sync_time": "2026-10-01T22:58:00Z",
         "next_alarm_time": "2026-10-01T23:05:00Z",
         "pending_count": 5,
-        "review_count": 2,
         "decided_today_count": 12,
         "decision_model": "claude-opus-5-5",
         "recent_error_codes": ["gmail_429"],
@@ -186,23 +184,6 @@
             "efforts": ["low", "medium", "high"]
           }
         ]
-      }
-    },
-    "GET /api/v2/replayEvaluation": {
-      "status": 404,
-      "body": {
-        "error": {
-          "code": 404,
-          "message": "no replay",
-          "status": "NOT_FOUND",
-          "details": [
-            {
-              "@type": "type.googleapis.com/google.rpc.ErrorInfo",
-              "reason": "NOT_FOUND",
-              "domain": "sort.ziyixi.science"
-            }
-          ]
-        }
       }
     },
     "GET /api/v2/mail:summarize?day_start_time=2026-10-01T07%3A00%3A00Z&senders_start_time=2026-09-04T07%3A00%3A00Z": {

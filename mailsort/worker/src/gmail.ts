@@ -15,8 +15,6 @@
  *   message_get    GET   /gmail/v1/users/me/messages/{id}                   format=full or metadata, fixed fields
  *   labels_list    GET   /gmail/v1/users/me/labels
  *   labels_create  POST  /gmail/v1/users/me/labels                          an exact planned single English name
- *   labels_patch   PATCH /gmail/v1/users/me/labels/{owned id}               the name only, to the path the store
- *                                                                            plans for that label
  *   labels_delete  DELETE /gmail/v1/users/me/labels/{frozen retired id}     one-time priority setup; mail is kept
  *   message_modify POST  /gmail/v1/users/me/messages/{id}/modify            ledger shapes only:
  *     classify: add one owned label, remove the ledger's original priorities, and change INBOX only when its
@@ -39,9 +37,9 @@
  * Nothing here logs. Answers are read with a byte cap and parsed as JSON; their content is untrusted mail data.
  */
 import { readCappedMessage } from '@ziyixi/proto/read-capped';
-import { ownerPath } from './paths.ts';
 import {
   GOOGLE_TIMEOUT_MS,
+  LABEL_NAME_MAX,
   MESSAGE_MAX_BYTES,
   RESPONSE_MAX_BYTES,
   RECENT_CLASSIFICATION_QUERY,
@@ -100,7 +98,6 @@ export type GmailOp =
   | 'message_get'
   | 'labels_list'
   | 'labels_create'
-  | 'labels_patch'
   | 'labels_delete'
   | 'message_modify';
 
@@ -122,8 +119,6 @@ export interface Ownership {
   ownedLabelIds(): ReadonlySet<string>;
   /** Exact single-level names planned by the store; labels.create cannot create grouping parents. */
   plannedPaths(): ReadonlySet<string>;
-  /** The path the store plans for the owned Gmail label `labelId` (the only name labels.patch may give it), or null. */
-  plannedPath(labelId: string): string | null;
   /** The ledger row that adds `labelId` to `messageId`, or null. */
   ledger(messageId: string, labelId: string): LedgerView | null;
   /** Frozen owned retirement IDs of the authorized, one-time priority setup. */
@@ -194,9 +189,15 @@ function labelList(value: unknown): string[] {
   return value;
 }
 
-/** Owner label names are single-level English; legacy names are read only. */
-function flatName(name: unknown): name is string {
-  return typeof name === 'string' && ownerPath(name) === name;
+/** Owner label names are single-level English, trimmed, within LABEL_NAME_MAX; legacy names are read only. */
+export function flatName(name: unknown): name is string {
+  return (
+    typeof name === 'string' &&
+    name.trim() === name &&
+    name.length <= LABEL_NAME_MAX &&
+    /[A-Za-z]/.test(name) &&
+    /^[A-Za-z0-9 &'().,+_-]+$/.test(name)
+  );
 }
 
 function owned(labelId: string, ownership: Ownership): void {
@@ -393,14 +394,6 @@ const GMAIL_ROUTES: Readonly<Record<string, (call: Call) => GmailOp>> = {
     )
       refuse('priority_delete');
     return 'labels_delete';
-  },
-  'PATCH labels/*'(call) {
-    if (call.url.search !== '') refuse('query_param');
-    const id = call.rest[1] ?? '';
-    owned(id, call.ownership);
-    const name = jsonBody(call.request.body, ['name'])['name'];
-    if (!flatName(name) || name !== call.ownership.plannedPath(id)) refuse('labels_patch');
-    return 'labels_patch';
   },
   'POST messages/*/modify'(call) {
     const id = call.rest[1] ?? '';
@@ -827,11 +820,6 @@ export class GmailClient {
     if (typeof id !== 'string' || !USER_LABEL_ID.test(id))
       throw new GoogleError('bad_answer', 'labels_create_bad_answer');
     return id;
-  }
-
-  /** Renames an owned label to the path its store plans for it. */
-  async renameLabel(labelId: string, name: string): Promise<void> {
-    await this.write('labels_patch', 'PATCH', `${GMAIL_BASE}/labels/${labelId}`, { name });
   }
 
   /** Removes one frozen retired category label; Gmail keeps every message that carried it. */

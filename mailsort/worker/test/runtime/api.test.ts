@@ -1,28 +1,21 @@
 /**
  * The HTTP surface and the owner API in workerd (../../../docs/design.md §9): Access, Origin and CSRF in front of the
- * transcoder, the private headers, the retired /api/v1 paths answering NOT_FOUND, AIP-155 request IDs, AIP-154
- * etags, the value rules the IDL cannot hold, the review queue's answers, ops-v1 over the service binding (counts
- * and codes only, the guard), automatic classification intervals, editable classification prompts, provider settings,
- * and historical replay evaluation.
+ * transcoder, the private headers, the retired /api/v1 and /api/v2 paths answering NOT_FOUND, AIP-155 request IDs,
+ * AIP-154 etags, the value rules the IDL cannot hold, ops-v1 over the service binding (counts and codes only, no guard),
+ * automatic classification intervals, editable classification prompts, and provider settings.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
-import { Label_GmailState, Label_Problem, LabelSchema } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
 import { ClassificationPromptSchema } from '@ziyixi/proto/mailsort/ui/v2/prompt_pb';
-import {
-  ReplayEvaluation_Outcome,
-  ReplayEvaluation_State,
-  ReplayEvaluationSchema,
-} from '@ziyixi/proto/mailsort/ui/v2/replay_pb';
 import { ClassificationProvider, Mode, SettingsSchema } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
-import { fromWire, toWire } from '@ziyixi/proto/wire-json';
+import { fromWire } from '@ziyixi/proto/wire-json';
 import { OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { classify } from '../../ai/classify.ts';
 import { MAX_BODY_BYTES } from '../../src/limits.ts';
 import { MAILS, message } from '../fakes/fixtures.ts';
-import { DAY, HOUR, MINUTE, op, ORIGIN, reasonOf, rejection, startHarness, T0, type Harness } from './harness.ts';
-import { checkGoogleCalls, deliver, modifies, setMode } from './helpers.ts';
+import { HOUR, MINUTE, op, ORIGIN, reasonOf, rejection, startHarness, T0, type Harness } from './harness.ts';
+import { checkGoogleCalls, deliver, setMode } from './helpers.ts';
 
 const { base: PRIORITY_PROMPT, rules: PERSONAL_RULES } = classify.partials;
 
@@ -38,7 +31,7 @@ describe('the HTTP surface', () => {
   it('serves /health without data and the UI with the private headers', async () => {
     const health = await h.fetch('/health');
     expect(await health.json()).toEqual({ service: 'mailsort', status: 'ok', build: 'test' });
-    const page = await h.fetch('/review');
+    const page = await h.fetch('/labels');
     expect(page.status).toBe(200);
     expect(page.headers.get('cache-control')).toContain('no-store');
     expect(page.headers.get('x-content-type-options')).toBe('nosniff');
@@ -46,14 +39,14 @@ describe('the HTTP surface', () => {
   });
 
   it('refuses a mutation without the CSRF token or from another origin, before reading the body', async () => {
-    const plain = await h.fetch('/api/v2/labels', {
-      method: 'POST',
+    const plain = await h.fetch('/api/v2/settings?update_mask=mode', {
+      method: 'PATCH',
       headers: { 'content-type': 'application/json', origin: ORIGIN },
       body: '{}',
     });
     expect(plain.status).toBe(403);
-    const foreign = await h.fetch('/api/v2/labels', {
-      method: 'POST',
+    const foreign = await h.fetch('/api/v2/settings?update_mask=mode', {
+      method: 'PATCH',
       headers: {
         'content-type': 'application/json',
         origin: 'https://evil.example.net',
@@ -76,22 +69,37 @@ describe('the HTTP surface', () => {
     expect((await missing.json<{ error: { status: string } }>()).error.status).toBe('NOT_FOUND');
   });
 
-  it('answers every path of the retired API and of its retired methods with NOT_FOUND', async () => {
-    for (const [method, path] of [
-      ['GET', '/api/v1/labels'],
-      ['POST', '/api/v1/reviewItems/x:confirm'],
-      ['GET', '/api/v1'],
-      ['POST', '/api/v2/examples:rebuildEmbeddings'],
-      ['POST', '/api/v2/replayEvaluation:start'],
+  it('answers every path of the retired API and of its retired methods with NOT_FOUND or METHOD_NOT_ALLOWED', async () => {
+    for (const [method, path, expectedStatus, expectedCode] of [
+      ['GET', '/api/v1/labels', 404, 'NOT_FOUND'],
+      ['POST', '/api/v1/reviewItems/x:confirm', 404, 'NOT_FOUND'],
+      ['GET', '/api/v1', 404, 'NOT_FOUND'],
+      ['POST', '/api/v2/labels', 405, 'UNIMPLEMENTED'],
+      ['PATCH', '/api/v2/labels/p1', 405, 'UNIMPLEMENTED'],
+      ['DELETE', '/api/v2/labels/p1', 405, 'UNIMPLEMENTED'],
+      ['POST', '/api/v2/labels:sync', 404, 'NOT_FOUND'],
+      ['POST', '/api/v2/labels/p1:removeTrustedDomain', 404, 'NOT_FOUND'],
+      ['GET', '/api/v2/reviewItems', 404, 'NOT_FOUND'],
+      ['GET', '/api/v2/reviewItems/r1', 404, 'NOT_FOUND'],
+      ['POST', '/api/v2/reviewItems/r1:resolve', 404, 'NOT_FOUND'],
+      ['POST', '/api/v2/reviewItems/r1:skip', 404, 'NOT_FOUND'],
+      ['GET', '/api/v2/examples', 404, 'NOT_FOUND'],
+      ['GET', '/api/v2/examples/e1', 404, 'NOT_FOUND'],
+      ['DELETE', '/api/v2/examples/e1', 404, 'NOT_FOUND'],
+      ['POST', '/api/v2/examples:rebuildEmbeddings', 404, 'NOT_FOUND'],
+      ['GET', '/api/v2/replayEvaluation', 404, 'NOT_FOUND'],
+      ['POST', '/api/v2/replayEvaluation:start', 404, 'NOT_FOUND'],
     ] as const) {
       const response = await h.fetch(path, {
         method,
-        ...(method === 'POST'
+        ...(method !== 'GET'
           ? { headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-csrf-token': '1' }, body: '{}' }
           : {}),
       });
-      expect(response.status, path).toBe(404);
-      expect((await response.json<{ error: { status: string } }>()).error.status).toBe('NOT_FOUND');
+      expect(response.status, `${method} ${path}`).toBe(expectedStatus);
+      expect((await response.json<{ error: { status: string } }>()).error.status, `${method} ${path}`).toBe(
+        expectedCode,
+      );
     }
   });
 });
@@ -105,94 +113,34 @@ describe('the owner API', () => {
     await h.dispose();
   });
 
-  it('creates labels by the rules, once per request ID', async () => {
+  it('replays a repeated request ID for the same mutation and refuses reusing it for another method', async () => {
     const requestId = op();
-    const first = await h.api.createLabel({
-      labelId: 'newsletter',
-      label: create(LabelSchema, { displayName: 'Newsletters', description: 'newsletter', enabled: true }),
+    const first = await h.api.updateSettings({
+      settings: create(SettingsSchema, { name: 'settings', dailyWriteLimit: 42 }),
+      updateMask: { paths: ['daily_write_limit'] },
       requestId,
     });
-    const again = await h.api.createLabel({
-      labelId: 'newsletter',
-      label: create(LabelSchema, { displayName: 'Newsletters', description: 'newsletter', enabled: true }),
+    const again = await h.api.updateSettings({
+      settings: create(SettingsSchema, { name: 'settings', dailyWriteLimit: 99 }),
+      updateMask: { paths: ['daily_write_limit'] },
       requestId,
     });
-    expect(again.etag).toBe(first.etag);
-    expect(first).toMatchObject({
-      name: 'labels/newsletter',
-      displayName: 'Newsletters',
-      gmailState: 1,
-      descriptionVersion: 1,
-    });
+    expect(again).toEqual(first);
+    expect(again.dailyWriteLimit).toBe(42);
     expect(
       reasonOf(
         await rejection(
-          h.api.createLabel({
-            labelId: 'other',
-            label: create(LabelSchema, { displayName: 'Newsletters' }),
-            requestId: op(),
+          h.api.updateClassificationPrompt({
+            classificationPrompt: create(ClassificationPromptSchema, {
+              name: 'classificationPrompt',
+              baseText: 'Other',
+            }),
+            updateMask: { paths: ['base_text'] },
+            requestId,
           }),
         ),
       ),
-    ).toBe('LABEL_EXISTS');
-    expect(
-      reasonOf(
-        await rejection(
-          h.api.createLabel({ labelId: 'none', label: create(LabelSchema, { displayName: 'x' }), requestId: op() }),
-        ),
-      ),
-    ).toBe('INVALID_LABEL');
-    // Only single-level English names are accepted on new writes; legacy reads remain valid.
-    for (const displayName of ['a//b', 'a/b', '/a', '订阅', '123', 'a'.repeat(41)]) {
-      expect(
-        reasonOf(
-          await rejection(
-            h.api.createLabel({ labelId: 'bad', label: create(LabelSchema, { displayName }), requestId: op() }),
-          ),
-        ),
-        displayName,
-      ).toBe('INVALID_LABEL');
-    }
-    // A repeated request ID answers the first response, whatever the body says now (AIP-155).
-    expect(
-      (
-        await h.api.createLabel({
-          labelId: 'newsletter',
-          label: create(LabelSchema, { displayName: 'Other' }),
-          requestId,
-        })
-      ).displayName,
-    ).toBe('Newsletters');
-    expect(
-      reasonOf(
-        await rejection(
-          h.api.createLabel({ labelId: 'travel', label: create(LabelSchema, { displayName: 'Travel' }), requestId }),
-        ),
-      ),
     ).toBe('BAD_REQUEST');
-  });
-
-  it('updates with an etag and a mask, and bumps the description version', async () => {
-    const label = await h.api.getLabel({ name: 'labels/newsletter' });
-    const updated = await h.api.updateLabel({
-      label: create(LabelSchema, {
-        name: 'labels/newsletter',
-        description: 'Newsletters weekly digest',
-        etag: label.etag,
-      }),
-      updateMask: { paths: ['description', 'etag'] },
-      requestId: op(),
-    });
-    expect(updated).toMatchObject({ description: 'Newsletters weekly digest', descriptionVersion: 2, enabled: true });
-    const stale = await rejection(
-      h.api.updateLabel({
-        label: create(LabelSchema, { name: 'labels/newsletter', enabled: false, etag: label.etag }),
-        updateMask: { paths: ['enabled', 'etag'] },
-        requestId: op(),
-      }),
-    );
-    // The mask names `etag`, so the client sends it (it sends only the masked fields).
-    expect(reasonOf(stale)).toBe('ETAG_MISMATCH');
   });
 
   it('settings need an explicit mask; a breaker an older release stored is ignored', async () => {
@@ -236,92 +184,6 @@ describe('the owner API', () => {
     ).not.toHaveProperty('breaker');
   });
 
-  it("SyncLabels adopts the Gmail label of a label's exact path (never one with labels nested under it), follows renames by ID, and never imports another label", async () => {
-    await h.step(T0);
-    const gmail = h.up.gmail;
-    // The owner's labels: one with the path of mailsort's Newsletters, the rest their own (none is ever imported or linked).
-    const adopted = gmail.createUserLabel('Newsletters', true);
-    const nested = gmail.createUserLabel('Newsletters/周报');
-    for (const name of ['旅行', 'Personal', '分拣/Newsletters']) gmail.createUserLabel(name);
-    const before = (await h.api.listLabels({})).labels.length;
-    const writes = () => gmail.calls.filter((call) => call.method !== 'GET' && !call.url.includes('/token')).length;
-    const writesBefore = writes();
-    // Newsletters has Newsletters/周报 under it: a parent in Gmail, never adopted (a mail's label is always a leaf). Its name is taken.
-    const parentFirst = await h.api.syncLabels({ requestId: op() });
-    expect(parentFirst).toMatchObject({ linkedCount: 0, renamedCount: 0, missingCount: 0 });
-    expect(parentFirst.labels.find((label) => label.name === 'labels/newsletter')).toMatchObject({
-      gmailLabelId: '',
-      gmailState: Label_GmailState.NAME_TAKEN,
-      problem: Label_Problem.HAS_CHILDREN,
-    });
-    gmail.labels.delete(nested);
-    const first = await h.api.syncLabels({ requestId: op() });
-    expect(first).toMatchObject({ linkedCount: 1, renamedCount: 0, missingCount: 0 });
-    expect(first.labels).toHaveLength(before);
-    const newsletter = () => first.labels.find((label) => label.name === 'labels/newsletter');
-    expect(newsletter()).toMatchObject({
-      displayName: 'Newsletters',
-      gmailLabelId: adopted,
-      gmailState: Label_GmailState.ADOPTED,
-    });
-    const addedChild = gmail.createUserLabel('Newsletters/External');
-    expect(
-      (await h.api.syncLabels({ requestId: op() })).labels.find((label) => label.name === 'labels/newsletter'),
-    ).toMatchObject({ problem: Label_Problem.HAS_CHILDREN });
-    gmail.labels.delete(addedChild);
-    expect(
-      (await h.api.syncLabels({ requestId: op() })).labels.find((label) => label.name === 'labels/newsletter'),
-    ).toMatchObject({ problem: Label_Problem.UNSPECIFIED });
-    // Renamed in Gmail: the label follows its Gmail ID.
-    const named = (name: string) => {
-      const label = gmail.labels.get(adopted);
-      if (label !== undefined) label.name = name;
-    };
-    named('News');
-    expect(await h.api.syncLabels({ requestId: op() })).toMatchObject({
-      linkedCount: 0,
-      renamedCount: 1,
-      missingCount: 0,
-    });
-    expect(await h.api.getLabel({ name: 'labels/newsletter' })).toMatchObject({
-      displayName: 'News',
-      gmailLabelId: adopted,
-      gmailState: Label_GmailState.ADOPTED,
-    });
-    // An invalid remote name is retained for diagnosis and blocks new writes by ID.
-    named('分拣/News');
-    expect(await h.api.syncLabels({ requestId: op() })).toMatchObject({ renamedCount: 0 });
-    expect(await h.api.getLabel({ name: 'labels/newsletter' })).toMatchObject({
-      displayName: 'News',
-      problem: Label_Problem.INVALID_NAME,
-    });
-    // Deleted in Gmail: missing; a Gmail label of its path again: linked again.
-    gmail.labels.delete(adopted);
-    expect(await h.api.syncLabels({ requestId: op() })).toMatchObject({ missingCount: 1 });
-    expect((await h.api.getLabel({ name: 'labels/newsletter' })).gmailState).toBe(Label_GmailState.MISSING);
-    const again = gmail.createUserLabel('News', true);
-    expect(await h.api.syncLabels({ requestId: op() })).toMatchObject({ linkedCount: 1 });
-    expect(await h.api.getLabel({ name: 'labels/newsletter' })).toMatchObject({
-      gmailLabelId: again,
-      gmailState: Label_GmailState.ADOPTED,
-    });
-    // A sync only reads Gmail.
-    expect(writes()).toBe(writesBefore);
-    // A system label is never adopted, whatever its name (nor by CreateLabel, which tries Gmail at once in live mode):
-    // its name is taken.
-    const inbox = await h.api.createLabel({
-      labelId: 'inbox-name',
-      label: create(LabelSchema, { displayName: 'INBOX' }),
-      requestId: op(),
-    });
-    expect(await h.api.syncLabels({ requestId: op() })).toMatchObject({ linkedCount: 0 });
-    expect(await h.api.getLabel({ name: inbox.name })).toMatchObject({
-      gmailLabelId: '',
-      gmailState: Label_GmailState.NAME_TAKEN,
-    });
-    await h.api.deleteLabel({ name: inbox.name, requestId: op() });
-  });
-
   it('direct Claude priorities remain records in shadow without mandatory review', async () => {
     await h.api.initializePriorities({ requestId: op() });
     h.up.claude.bucket = 'P2';
@@ -333,9 +195,8 @@ describe('the owner API', () => {
       requestId: op(),
     });
     const pass = await h.step(T0 + HOUR);
-    const { reviewItems } = await h.api.listReviewItems({});
     expect(pass.decided).toBe(2);
-    expect(reviewItems).toEqual([]);
+    expect(await h.sql(`SELECT id FROM review`)).toEqual([]);
     expect(
       await h.sql(
         `SELECT outcome, label_id FROM decisions WHERE message_id IN (?, ?) ORDER BY message_id`,
@@ -346,7 +207,6 @@ describe('the owner API', () => {
       { outcome: 'suggested', label_id: 'p2' },
       { outcome: 'suggested', label_id: 'p2' },
     ]);
-    expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).reviewCount).toBe(0);
     expect(h.up.gmail.calls.filter((call) => call.url.endsWith('/modify'))).toEqual([]);
   });
 
@@ -366,12 +226,12 @@ describe('the owner API', () => {
         'decided_today',
         'applied_today',
         'unsure_today',
-        'review_pending',
         'pending',
         'claude_spent_usd',
         'claude_monthly_limit_usd',
       ]),
     );
+    expect(status['counters']).not.toHaveProperty('review_pending');
     const text = JSON.stringify(status);
     for (const secret of ['Weekly', 'digest@', 'owner@example.com', 'Newsletters', 'Lunch'])
       expect(text).not.toContain(secret);
@@ -934,102 +794,5 @@ describe('classification provider settings and status', () => {
     });
     expect(h.up.gmail.calls).toHaveLength(0);
     expect(h.up.codex.calls).toHaveLength(0);
-  });
-});
-
-describe('historical priority replay', () => {
-  let h: Harness;
-  const NOW = T0 + DAY;
-  async function setup(): Promise<void> {
-    h = await startHarness();
-    await h.step(T0);
-    await h.clock(NOW);
-  }
-
-  afterEach(async () => {
-    checkGoogleCalls(h);
-    await h.dispose();
-  });
-
-  it('says that there is no result while none was kept', async () => {
-    await setup();
-    expect(reasonOf(await rejection(h.api.getReplayEvaluation({ name: 'replayEvaluation' })))).toBe('NOT_FOUND');
-  });
-
-  it('reads a completed historical result without replacing its rows or calling either model', async () => {
-    await setup();
-    await h.sql(
-      `INSERT INTO replay (job_id, message_id, state, create_time, done_time) VALUES ('historical-job', '', 'succeeded', ?, ?)`,
-      T0,
-      T0 + MINUTE,
-    );
-    await h.sql(
-      `INSERT INTO replay (job_id, message_id, state, owner_label, as_of, outcome, label, create_time, done_time, top_option, top_p, runner_up_p, view2_p, combined, authenticated, trust)
-      VALUES ('historical-job', 'abc0000000000011', 'evaluated', 'p3', ?, 'label', 'p3', ?, ?, 'p3', 0.8, 0.15, 0.9, 0.85, 1, 0)`,
-      T0,
-      T0,
-      T0 + MINUTE,
-    );
-    await h.sql(
-      `INSERT INTO replay (job_id, message_id, state, owner_label, as_of, outcome, reason, create_time, done_time, authenticated, trust)
-      VALUES ('historical-job', 'abc0000000000012', 'evaluated', 'p2', ?, 'unsure', 'model_unavailable', ?, ?, 1, 0)`,
-      T0 + 1,
-      T0,
-      T0 + MINUTE,
-    );
-    const rows = await h.sql(`SELECT * FROM replay ORDER BY message_id`);
-    const summary = await h.api.getReplayEvaluation({ name: 'replayEvaluation' });
-    expect(summary).toMatchObject({
-      state: ReplayEvaluation_State.SUCCEEDED,
-      totalCount: 2,
-      evaluatedCount: 2,
-      autoCount: 1,
-      autoMatchCount: 1,
-      unsureCount: 1,
-      reasonCounts: { model_unavailable: 1 },
-    });
-    expect(summary.cases).toMatchObject([
-      {
-        ownerLabel: 'labels/p3',
-        outcome: ReplayEvaluation_Outcome.LABEL,
-        topLabel: 'labels/p3',
-        topProbability: 0.8,
-        secondViewProbability: 0.9,
-        combinedProbability: 0.85,
-      },
-      { ownerLabel: 'labels/p2', outcome: ReplayEvaluation_Outcome.UNSURE, reason: 'model_unavailable' },
-    ]);
-    expect(JSON.stringify(toWire(ReplayEvaluationSchema, summary))).not.toContain('abc0000000000011');
-    await h.step(NOW + MINUTE);
-    expect(await h.sql(`SELECT * FROM replay ORDER BY message_id`)).toEqual(rows);
-    expect(await h.api.getReplayEvaluation({ name: 'replayEvaluation' })).toEqual(summary);
-    expect(h.up.claude.calls).toEqual([]);
-    expect(modifies(h)).toEqual([]);
-  });
-
-  it('leaves an interrupted historical replay readable without resuming its pending mail', async () => {
-    await setup();
-    await h.sql(
-      `INSERT INTO replay (job_id, message_id, state, create_time) VALUES ('interrupted-job', '', 'running', ?)`,
-      T0,
-    );
-    await h.sql(
-      `INSERT INTO replay (job_id, message_id, state, owner_label, as_of, create_time) VALUES ('interrupted-job', 'abc0000000000013', 'pending', 'p1', ?, ?)`,
-      T0 + MINUTE,
-      T0,
-    );
-    const rows = await h.sql(`SELECT * FROM replay ORDER BY message_id`);
-    const before = h.up.gmail.calls.length;
-    await h.step(NOW + MINUTE);
-    expect(h.up.gmail.calls.slice(before).some((call) => call.url.includes('/messages/abc0000000000013'))).toBe(false);
-    expect(h.up.claude.calls).toEqual([]);
-    expect(await h.sql(`SELECT * FROM replay ORDER BY message_id`)).toEqual(rows);
-    expect(await h.api.getReplayEvaluation({ name: 'replayEvaluation' })).toMatchObject({
-      state: ReplayEvaluation_State.RUNNING,
-      totalCount: 1,
-      evaluatedCount: 0,
-    });
-    expect(await h.sql(`SELECT id FROM review`)).toEqual([]);
-    expect(modifies(h)).toEqual([]);
   });
 });

@@ -88,7 +88,6 @@ export async function openSession(
   const ownership: Ownership = {
     ownedLabelIds: () => store.ownedGmailIds(),
     plannedPaths: () => new Set(store.labelPaths()),
-    plannedPath: (labelId) => store.labelByGmailId(labelId)?.display_name ?? null,
     priorityDelete: (labelId) => priorityDeleteIds(store).has(labelId),
     ledger: (messageId, labelId) => {
       const row = store.ledgerFor(messageId, labelId);

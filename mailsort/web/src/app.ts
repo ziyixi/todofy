@@ -1,4 +1,4 @@
-/** The shell has overview, fixed priority labels and settings; legacy review stays at /review. */
+/** The shell has overview, fixed priority labels and settings. */
 import { Mode, ServiceStatus_AuthState, type ServiceStatus } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { mountSuiteBar } from '@ziyixi/ui-shell';
 import { api } from './api.ts';
@@ -8,7 +8,6 @@ import { MODE_NAMES, relative } from './format.ts';
 import { renderLabels } from './views/labels.ts';
 import { renderOverview } from './views/overview.ts';
 import { promptCard, type PromptCard } from './views/prompt.ts';
-import { renderReview } from './views/review.ts';
 import { renderSettings } from './views/settings.ts';
 
 /** What the views need from the browser, replaceable in tests. */
@@ -103,8 +102,7 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
     bar.paint();
     main.replaceChildren();
     const path = window.location.pathname;
-    const view =
-      path === '/' ? renderOverview : path === '/review' ? renderReview : TABS.find(([target]) => target === path)?.[2];
+    const view = path === '/' ? renderOverview : TABS.find(([target]) => target === path)?.[2];
     if (view === undefined) {
       main.append(emptyState('找不到这个页面'));
       return;

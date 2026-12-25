@@ -52,7 +52,7 @@ no request or response content. The Router and gateway receive no Gmail authoriz
 | Non-content decisions and write ledger; sender as salted hash | 180 days |
 | Historical replay metadata | 7 days |
 | Daily aggregate counters, returned Claude usage and historical Codex usage rows | 400 days |
-| Historical masked examples and embeddings | Owner deletion, maximum 2,000; a withdrawn verdict or a "none" choice deletes its mail's example |
+| Historical masked examples, embeddings and trusted domains | Stored in SQLite and backups as historical rows, no longer shown or written |
 | Fixed labels and Gmail identities | Until explicit app-data removal |
 | Saved base prompt and personal rules | Until replaced or app-data removal |
 | Owner request receipts | 1 day |
@@ -190,43 +190,22 @@ VPS executor's Access identity; Mailsort needs no endpoint variable, executor Be
 The subscription login stays on the VPS auth PVC. Current connection setup is in the
 [root rebuild guide](../../docs/rebuild.md) and [Model Router deployment](../../model-router/docs/deployment.md).
 
-### Comparison model
-
-Before the per-mail model moves to a cheaper one, Mailsort can answer each batch twice, on the owner's own new mail; the
-[exam](../../tools/evals/README.md) compares models on settled questions first. The deployment variable
-`COMPARISON_MODEL` (wrangler.toml; unset now) names a Router model; while it is set, every batch the selected Claude
-model answered is sent once more to that model, with the same masked emails, prompt snapshot and effort
-(`comparison.ts`, `compareBatch` in `pipeline.ts`). This is the one exception to one request per batch:
-
-- Only the selected model's answer labels mail, sets grades or enters history. The comparison answer is never stored;
-  per UTC day the app keeps counts only (`total`, `agree`, `p1_missed`: the selected model said P1 and the comparison
-  model did not, `p1_extra`, `failed`) in the meta key `comparison` for 14 days, starting over when the model changes.
-- The comparison request never fails, delays or retries the batch, and it runs only while the pass's call budget has
-  room. Its usage counts toward the $20 Claude month like any request, and an error counts its mail as `failed`.
-- Ops reports the last seven days as `comparison_7d_total`, `_agree`, `_p1_missed`, `_p1_extra` and `_failed`; Home
-  labels them. Codex, OpenAI and Gemini selections never compare.
-
-Removing the variable turns the run off, and the sums of the last seven days fall to zero. The one run so far ended on
-2026-12-08.
-
 ## 6. Existing writes and history
 
 Gmail changes retain `intended/applied/undo_intended/undone`, original labels/Inbox state and stable request IDs.
 Retries of existing intents precede new decisions. Undo uses the existing eligibility rules and ledger.
-A legacy review answer other than the automatic label fails that label's write still waiting for Gmail (`owner_chose`),
-so no later retry overrides the owner. The settings undo a span of the ledger page by page: each call tries every
+The settings undo a span of the ledger page by page: each call tries every
 entry once, newest first, and answers a `next_resume_token` below the last one it tried, so an entry Gmail refuses is
-counted once and never tried twice in one run. What a pass, a Gmail change, a review answer or skip and an undo do to one mail
-is held to [mailsort-lifecycle-v1](../../contracts/mailsort-lifecycle-v1/README.md).
+counted once and never tried twice in one run. What a pass, a Gmail change and an undo do to one mail
+is held to [mailsort-lifecycle-v2](../../contracts/mailsort-lifecycle-v2/README.md).
 The model does not perform a new post-call manual-edit concurrency check; this personal app retains its ordinary
 initial checks and established retry behavior.
 
-Gmail corrections update verdicts and the label report. They create no example; a historical example
-stays until the owner deletes it (or withdraws the verdict it came from). The Workers AI embedding, weak-learning and
-replay code is removed, and so are the methods that started them; GET history remains readable. The prior initializer
-keeps its original identity and resume behavior. The label consolidation finished on 2026-10-11 and its code and Gmail
-operations are removed; its three RPCs answer RELOAD_REQUIRED and its tables stay as history. A state restored from its
-run (an unfinished job) refuses every owner mutation but settings with CONSOLIDATION_ACTIVE, so no priority setup or
+Gmail corrections update verdicts and the label report. The retired topic-label CRUD/sync, review-queue, historical
+examples and replay-evaluation RPCs and UI views are removed (404); old stored rows stay stored in SQLite and backups
+and are no longer shown. The prior initializer keeps its original identity and resume behavior. The label consolidation
+finished on 2026-10-11 and its code and Gmail operations are removed; its tables stay as history. A state restored from
+its run (an unfinished job) refuses every owner mutation but settings with CONSOLIDATION_ACTIVE, so no priority setup or
 write starts over it.
 
 ## 7. UI and Ops
@@ -265,7 +244,7 @@ safe error and last successful response; configuration presence does not check n
 base-prompt field, alongside mode/write controls and undo. Saving updates that card in place; a prompt-load failure
 leaves other settings usable. Unsaved prompt text stays while Mailsort is open, whatever page of it is looked at, and the
 browser asks before the page goes (Safari on an iPhone does not). In 撤销's own range a day without a time is the whole
-day at either end. Old examples and replay results are labelled history.
+day at either end.
 
 Home's private Ops binding exposes fresh mode/auth/pending counts and selected-provider warnings; Claude budget warnings
 apply only while Claude is selected. For seven days after the owner saves the prompt it carries `prompt_changed` (info,

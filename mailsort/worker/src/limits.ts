@@ -15,7 +15,7 @@ export const DAY = 24 * HOUR;
 export const ALARM_IDLE_MS = 5 * MINUTE;
 /** The next alarm while a backlog waits (pending mails, intended writes). */
 export const ALARM_BACKLOG_MS = 30 * SECOND;
-/** How soon an API call that needs the pipeline (a new mode, a review choice) brings the alarm forward. */
+/** How soon an API call that needs the pipeline (a new mode, an unread batch) brings the alarm forward. */
 export const WAKE_MS = SECOND;
 /** After an alarm that threw: try again this much later. */
 export const ALARM_ERROR_RETRY_MS = MINUTE;
@@ -78,12 +78,10 @@ export const MIME_DEPTH_MAX = 6;
 /** A decision's masked summary, kept with its content for CONTENT_KEPT_MS. */
 export const EXAMPLE_SUMMARY_CHARS = 200;
 
-// ---- the retired replay evaluation's stored results -------------------------------------------------------------------
+// ---- retired stored tables' retention --------------------------------------------------------------------------------
 
-/** Its rows are pruned this long after it started. */
+/** Older replay rows are pruned this long after they started. */
 export const REPLAY_KEPT_MS = 7 * DAY;
-/** GetReplayEvaluation answers at most this many cases (each evaluated mail's numbers). */
-export const REPLAY_CASES_MAX = 200;
 
 // ---- read and model failures (the shared Model Router error contract, ../../docs/design.md §4) -----------------------
 
@@ -120,8 +118,7 @@ export const UNDO_RANGE_MAX_MS = 31 * DAY;
 
 // ---- stores and retention -----------------------------------------------------------------------------------------------------
 
-export const LABELS_MAX = 24;
-/** Subjects, senders and summaries of decided mails (and the review queue) are kept this long. */
+/** Subjects, senders and summaries of decided mails (and legacy review rows) are kept this long. */
 export const CONTENT_KEPT_MS = 14 * DAY;
 /** Decisions and the ledger (IDs, labels, probabilities) are kept this long. */
 export const DECISIONS_KEPT_MS = 180 * DAY;
@@ -135,16 +132,7 @@ export const MAX_BODY_BYTES = 32 * 1024;
 export const PAGE = 50;
 export const LABEL_ID_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 export const ID_PATTERN = /^[a-z0-9-]{1,40}$/;
-/** New labels use a single English name. Older paths remain readable. */
+/** Label names in Gmail are single-level English within this length. */
 export const LABEL_NAME_MAX = 40;
-/** Legacy path limits; never used to accept a new owner-supplied label name. */
-export const LABEL_DEPTH_MAX = 3;
-export const LABEL_SEGMENT_MAX = 40;
-export const DISPLAY_NAME_MAX = 100;
-export const DESCRIPTION_MAX = 300;
-/** Reserved former grouping root, used only while reading legacy paths. */
-export const LEGACY_LABEL_ROOT = '分拣';
 /** The daily usage is kept this many UTC days (store.ts prune). */
 export const USAGE_KEPT_DAYS = 400;
-/** The model's option for "no label fits"; never a label ID. */
-export const NONE = 'none';

@@ -1,7 +1,7 @@
 /**
  * Bounded alarm pass: retain content, wait for priority setup, sync Gmail history, learn current priority feedback,
  * retry ledger writes, and classify each new message independently. P1 stays in Inbox, P2-P4 are archived.
- * The selected engine classifies a bounded batch in one request. Historical learning and replay remain readable.
+ * The selected engine classifies a bounded batch in one request.
  * Existing write gates and Gmail request limits apply to every step.
  */
 import { AiError, outageWaitMs } from '@ziyixi/ai-kit';
@@ -14,7 +14,6 @@ import {
 } from './classification-model.ts';
 import { readClassificationPrompt } from './classification-prompt.ts';
 import { classifierEffort, classifierModel } from './classifier-config.ts';
-import { comparisonModel, recordComparison } from './comparison.ts';
 import { modelRouterBinding, modeCeiling, type Env, type ModeName } from './env.ts';
 import { applyFeedback } from './feedback.ts';
 import { dmarcAligned, securitySender } from './dmarc.ts';
@@ -99,45 +98,6 @@ export function nextUtcMidnight(now: number): number {
 export function nextUtcMonth(now: number): number {
   const date = new Date(now);
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
-}
-
-/** One model request: when it went, the mail as sent and the prompt. */
-interface Batch {
-  readonly at: number;
-  readonly emails: readonly ClaudeEmail[];
-  readonly prompt: { readonly baseText: string; readonly personalRules: string };
-}
-
-/**
- * The comparison run (comparison.ts): the same batch, prompt and effort to the comparison model, only to count how its
- * answer compares. It never throws: whatever happens, the selected model's answer labels the mail as before. Its cost
- * counts toward the Claude month like any request; a failure counts its mail as failed comparisons.
- */
-async function compareBatch(pass: Pass, batch: Batch, model: string, primary: readonly ClaudeItem[]): Promise<void> {
-  const { store, transact } = pass.ctx;
-  let other: readonly ClaudeItem[] | null = null;
-  let usage: Parameters<Store['addClaudeUsage']>[1] | undefined;
-  try {
-    const answer = await classifyEmails(
-      modelRouterBinding(pass.deps.env),
-      'claude',
-      batch.emails,
-      { basePrompt: batch.prompt.baseText, personalRules: batch.prompt.personalRules },
-      { ...pass.settings, classificationModel: model },
-    );
-    other = answer.output.items;
-    usage = answer.usage;
-  } catch (error) {
-    if (error instanceof AiError) usage = error.usage;
-  }
-  try {
-    transact(() => {
-      if (usage !== undefined) store.addClaudeUsage(utcDay(batch.at), usage);
-      recordComparison(store, batch.at, model, primary, other);
-    });
-  } catch {
-    console.log(JSON.stringify({ event: 'comparison', outcome: 'exception' }));
-  }
 }
 
 /**
@@ -335,9 +295,8 @@ export function writesLive(store: Store, ceiling: ModeName): boolean {
 
 /**
  * The alarm's gate (writes.ts WriteGate), asked right before each `intended` row goes to Gmail, whether the row is
- * this pass's or a retry of an earlier one. Every row needs live in force and a write grant. An auto row also needs
- * its label enabled and stays within the caps:
- * reaching the daily or run cap keeps its intent waiting for a later eligible pass. An owner's row (a review choice whose first try failed) is not capped.
+ * this pass's or a retry of an earlier one. Every row needs live in force, a write grant, and an enabled label, and
+ * stays within the caps: reaching the daily or run cap keeps its intent waiting for a later eligible pass.
  */
 export function alarmGate(
   store: Store,
@@ -353,7 +312,6 @@ export function alarmGate(
       if (!writesLive(store, ceiling) || full || counter.runWrites >= settings.runWriteLimit) return 'wait';
     }
     if (!writesLive(store, ceiling)) return 'mode_changed';
-    if (row.origin === 'owner') return null;
     if (label.enabled !== 1) return 'label_disabled';
     const settings = readSettings(store);
     const at = now();
@@ -834,8 +792,8 @@ async function classifyDue(pass: Pass, month: string): Promise<void> {
 }
 
 /**
- * One model request for the prepared mail (and the comparison run, when one is set), then its answers applied; once
- * Gmail stops, the rest are only recorded. Answers when the model's next turn must wait for (modelFailed), else null.
+ * One model request for the prepared mail, then its answers applied; once Gmail stops, the rest are only recorded.
+ * Answers when the model's next turn must wait for (modelFailed), else null.
  */
 async function classifyBatch(pass: Pass, prepared: readonly PreparedMail[], month: string): Promise<number | null> {
   const { deps, ctx } = pass;
@@ -874,11 +832,6 @@ async function classifyBatch(pass: Pass, prepared: readonly PreparedMail[], mont
       clearModelError(store, provider);
       store.deleteMeta('model_deferrals');
     });
-    const compareWith = provider === 'claude' ? comparisonModel(deps.env.COMPARISON_MODEL) : '';
-    if (compareWith !== '' && budget.has(1)) {
-      budget.left--;
-      await compareBatch(pass, { at, emails, prompt }, compareWith, recorded.output.items);
-    }
   } catch (error) {
     hold = modelFailed(pass, prepared, error, at, month);
   }

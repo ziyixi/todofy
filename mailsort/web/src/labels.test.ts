@@ -8,7 +8,7 @@ import {
   UnreadClassificationSchema,
 } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { mountApp, type Host } from './app.ts';
-import { example, FakeServer, label, NOW, settle } from './test/fakeServer.ts';
+import { FakeServer, label, NOW, settle } from './test/fakeServer.ts';
 
 const asked = vi.fn(() => Promise.resolve(true));
 const host: Host = { now: () => NOW, confirm: asked };
@@ -174,59 +174,13 @@ describe('fixed priorities', () => {
     expect(root.querySelector<HTMLElement>('.label-count-hint')?.hidden).toBe(true);
   });
 
-  it('loads historical examples only on request and keeps them read-only across folding', async () => {
+  it('shows only the fixed priority description when expanded and reads no historical examples', async () => {
     const server = new FakeServer();
-    server.labels[1]!.exampleCount = 2;
-    server.examples = [example('e1', 'p2', '应在两天内回复的合成邮件'), example('e2', 'p2')];
     const root = await open(server);
     const p2 = expand(root, 'P2');
-    expect(p2.querySelector('h3')?.textContent).toBe('历史例子 2');
+    expect(p2.querySelector('.detail')?.textContent).toContain('可以等两三天再看');
+    expect(p2.textContent).not.toContain('历史例子');
     expect(server.calls.some((call) => call.path.startsWith('/api/v2/examples'))).toBe(false);
-    button(p2, '查看').click();
-    await settle();
-    expect(server.calls.find((call) => call.path.startsWith('/api/v2/examples'))?.path).toContain('label=labels%2Fp2');
-    expect(p2.querySelectorAll('.example-list li')).toHaveLength(2);
-    expect(p2.querySelector('.example-list button')).toBeNull();
-    expect(p2.textContent).toContain('不用于当前 Claude 分级');
-    expect(server.calls.every((call) => call.method === 'GET')).toBe(true);
-    expect(p2.querySelector('h3')?.textContent).toBe('历史例子 2');
-    expand(root, 'P2');
-    expand(root, 'P2');
-    expect(p2.querySelector('h3')?.textContent).toBe('历史例子 2');
-    expect(
-      server.calls.filter((call) => call.method === 'GET' && call.path.startsWith('/api/v2/examples')),
-    ).toHaveLength(1);
-  });
-
-  it('pages through historical examples with 再看 50 个 and shows a toast when loading fails', async () => {
-    const server = new FakeServer();
-    server.labels[1]!.exampleCount = 52;
-    server.labels[2]!.exampleCount = 1;
-    server.examples = Array.from({ length: 52 }, (_, index) => example(`e${String(index + 1)}`, 'p2'));
-    const root = await open(server);
-    const p2 = expand(root, 'P2');
-    button(p2, '查看').click();
-    await settle();
-    expect(p2.querySelectorAll('.example-list li')).toHaveLength(50);
-    const moreBtn = button(p2, '再看 50 个');
-    moreBtn.click();
-    await settle();
-    expect(p2.querySelectorAll('.example-list li')).toHaveLength(52);
-    expect([...p2.querySelectorAll('button')].some((node) => node.textContent === '再看 50 个')).toBe(false);
-
-    // Error toast when loading historical examples fails
-    const p3 = expand(root, 'P3');
-    vi.stubGlobal('fetch', () =>
-      Promise.resolve(
-        new Response(JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE', message: 'busy' } }), {
-          status: 503,
-          headers: { 'content-type': 'application/json' },
-        }),
-      ),
-    );
-    button(p3, '查看').click();
-    await settle();
-    expect(root.querySelector('#toast')?.textContent).toContain('请求失败');
   });
 });
 

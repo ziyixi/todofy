@@ -75,11 +75,6 @@ varsCase({
   INJECTED,
   host: HOST,
   names: ['ACCESS_AUDIENCE', 'ACCESS_ISSUER', 'PUBLIC_HOST'],
-  optional: ['COMPARISON_MODEL'],
-});
-
-test('the optional comparison model is a Claude model id', () => {
-  if (config.vars.COMPARISON_MODEL !== undefined) assert.match(config.vars.COMPARISON_MODEL, /^claude-[a-z0-9-]+$/);
 });
 
 devConfigCase({ APP, read, config, absent: ['ai', 'services', 'routes', 'account_id'] });

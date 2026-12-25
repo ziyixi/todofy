@@ -1,7 +1,7 @@
 /**
  * An in-memory stand-in for the Worker's owner API (proto/mailsort/ui/v2), served by the same shared transcoder the
  * Worker uses, so every request is routed, decoded strictly and answered in the wire JSON profile as in production. It
- * keeps a few labels, examples, review items, ledger entries, the mail of the overview, the label report, the status and the settings;
+ * keeps the labels, ledger entries, the mail of the overview, the label report, the status and the settings;
  * a method it does not model answers UNIMPLEMENTED. Every request must be a same-origin /api
  * path, and a mutation must carry the CSRF header.
  */
@@ -10,15 +10,13 @@ import { updatePaths } from '@ziyixi/proto/field-mask';
 import { HttpTranscoder, type ServiceHandlers, type ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { create } from '@ziyixi/proto/protobuf';
 import { ModelSchema } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
-import { EmptySchema, timestampFromMs, timestampMs } from '@ziyixi/proto/protobuf/wkt';
+import { timestampFromMs, timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { Label_GmailState, LabelSchema, type Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
 import { ClassificationPromptSchema, type ClassificationPrompt } from '@ziyixi/proto/mailsort/ui/v2/prompt_pb';
 import {
-  ListExamplesResponseSchema,
   ListLabelsResponseSchema,
   ListLedgerEntriesResponseSchema,
-  ListReviewItemsResponseSchema,
   MailsortUiService,
   InitializePrioritiesResponseSchema,
   InspectMailResponseSchema,
@@ -39,17 +37,7 @@ import {
   MailSeriesSchema,
   type MailSeries,
 } from '@ziyixi/proto/mailsort/ui/v2/overview_pb';
-import type { ReplayEvaluation } from '@ziyixi/proto/mailsort/ui/v2/replay_pb';
-import {
-  ExampleSchema,
-  LedgerEntry_State,
-  LedgerEntrySchema,
-  ReviewItem_State,
-  ReviewItemSchema,
-  type Example,
-  type LedgerEntry,
-  type ReviewItem,
-} from '@ziyixi/proto/mailsort/ui/v2/review_pb';
+import { LedgerEntry_State, LedgerEntrySchema, type LedgerEntry } from '@ziyixi/proto/mailsort/ui/v2/review_pb';
 import {
   ClaudeBudgetSchema,
   ClassificationProvider,
@@ -89,25 +77,6 @@ export function label(id: string, displayName: string): Label {
   });
 }
 
-export function reviewItem(id: string, init: Partial<ReviewItem> = {}): ReviewItem {
-  return Object.assign(
-    create(ReviewItemSchema, {
-      name: `reviewItems/${id}`,
-      state: ReviewItem_State.PENDING,
-      subject: `主题 ${id}`,
-      sender: 'Sender <example.com>',
-      candidates: [
-        { label: 'labels/p2', probability: 0.6 },
-        { label: '', probability: 0.3 },
-        { label: 'labels/p3', probability: 0.1 },
-      ],
-      reason: 'low_confidence',
-      receiveTime: timestampFromMs(NOW - 3_600_000),
-    }),
-    init,
-  );
-}
-
 export function ledgerEntry(id: string, init: Partial<LedgerEntry> = {}): LedgerEntry {
   return Object.assign(
     create(LedgerEntrySchema, {
@@ -124,16 +93,6 @@ export function ledgerEntry(id: string, init: Partial<LedgerEntry> = {}): Ledger
     }),
     init,
   );
-}
-
-export function example(id: string, labelId: string, summary = `例子 ${id} 的摘要`): Example {
-  return create(ExampleSchema, {
-    name: `examples/${id}`,
-    label: `labels/${labelId}`,
-    summary,
-    embedded: true,
-    createTime: timestampFromMs(NOW - 86_400_000),
-  });
 }
 
 const HOUR = 3_600_000;
@@ -180,8 +139,6 @@ function unimplemented(): never {
 export class FakeServer {
   readonly calls: Call[] = [];
   labels: Label[] = [label('p1', 'P1'), label('p2', 'P2'), label('p3', 'P3'), label('p4', 'P4')];
-  reviewItems: ReviewItem[] = [];
-  examples: Example[] = [];
   ledgerEntries: LedgerEntry[] = [];
   /** Entries whose mail is gone from Gmail: an undo of them fails. */
   readonly refused = new Set<string>();
@@ -226,7 +183,7 @@ export class FakeServer {
   reportDecidedCount = 50;
   /** GetLabelReport answers UNAVAILABLE. */
   reportFails = false;
-  /** Fields of GetServiceStatus that a test sets (the rest as below; review_count counts the pending items). */
+  /** Fields of GetServiceStatus that a test sets. */
   status: Partial<ServiceStatus> = {};
   settings: Settings = create(SettingsSchema, {
     name: 'settings',
@@ -290,8 +247,6 @@ export class FakeServer {
   unreadCount = 529;
   statusFails = false;
   private readonly unreadStarts = new Map<string, UnreadClassification>();
-  replay: ReplayEvaluation | null = null;
-  replayFails = false;
   private readonly transcoder: HttpTranscoder<ShapeOf<typeof MailsortUiService>, null>;
 
   constructor() {
@@ -346,29 +301,6 @@ export class FakeServer {
         this.unreadStarts.set(request.requestId, this.unreadClassification);
         return Promise.resolve(this.unreadClassification);
       },
-      listExamples: (request) => {
-        const examples =
-          request.label === '' ? this.examples : this.examples.filter((item) => item.label === request.label);
-        const { items, next } = page(examples, request.pageSize, request.pageToken);
-        return Promise.resolve(create(ListExamplesResponseSchema, { examples: items, nextPageToken: next }));
-      },
-      deleteExample: (request) => {
-        const found = this.examples.find((item) => item.name === request.name);
-        if (found === undefined) throw new RpcError(Code.NOT_FOUND, 'NOT_FOUND', 'no such example');
-        this.examples = this.examples.filter((item) => item !== found);
-        const owner = this.labels.find((item) => item.name === found.label);
-        if (owner !== undefined) owner.exampleCount -= 1;
-        return Promise.resolve(create(EmptySchema, {}));
-      },
-      listReviewItems: () =>
-        Promise.resolve(
-          create(ListReviewItemsResponseSchema, {
-            reviewItems: this.reviewItems.filter((item) => item.state === ReviewItem_State.PENDING),
-          }),
-        ),
-      resolveReviewItem: (request) =>
-        Promise.resolve(this.resolve(request.name, ReviewItem_State.RESOLVED, request.label)),
-      skipReviewItem: (request) => Promise.resolve(this.resolve(request.name, ReviewItem_State.SKIPPED, '')),
       listLedgerEntries: (request) => {
         const entries =
           request.label === '' ? this.ledgerEntries : this.ledgerEntries.filter((item) => item.label === request.label);
@@ -440,14 +372,8 @@ export class FakeServer {
             autoCount: 40,
             noLabelCount: 5,
             unsureCount: 5,
-            shownCount: 2,
           }),
         );
-      },
-      getReplayEvaluation: () => {
-        if (this.replayFails) throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', '回放状态暂不可用');
-        if (this.replay === null) throw new RpcError(Code.NOT_FOUND, 'NOT_FOUND', 'no replay');
-        return Promise.resolve(this.replay);
       },
       getServiceStatus: () => {
         if (this.statusFails) throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', '状态读取失败');
@@ -461,7 +387,6 @@ export class FakeServer {
               lastSyncTime: timestampFromMs(NOW - 120_000),
               nextAlarmTime: timestampFromMs(NOW + 300_000),
               pendingCount: 2,
-              reviewCount: this.reviewItems.filter((item) => item.state === ReviewItem_State.PENDING).length,
               prioritiesInitialized: this.initializationCompleted,
               unreadClassification: this.unreadClassification,
               decidedTodayCount: 12,
@@ -549,16 +474,6 @@ export class FakeServer {
       maxBodyBytes: 262144,
       authorize: () => undefined,
     });
-  }
-
-  private resolve(name: string, state: ReviewItem_State, chosen: string): ReviewItem {
-    const item = this.reviewItems.find((candidate) => candidate.name === name);
-    if (item === undefined) throw new RpcError(Code.NOT_FOUND, 'NOT_FOUND', 'no such item');
-    if (item.state !== ReviewItem_State.PENDING)
-      throw new RpcError(Code.FAILED_PRECONDITION, 'ALREADY_RESOLVED', 'resolved');
-    item.state = state;
-    item.resolvedLabel = chosen;
-    return item;
   }
 
   /** Installs this server as the page's fetch. */

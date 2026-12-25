@@ -1,4 +1,4 @@
-/** Settings keeps mode and range undo, with old model evaluation readable as history. */
+/** Settings keeps mode, classification engine, interval, prompt and range undo. */
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import type { Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
@@ -23,7 +23,6 @@ import {
 } from '../format.ts';
 import type { Host, ViewContext } from '../app.ts';
 import { midnight } from '../mail.ts';
-import { replayCard } from './replay.ts';
 import { act, allLabels, frame, labelSelect } from './common.ts';
 import { budgetCard } from './budget.ts';
 import { classifierDetails, lostLogin, nextBatchLine } from './classifier.ts';
@@ -488,7 +487,6 @@ export async function renderSettings(ctx: ViewContext): Promise<void> {
       ...(status === null ? [] : [budgetCard(status, ctx.host.now())]),
       prompt.box,
       undoCard(labels, ctx.host),
-      await replayCard(labels),
     );
   });
 }

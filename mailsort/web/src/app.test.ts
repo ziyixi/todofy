@@ -1,11 +1,9 @@
-/** The shell, read-only model history, mode settings and range undo, through the shared API. */
+/** The shell, mode settings and range undo, through the shared API. */
 import { chooseDay, chooseOption, kitTrigger, openOptions, shownValue } from '@ziyixi/ui-dom/testing';
 import { mountApp, type Host } from './app.ts';
 import { relative } from './format.ts';
-import { FakeServer, label, ledgerEntry, NOW, reviewItem, settle } from './test/fakeServer.ts';
-import { ReplayEvaluation_State, ReplayEvaluationSchema } from '@ziyixi/proto/mailsort/ui/v2/replay_pb';
+import { FakeServer, label, ledgerEntry, NOW, settle } from './test/fakeServer.ts';
 import { Mode, ServiceStatus_AuthState } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
-import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 
 const host: Host = { now: () => NOW, confirm: () => Promise.resolve(true) };
@@ -30,33 +28,21 @@ function buttonNamed(root: ParentNode, text: string, index = 0): HTMLButtonEleme
 }
 
 describe('the shell', () => {
-  it('uses P1-P4 names in review, charts, undo options and replay results', async () => {
+  it('uses P1-P4 names in charts, labels and undo options', async () => {
     const server = new FakeServer();
     server.labels = [label('p1', 'P1'), label('p2', 'P2'), label('p3', 'P3'), label('p4', 'P4')];
-    server.reviewItems = [reviewItem('a')];
-    server.replay = create(ReplayEvaluationSchema, {
-      name: 'replayEvaluation',
-      state: ReplayEvaluation_State.SUCCEEDED,
-      totalCount: 1,
-      evaluatedCount: 1,
-      autoCount: 1,
-      mismatches: [{ decidedLabel: 'labels/p2', ownerLabel: 'labels/p3', mailCount: 1 }],
-    });
-    const root = await open(server, '/review');
-    expect(root.querySelector('.rows')?.textContent).toContain('P2');
+    const root = await open(server, '/overview');
     const navigate = async (path: string) => {
       root.querySelector<HTMLAnchorElement>(`nav a[href="${path}"]`)?.click();
       await settle();
       expect(root.textContent).not.toContain('旧主题');
     };
-    await navigate('/overview');
     expect(root.querySelector('.pc-legend')?.textContent).toContain('P2');
     await navigate('/labels');
     await navigate('/settings');
     kitTrigger(root, '分级').click();
     expect(openOptions()).toEqual(['全部分级', 'P1', 'P2', 'P3', 'P4']);
     kitTrigger(root, '分级').click();
-    expect(root.querySelector('.replay-mismatches')?.textContent).toContain('P2 → 你的回答：P3');
     await navigate('/labels');
     expect([...root.querySelectorAll('.leaf-name')].map((node) => node.textContent)).toEqual(['P1', 'P2', 'P3', 'P4']);
   });
@@ -82,7 +68,6 @@ describe('the shell', () => {
 
   it("has the 邮件 suite's tabs, the quiet status line, and answers an unknown path", async () => {
     const server = new FakeServer();
-    server.reviewItems = [reviewItem('a'), reviewItem('b'), reviewItem('c')];
     const root = await open(server, '/nowhere');
     const tabs = [...root.querySelectorAll<HTMLAnchorElement>('.pc-tabs a')];
     expect(tabs.map((a) => a.textContent)).toEqual(['总览', '来信', '日报', '投递', '设置']);
@@ -118,7 +103,6 @@ describe('the shell', () => {
 
   it('keeps the focus on a tab chosen by keyboard: the tabs are only marked, never drawn again', async () => {
     const server = new FakeServer();
-    server.reviewItems = [reviewItem('a')];
     const root = await open(server, '/labels');
     const overview = root.querySelector<HTMLAnchorElement>('.pc-tabs a[href="/overview"]');
     if (overview === null) throw new Error('no tab');
@@ -138,10 +122,13 @@ describe('the shell', () => {
     expect(relative(timestampFromMs(NOW - 3 * 3_600_000), NOW)).toBe('3 小时前');
   });
 
-  it('moves between tabs without reloading; 规则 has no page of its own any more', async () => {
+  it('moves between tabs without reloading; retired /rules and /review pages are gone', async () => {
     const server = new FakeServer();
+    for (const retired of ['/rules', '/review']) {
+      const root = await open(server, retired);
+      expect(root.textContent).toContain('找不到这个页面');
+    }
     const root = await open(server, '/rules');
-    expect(root.textContent).toContain('找不到这个页面');
     root.querySelector<HTMLAnchorElement>('.pc-tabs a[href="/labels"]')?.click();
     await settle();
     expect(window.location.pathname).toBe('/labels');
@@ -172,33 +159,8 @@ describe('leaving with unsaved text', () => {
   });
 });
 
-describe('historical review', () => {
-  it('shows legacy records and candidates without learning or mutation controls', async () => {
-    const server = new FakeServer();
-    server.reviewItems = [reviewItem('a'), reviewItem('b', { reason: 'model_unavailable', candidates: [] })];
-    const root = await open(server, '/review');
-    expect(root.querySelector('h1')?.textContent).toBe('历史待审记录');
-    expect(root.querySelectorAll('ul.rows > li')).toHaveLength(2);
-    expect(root.querySelector('.rows')?.textContent).toContain('主题 a');
-    expect(root.querySelector('.rows')?.textContent).toContain('旧模型候选：P2 60%');
-    expect(root.querySelector('.rows')?.textContent).toContain('模型暂不可用');
-    expect(root.querySelector('#view')?.textContent).toContain('不再从确认或纠正中学习');
-    expect(root.querySelectorAll('#view button, #view input, #view select')).toHaveLength(0);
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true }));
-    await settle();
-    expect(server.calls.every((call) => call.method === 'GET')).toBe(true);
-  });
-
-  it('reports empty historical records without promising an uncertainty fallback', async () => {
-    const root = await open(new FakeServer(), '/review');
-    expect(root.querySelector('.pc-empty-title')?.textContent).toBe('没有历史待审记录');
-    expect(root.textContent).not.toContain('拿不准的邮件已归 P1');
-    expect(root.querySelector('.pc-tabs a .chip')).toBeNull();
-  });
-});
-
 describe('设置', () => {
-  it('has mode, undo and read-only model history', async () => {
+  it('has mode, engine, interval, budget, prompt and undo without retired history cards', async () => {
     const root = await open(new FakeServer(), '/settings');
     expect([...root.querySelectorAll('#view h2')].map((node) => node.textContent)).toEqual([
       '模式',
@@ -207,7 +169,6 @@ describe('设置', () => {
       'Claude 模型与用量',
       '分类提示词',
       '撤销',
-      '历史效果检查',
     ]);
     expect(root.querySelectorAll('input[type="number"]').length).toBe(0);
     expect(root.querySelector('[aria-label="模式"] [aria-pressed="true"]')?.textContent).toBe('影子');

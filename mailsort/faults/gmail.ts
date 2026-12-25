@@ -6,6 +6,7 @@ import {
   expect,
   onCall,
   reply,
+  untilUtc,
   waitFor,
   type Action,
   type MockMethod,
@@ -90,6 +91,8 @@ export async function mailArrives(
   set: Mailbox,
   sorter: ClassificationProvider | { readonly model: string } = ClassificationProvider.CODEX,
 ): Promise<void> {
+  // Start just past the 11:41 UTC daily backup so multi-hour passes do not pause Gmail for a backup step.
+  await pass(service, set, untilUtc('12:00'));
   await readyMailbox(service);
   const owner = service.client(MailsortUiService);
   await owner.initializePriorities({ requestId: crypto.randomUUID() });

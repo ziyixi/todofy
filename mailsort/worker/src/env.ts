@@ -13,7 +13,7 @@ export const MAILSORT_OBJECT = 'mailsort-v1';
 export const REQUEST_ID_HEADER = 'x-mailsort-request-id';
 
 export interface Env extends Neighbours {
-  /** The single SQLite-backed object "mailsort-v1": every label, decision and example, and the scheduler. */
+  /** The single SQLite-backed object "mailsort-v1": every label and decision, and the scheduler. */
   readonly MAILSORT: DurableObjectNamespace<MailsortState>;
   /** The UI's static files (web/dist). */
   readonly ASSETS: Fetcher;
@@ -35,11 +35,6 @@ export interface Env extends Neighbours {
    * mode in the dashboard is lowered to it; anything else reads as `off` (fail closed).
    */
   readonly MODE?: string;
-  /**
-   * A Router model id: while set, every batch the selected Claude model answered also goes to this model, only to
-   * count how the answers compare (comparison.ts, docs/design.md "Comparison model"). Empty or unset: off.
-   */
-  readonly COMPARISON_MODEL?: string;
 
   // secrets from the deploy (GitHub's production environment)
   readonly ACCESS_OWNER?: string;

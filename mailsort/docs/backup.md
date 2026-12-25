@@ -19,14 +19,14 @@ holds it, and a new object's own row says which tables it has.
 | `labels` | P1-P4 and the historical labels with their Gmail identities |
 | `pending` | Mail waiting for a decision, with attempts and deferrals |
 | `decisions` | Every decision and verdict; content columns until their 14-day clearing |
-| `review` | The historical review queue |
-| `examples` | Historical masked examples and their embeddings (blobs) |
+| `review` | Historical review queue rows (stay stored in SQLite and backups, no longer shown) |
+| `examples` | Historical masked examples and their embeddings (stay stored in SQLite and backups, no longer shown) |
 | `ledger` | Every Gmail write with its original labels and Inbox position (the undo data) |
 | `usage`, `flow`, `claude_usage`, `codex_usage` | Daily counters, the flow counters written until 2026-12-22, recorded Claude usage and cost (the monthly budget), historical Codex rows |
 | `feedback` | Label changes read from Gmail history, waiting to become verdicts |
 | `requests` | AIP-155 request receipts (one day) |
-| `retired_labels`, `gmail_parents`, `trusted_domains`, `label_aliases` | Label identity history |
-| `replay` | The retired replay evaluation's results |
+| `retired_labels`, `gmail_parents`, `trusted_domains`, `label_aliases` | Label identity history (`trusted_domains` stay stored in SQLite and backups, no longer shown) |
+| `replay` | Historical replay evaluation rows (stay stored in SQLite and backups, no longer shown) |
 | `label_merge_jobs`, `label_merge_items`, `label_merge_hides` | The finished label consolidation's records |
 | `unread_batch` | The explicit unread batch, its progress and which waiting rows it added (schema 14) |
 | `op_runs` | Home's operation runs (`backup_now`, `mode_off` and `mode_live`, ops.catalog.v1): codes, times and counts only |

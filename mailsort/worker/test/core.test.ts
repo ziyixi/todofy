@@ -12,13 +12,12 @@ import {
   JWKS_TTL_MS,
   NBF_LEEWAY_SECONDS,
 } from '../src/auth.ts';
-import { coversBatch, type ClassificationItem } from '../src/classification-model.ts';
-import { COMPARISON_KEY, comparisonCounters, comparisonModel, recordComparison } from '../src/comparison.ts';
+import { coversBatch } from '../src/classification-model.ts';
 import type { Env } from '../src/env.ts';
 import { applyFeedback, setCurrentLabels, setVerdict, withdrawVerdict } from '../src/feedback.ts';
 import { GmailRefused, GoogleError, SCOPE_MODIFY, type GmailClient } from '../src/gmail.ts';
 import { handleRequest, newRequestId } from '../src/http.ts';
-import { canonicalDecision, canonicalReview, effectiveLedgerRow, isMergeFeedback } from '../src/label-identity.ts';
+import { canonicalDecision, effectiveLedgerRow, isMergeFeedback } from '../src/label-identity.ts';
 import { AUTH_FAILURES_STOP, MAX_BODY_BYTES, WRITE_ATTEMPTS_MAX } from '../src/limits.ts';
 import { PRIORITY_LABELS } from '../src/priority.ts';
 import { API_DOMAIN, errorResponse, isReason, localize, REASONS, sortError } from '../src/reasons.ts';
@@ -299,7 +298,7 @@ describe('auth.ts and http.ts', () => {
 });
 
 describe('label-identity.ts and feedback.ts', () => {
-  it('maps merged label aliases across decisions, reviews, ledger entries, and merge history windows', () => {
+  it('maps merged label aliases across decisions, ledger entries, and merge history windows', () => {
     const { store } = seedPriorityStore();
     store.run(
       `INSERT INTO labels (id, seq, display_name, gmail_state, create_time, update_time, etag) VALUES ('old-p2', 5, 'OldP2', 'pending', ?, ?, 'e')`,
@@ -309,12 +308,6 @@ describe('label-identity.ts and feedback.ts', () => {
     store.run(
       `INSERT INTO decisions (message_id, thread_id, received_at, decided_at, subject, sender, sender_domain, dmarc, outcome, label_id, top_label, confidence, probabilities, probabilities2, decider, model, current_labels, verdict_label)
        VALUES ('m1', 't1', ?, ?, 'Sub', 's@example.com', 'example.com', 1, 'applied', 'old-p2', 'old-p2', 0.8, '{"old-p2":0.6,"p2":0.2}', '{"old-p2":0.5}', 'claude', 'claude-opus-5-5', '["old-p2","p1"]', 'old-p2')`,
-      T0,
-      T0,
-    );
-    store.run(
-      `INSERT INTO review (id, message_id, kind, state, suggested_label, candidates, decider, unsure_reason, resolved_label, subject, sender, receive_time, create_time)
-       VALUES ('r1', 'm1', 'unsure', 'pending', 'old-p2', '[{"label":"old-p2","probability":0.6},{"label":"p2","probability":0.2}]', 'claude', 'low_confidence', 'old-p2', 'Sub', 's@example.com', ?, ?)`,
       T0,
       T0,
     );
@@ -340,14 +333,6 @@ describe('label-identity.ts and feedback.ts', () => {
       probabilities2: JSON.stringify({ p2: 0.5 }),
     });
 
-    const rawReview = must(store.pendingReviewOf('m1'));
-    const mappedReview = canonicalReview(store, rawReview);
-    expect(mappedReview).toMatchObject({
-      suggested_label: 'p2',
-      resolved_label: 'p2',
-      candidates: JSON.stringify([{ label: 'p2', probability: 0.8 }]),
-    });
-
     const rawLedger = must(store.ledgerRow('l1'));
     expect(effectiveLedgerRow(store, rawLedger)).toMatchObject({ label_id: 'p2', superseded: 1 });
 
@@ -361,7 +346,7 @@ describe('label-identity.ts and feedback.ts', () => {
     expect(isMergeFeedback(store, { message_id: 'm1', gmail_label_id: 'Label_2', seq: 106 })).toBe(false);
   });
 
-  it('records and withdraws owner verdicts from review and Gmail feedback', () => {
+  it('records and withdraws owner verdicts from Gmail feedback without deleting historical rows', () => {
     const { store } = seedPriorityStore();
     store.run(
       `INSERT INTO decisions (message_id, thread_id, received_at, decided_at, subject, sender, sender_domain, dmarc, outcome, label_id, top_label, probabilities, probabilities2, decider, model, current_labels)
@@ -372,12 +357,6 @@ describe('label-identity.ts and feedback.ts', () => {
     store.run(
       `INSERT INTO ledger (id, message_id, label_id, gmail_label_id, archived, origin, state, create_time, base_labels, base_inbox)
        VALUES ('l1', 'm1', 'p2', 'Label_2', 1, 'auto', 'applied', ?, '[]', 1)`,
-      T0,
-    );
-    store.run(
-      `INSERT INTO review (id, message_id, kind, state, suggested_label, candidates, decider, unsure_reason, subject, sender, receive_time, create_time)
-       VALUES ('r1', 'm1', 'unsure', 'pending', 'p2', '[]', 'claude', 'low_confidence', 'Sub', 's@example.com', ?, ?)`,
-      T0,
       T0,
     );
     store.run(
@@ -400,10 +379,6 @@ describe('label-identity.ts and feedback.ts', () => {
     expect(applyFeedback(store, owned, T0 + 1000)).toBe(2);
     expect(store.decision('m1')).toMatchObject({ verdict: 'corrected', verdict_label: 'p1', verdict_source: 'gmail' });
     expect(store.ledgerRow('l1')?.superseded).toBe(1);
-    expect(store.one(`SELECT state, resolved_label FROM review WHERE id = 'r1'`)).toEqual({
-      state: 'corrected',
-      resolved_label: 'p1',
-    });
 
     // Owner restores original p2 label in Gmail -> withdraws Gmail verdict and un-supersedes ledger
     store.run(
@@ -413,9 +388,10 @@ describe('label-identity.ts and feedback.ts', () => {
     expect(store.decision('m1')).toMatchObject({ verdict: null, verdict_label: null, verdict_source: null });
     expect(store.ledgerRow('l1')?.superseded).toBe(0);
 
-    // Explicit null verdict deletes example
-    setVerdict(store, must(store.decision('m1')), null, 'review', T0 + 3000);
-    expect(store.one(`SELECT id FROM examples WHERE id = 'e1'`)).toBeUndefined();
+    // Explicit null verdict records correction and leaves historical examples untouched
+    setVerdict(store, must(store.decision('m1')), null, 'gmail', T0 + 3000);
+    expect(store.decision('m1')).toMatchObject({ verdict: 'corrected', verdict_label: null, verdict_source: 'gmail' });
+    expect(store.one(`SELECT id FROM examples WHERE id = 'e1'`)).toEqual({ id: 'e1' });
     withdrawVerdict(store, must(store.decision('m1')));
     expect(store.decision('m1')?.verdict).toBeNull();
   });
@@ -615,69 +591,5 @@ describe('session.ts and writes.ts', () => {
       stopped: true,
     });
     expect(store.ledgerRow(retryId)).toMatchObject({ state: 'failed', last_code: 'attempts' });
-  });
-});
-
-describe('comparison run', () => {
-  const DAY = 86_400_000;
-  const AT = Date.UTC(2026, 11, 7, 20);
-  const meta = () => {
-    const values = new Map<string, string>();
-    return {
-      values,
-      getMeta: (key: string) => values.get(key) ?? null,
-      setMeta: (key: string, value: string) => {
-        values.set(key, value);
-      },
-    };
-  };
-  const item = (id: string, bucket: ClassificationItem['bucket']): ClassificationItem => ({
-    id,
-    bucket,
-    reason: 'Synthetic.',
-  });
-
-  it('reads only a plain Router model id from the deployment', () => {
-    expect([
-      comparisonModel(undefined),
-      comparisonModel(' '),
-      comparisonModel('claude-haiku-5-5'),
-      comparisonModel('a b'),
-    ]).toEqual(['', '', 'claude-haiku-5-5', '']);
-  });
-
-  it('counts agreement, P1 either way and failures per day, keeps no message ids, and starts over for a new model', () => {
-    const store = meta();
-    const primary = [item('a', 'P1'), item('b', 'P2'), item('c', 'P3'), item('d', 'P4'), item('e', 'P2')];
-    recordComparison(store, AT, 'claude-haiku-5-5', primary, [
-      item('a', 'P2'),
-      item('b', 'P2'),
-      item('c', 'P1'),
-      item('d', 'P3'),
-    ]);
-    recordComparison(store, AT, 'claude-haiku-5-5', [item('f', 'P4')], null);
-    expect(comparisonCounters(store, AT)).toEqual({
-      comparison_7d_total: 6,
-      comparison_7d_agree: 1,
-      comparison_7d_p1_missed: 1,
-      comparison_7d_p1_extra: 1,
-      comparison_7d_failed: 2,
-    });
-    expect(store.values.get(COMPARISON_KEY)).not.toMatch(/"[a-f]"/);
-    recordComparison(store, AT + 8 * DAY, 'claude-haiku-5-5', [item('g', 'P2')], [item('g', 'P2')]);
-    expect(comparisonCounters(store, AT + 8 * DAY)).toMatchObject({ comparison_7d_total: 1, comparison_7d_agree: 1 });
-    recordComparison(store, AT + 25 * DAY, 'claude-haiku-5-5', [item('h', 'P2')], [item('h', 'P2')]);
-    expect(Object.keys((JSON.parse(store.values.get(COMPARISON_KEY) ?? '{}') as { days: object }).days)).toHaveLength(
-      1,
-    );
-    recordComparison(store, AT + 25 * DAY, 'other-model', [item('i', 'P3')], [item('i', 'P4')]);
-    expect(comparisonCounters(store, AT + 25 * DAY)).toEqual({
-      comparison_7d_total: 1,
-      comparison_7d_agree: 0,
-      comparison_7d_p1_missed: 0,
-      comparison_7d_p1_extra: 0,
-      comparison_7d_failed: 0,
-    });
-    expect(comparisonCounters(meta(), AT)).toEqual({});
   });
 });

@@ -1,11 +1,10 @@
-/** The four fixed Gmail priorities, with historical examples available on demand. */
+/** The four fixed Gmail priorities and one-time setup. */
 import { Label_GmailState, type Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
 import { card, el, fill, kitButton } from '@ziyixi/ui-dom';
 import type { ViewContext } from '../app.ts';
 import { PRIORITIES } from '../priorities.ts';
 import { allLabels, frame } from './common.ts';
-import { labelDetail } from './label-detail.ts';
 import { unreadClassificationCard } from './unread-classification.ts';
 
 const GMAIL_STATE: Readonly<Partial<Record<Label_GmailState, string>>> = {
@@ -40,7 +39,8 @@ function priorityRow(priority: (typeof PRIORITIES)[number], label: Label | undef
     detail.hidden = !detail.hidden;
     main.setAttribute('aria-expanded', String(!detail.hidden));
     row.classList.toggle('open', !detail.hidden);
-    if (!detail.hidden && detail.childElementCount === 0) fill(detail, ...labelDetail(label, priority.description));
+    if (!detail.hidden && detail.childElementCount === 0)
+      fill(detail, el('p', { class: 'hint' }, priority.description));
   });
   return row;
 }
@@ -53,8 +53,7 @@ function prioritiesReady(labels: readonly Label[]): boolean {
         label.displayName === priority.title &&
         label.enabled &&
         label.keepInInbox === (priority.id === 'p1') &&
-        !label.trustImplying &&
-        (label.gmailState === Label_GmailState.LINKED || label.gmailState === Label_GmailState.ADOPTED),
+        label.gmailState === Label_GmailState.LINKED,
     ),
   );
 }

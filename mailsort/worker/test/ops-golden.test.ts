@@ -215,7 +215,6 @@ test('current status reports actual monthly Claude usage, operation runs and no 
       decided_today: 34,
       applied_today: 21,
       unsure_today: 6,
-      review_pending: 1,
       pending: 1,
       gmail_calls_today: 120,
       claude_spent_usd: 0.669176,
@@ -226,6 +225,7 @@ test('current status reports actual monthly Claude usage, operation runs and no 
       last_sync_minutes: 4,
     },
   });
+  expect(current['status/ok']).not.toHaveProperty('counters.review_pending');
   expect(current['status/forced-shadow']).toMatchObject({ modes: { live: false, mode_limited: true } });
   for (const [name, value] of Object.entries(current)) {
     if (!name.startsWith('status/')) continue;
@@ -363,9 +363,12 @@ function backupStale(): unknown {
   });
 }
 
-test("the daily backup's age, a stale backup and a failed job are the contract's fixture, byte for byte", () => {
+test("the daily backup's age, a stale backup and a failed job match the contract, and the frozen fixture still decodes", () => {
+  const frozen = fixture('OpsStatus/mailsort-backup-stale.json');
+  const decoded = fromWire(OpsStatusSchema, frozen);
+  expect(decoded.unrecognized).toEqual([]);
+  expect(toWire(OpsStatusSchema, decoded.message)).toEqual(frozen);
   const answer = backupStale();
-  expect(JSON.stringify(answer)).toBe(JSON.stringify(fixture('OpsStatus/mailsort-backup-stale.json')));
   expect(validate(SCHEMA, 'OpsStatus', answer)).toEqual([]);
   expect(answer).toMatchObject({
     health: 'degraded',
@@ -376,6 +379,7 @@ test("the daily backup's age, a stale backup and a failed job are the contract's
     counters: { backup_age_seconds: 345_660 },
     last_backup_at: '2026-10-02T13:59:00Z',
   });
+  expect(answer).not.toHaveProperty('counters.review_pending');
   // Without the bucket: no backup counter, signal or time.
   const unbound = sortStatus(store(), env, NOW);
   expect(unbound).toMatchObject({ last_backup_at: null, signals: [] });

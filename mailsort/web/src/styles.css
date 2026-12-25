@@ -213,58 +213,6 @@ button {
   white-space: nowrap;
 }
 
-/* The compact list (待审): one row per mail, hairlines between. A row's one column never grows past the list, so a
-   long subject is cut with … and the actions stay in sight. */
-.rows {
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  list-style: none;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.rows > li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-  padding: 12px var(--space-3);
-  border-top: 1px solid var(--line);
-}
-
-.rows > li.active {
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-
-.row-head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-
-.row-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.row-head .meta {
-  flex: none;
-  white-space: nowrap;
-}
-
-.row-sub {
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* The undo's own range: its two ends side by side, stacked on a phone; each end a day and a time. */
 .range {
   display: grid;
@@ -279,30 +227,7 @@ button {
   gap: var(--space-2);
 }
 
-/* Shown only where there is a keyboard and a pointer to hover with. */
-.keys {
-  display: none;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .keys {
-    display: block;
-    text-align: center;
-  }
-}
-
-kbd {
-  padding: 0 5px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  font:
-    12px/1.6 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
-}
-
-/* 标签 (views/labels.ts, label-detail.ts): one flat list with a hairline between rows and the detail opened under its row. */
+/* 标签 (views/labels.ts): one flat list with a hairline between rows and the detail opened under its row. */
 .label-list-box {
   display: grid;
   gap: var(--space-2);
@@ -343,7 +268,7 @@ kbd {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-/* The row opens its examples. */
+/* The row opens its description. */
 .leaf-main {
   display: flex;
   flex: 1 1 auto;
@@ -392,11 +317,6 @@ kbd {
   background: var(--bg);
 }
 
-.part {
-  display: grid;
-  gap: var(--space-2);
-}
-
 .prompt-editor {
   display: grid;
   gap: var(--space-2);
@@ -407,57 +327,9 @@ kbd {
   margin-bottom: var(--space-2);
 }
 
-.part-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
 .priority-row .leaf-count,
 .priority-row .meta {
   grid-column: 2;
-}
-
-.part h3 .meta {
-  font-weight: 400;
-}
-
-/* An example wraps on a phone and keeps 删除 on the right. */
-.example-list {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.example-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-  font-size: 13px;
-}
-
-.example-list p {
-  flex: 1 1 16rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-/* Wrap replay results at phone widths. */
-.replay-mismatches li {
-  overflow-wrap: anywhere;
-}
-
-.replay-results {
-  display: grid;
-  gap: var(--space-2);
 }
 
 /* Fixed priorities keep their name and full policy legible at phone widths. */
@@ -475,14 +347,6 @@ kbd {
 
 .label-list > li + li {
   border-top: 1px solid var(--line);
-}
-
-.rows > li:first-child {
-  border-top: 0;
-}
-
-.rows > li:focus-visible {
-  outline-offset: -2px;
 }
 
 /* The letters at the foot of 总览's window: who and when, what about, and why this tier. */

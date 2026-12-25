@@ -315,7 +315,7 @@ export class FakeGmail {
     });
   }
 
-  /** A write: a label's deletion, creation or rename, or a message's modify; each one needs the modify scope. */
+  /** A write: a label's deletion or creation, or a message's modify; each one needs the modify scope. */
   private write(
     method: string,
     url: URL,
@@ -330,7 +330,6 @@ export class FakeGmail {
     if (method === 'DELETE' && labelPath)
       return writable ? this.deleteLabel(id, url, body, priorityDeletes) : readOnly();
     if (method === 'POST' && path === 'labels') return writable ? this.createLabel(body) : readOnly();
-    if (method === 'PATCH' && labelPath) return writable ? this.renameLabel(id, body) : readOnly();
     if (method === 'POST' && parts[0] === 'messages' && parts[2] === 'modify')
       return writable ? this.modify(id, body) : readOnly();
     return gmailError(400, 'unsupported');
@@ -357,16 +356,6 @@ export class FakeGmail {
     const id = this.createUserLabel(name);
     this.createdByWorker.add(id);
     return json({ id, name, type: 'user' });
-  }
-
-  private renameLabel(id: string, body: string): Response {
-    const label = this.labels.get(id);
-    if (label === undefined || label.type !== 'user') return gmailError(404, 'notFound');
-    const { name } = JSON.parse(body) as { name: string };
-    if ([...this.labels.values()].some((other) => other.id !== label.id && other.name === name))
-      return gmailError(409, 'duplicate');
-    label.name = name;
-    return json(label);
   }
 
   private modify(id: string, body: string): Response {
