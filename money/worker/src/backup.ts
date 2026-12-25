@@ -12,8 +12,14 @@ import { JOBS } from './jobs.ts';
 import { SCHEMA_VERSION } from './store.ts';
 
 export const BACKUP_FORMAT = 'money-backup-v1';
-/** Tables backed up and verified by key (transactions, net_worth, account_balances, meta). */
-export const BACKED_UP_TABLES: readonly string[] = ['account_balances', 'meta', 'net_worth', 'transactions'];
+/** Tables backed up and verified by key (transactions, net_worth, account_balances, account_holdings, meta). */
+export const BACKED_UP_TABLES: readonly string[] = [
+  'account_balances',
+  'account_holdings',
+  'meta',
+  'net_worth',
+  'transactions',
+];
 /** Ephemeral tables omitted from backups: request-ID replay cache and staged balance import scratch tables. */
 const EXCLUDED_TABLES: readonly string[] = ['balance_import_sessions', 'balance_import_staging', 'requests'];
 /** `meta` rows a backup leaves out: the store's own version, which a new object has too, and the last refusal. */

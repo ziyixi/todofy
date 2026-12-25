@@ -24,7 +24,13 @@ import { backupHandlers, handlers, type ApiState } from './api.ts';
 import { moneyBackup } from './backup.ts';
 import { addDays } from './days.ts';
 import type { Env } from './env.ts';
-import { replaceAccountBalances, replaceLedgerDays, replaceNetWorthDays, type FeedAnswer } from './feed.ts';
+import {
+  replaceAccountBalances,
+  replaceAccountHoldings,
+  replaceLedgerDays,
+  replaceNetWorthDays,
+  type FeedAnswer,
+} from './feed.ts';
 import { STALE_ACCOUNT_LOOKBACK_DAYS } from './limits.ts';
 import { API, moneyError } from './reasons.ts';
 import { detectStaleAccounts, type StaleAccountSummary } from './stale-accounts.ts';
@@ -123,6 +129,10 @@ export class MoneyState extends DurableObject<Env> {
     const answer = this.handOver(replaceAccountBalances, input);
     if ('ok' in answer) this.staleCache = null;
     return answer;
+  }
+
+  replaceAccountHoldings(input: unknown): FeedAnswer<wire.ReplaceAccountHoldingsResponse> {
+    return this.handOver(replaceAccountHoldings, input);
   }
 
   report(): StateReport {

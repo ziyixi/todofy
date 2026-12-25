@@ -6,6 +6,7 @@
  * Only original raw transactions determine whether an account already reports transactions — synthetic rows injected
  * earlier by `balance-transfers` never hide an account's vesting jumps.
  */
+import type { HoldingSpan } from './holdings.ts';
 import {
   accountKey,
   deltaId,
@@ -60,15 +61,20 @@ export interface EquityIncomeResult {
   readonly explainedDeltas: ReadonlySet<string>;
 }
 
+export interface EquityIncomeOptions {
+  readonly originalRawEntries?: readonly RawEntry[];
+  readonly coveredByHoldings?: ReadonlyMap<string, HoldingSpan>;
+}
+
 /** Estimates employer stock vesting income from stock-plan accounts with zero original raw transaction rows. */
 export function estimateEquityIncome(
   entries: readonly ClassifiedEntry[],
   balances: readonly BalancePoint[],
   displayName: (account: string, ending: string) => string,
   alreadyExplained: ReadonlySet<string>,
-  originalRawEntries?: readonly RawEntry[],
+  options: EquityIncomeOptions = {},
 ): EquityIncomeResult {
-  const accountsWithTx = accountsWithOriginalTransactions(entries, originalRawEntries);
+  const accountsWithTx = accountsWithOriginalTransactions(entries, options.originalRawEntries);
   const grouped = groupBalances(balances);
   const estimated: ClassifiedEntry[] = [];
   const explainedDeltas = new Set<string>(alreadyExplained);
@@ -76,11 +82,14 @@ export function estimateEquityIncome(
   for (const points of grouped.values()) {
     const latest = points.at(-1);
     if (latest === undefined || latest.kind !== 'stock_plan') continue;
-    if (accountsWithTx.has(accountKey(latest.account, latest.accountEnding))) continue;
+    const acctKey = accountKey(latest.account, latest.accountEnding);
+    if (accountsWithTx.has(acctKey)) continue;
+    const covered = options.coveredByHoldings?.get(acctKey);
     const name = displayName(latest.account, latest.accountEnding);
     const deltas = deltasOf(points, name, MAX_VEST_GAP_DAYS);
     const dailyPct = typicalDailyMovePct(deltas);
     for (const delta of deltas) {
+      if (covered !== undefined && delta.toDay >= covered.start && delta.toDay <= covered.end) continue;
       const id = deltaId(delta);
       if (explainedDeltas.has(id) || !isVestingJump(delta, dailyPct)) continue;
       explainedDeltas.add(id);

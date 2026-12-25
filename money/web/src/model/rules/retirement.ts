@@ -7,6 +7,7 @@
  * - Leaves unusually large single-day jumps above normal contribution caps unexplained so Rule 8 flags them as 待查.
  */
 import { monthOf } from '../months.ts';
+import type { HoldingSpan } from './holdings.ts';
 import {
   accountKey,
   balanceSeriesKey,
@@ -216,6 +217,7 @@ interface ContributionContext {
   readonly peers: readonly MarketPeer[];
   readonly entries: readonly ClassifiedEntry[];
   readonly alreadyExplained: ReadonlySet<string>;
+  readonly covered?: HoldingSpan;
 }
 
 function collectAccountContributions(
@@ -234,6 +236,7 @@ function collectAccountContributions(
   const fallback: ContributionCandidate[] = [];
 
   for (const delta of deltas) {
+    if (ctx.covered !== undefined && delta.toDay >= ctx.covered.start && delta.toDay <= ctx.covered.end) continue;
     if (ctx.alreadyExplained.has(deltaId(delta))) continue;
     const { gainCents, hasPeer } = estimateMarketGain(delta, seriesKey, ctx.peers, ctx.entries, ctx.alreadyExplained);
     const netCents = delta.deltaCents - gainCents;
@@ -256,14 +259,24 @@ export interface RetirementResult {
   readonly explainedDeltas: ReadonlySet<string>;
 }
 
+export interface RetirementOptions {
+  readonly alreadyExplained: ReadonlySet<string>;
+  readonly coveredByHoldings?: ReadonlyMap<string, HoldingSpan>;
+}
+
 /** Estimates 401(k) and Roth IRA contributions from balance increases and keeps retirement rows out of spending. */
 export function estimateRetirementContributions(
   entries: readonly ClassifiedEntry[],
   balances: readonly BalancePoint[],
   accountKinds: ReadonlyMap<string, BalanceKind>,
   displayName: (account: string, ending: string) => string,
-  alreadyExplained: ReadonlySet<string>,
+  alreadyExplainedOrOptions: ReadonlySet<string> | RetirementOptions,
 ): RetirementResult {
+  const options =
+    'alreadyExplained' in alreadyExplainedOrOptions
+      ? alreadyExplainedOrOptions
+      : { alreadyExplained: alreadyExplainedOrOptions };
+  const { alreadyExplained, coveredByHoldings } = options;
   const cleaned = entries.map((entry): ClassifiedEntry => {
     if (entry.excluded || entry.kind !== SPENDING) return entry;
     const ownKind = accountKinds.get(accountKey(entry.account, entry.accountEnding));
@@ -289,11 +302,13 @@ export function estimateRetirementContributions(
     const latest = points.at(-1);
     if (latest === undefined || !isRetirementKind(latest.kind)) continue;
     const name = displayName(latest.account, latest.accountEnding);
+    const covered = coveredByHoldings?.get(accountKey(latest.account, latest.accountEnding));
     const chosen = collectAccountContributions(points, name, {
       paydays,
       peers,
       entries: cleaned,
       alreadyExplained: explainedDeltas,
+      ...(covered === undefined ? {} : { covered }),
     });
     for (const { delta, cents } of chosen) {
       explainedDeltas.add(deltaId(delta));
@@ -311,6 +326,7 @@ export function estimateRetirementContributions(
         excluded: false,
         estimated: true,
         synthetic: true,
+        sourceKind: 'retirement',
         savingsKind: 'retirement',
         place: name,
         rule: 'retirement',

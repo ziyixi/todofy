@@ -155,3 +155,19 @@ message BalanceImportAccountSummary {
   // How many daily balance rows are staged for this account.
   int32 row_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
+
+// One security holding inside one account on one day, with exact fixed-point unit count and unit price in micros (10^-6).
+message AccountHoldingDay {
+  // The day, YYYY-MM-DD.
+  string day = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The account's name, 0 to 80 UTF-16 code units; empty when unnamed.
+  string account = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The account's last digits, at most 8 letters or digits; empty when not known.
+  string account_ending = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Normalized security identifier (ticker symbol or CUSIP), 1 to 40 UTF-16 code units.
+  string security = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Exact share/unit count scaled by 1,000,000 (decimal digits).
+  string units_micros = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Exact unit price in US dollars scaled by 1,000,000 (decimal digits).
+  string price_micros = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

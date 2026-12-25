@@ -141,4 +141,107 @@ describe('Rule 2: CD maturity split', () => {
     });
     expect(explainedDeltas.size).toBe(1);
   });
+
+  it('splits plain non-keyword CD maturity with accrued balance and 62-day zero lag, while still blocking recurring similar-size income', () => {
+    const balances: BalancePoint[] = [
+      // CD #1 starts at $10,000, accrues interest inside the CD balance up to $10,450, then zeroes 62 days after payout.
+      { day: '2026-01-01', account: 'Example CD', accountEnding: '0059', kind: 'cd', balanceCents: 1_000_000 },
+      { day: '2026-03-01', account: 'Example CD', accountEnding: '0059', kind: 'cd', balanceCents: 1_030_000 },
+      { day: '2026-04-01', account: 'Example CD', accountEnding: '0059', kind: 'cd', balanceCents: 1_045_000 },
+      { day: '2026-06-01', account: 'Example CD', accountEnding: '0059', kind: 'cd', balanceCents: 1_045_000 },
+      { day: '2026-06-02', account: 'Example CD', accountEnding: '0059', kind: 'cd', balanceCents: 0 },
+      // CD #2 ($4,000) zeroes in May; recurring similar-size generic income must NOT be stolen to match it.
+      { day: '2026-04-01', account: 'Example CD', accountEnding: '0060', kind: 'cd', balanceCents: 400_000 },
+      { day: '2026-05-10', account: 'Example CD', accountEnding: '0060', kind: 'cd', balanceCents: 0 },
+    ];
+    const entries: ClassifiedEntry[] = [
+      // Recurring small generic "Deposit" rows in multiple months must NOT block the large $10,450 one-off "Deposit".
+      {
+        day: '2026-01-15',
+        merchant: 'Deposit',
+        amountCents: -2_500,
+        kind: INCOME,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+      {
+        day: '2026-02-15',
+        merchant: 'Deposit',
+        amountCents: -2_500,
+        kind: INCOME,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+      {
+        day: '2026-04-01',
+        merchant: 'Deposit',
+        amountCents: -1_045_000,
+        kind: INCOME,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+      // Recurring same-size generic income across multiple months must still be blocked from non-keyword CD matching.
+      {
+        day: '2026-03-05',
+        merchant: 'Direct Credit',
+        amountCents: -405_000,
+        kind: INCOME,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+      {
+        day: '2026-04-05',
+        merchant: 'Direct Credit',
+        amountCents: -405_000,
+        kind: INCOME,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+      {
+        day: '2026-05-05',
+        merchant: 'Direct Credit',
+        amountCents: -405_000,
+        kind: INCOME,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+    ];
+    const { entries: result } = splitCdMaturity(entries, balances, displayName);
+    const cdRows = result.filter((item) => item.rule === 'cd-maturity');
+    expect(cdRows).toHaveLength(2);
+    expect(cdRows[0]).toMatchObject({
+      day: '2026-04-01',
+      kind: TRANSFER,
+      amountCents: -1_000_000,
+      place: 'Example CD ··0059',
+    });
+    expect(cdRows[1]).toMatchObject({
+      day: '2026-04-01',
+      kind: INCOME,
+      amountCents: -45_000,
+      category: '利息',
+      sourceKind: 'interest',
+    });
+    const directCredits = result.filter((item) => item.merchant === 'Direct Credit');
+    expect(directCredits).toHaveLength(3);
+    expect(directCredits.every((item) => item.kind === INCOME && item.rule === undefined)).toBe(true);
+  });
 });

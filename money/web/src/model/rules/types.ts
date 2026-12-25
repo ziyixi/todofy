@@ -3,7 +3,7 @@
  * Raw stored transactions and daily account balances go in; classified entries and items needing review come out.
  */
 import { AccountKind, LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
-import type { AccountBalanceDay, Transaction } from '@ziyixi/proto/money/ui/v1/ledger_pb';
+import type { AccountBalanceDay, AccountHoldingDay, Transaction } from '@ziyixi/proto/money/ui/v1/ledger_pb';
 
 export type RawEntry = Pick<
   Transaction,
@@ -43,14 +43,26 @@ export interface BalancePoint {
   readonly balanceCents: number;
 }
 
+/** One daily security holding in exact fixed-point micros (10^-6 scale). */
+export interface HoldingPoint {
+  readonly day: string;
+  readonly account: string;
+  readonly accountEnding: string;
+  readonly security: string;
+  readonly unitsMicros: number;
+  readonly priceMicros: number;
+}
+
 export type RuleId =
   | 'card-replacement'
   | 'rent-bundle'
   | 'investments'
   | 'cd-maturity'
   | 'balance-transfers'
+  | 'holdings'
   | 'equity-income'
   | 'retirement'
+  | 'treasury-interest'
   | 'unrecognized';
 
 export interface ClassifiedEntry extends RawEntry {
@@ -64,8 +76,8 @@ export interface ClassifiedEntry extends RawEntry {
   readonly place?: string;
   /** Broad savings placement category. */
   readonly savingsKind?: 'investment' | 'retirement' | 'savings';
-  /** Marks employer stock vesting so the flow chart draws it as its own left-side branch. */
-  readonly sourceKind?: 'equity';
+  /** Structured income-source classification for flow chart and 3-part income summary. */
+  readonly sourceKind?: 'equity' | 'retirement' | 'interest';
   /** Internal security purchase inside an HSA or investment account: neither spending nor a withdrawal. */
   readonly skipMove?: boolean;
 }
@@ -113,7 +125,10 @@ export interface ClassifiedLedger {
 }
 
 export const EQUITY_INCOME_NAME = '股票收入（估算）';
+export const EXACT_EQUITY_INCOME_NAME = '股票归属';
 export const RETIREMENT_INCOME_NAME = '退休金存入（估算）';
+export const EXACT_RETIREMENT_INCOME_NAME = '退休存入';
+export const TREASURY_INTEREST_NAME = '国债利息（估算）';
 
 const DAY_MS = 86_400_000;
 
@@ -141,6 +156,27 @@ export function toBalancePoint(
     kind: PROTO_ACCOUNT_KINDS[row.kind] ?? 'other',
     balanceCents: row.balanceCents,
   };
+}
+
+export function toHoldingPoint(
+  row: Pick<AccountHoldingDay, 'day' | 'account' | 'accountEnding' | 'security' | 'unitsMicros' | 'priceMicros'>,
+): HoldingPoint {
+  return {
+    day: row.day,
+    account: row.account,
+    accountEnding: row.accountEnding,
+    security: row.security,
+    unitsMicros: Number(row.unitsMicros),
+    priceMicros: Number(row.priceMicros),
+  };
+}
+
+/** Exact USD cents = round(unitsMicros * priceMicros / 10^10) using BigInt to avoid float drift. */
+export function holdingValueCents(unitsMicros: number, priceMicros: number): number {
+  const product = BigInt(unitsMicros) * BigInt(priceMicros);
+  const scale = 10_000_000_000n;
+  const half = 5_000_000_000n;
+  return Number(product >= 0n ? (product + half) / scale : (product - half) / scale);
 }
 
 export function accountKey(account: string, ending: string): string {

@@ -62,6 +62,7 @@ const MAIN_TOOLS = [
   'inbox_resolve',
   'ledger_replace_balances',
   'ledger_replace_days',
+  'ledger_replace_holdings',
   'ledger_replace_net_worth',
   'mail_collect',
   'mail_dismiss',

@@ -1,6 +1,6 @@
 /** Synthetic unit tests for Rule 4: monthly 3-row rent card bundle merge. */
 import { mergeRentBundles } from './rent-bundle.ts';
-import { SPENDING, type ClassifiedEntry } from './types.ts';
+import { SPENDING, TRANSFER, type ClassifiedEntry } from './types.ts';
 
 const row = (more: Partial<ClassifiedEntry>): ClassifiedEntry => ({
   day: '2026-07-01',
@@ -153,5 +153,59 @@ describe('Rule 4: rent card 3-row bundle', () => {
     expect(result.filter((item) => item.category === 'Other')).toHaveLength(0);
     expect(result.filter((item) => item.category === '')).toHaveLength(1);
     expect(result.find((item) => item.merchant === 'Corner Cafe')?.amountCents).toBe(1_500);
+  });
+
+  it('deduplicates cross-account duplicate positive Rent rows within 5 days without collapsing same-account charges', () => {
+    const entries: ClassifiedEntry[] = [
+      // Month 1 (Jun): identical cross-account Rent charge + checking debit 2 days apart, no negative Other row.
+      row({ day: '2026-06-01', amountCents: 250_000, account: 'Example Rent Card', accountEnding: '0033' }),
+      row({
+        day: '2026-06-03',
+        merchant: 'Housing ACH Rent',
+        amountCents: 250_000,
+        account: 'Example Checking',
+        accountEnding: '0001',
+      }),
+      // Month 2 (Jul): near-identical (+0.8%, within +-2%) cross-account Rent rows 3 days apart.
+      row({ day: '2026-07-01', amountCents: 250_000, account: 'Example Rent Card', accountEnding: '0033' }),
+      row({
+        day: '2026-07-04',
+        merchant: 'Housing ACH Rent',
+        amountCents: 252_000,
+        account: 'Example Checking',
+        accountEnding: '0001',
+      }),
+      // Month 3 (Aug): two positive Rent rows on the SAME account must NOT be collapsed.
+      row({ day: '2026-08-01', amountCents: 250_000, account: 'Example Rent Card', accountEnding: '0033' }),
+      row({ day: '2026-08-03', amountCents: 250_000, account: 'Example Rent Card', accountEnding: '0033' }),
+      // Month 4 (Sep): cross-account Rent rows 9 days apart (>5 days) must NOT be collapsed.
+      row({ day: '2026-09-01', amountCents: 250_000, account: 'Example Rent Card', accountEnding: '0033' }),
+      row({
+        day: '2026-09-10',
+        merchant: 'Housing ACH Rent',
+        amountCents: 250_000,
+        account: 'Example Checking',
+        accountEnding: '0001',
+      }),
+    ];
+    const result = mergeRentBundles(entries);
+    const activeRent = (month: string) =>
+      result.filter((item) => item.day.startsWith(month) && item.kind === SPENDING && !item.excluded);
+    const deduped = (month: string) =>
+      result.filter((item) => item.day.startsWith(month) && item.kind === TRANSFER && item.excluded);
+
+    expect(activeRent('2026-06')).toHaveLength(1);
+    expect(deduped('2026-06')).toHaveLength(1);
+    expect(deduped('2026-06')[0]).toMatchObject({ rule: 'rent-bundle', kind: TRANSFER, excluded: true });
+
+    expect(activeRent('2026-07')).toHaveLength(1);
+    expect(deduped('2026-07')).toHaveLength(1);
+    expect(deduped('2026-07')[0]).toMatchObject({ rule: 'rent-bundle', kind: TRANSFER, excluded: true });
+
+    expect(activeRent('2026-08')).toHaveLength(2);
+    expect(deduped('2026-08')).toHaveLength(0);
+
+    expect(activeRent('2026-09')).toHaveLength(2);
+    expect(deduped('2026-09')).toHaveLength(0);
   });
 });

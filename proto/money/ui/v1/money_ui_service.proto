@@ -66,6 +66,11 @@ service MoneyUiService {
     option (google.api.http) = {get: "/api/v1/{name=ledger}:queryAccountBalances"};
   }
 
+  // What securities each investment or retirement account held on the days of a range, oldest first (AIP-136, AIP-158).
+  rpc QueryAccountHoldings(QueryAccountHoldingsRequest) returns (QueryAccountHoldingsResponse) {
+    option (google.api.http) = {get: "/api/v1/{name=ledger}:queryAccountHoldings"};
+  }
+
   // Makes a range of days exactly the transactions of the owner's export file, which the page read in the browser
   // (AIP-136). A long file is sent as several ranges, one call each.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -178,6 +183,31 @@ message QueryAccountBalancesRequest {
 message QueryAccountBalancesResponse {
   // Oldest first, then by account name, last digits and kind.
   repeated AccountBalanceDay balances = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Empty on the last page.
+  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of QueryAccountHoldings.
+message QueryAccountHoldingsRequest {
+  // Always `ledger`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "money.ziyixi.science/Ledger"
+  ];
+  // The first day, YYYY-MM-DD.
+  string start_day = 2 [(google.api.field_behavior) = REQUIRED];
+  // The last day, included, YYYY-MM-DD; at most 3660 days after start_day.
+  string end_day = 3 [(google.api.field_behavior) = REQUIRED];
+  // 1 to 4000; 4000 when zero or more.
+  int32 page_size = 4 [(google.api.field_behavior) = OPTIONAL];
+  // The previous page's next_page_token, with the same days.
+  string page_token = 5 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of QueryAccountHoldings.
+message QueryAccountHoldingsResponse {
+  // Oldest first, then by account name, last digits and security.
+  repeated AccountHoldingDay holdings = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Empty on the last page.
   string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }

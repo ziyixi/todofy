@@ -40,10 +40,18 @@ The assistant pushes; the app never asks. Personal MCP passes a call to the `Led
   `PreviewBalanceImport` → `CommitBalanceImport`): account name (empty string allowed), optional last digits, account
   kind (including `loan` liability, where positive balances mean debt without sign flipping) and integer-cent balance.
   Missing days may be omitted. Raw transactions stay immutable and `totalsProblem` stays strictly on raw rows; daily
-  account balances let the browser's pure-function rules split CD maturities, pair cross-account transfers and estimate
-  equity vesting and retirement contributions while keeping `credit` and `loan` strictly as liabilities.
+  account balances let the browser's pure-function rules split CD maturities, pair cross-account transfers, estimate
+  Treasury/bond account interest (`balance_growth - net_transfers_in_out`), and fall back to balance-based equity vesting
+  and retirement contribution estimates while keeping `credit` and `loan` strictly as liabilities.
+- **Daily account holdings** come by day per `(account, account_ending, security)` (`ReplaceAccountHoldings` from
+  Personal MCP, read via paginated `QueryAccountHoldings`): exact fixed-point integer micros (`10^-6` scale) for
+  share/unit count and unit price, zero float drift. Ingestion and the browser rules both guard against 100× unit-count
+  anomalies (e.g., short-term Treasury bill face-value vs 100-unit quotes), and same-security transfers across brokerage
+  accounts are paired as internal transfers rather than income. When daily holdings exist for a stock plan or retirement
+  account, the browser computes exact vesting `(new_shares - prev_shares) * same_day_price` and retirement contributions
+  `(new_units - prev_units) * unit_price`, superseding coarser balance-jump estimates.
 
-A refusal is an Error with a code and nothing else; the app keeps the last code and its time for each of the three calls
+A refusal is an Error with a code and nothing else; the app keeps the last code and its time for each of the four calls
 until the next accepted one of the same kind, and the page shows the newest.
 
 ## Who reads
@@ -76,7 +84,8 @@ One SQLite Durable Object, `MoneyState` (instance `money-v1`):
 | --- | --- |
 | `transactions` | A row a transaction: day, merchant, integer cents (positive leaves the account), kind, category and its parent, account and its last digits, pending, excluded. Key `feed:<source key>` or `import:<day>:<index>` |
 | `net_worth` | Assets and debts in cents, by day |
-| `account_balances` | Daily balance in cents per `(day, account, account_ending, kind)` with its `AccountKind`; included in every backup and restore (`SCHEMA_VERSION = 4`; v3 backups with 3-column key restore cleanly) |
+| `account_balances` | Daily balance in cents per `(day, account, account_ending, kind)` with its `AccountKind`; included in every backup and restore (v3 backups with 3-column key restore cleanly) |
+| `account_holdings` | Daily security holdings per `(day, account, account_ending, security)` storing share/unit count and unit price in 64-bit integer `10^-6` fixed-point micros; included in every backup and restore (`SCHEMA_VERSION = 5`; v1–v4 backups without this table restore cleanly) |
 | `balance_import_sessions`, `balance_import_staging` | Temporary staged daily balance imports (auto-pruned after 2 hours, capped at 8 sessions); in no backup |
 | `requests` | Import request IDs answered again for a day (AIP-155); in no backup |
 | `meta` | Schema version, the ranges of days given, the time of the last hand-over that reached now, the time days were last replaced (an open page reads the rows again after it), the last refusal of each kind |
@@ -89,9 +98,10 @@ of a name go to their own column (`withAccount` in `ledger.ts`), and the page sh
 
 `worker/src/limits.ts` has every bound but the 500 rows a hand-over, which the contract states: 93 days a hand-over,
 367 days and 2,000 rows a transaction import (1 MiB), 2,000 rows a page of `SearchTransactions`, 4,000 rows a page of
-`QueryAccountBalances`, 3,661 days of net worth or daily account balances, and up to 100,000 rows (5,000 per staging
-chunk) per staged daily balance import. A year is a few thousand rows, so a page load is a few paginated requests; a
-daily hand-over writes a few hundred rows. The object's Alarm runs only the backup's steps ([backup](backup.md)).
+`QueryAccountBalances` or `QueryAccountHoldings`, 3,661 days of net worth, daily account balances or daily holdings, and
+up to 100,000 rows (5,000 per staging chunk) per staged daily balance import. A year is a few thousand rows, so a page
+load is a few paginated requests; a daily hand-over writes a few hundred rows. The object's Alarm runs only the backup's
+steps ([backup](backup.md)).
 
 ## State for Home
 
@@ -112,18 +122,28 @@ A filled gap or an import does not count as a daily hand-over.
 `web/` is a React page on the shared kits; its charts are drawn with [ui-charts](../../packages/ui-charts/README.md) and
 the app's own five in `web/src/charts`. The Worker stays a store with checks: every sum and deterministic classification
 rule runs in the browser, in `web/src/model` (`web/src/model/rules/`), from the rows of `SearchTransactions`, the days
-of `QueryNetWorth` and the daily account balances of `QueryAccountBalances`. Changing any rule recomputes all loaded
-history without altering stored raw rows; balance-derived figures carry an explicit 「估算」 label, and large
-unrecognized transactions or unexplained single-day balance jumps are isolated under 「待查」 (excluded from both income
-and spending totals). The page reads twenty-four months
-at a time: the twelve on the month strip and the twelve before them to compare with. It opens from the device
+of `QueryNetWorth`, the daily account balances of `QueryAccountBalances`, and the daily holdings of
+`QueryAccountHoldings`. Changing any rule recomputes all loaded history without altering stored raw rows; derived
+figures carry an explicit 「估算」 label, and large unrecognized transactions or unexplained single-day balance jumps are
+isolated under 「待查」 (excluded from both income and spending totals). The page reads twenty-four months at a time:
+the twelve on the month strip and the twelve before them to compare with. It opens from the device
 ([offline-shell](../../packages/offline-shell/README.md)), but nothing the ledger answers is kept there. It is light only.
 
-The first screen holds everything at 1440 by 900: one line of facts, the flow, and under it three small charts in a row
-(the months, why more or less, the net worth). The rest is a click away, in one window at a time, its chart first. The
-line of facts ends with how the ledger itself stands, one sentence that names the first thing that is wrong; a click on
-it shows the five steps from the hand-over to the backup, and the payments without a category. Those are a warning only
-from 5% of the newest month's spending on, so that a few old ones do not hide how today's hand-over went.
+The main board presents the flow chart and three clean panels so income, transfers, and market changes never mix:
+
+- **挣到的钱** (`EarnedPanel`): net take-home payroll (explicitly tagged 「到手」; pre-tax salary is never fabricated),
+  equity vesting, interest and dividends (including balance-derived Treasury/bond interest tagged 「估算」), other cash
+  income, and **退休存入** listed separately in its own block (tagged 「单列」) with every derived number marked 「估算」.
+- **转来转去的钱** (`TransfersPanel`): internal cross-account moves (brokerage, bank, CD maturity principal, and
+  same-security cross-account transfers) shown for visibility and counted in neither income nor spending.
+- **账面涨跌** (`MarketPanel`, placed right beside **净资产** `WorthPanel`): market valuation change, explicitly tagged
+  「不算收入」 and never counted as income.
+
+One line of facts tops the page, followed by the flow, the earned/transfers row, the months and why-more-or-less charts,
+and the net worth + market change row. The rest is a click away, in one window at a time, its chart first. The line of
+facts ends with how the ledger itself stands, one sentence that names the first thing that is wrong; a click on it shows
+the five steps from the hand-over to the backup, and the payments without a category. Those are a warning only from 5%
+of the newest month's spending on, so that a few old ones do not hide how today's hand-over went.
 
 One choice of months drives everything: a click or a drag on the strip, a preset, or the months played one by one, until
 other months are chosen or a window is opened. Names and averages count only the months the ledger has.

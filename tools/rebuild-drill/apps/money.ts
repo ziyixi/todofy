@@ -43,6 +43,7 @@ async function shown(account: Cloud) {
     transactions: (await page(account).searchTransactions(range)).transactions,
     worth: (await page(account).queryNetWorth({ ...LEDGER, ...range, startDay: '2024-01-01' })).netWorthDays,
     balances: (await page(account).queryAccountBalances({ ...LEDGER, ...range, startDay: '2024-01-01' })).balances,
+    holdings: (await page(account).queryAccountHoldings({ ...LEDGER, ...range, startDay: '2024-01-01' })).holdings,
   };
 }
 let before: Awaited<ReturnType<typeof shown>> | undefined;
@@ -104,6 +105,21 @@ export const money: AppRebuild = {
       ],
     };
     await account.call({ worker: 'money', object: 'money-v1' }, 'replaceAccountBalances', balances);
+    const holdings: feed.ReplaceAccountHoldingsRequest = {
+      start_day: days[0],
+      end_day: days[1],
+      holdings: [
+        {
+          day: days[1],
+          account: 'Example Retirement',
+          account_ending: '0099',
+          security: 'EXIDX',
+          units_micros: '45000000',
+          price_micros: '200000000',
+        },
+      ],
+    };
+    await account.call({ worker: 'money', object: 'money-v1' }, 'replaceAccountHoldings', holdings);
     // The last one did not add up and changed nothing.
     expect(await handOver(account, [days[1], days[0]], [])).toEqual({ refused: 'invalid_input' });
     before = await shown(account);

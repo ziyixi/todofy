@@ -25,11 +25,13 @@ const CD_PAYOUT_WORDS = /\bcd\b|certificate\s+of\s+deposit|matur(?:ity|ed)|time\
 const NON_CD_INCOME_WORDS =
   /\b(?:payroll|salary|paycheck|wages?|bonus|tax\s*ref(?:und)?|irs|reimburs|dividend)\b|工资|薪资|薪水|奖金|退税|报销|分红/i;
 const MAX_INTEREST_RATIO = 0.25;
-/** Proceeds may arrive up to ~45-50 days before the CD balance aggregator finally zeroes the closed CD. */
-const MAX_ZERO_LAG_DAYS = 50;
+/** Proceeds may arrive up to ~2 months before the CD balance aggregator finally zeroes the closed CD. */
+const MAX_ZERO_LAG_DAYS = 65;
 /** Proceeds may also settle up to 14 days after the CD balance zeroes. */
 const AFTER_DAYS = 14;
 const CLOSED_STALE_DAYS = 3;
+const RECURRING_AMOUNT_TOLERANCE = 0.25;
+const ACCRUED_PAYOUT_SLACK = 1.05;
 
 interface ClosedCd {
   readonly key: string;
@@ -122,15 +124,64 @@ function principalAtArrival(cd: ClosedCd, arrivalDay: string): number {
   return latest?.balanceCents ?? cd.lastPositiveCents;
 }
 
-function recurringIncomeMerchants(entries: readonly ClassifiedEntry[]): Set<string> {
-  const months = new Map<string, Set<number>>();
+/**
+ * Resolves the CD's principal for a payout. When a CD accrues interest into its balance before closing
+ * (`openingPrincipal < lastPositiveCents`) and the payout matches that accrued balance, uses the opening balance as
+ * principal so the earned interest is preserved instead of collapsing to zero.
+ */
+function resolvePrincipalCents(cd: ClosedCd, arrivalDay: string, payout: number): number | null {
+  const openingPrincipal = cd.points[0]?.balanceCents ?? 0;
+  if (
+    openingPrincipal > 0 &&
+    openingPrincipal < cd.lastPositiveCents &&
+    payout >= openingPrincipal &&
+    payout <= Math.round(cd.lastPositiveCents * ACCRUED_PAYOUT_SLACK) &&
+    payout <= Math.round(openingPrincipal * (1 + MAX_INTEREST_RATIO))
+  ) {
+    return openingPrincipal;
+  }
+  const arrivalPrincipal = principalAtArrival(cd, arrivalDay);
+  if (
+    arrivalPrincipal > 0 &&
+    payout >= arrivalPrincipal &&
+    payout <= Math.round(arrivalPrincipal * (1 + MAX_INTEREST_RATIO))
+  ) {
+    return arrivalPrincipal;
+  }
+  return null;
+}
+
+interface IncomeSample {
+  readonly month: number;
+  readonly amountCents: number;
+}
+
+function incomeByMerchant(entries: readonly ClassifiedEntry[]): Map<string, IncomeSample[]> {
+  const byMerchant = new Map<string, IncomeSample[]>();
   for (const entry of entries) {
     if (entry.excluded || entry.kind !== INCOME || entry.amountCents >= 0) continue;
     const key = normalizeMerchant(entry.merchant);
     if (key === '') continue;
-    months.set(key, (months.get(key) ?? new Set<number>()).add(monthOf(entry.day)));
+    const list = byMerchant.get(key) ?? [];
+    list.push({ month: monthOf(entry.day), amountCents: -entry.amountCents });
+    byMerchant.set(key, list);
   }
-  return new Set([...months].filter(([, set]) => set.size >= 2).map(([key]) => key));
+  return byMerchant;
+}
+
+function isRecurringSimilarIncome(
+  entry: ClassifiedEntry,
+  byMerchant: ReadonlyMap<string, readonly IncomeSample[]>,
+): boolean {
+  const samples = byMerchant.get(normalizeMerchant(entry.merchant));
+  if (samples === undefined || samples.length < 2) return false;
+  const payout = -entry.amountCents;
+  const months = new Set<number>();
+  for (const sample of samples) {
+    const limit = Math.round(Math.max(sample.amountCents, payout) * RECURRING_AMOUNT_TOLERANCE);
+    if (Math.abs(sample.amountCents - payout) <= limit) months.add(sample.month);
+  }
+  return months.size >= 2;
 }
 
 interface CdCandidate {
@@ -140,7 +191,10 @@ interface CdCandidate {
   readonly score: number;
 }
 
-function allowsNonKeywordMatch(entry: ClassifiedEntry, recurringIncome: ReadonlySet<string>): boolean {
+function allowsNonKeywordMatch(
+  entry: ClassifiedEntry,
+  byMerchant: ReadonlyMap<string, readonly IncomeSample[]>,
+): boolean {
   if (entry.kind !== INCOME) return false;
   if (
     NON_CD_INCOME_WORDS.test(entry.merchant) ||
@@ -148,7 +202,7 @@ function allowsNonKeywordMatch(entry: ClassifiedEntry, recurringIncome: Readonly
     NON_CD_INCOME_WORDS.test(entry.parentCategory)
   )
     return false;
-  return !recurringIncome.has(normalizeMerchant(entry.merchant));
+  return !isRecurringSimilarIncome(entry, byMerchant);
 }
 
 function candidateFor(
@@ -156,7 +210,7 @@ function candidateFor(
   entryIndex: number,
   cd: ClosedCd,
   cdIndex: number,
-  recurringIncome: ReadonlySet<string>,
+  byMerchant: ReadonlyMap<string, readonly IncomeSample[]>,
 ): CdCandidate | null {
   if (entry.excluded || entry.amountCents >= 0) return null;
   if (entry.kind !== INCOME && entry.kind !== TRANSFER) return null;
@@ -164,12 +218,10 @@ function candidateFor(
   if (cd.openedDay !== null && entry.day < cd.openedDay) return null;
   const lag = daysBetween(entry.day, cd.anchorDay);
   if (lag < -AFTER_DAYS || lag > MAX_ZERO_LAG_DAYS) return null;
-  const principalCents = principalAtArrival(cd, entry.day);
-  const payout = -entry.amountCents;
-  if (principalCents <= 0 || payout < principalCents || payout > Math.round(principalCents * (1 + MAX_INTEREST_RATIO)))
-    return null;
+  const principalCents = resolvePrincipalCents(cd, entry.day, -entry.amountCents);
+  if (principalCents === null) return null;
   const hasCdWords = CD_PAYOUT_WORDS.test(entry.merchant) || CD_PAYOUT_WORDS.test(entry.category);
-  if (!hasCdWords && !allowsNonKeywordMatch(entry, recurringIncome)) return null;
+  if (!hasCdWords && !allowsNonKeywordMatch(entry, byMerchant)) return null;
   const keywordPenalty = hasCdWords ? 0 : 10_000;
   return { entryIndex, cdIndex, principalCents, score: keywordPenalty + Math.abs(lag) * 10 };
 }
@@ -178,11 +230,11 @@ function selectMatches(
   entries: readonly ClassifiedEntry[],
   closed: readonly ClosedCd[],
 ): Map<number, { readonly cd: ClosedCd; readonly principalCents: number }> {
-  const recurring = recurringIncomeMerchants(entries);
+  const byMerchant = incomeByMerchant(entries);
   const candidates: CdCandidate[] = [];
   entries.forEach((entry, entryIndex) => {
     closed.forEach((cd, cdIndex) => {
-      const candidate = candidateFor(entry, entryIndex, cd, cdIndex, recurring);
+      const candidate = candidateFor(entry, entryIndex, cd, cdIndex, byMerchant);
       if (candidate !== null) candidates.push(candidate);
     });
   });
@@ -240,6 +292,7 @@ export function splitCdMaturity(
       kind: INCOME,
       category: '利息',
       parentCategory: '利息',
+      sourceKind: 'interest',
       rule: 'cd-maturity',
     };
     return [principalRow, interestRow];

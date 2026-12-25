@@ -26,6 +26,12 @@ option (common.wire.v1.formats) = {
   max_length: 200
   description: "The source's own identifier of a transaction."
 };
+option (common.wire.v1.formats) = {
+  name: "Micros"
+  pattern: "[0-9]{1,15}"
+  max_length: 15
+  description: "Non-negative fixed-point integer scaled by 1,000,000 (6 decimal places, exact decimal digits)."
+};
 
 // Takes the ledger of a range of days, and what the accounts were worth on them.
 service LedgerFeedService {
@@ -42,6 +48,10 @@ service LedgerFeedService {
   // Makes the daily account balances of the days start_day to end_day exactly `balances`, the same way. Missing days
   // may be omitted.
   rpc ReplaceAccountBalances(ReplaceAccountBalancesRequest) returns (ReplaceAccountBalancesResponse);
+
+  // Makes the daily account holdings of the days start_day to end_day exactly `holdings`, the same way. Missing days
+  // may be omitted.
+  rpc ReplaceAccountHoldings(ReplaceAccountHoldingsRequest) returns (ReplaceAccountHoldingsResponse);
 }
 
 // Every transaction of a range of days, with the source's own totals over the same days.
@@ -225,6 +235,59 @@ message ReplaceAccountBalancesResponse {
   // How many account balance entries the range holds now.
   int32 balance_count = 1 [(google.api.field_behavior) = REQUIRED];
   // How many of them held another balance or kind before this call.
+  int32 changed_count = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Daily security holdings over a range of days; missing days may be omitted.
+message ReplaceAccountHoldingsRequest {
+  // The first day of the range.
+  string start_day = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // The last day of the range, included; not after tomorrow (UTC).
+  string end_day = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // The security holdings available within the range, in any order; at least one.
+  repeated AccountHoldingDay holdings = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 2000
+  ];
+}
+
+// One security holding inside one account on one day, stored as exact fixed-point micros (10^-6).
+message AccountHoldingDay {
+  // The day, within the call's range.
+  string day = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // The account's name, 0 to 80 UTF-16 code units; empty when the source has none. Last digits at its end are taken off
+  // it.
+  string account = 2 [(google.api.field_behavior) = REQUIRED];
+  // The account's last digits as the source shows them, at most 8 letters or digits; empty when the source shows none.
+  string account_ending = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Ticker symbol, CUSIP or security identifier, 1 to 40 UTF-16 code units.
+  string security = 4 [(google.api.field_behavior) = REQUIRED];
+  // Exact share/unit count scaled by 1,000,000 (e.g. 12.5 shares -> "12500000"), non-negative.
+  string units_micros = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Micros"
+  ];
+  // Exact unit price in US dollars scaled by 1,000,000 (e.g. $185.42 -> "185420000"), non-negative.
+  string price_micros = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Micros"
+  ];
+}
+
+// The stored account holdings for the range.
+message ReplaceAccountHoldingsResponse {
+  // How many account holding entries the range holds now.
+  int32 holding_count = 1 [(google.api.field_behavior) = REQUIRED];
+  // How many of them held another quantity or price before this call.
   int32 changed_count = 2 [(google.api.field_behavior) = REQUIRED];
 }
 

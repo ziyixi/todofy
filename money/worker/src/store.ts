@@ -9,7 +9,7 @@ import { withRange, type DayRange } from './days.ts';
 import type { Entry } from './ledger.ts';
 import { BALANCE_IMPORT_TTL_MS, REQUEST_ID_TTL_MS } from './limits.ts';
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 export const SCHEMA_V1: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS transactions (
     id TEXT PRIMARY KEY,
@@ -86,6 +86,17 @@ const SCHEMA_V4: readonly string[] = [
   ) WITHOUT ROWID`,
 ];
 
+/** Version 5: daily security holdings per (day, account, account_ending, security) in exact fixed-point micros. */
+const SCHEMA_V5 = `CREATE TABLE IF NOT EXISTS account_holdings (
+  day TEXT NOT NULL,
+  account TEXT NOT NULL,
+  account_ending TEXT NOT NULL,
+  security TEXT NOT NULL,
+  units_micros INTEGER NOT NULL,
+  price_micros INTEGER NOT NULL,
+  PRIMARY KEY (day, account, account_ending, security)
+) WITHOUT ROWID`;
+
 /** A stored transaction. */
 export interface TransactionRow extends Record<string, SqlStorageValue> {
   id: string;
@@ -115,6 +126,16 @@ export interface AccountBalanceRow extends Record<string, SqlStorageValue> {
   account_ending: string;
   kind: number;
   balance_cents: number;
+}
+
+/** One security holding inside an account on one day, stored as exact fixed-point micros (10^-6). */
+export interface AccountHoldingRow extends Record<string, SqlStorageValue> {
+  day: string;
+  account: string;
+  account_ending: string;
+  security: string;
+  units_micros: number;
+  price_micros: number;
 }
 
 /** Metadata of one temporary staged balance import session. */
@@ -150,8 +171,8 @@ export interface NewRow {
   readonly entry: Entry;
 }
 
-/** The three kinds of hand-over: an accepted one says nothing about a refused one of another kind. */
-export type HandOver = 'ledger' | 'net_worth' | 'balances';
+/** The four kinds of hand-over: an accepted one says nothing about a refused one of another kind. */
+export type HandOver = 'ledger' | 'net_worth' | 'balances' | 'holdings';
 
 /** The last hand-over of its kind, which the app refused. */
 export interface Refusal {
@@ -173,6 +194,7 @@ export class Store extends MeteredStore {
     if (version < 2) this.sql.exec(SCHEMA_V2);
     if (version < 3) this.sql.exec(SCHEMA_V3);
     if (version < 4) for (const statement of SCHEMA_V4) this.sql.exec(statement);
+    if (version < 5) this.sql.exec(SCHEMA_V5);
     if (version !== SCHEMA_VERSION) this.setMeta('schema_version', String(SCHEMA_VERSION));
     this.takeMeter();
   }
@@ -325,6 +347,81 @@ export class Store extends MeteredStore {
       account,
       accountEnding,
       kind,
+      range.end,
+      limit,
+    );
+  }
+
+  // ---- account holdings ----------------------------------------------------------------------------------------------
+
+  /** Makes the days of `range` hold exactly `rows`. Inside the caller's transaction. */
+  replaceAccountHoldings(range: DayRange, rows: readonly AccountHoldingRow[]): void {
+    this.run(`DELETE FROM account_holdings WHERE day BETWEEN ? AND ?`, range.start, range.end);
+    for (const row of rows)
+      this.run(
+        `INSERT INTO account_holdings (day, account, account_ending, security, units_micros, price_micros)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        row.day,
+        row.account,
+        row.account_ending,
+        row.security,
+        row.units_micros,
+        row.price_micros,
+      );
+  }
+
+  /** The account holdings of `range`, oldest first, then by account, last digits and security. */
+  accountHoldings(range: DayRange): AccountHoldingRow[] {
+    return this.all<AccountHoldingRow>(
+      `SELECT * FROM account_holdings WHERE day BETWEEN ? AND ? ORDER BY day, account, account_ending, security`,
+      range.start,
+      range.end,
+    );
+  }
+
+  /** The newest holding strictly before `beforeDay` (within `[earliestDay, beforeDay)`) for each account+security. */
+  recentHoldingsBefore(earliestDay: string, beforeDay: string): AccountHoldingRow[] {
+    return this.all<AccountHoldingRow>(
+      `SELECT h.* FROM account_holdings h
+       JOIN (
+         SELECT account, account_ending, security, MAX(day) AS max_day
+         FROM account_holdings
+         WHERE day >= ? AND day < ?
+         GROUP BY account, account_ending, security
+       ) latest
+         ON h.account = latest.account
+        AND h.account_ending = latest.account_ending
+        AND h.security = latest.security
+        AND h.day = latest.max_day`,
+      earliestDay,
+      beforeDay,
+    );
+  }
+
+  /** Up to `limit` account holdings of `range`, oldest first, after the cursor (day, account, account_ending, security). */
+  holdingPage(
+    range: DayRange,
+    after: readonly [string, string, string, string] | null,
+    limit: number,
+  ): AccountHoldingRow[] {
+    if (after === null) {
+      return this.all<AccountHoldingRow>(
+        `SELECT * FROM account_holdings WHERE day BETWEEN ? AND ?
+         ORDER BY day, account, account_ending, security LIMIT ?`,
+        range.start,
+        range.end,
+        limit,
+      );
+    }
+    const [day, account, accountEnding, security] = after;
+    return this.all<AccountHoldingRow>(
+      `SELECT * FROM account_holdings
+       WHERE (day, account, account_ending, security) > (?, ?, ?, ?) AND day <= ?
+       ORDER BY day, account, account_ending, security LIMIT ?`,
+      day,
+      account,
+      accountEnding,
+      security,
       range.end,
       limit,
     );

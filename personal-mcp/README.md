@@ -35,8 +35,9 @@ bazel build //personal-mcp
   不管 Claude 项目的定时任务、GitHub 工作流和各应用自己的定时，见[助理的记录](docs/assistant-records.md)。
 - 长期记忆：主人的偏好、决定和在办的事只存在[记忆](../memory/README.md)里（`memory_look`、`memory_save`），这里不留副本；
   每个定时任务开始时拿到整份清单，标给 Newsletter 的那几条随它发刊前的读取交出去。
-- 交账：助理把财务应用里最近的流水、净资产和每日各账户余额经 `LedgerFeed`（`money.feed.v1`）交给「钱的流向」（`ledger_replace_days`、
-  `ledger_replace_net_worth`、`ledger_replace_balances`）。只写不读，MCP 自己不留；对不上来源总数的整批不收。
+- 交账：助理把财务应用里最近的流水、净资产、每日各账户余额与每日持仓经 `LedgerFeed`（`money.feed.v1`）交给「钱的流向」
+  （`ledger_replace_days`、`ledger_replace_net_worth`、`ledger_replace_balances`、`ledger_replace_holdings`）。只写不读，
+  MCP 自己不留；对不上来源总数或出现异常数量跳变的整批不收。
 - 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供助理晨报和轻读。
 - 换助理：任何一家的助理都能接手。`assistant_setup` 把技能、闹钟和步骤交给新助理，`assistant_check` 说还差什么。
   按 `alarms` 里每条的 `channel` 和 `prompt` 设闹钟，每次用 `schedule_next({channel})` 领本频道的任务。旧的无参调用仍会领

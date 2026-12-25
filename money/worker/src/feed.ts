@@ -9,6 +9,8 @@ import {
   DayRangeSchema,
   ReplaceAccountBalancesRequestSchema,
   ReplaceAccountBalancesResponseSchema,
+  ReplaceAccountHoldingsRequestSchema,
+  ReplaceAccountHoldingsResponseSchema,
   ReplaceLedgerDaysRequestSchema,
   ReplaceLedgerDaysResponseSchema,
   ReplaceNetWorthDaysRequestSchema,
@@ -18,28 +20,35 @@ import {
 import type {
   ErrorCode,
   ReplaceAccountBalancesResponse,
+  ReplaceAccountHoldingsResponse,
   ReplaceLedgerDaysResponse,
   ReplaceNetWorthDaysResponse,
 } from '@ziyixi/proto/money/feed/v1/ledger_feed_wire';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
-import { dayOf, gaps, isDay, type DayRange } from './days.ts';
+import { addDays, dayOf, gaps, isDay, type DayRange } from './days.ts';
 import {
   balanceKey,
   balanceProblem,
   entryProblem,
+  holdingAnomalyProblem,
+  holdingKey,
+  holdingProblem,
   normalizeBalance,
+  normalizeHolding,
+  parseMicros,
   totalsProblem,
   validRange,
   withAccount,
 } from './ledger.ts';
 import {
   ACCOUNT_BALANCES_MAX_DAYS,
+  ACCOUNT_HOLDINGS_MAX_DAYS,
   FEED_MAX_DAYS,
   FEED_REACH_MS,
   NET_WORTH_MAX_DAYS,
   TOO_FEW_FLOOR,
 } from './limits.ts';
-import type { AccountBalanceRow, HandOver, Store } from './store.ts';
+import type { AccountBalanceRow, AccountHoldingRow, HandOver, Store } from './store.ts';
 
 /** What the object answers its entrypoint: a refusal is a value here, and an Error for the caller (service.ts). */
 export type FeedAnswer<T> = { readonly ok: T } | { readonly refused: ErrorCode };
@@ -176,4 +185,79 @@ export function replaceAccountBalances(
     changedCount: changed.length,
   });
   return { ok: toWire(ReplaceAccountBalancesResponseSchema, answer) };
+}
+
+/** One hand-over of daily account holdings, inside the object's transaction. */
+export function replaceAccountHoldings(
+  store: Store,
+  input: unknown,
+  now: number,
+): FeedAnswer<ReplaceAccountHoldingsResponse> {
+  const request = read(ReplaceAccountHoldingsRequestSchema, input);
+  if (request === null) return refuse(store, 'holdings', now, 'invalid_input');
+  const range = { start: request.startDay, end: request.endDay };
+  if (request.holdings.length === 0 || !validRange(range, ACCOUNT_HOLDINGS_MAX_DAYS, now))
+    return refuse(store, 'holdings', now, 'invalid_input');
+
+  const rows: AccountHoldingRow[] = [];
+  const keys = new Set<string>();
+  for (const raw of request.holdings) {
+    const unitsMicros = parseMicros(raw.unitsMicros);
+    const priceMicros = parseMicros(raw.priceMicros);
+    if (unitsMicros === null || priceMicros === null) return refuse(store, 'holdings', now, 'invalid_input');
+    const normalized = normalizeHolding({
+      day: raw.day,
+      account: raw.account,
+      accountEnding: raw.accountEnding,
+      security: raw.security,
+      unitsMicros,
+      priceMicros,
+    });
+    const problem = holdingProblem(normalized, range);
+    if (problem !== null)
+      return refuse(store, 'holdings', now, problem === 'outside' ? 'day_outside_range' : 'invalid_input');
+    const key = holdingKey(normalized.day, normalized.account, normalized.accountEnding, normalized.security);
+    if (keys.has(key)) return refuse(store, 'holdings', now, 'duplicate_key');
+    keys.add(key);
+    rows.push({
+      day: normalized.day,
+      account: normalized.account,
+      account_ending: normalized.accountEnding,
+      security: normalized.security,
+      units_micros: normalized.unitsMicros,
+      price_micros: normalized.priceMicros,
+    });
+  }
+
+  const positiveBalances = new Map<string, number>();
+  for (const bal of store.accountBalances(range)) {
+    if (bal.balance_cents <= 0) continue;
+    const key = `${bal.day}\0${bal.account}\0${bal.account_ending}`;
+    positiveBalances.set(key, (positiveBalances.get(key) ?? 0) + bal.balance_cents);
+  }
+  const prior = new Map<string, AccountHoldingRow>();
+  for (const prev of store.recentHoldingsBefore(addDays(range.start, -14), range.start)) {
+    prior.set(`${prev.account}\0${prev.account_ending}\0${prev.security}`, prev);
+  }
+  if (holdingAnomalyProblem(rows, positiveBalances, prior) !== null)
+    return refuse(store, 'holdings', now, 'invalid_input');
+
+  const held = new Map(
+    store
+      .accountHoldings(range)
+      .map((row) => [holdingKey(row.day, row.account, row.account_ending, row.security), row]),
+  );
+  const changed = rows.filter((row) => {
+    const before = held.get(holdingKey(row.day, row.account, row.account_ending, row.security));
+    return (
+      before !== undefined && (before.units_micros !== row.units_micros || before.price_micros !== row.price_micros)
+    );
+  });
+  store.replaceAccountHoldings(range, rows);
+  store.accepted('holdings');
+  const answer = create(ReplaceAccountHoldingsResponseSchema, {
+    holdingCount: rows.length,
+    changedCount: changed.length,
+  });
+  return { ok: toWire(ReplaceAccountHoldingsResponseSchema, answer) };
 }

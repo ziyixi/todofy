@@ -373,7 +373,7 @@ function WorthDetail({ page, view: { month }, open }: Props<'worth'>) {
         items={[
           { name: '净资产变化', value: all === null ? '还不知道' : change(all) },
           { name: '自己存下的', value: change(income(rows) - spending(rows)) },
-          ...(worth?.rest == null ? [] : [{ name: '其余，主要是市场', value: change(worth.rest) }]),
+          ...(worth?.rest == null ? [] : [{ name: '账面涨跌（不算收入）', value: change(worth.rest) }]),
         ]}
       />
       <Facts

@@ -1,17 +1,19 @@
-/** How much of the net worth's change was saved, and how much is the rest, mostly the market. */
-import { Chart, Legend, Panel } from '@ziyixi/ui-charts/react';
+/** How much of the net worth's change was saved, and how much is paper market gain/loss (账面涨跌, never income). */
+import { Chart, Facts, Legend, Panel } from '@ziyixi/ui-charts/react';
+import { Tag } from '@ziyixi/ui-kit';
 import { useMemo } from 'react';
 import { balance } from './charts/balance.ts';
 import { errorMessage } from './api.ts';
 import { change, moreOrLess } from './format.ts';
 import { SAVED } from './model/book.ts';
+import type { ThreePartSummary } from './model/income-summary.ts';
 import { within } from './model/months.ts';
 import type { Open } from './model/views.ts';
 import { worthSum, type WorthMonth } from './model/worth.ts';
-import type { Page } from './page.ts';
+import { chosenName, type Page } from './page.ts';
 
 const OWN = '自己存下';
-const REST = '其余，主要是市场';
+const REST = '账面涨跌（不算收入）';
 /** Beside the two other small charts (charts/strip.ts, charts/bridge.ts), under a legend of one line. */
 const HEIGHT = 190;
 
@@ -38,7 +40,7 @@ export function WorthPanel({ page, open, span }: { page: Page; open: Open; span:
   const drawing = useMemo(
     () =>
       balance({
-        label: '每个月净资产变化，分成自己存下的和其余的',
+        label: '每个月净资产变化，分成自己存下的和账面涨跌',
         months: worth.map(({ month }) => month),
         series: [
           { name: OWN, colour: SAVED, values: worth.map((each) => (each.change === null ? null : each.saved)) },
@@ -68,6 +70,42 @@ export function WorthPanel({ page, open, span }: { page: Page; open: Open; span:
         ]}
       />
       <Chart drawing={drawing} />
+    </Panel>
+  );
+}
+
+/** Part 3 of the three-part money view: 账面涨跌 placed right beside 净资产, explicitly excluded from income. */
+export function MarketPanel({
+  page,
+  summary,
+  span,
+}: {
+  readonly page: Page;
+  readonly summary: ThreePartSummary;
+  readonly span: number;
+}) {
+  const { market } = summary;
+  const cents = market.marketCents;
+  const toneClass = cents === null || cents === 0 ? 'market-flat' : cents > 0 ? 'market-gain' : 'market-loss';
+  return (
+    <Panel title="账面涨跌" note={`${chosenName(page)} · 市场涨跌不算收入`} span={span} aside={<Tag>不算收入</Tag>}>
+      <div className="market-card">
+        <div className={`market-value ${toneClass}`}>{cents === null ? '暂无数据' : change(cents)}</div>
+        {market.netWorthChangeCents === null ? null : (
+          <Facts
+            items={[
+              { name: '自己存下', value: change(market.savedCents ?? 0) },
+              { name: '净资产变化', value: change(market.netWorthChangeCents) },
+            ]}
+          />
+        )}
+        <p className="quiet market-note">
+          持仓市价起伏带来的账面盈亏，独立列在净资产旁，不计入上方「挣到的钱」，也不影响储蓄率。
+          {market.knownMonths > 0 && market.knownMonths < market.totalMonths
+            ? `（当前仅统计数据齐全的 ${String(market.knownMonths)} 个月）`
+            : ''}
+        </p>
+      </div>
     </Panel>
   );
 }

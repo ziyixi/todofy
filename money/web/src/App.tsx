@@ -5,14 +5,35 @@ import { Board, Facts } from '@ziyixi/ui-charts/react';
 import { Button, EmptyState, Loading, Tag, useKit } from '@ziyixi/ui-kit';
 import { AppSwitcher } from '@ziyixi/ui-shell/react';
 import { useCallback, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react';
-import { accountBalances, ApiError, backupStatus, errorMessage, getLedger, netWorth, transactions } from './api.ts';
+import {
+  accountBalances,
+  accountHoldings,
+  ApiError,
+  backupStatus,
+  errorMessage,
+  getLedger,
+  netWorth,
+  transactions,
+} from './api.ts';
 import { Details } from './Details.tsx';
 import { FlowPanel } from './Flow.tsx';
 import { percent, usd } from './format.ts';
 import { ImportDialog } from './Import.tsx';
+import { EarnedPanel, TransfersPanel } from './IncomeOverview.tsx';
 import { check, Intake } from './Intake.tsx';
-import { income, inRange, makeBook, spending, toBalancePoint, type BalancePoint, type Book } from './model/book.ts';
+import {
+  income,
+  inRange,
+  makeBook,
+  spending,
+  toBalancePoint,
+  toHoldingPoint,
+  type BalancePoint,
+  type Book,
+  type HoldingPoint,
+} from './model/book.ts';
 import { pairOf, reasonsOf, type Against } from './model/compare.ts';
+import { buildThreePartSummary } from './model/income-summary.ts';
 import {
   firstDay,
   lastDay,
@@ -30,7 +51,7 @@ import type { Page } from './page.ts';
 import { StaleAccountsBar } from './StaleAccountsBar.tsx';
 import { MonthsPanel } from './Strip.tsx';
 import { WhyPanel } from './Why.tsx';
-import { hasWorth, WorthPanel, WorthWaits } from './Worth.tsx';
+import { hasWorth, MarketPanel, WorthPanel, WorthWaits } from './Worth.tsx';
 
 const YEAR = 12;
 const REFRESH_MS = 300_000;
@@ -65,7 +86,16 @@ function balancesQuery(window: MonthRange) {
   });
 }
 
+function holdingsQuery(window: MonthRange) {
+  const days = { start: firstDay(window.from - YEAR), end: lastDay(window.to) };
+  return queryOptions({
+    queryKey: ['holdings', days.start, days.end],
+    queryFn: async () => (await accountHoldings(days)).map(toHoldingPoint),
+  });
+}
+
 const NO_BALANCES: readonly BalancePoint[] = [];
+const NO_HOLDINGS: readonly HoldingPoint[] = [];
 
 function useBook(ledger: Ledger, window: MonthRange): { book: Book | undefined; error: Error | null } {
   const { startDay: start, endDay: end, missingRanges } = ledger;
@@ -73,21 +103,34 @@ function useBook(ledger: Ledger, window: MonthRange): { book: Book | undefined; 
   const newestWindow = windowAt(monthOf(end), 0);
   const newest = useQuery({ ...rowsQuery(ledger, newestWindow), placeholderData: keep });
   const newestBalances = useQuery({ ...balancesQuery(newestWindow), placeholderData: keep });
+  const newestHoldings = useQuery({ ...holdingsQuery(newestWindow), placeholderData: keep });
   const shown = useQuery({ ...rowsQuery(ledger, window), placeholderData: keep });
   const shownBalances = useQuery({ ...balancesQuery(window), placeholderData: keep });
+  const shownHoldings = useQuery({ ...holdingsQuery(window), placeholderData: keep });
   const first = useMemo(
     () =>
-      makeBook(newest.data ?? [], { start, end, missing: [], balances: newestBalances.data ?? NO_BALANCES }).groups.map(
-        (group) => group.name,
-      ),
-    [newest.data, newestBalances.data, start, end],
+      makeBook(newest.data ?? [], {
+        start,
+        end,
+        missing: [],
+        balances: newestBalances.data ?? NO_BALANCES,
+        holdings: newestHoldings.data ?? NO_HOLDINGS,
+      }).groups.map((group) => group.name),
+    [newest.data, newestBalances.data, newestHoldings.data, start, end],
   );
   const book = useMemo(() => {
     const missing = missingRanges.map((days) => ({ start: days.startDay, end: days.endDay }));
     return shown.data === undefined
       ? undefined
-      : makeBook(shown.data, { start, end, missing, first, balances: shownBalances.data ?? NO_BALANCES });
-  }, [shown.data, shownBalances.data, start, end, missingRanges, first]);
+      : makeBook(shown.data, {
+          start,
+          end,
+          missing,
+          first,
+          balances: shownBalances.data ?? NO_BALANCES,
+          holdings: shownHoldings.data ?? NO_HOLDINGS,
+        });
+  }, [shown.data, shownBalances.data, shownHoldings.data, start, end, missingRanges, first]);
   return { book, error: shown.error };
 }
 
@@ -218,6 +261,7 @@ function useMonths(ledger: Ledger) {
       await Promise.all([
         client.fetchQuery(rowsQuery(ledger, next)),
         client.prefetchQuery(balancesQuery(next)),
+        client.prefetchQuery(holdingsQuery(next)),
         client.prefetchQuery(worthQuery(next)),
       ]);
     } catch (error) {
@@ -309,8 +353,8 @@ function Overview({ ledger }: { ledger: Ledger }) {
     };
   }, [book, window, chosen, asked, days]);
   if (page === null) return error === null ? <Loading text="正在读账" /> : <Failure error={error} />;
-  // Left out only when it is known that there is none.
-  const span = worth.data === undefined || hasWorth(page) ? 4 : 6;
+  const summary = buildThreePartSummary(page.book, page.moves, page.worth, page.chosen);
+  const showWorth = hasWorth(page);
   return (
     <>
       <div className="facts">
@@ -321,10 +365,13 @@ function Overview({ ledger }: { ledger: Ledger }) {
       <ReviewBar page={page} open={open} />
       <Board>
         <FlowPanel page={page} choose={choose} playing={playing} play={play} open={open} />
-        <MonthsPanel page={page} choose={choose} earlier={earlier} later={later} span={span} />
-        <WhyPanel page={page} compare={compare} open={open} span={span} />
-        {worth.data === undefined ? <WorthWaits error={worth.error} span={span} /> : null}
-        {hasWorth(page) ? <WorthPanel page={page} open={open} span={span} /> : null}
+        <EarnedPanel page={page} summary={summary} open={open} span={8} />
+        <TransfersPanel page={page} summary={summary} open={open} span={4} />
+        <MonthsPanel page={page} choose={choose} earlier={earlier} later={later} span={6} />
+        <WhyPanel page={page} compare={compare} open={open} span={6} />
+        {worth.data === undefined ? <WorthWaits error={worth.error} span={8} /> : null}
+        {showWorth ? <WorthPanel page={page} open={open} span={8} /> : null}
+        {worth.data === undefined || showWorth ? <MarketPanel page={page} summary={summary} span={4} /> : null}
       </Board>
       <Details page={page} path={path} open={open} back={back} close={close} />
     </>

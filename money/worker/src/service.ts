@@ -44,4 +44,8 @@ export class LedgerFeed extends WorkerEntrypoint<Env, FeedProps> implements wire
   replaceAccountBalances(input: wire.ReplaceAccountBalancesRequest): Promise<wire.ReplaceAccountBalancesResponse> {
     return this.hand(async (object) => await object.replaceAccountBalances(input));
   }
+
+  replaceAccountHoldings(input: wire.ReplaceAccountHoldingsRequest): Promise<wire.ReplaceAccountHoldingsResponse> {
+    return this.hand(async (object) => await object.replaceAccountHoldings(input));
+  }
 }

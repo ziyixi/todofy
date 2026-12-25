@@ -8,6 +8,8 @@ import type { FlowLink, FlowStop } from '@ziyixi/ui-charts';
 import {
   colourOf,
   EQUITY_INCOME_NAME,
+  EXACT_EQUITY_INCOME_NAME,
+  EXACT_RETIREMENT_INCOME_NAME,
   income,
   inRange,
   PLAIN,
@@ -119,18 +121,29 @@ export function brief(name: string): string {
 function sources(sketch: Sketch, rows: readonly Row[], short: boolean): void {
   const incomeRows = rows.filter((row) => row.kind === 'income');
   const estimatedGroups = new Set(incomeRows.filter((row) => row.estimated === true).map((row) => row.group));
+  const equityGroups = new Set(incomeRows.filter((row) => row.sourceKind === 'equity').map((row) => row.group));
+  equityGroups.add(EQUITY_INCOME_NAME);
+  equityGroups.add(EXACT_EQUITY_INCOME_NAME);
   const earned = ranked(sumBy(incomeRows, (row) => row.group))
     .map(([name, cents]): [string, number] => [name, -cents])
     .reverse();
-  const equity = earned.find(([name, cents]) => name === EQUITY_INCOME_NAME && cents > 0);
-  const nonEquity = earned.filter(([name]) => name !== EQUITY_INCOME_NAME);
-  const [otherShown, rest] = largest(nonEquity, equity === undefined ? SHOWN_SOURCES : SHOWN_SOURCES - 1);
+  const equity = earned.filter(([name, cents]) => equityGroups.has(name) && cents > 0);
+  const nonEquity = earned.filter(([name]) => !equityGroups.has(name));
+  const [otherShown, rest] = largest(nonEquity, Math.max(1, SHOWN_SOURCES - equity.length));
   // Keep employer stock vesting as its own dedicated left-side branch (never buried in 其他收入), ordered largest first.
-  const shown = (equity === undefined ? otherShown : [...otherShown, equity]).sort((a, b) => b[1] - a[1]);
+  const shown = [...otherShown, ...equity].sort((a, b) => b[1] - a[1]);
   for (const [name, cents] of shown) {
     const id = `source:${name}`;
     const shortName =
-      name === EQUITY_INCOME_NAME ? '股票(估)' : name === RETIREMENT_INCOME_NAME ? '退休(估)' : brief(name);
+      name === EQUITY_INCOME_NAME
+        ? '股票(估)'
+        : name === EXACT_EQUITY_INCOME_NAME
+          ? '股票归属'
+          : name === RETIREMENT_INCOME_NAME
+            ? '退休(估)'
+            : name === EXACT_RETIREMENT_INCOME_NAME
+              ? '退休存入'
+              : brief(name);
     const label = short ? shortName : name;
     sketch.stop(
       { id, name: label, column: 0, colour: PLAIN },

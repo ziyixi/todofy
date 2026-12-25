@@ -10,12 +10,22 @@ import {
   classifyLedger,
   type BalanceKind,
   type BalancePoint,
+  type BalanceTransferMatch,
   type ClassifiedEntry,
+  type HoldingPoint,
   type ReviewItem,
 } from './rules/index.ts';
 
-export type { BalanceKind, BalancePoint, ReviewItem } from './rules/index.ts';
-export { EQUITY_INCOME_NAME, RETIREMENT_INCOME_NAME, toBalancePoint } from './rules/index.ts';
+export type { BalanceKind, BalancePoint, BalanceTransferMatch, HoldingPoint, ReviewItem } from './rules/index.ts';
+export {
+  EQUITY_INCOME_NAME,
+  EXACT_EQUITY_INCOME_NAME,
+  EXACT_RETIREMENT_INCOME_NAME,
+  RETIREMENT_INCOME_NAME,
+  toBalancePoint,
+  toHoldingPoint,
+  TREASURY_INTEREST_NAME,
+} from './rules/index.ts';
 
 export type RowKind = 'spending' | 'income' | 'transfer';
 
@@ -40,8 +50,8 @@ export interface Row {
   readonly place?: string;
   /** Broad savings placement category. */
   readonly savingsKind?: 'investment' | 'retirement' | 'savings';
-  /** Marks employer stock vesting so the flow chart keeps it as its own branch. */
-  readonly sourceKind?: 'equity';
+  /** Structured income-source classification for flow chart and 3-part income summary. */
+  readonly sourceKind?: 'equity' | 'retirement' | 'interest';
   /** Internal rebalance/fund purchase inside an HSA or investment account. */
   readonly skipMove?: boolean;
 }
@@ -70,6 +80,8 @@ export interface Book {
   readonly review: readonly ReviewItem[];
   /** Known account kinds by display account name, derived from daily account balances. */
   readonly accountKinds: ReadonlyMap<string, BalanceKind>;
+  /** Cross-account balance and security transfers inferred from balances and holdings. */
+  readonly balanceTransfers: readonly BalanceTransferMatch[];
 }
 
 export const UNSORTED = '没有分类';
@@ -169,11 +181,16 @@ export interface BookOptions {
   readonly first?: readonly string[];
   /** Daily account balances for balance-driven classification rules. */
   readonly balances?: readonly BalancePoint[];
+  /** Daily security holdings for exact equity vesting, retirement contributions, and security transfers. */
+  readonly holdings?: readonly HoldingPoint[];
 }
 
-export function makeBook(entries: readonly Entry[], { first = [], balances = [], ...days }: BookOptions): Book {
+export function makeBook(
+  entries: readonly Entry[],
+  { first = [], balances = [], holdings = [], ...days }: BookOptions,
+): Book {
   const excludedCount = entries.filter((entry) => entry.excluded).length;
-  const classified = classifyLedger(entries, balances);
+  const classified = classifyLedger(entries, balances, holdings);
   const counted = classified.entries.filter((entry) => !entry.excluded);
   const nameOf = accountNames(entries, balances);
   const rows = counted.map((entry) => rowOf(entry, nameOf(entry))).filter((row) => row !== null);
@@ -193,6 +210,7 @@ export function makeBook(entries: readonly Entry[], { first = [], balances = [],
     unsorted: spent.filter((row) => row.category === UNSORTED),
     review: classified.review,
     accountKinds: classified.accountKinds,
+    balanceTransfers: classified.balanceTransfers,
   };
 }
 

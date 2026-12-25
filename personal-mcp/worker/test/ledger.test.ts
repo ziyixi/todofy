@@ -2,6 +2,7 @@
 import type {
   LedgerFeedService,
   ReplaceAccountBalancesRequest,
+  ReplaceAccountHoldingsRequest,
   ReplaceLedgerDaysRequest,
   ReplaceNetWorthDaysRequest,
 } from '@ziyixi/proto/money/feed/v1/ledger_feed_wire';
@@ -40,7 +41,12 @@ const CALL = {
 
 /** The money app: what it was given, and an answer or a refusal thrown as its entrypoint throws one. */
 function moneyApp(refusal?: string) {
-  const seen: (ReplaceLedgerDaysRequest | ReplaceNetWorthDaysRequest | ReplaceAccountBalancesRequest)[] = [];
+  const seen: (
+    | ReplaceLedgerDaysRequest
+    | ReplaceNetWorthDaysRequest
+    | ReplaceAccountBalancesRequest
+    | ReplaceAccountHoldingsRequest
+  )[] = [];
   const take = <T>(input: (typeof seen)[number], answer: T): Promise<T> => {
     seen.push(input);
     return refusal === undefined ? Promise.resolve(answer) : Promise.reject(new Error(refusal));
@@ -53,6 +59,7 @@ function moneyApp(refusal?: string) {
       }),
     replaceNetWorthDays: (input) => take(input, { day_count: input.net_worth_days.length, changed_day_count: 0 }),
     replaceAccountBalances: (input) => take(input, { balance_count: input.balances.length, changed_count: 0 }),
+    replaceAccountHoldings: (input) => take(input, { holding_count: input.holdings.length, changed_count: 0 }),
   };
   return {
     seen,
@@ -62,16 +69,15 @@ function moneyApp(refusal?: string) {
   };
 }
 
-it('offers three repeatable writes, for the ledger alone', async () => {
+it('offers four repeatable writes, for the ledger alone', async () => {
   const { MONEY_FEED } = { MONEY_FEED: {} as LedgerFeedService };
   const tools = await listTools('ledger', (server) => {
     registerLedgerTools(server, { MONEY_FEED });
   });
   expect(tools.map((tool) => [tool.name, tool.annotations])).toEqual(
-    ['ledger_replace_days', 'ledger_replace_net_worth', 'ledger_replace_balances'].map((name) => [
-      name,
-      { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    ]),
+    ['ledger_replace_days', 'ledger_replace_net_worth', 'ledger_replace_balances', 'ledger_replace_holdings'].map(
+      (name) => [name, { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }],
+    ),
   );
 });
 
@@ -204,6 +210,79 @@ it('refuses invalid balance inputs before reaching the money app', async () => {
   ];
   for (const input of badCalls) {
     const reply = await tool('ledger_replace_balances', input);
+    expect(reply.error ?? reply.result?.isError).toBeTruthy();
+  }
+  expect(seen).toEqual([]);
+});
+
+it('hands daily account holdings over in exact fixed-point micros without float drift', async () => {
+  const { seen, tool } = moneyApp();
+  const holdings = [
+    {
+      date: '2026-12-01',
+      account: 'Example\u00A0Stock\uFFFDPlan',
+      account_mask: '0042',
+      security: ' exmp ',
+      quantity: 123.456789,
+      price: 185.42,
+    },
+    {
+      date: '2026-12-02',
+      account: '',
+      security: 'exidx',
+      quantity: 0,
+      price: 99.84375,
+    },
+  ];
+  const reply = await tool('ledger_replace_holdings', { start_day: '2026-12-01', end_day: '2026-12-14', holdings });
+  expect(reply.result?.structuredContent).toEqual({ holding_count: 2, changed_count: 0 });
+  expect(seen).toEqual([
+    {
+      start_day: '2026-12-01',
+      end_day: '2026-12-14',
+      holdings: [
+        {
+          day: '2026-12-01',
+          account: 'Example Stock Plan',
+          account_ending: '0042',
+          security: 'EXMP',
+          units_micros: '123456789',
+          price_micros: '185420000',
+        },
+        {
+          day: '2026-12-02',
+          account: '',
+          security: 'EXIDX',
+          units_micros: '0',
+          price_micros: '99843750',
+        },
+      ],
+    },
+  ]);
+});
+
+it('refuses invalid holding inputs before reaching the money app', async () => {
+  const { seen, tool } = moneyApp();
+  const badCalls = [
+    { start_day: '2026-12-01', end_day: '2026-12-14', holdings: [] },
+    {
+      start_day: '2026-12-01',
+      end_day: '2026-12-14',
+      holdings: [{ date: '2026-12-01', account: 'Example', security: '   ', quantity: 10, price: 100 }],
+    },
+    {
+      start_day: '2026-12-01',
+      end_day: '2026-12-14',
+      holdings: [{ date: '2026-12-01', account: 'Example', security: 'EXMP', quantity: -1, price: 100 }],
+    },
+    {
+      start_day: '2026-12-01',
+      end_day: '2026-12-14',
+      holdings: [{ date: '2026-12-01', account: 'Example', security: 'EXMP', quantity: 1.1234567, price: 100 }],
+    },
+  ];
+  for (const input of badCalls) {
+    const reply = await tool('ledger_replace_holdings', input);
     expect(reply.error ?? reply.result?.isError).toBeTruthy();
   }
   expect(seen).toEqual([]);
