@@ -256,3 +256,27 @@ test('create and edit receipts from before task properties existed replay withou
   expect(await edited.json()).toMatchObject(previous);
   expect(await harness.db.prepare('SELECT * FROM tasks WHERE id=?').bind(task.id).first()).toEqual(before);
 });
+
+test('auto-fills due_date when creating or updating an undated task with recurrence', async () => {
+  const created = (await make({
+    title: 'Synthetic created recurring without date',
+    recurrence: 'every 2 months on the 1st saturday',
+  })) as Resource & { due_date: string; stage: string; planning_flags: string[] };
+  expect(created.due_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(created.stage).toBe('none');
+  expect(created.planning_flags).toContain('routine');
+
+  const undated = await make({ title: 'Synthetic undated inbox task' });
+  const updatedResp = await patch(undated, { recurrence: 'every 2 months on the 1st saturday' });
+  expect(updatedResp.status, await updatedResp.clone().text()).toBe(200);
+  const updated = (await updatedResp.json()) as Resource & {
+    due_date: string;
+    recurrence: string;
+    stage: string;
+    planning_flags: string[];
+  };
+  expect(updated.due_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(updated.recurrence).toBe('every 2 months on the 1st saturday');
+  expect(updated.stage).toBe('none');
+  expect(updated.planning_flags).toContain('routine');
+});

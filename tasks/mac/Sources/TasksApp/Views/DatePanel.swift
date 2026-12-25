@@ -542,6 +542,7 @@ struct RepeatEditor: View {
     let today: String
     @State private var multiOpen = false
     @State private var untilDraft: String?
+    @State private var keepWeeklyOpen = false
 
     private static let presets: [(RepeatFrequency, String)] = [
         (.daily, "Daily"), (.weekdays, "Weekdays"), (.weekly, "Weekly"), (.monthly, "Monthly"),
@@ -569,12 +570,15 @@ struct RepeatEditor: View {
         let options = Recurrence.read(rule, date: date)
         let custom = options.preserved != nil
         let weekdays = Recurrence.isWeekdays(options)
-        let shownFrequency: RepeatFrequency = weekdays ? .weekdays : options.frequency
-        let singleDayMonthly = options.frequency == .monthly && options.monthlyMode == .day && options.monthDays.count == 1
+        let weeklyOpen = keepWeeklyOpen && (options.frequency == .weekly || options.frequency == .weekdays)
+        let shownFrequency: RepeatFrequency = (weekdays && !weeklyOpen) ? .weekdays : options.frequency
+        let singleDayWeekly = options.frequency == .weekly && options.days.count == 1
+        let singleDayMonthly = options.frequency == .monthly && options.monthlyMode == .day
+            && options.monthDays.count == 1 && options.monthDays.first != -1
         let activePreset: RepeatFrequency? = custom ? nil
             : weekdays ? .weekdays
             : (options.interval == 1 && !options.afterCompletion && options.endMode == .never
-                && (options.frequency == .daily || options.frequency == .weekly || singleDayMonthly)
+                && (options.frequency == .daily || singleDayWeekly || singleDayMonthly)
                 ? options.frequency : nil)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -585,6 +589,7 @@ struct RepeatEditor: View {
                     get: { custom ? "custom" : shownFrequency.rawValue },
                     set: { value in
                         guard let frequency = RepeatFrequency(rawValue: value) else { return }
+                        keepWeeklyOpen = (frequency == .weekly)
                         var next = (custom || (frequency == .weekly && weekdays)) ? Recurrence.read("", date: date) : options
                         next.frequency = frequency
                         next.preserved = nil
@@ -596,6 +601,7 @@ struct RepeatEditor: View {
             HStack(spacing: 5) {
                 ForEach(Self.presets, id: \.0) { frequency, title in
                     repeatChip(title, on: activePreset == frequency) {
+                        keepWeeklyOpen = false
                         var next = Recurrence.read("", date: date)
                         next.frequency = frequency
                         next.interval = 1
@@ -612,7 +618,9 @@ struct RepeatEditor: View {
                     .font(.system(size: 11.5)).foregroundStyle(Palette.subtle)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 24)
-            } else if ![.none, .weekdays].contains(shownFrequency) {
+            } else if shownFrequency == .weekdays {
+                weekdaysDetails(options)
+            } else if shownFrequency != .none {
                 details(options)
             }
         }
@@ -653,6 +661,18 @@ struct RepeatEditor: View {
         let y = parts[0] + 1
         let d = min(parts[2], Recurrence.daysInMonth(year: y, month: parts[1]))
         return String(format: "%04d-%02d-%02d", y, parts[1], d)
+    }
+
+    @ViewBuilder
+    private func weekdaysDetails(_ options: RepeatOptions) -> some View {
+        let preview = Recurrence.nextPreview(rule, anchorDate: date, today: today)
+        VStack(alignment: .leading, spacing: 6) {
+            endsEditor(options)
+            if !preview.isEmpty {
+                Text(preview).font(.system(size: 11.5)).foregroundStyle(Palette.subtle)
+            }
+        }
+        .padding(.leading, 24)
     }
 
     @ViewBuilder
@@ -703,6 +723,7 @@ struct RepeatEditor: View {
                         var next = options
                         next.days = on ? next.days.filter { $0 != day } : Recurrence.days.filter { next.days.contains($0) || $0 == day }
                         if next.days.isEmpty { return }
+                        keepWeeklyOpen = true
                         rule = Recurrence.write(next)
                     } label: {
                         Text(["M", "T", "W", "T", "F", "S", "S"][index])
@@ -719,12 +740,14 @@ struct RepeatEditor: View {
             }
             HStack(spacing: 10) {
                 Button("Weekdays") {
+                    keepWeeklyOpen = true
                     var next = options
                     next.days = Recurrence.weekdayCodes
                     rule = Recurrence.write(next)
                 }
                 .buttonStyle(.kitLink)
                 Button("Weekends") {
+                    keepWeeklyOpen = true
                     var next = options
                     next.days = Recurrence.weekendCodes
                     rule = Recurrence.write(next)

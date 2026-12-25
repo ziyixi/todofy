@@ -90,6 +90,21 @@ final class ParityFixtureTests: XCTestCase {
         }
     }
 
+    func testRecurrenceNextPreview() throws {
+        let cases = try XCTUnwrap(fixture("recurrence")["nextPreview"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for item in cases {
+            let rule = try XCTUnwrap(item["rule"] as? String)
+            let anchorDate = try XCTUnwrap(item["anchorDate"] as? String)
+            let today = try XCTUnwrap(item["today"] as? String)
+            XCTAssertEqual(
+                Recurrence.nextPreview(rule, anchorDate: anchorDate, today: today),
+                try XCTUnwrap(item["expect"] as? String),
+                "\(rule) @ \(anchorDate)/\(today)"
+            )
+        }
+    }
+
     /// A key result with these milestones ([id, title]).
     private func goal(_ milestones: Any?) throws -> TasksApi.KeyResult {
         var goal = TasksApi.KeyResult()

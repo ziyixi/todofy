@@ -219,5 +219,31 @@
       "from": "2026-12-25",
       "expect": null
     }
+  ],
+  "nextPreview": [
+    {
+      "rule": "RRULE:FREQ=MONTHLY;INTERVAL=2;BYDAY=+1SA",
+      "anchorDate": "2027-01-02",
+      "today": "2026-12-25",
+      "expect": "Next: Sat, Mar 6"
+    },
+    {
+      "rule": "RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=TU",
+      "anchorDate": "2026-12-01",
+      "today": "2026-12-25",
+      "expect": "Next: Tue, Dec 29"
+    },
+    {
+      "rule": "every! 3 days",
+      "anchorDate": "2026-12-01",
+      "today": "2026-12-25",
+      "expect": "Next: Mon, Dec 28"
+    },
+    {
+      "rule": "RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;COUNT=1",
+      "anchorDate": "2026-12-25",
+      "today": "2026-12-25",
+      "expect": "Final occurrence"
+    }
   ]
 }

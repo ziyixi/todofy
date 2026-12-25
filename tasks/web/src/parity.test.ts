@@ -29,6 +29,7 @@ import {
 import {
   firstOccurrence,
   localSchedulePreview,
+  nextOccurrencePreview,
   readRepeat,
   repeatLabel,
   writeRepeat,
@@ -66,6 +67,7 @@ interface Recurrence {
   label: { rule: string; expect: string }[];
   firstDate: { rule: string; from: string; expect: string }[];
   preview: { text: string; from: string; expect: LocalSchedulePreview | null }[];
+  nextPreview: { rule: string; anchorDate: string; today: string; expect: string }[];
 }
 
 it('reads, writes, previews and names repeat rules as the fixtures say', () => {
@@ -85,6 +87,8 @@ it('reads, writes, previews and names repeat rules as the fixtures say', () => {
     expect(firstOccurrence(rule, from), `${rule} from ${from}`).toBe(want);
   for (const { text, from, expect: want } of cases.preview)
     expect(localSchedulePreview(text, from) ?? null, `${text} from ${from}`).toEqual(want);
+  for (const { rule, anchorDate, today, expect: want } of cases.nextPreview)
+    expect(nextOccurrencePreview(rule, anchorDate, today), `${rule} @ ${anchorDate}/${today}`).toBe(want);
 });
 
 it("lays a kept form's milestones over the goal's as the fixtures say", () => {

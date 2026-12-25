@@ -90,7 +90,17 @@ function defaultUntilDate(date: string): string {
 }
 
 /** A weekly repeat's days with 1-click Weekdays / Weekends shortcuts; the last chosen day cannot be cleared. */
-function RepeatDays({ repeat, disabled, update }: { repeat: RepeatOptions; disabled: boolean; update: Update }) {
+function RepeatDays({
+  repeat,
+  disabled,
+  update,
+  onKeepWeekly,
+}: {
+  repeat: RepeatOptions;
+  disabled: boolean;
+  update: Update;
+  onKeepWeekly: () => void;
+}) {
   return (
     <div className="repeat-weekly-block">
       <div className="repeat-row">
@@ -104,14 +114,29 @@ function RepeatDays({ repeat, disabled, update }: { repeat: RepeatOptions; disab
           values={repeat.days}
           disabled={disabled}
           keepOne
-          onChange={(days) => update({ days })}
+          onChange={(days) => {
+            onKeepWeekly();
+            update({ days });
+          }}
         />
       </div>
       <div className="repeat-shortcuts">
-        <LinkButton disabled={disabled} onClick={() => update({ days: [...WEEKDAY_CODES] })}>
+        <LinkButton
+          disabled={disabled}
+          onClick={() => {
+            onKeepWeekly();
+            update({ days: [...WEEKDAY_CODES] });
+          }}
+        >
           Weekdays
         </LinkButton>
-        <LinkButton disabled={disabled} onClick={() => update({ days: [...WEEKEND_CODES] })}>
+        <LinkButton
+          disabled={disabled}
+          onClick={() => {
+            onKeepWeekly();
+            update({ days: [...WEEKEND_CODES] });
+          }}
+        >
           Weekends
         </LinkButton>
       </div>
@@ -387,6 +412,25 @@ function RepeatEnds({
   );
 }
 
+function activeRepeatPreset(repeat: RepeatOptions, custom: boolean, weekdays: boolean): RepeatPreset | '' {
+  if (custom) return '';
+  if (weekdays) return 'weekdays';
+  if (repeat.interval !== 1 || repeat.afterCompletion || repeat.endMode !== 'never') return '';
+  if (repeat.frequency === 'daily') return 'daily';
+  if (repeat.frequency === 'weekly' && repeat.days.length === 1) return 'weekly';
+  const singleNumberedMonthDay =
+    repeat.frequency === 'monthly' &&
+    repeat.monthlyMode === 'day' &&
+    repeat.monthDays.length === 1 &&
+    repeat.monthDays[0] !== -1;
+  return singleNumberedMonthDay ? 'monthly' : '';
+}
+
+function visibleFrequency(repeat: RepeatOptions, weekdays: boolean, keepWeeklyOpen: boolean): RepeatFrequency {
+  const weeklyOpen = keepWeeklyOpen && (repeat.frequency === 'weekly' || repeat.frequency === 'weekdays');
+  return weekdays && !weeklyOpen ? 'weekdays' : repeat.frequency;
+}
+
 // feature: task.field.recurrence
 // ui: date.panel/repeat
 /**
@@ -406,27 +450,33 @@ export function RecurrencePicker({
   disabled: boolean;
   onChange: (value: string) => void;
 }) {
+  const [keepWeeklyOpen, setKeepWeeklyOpen] = useState(false);
   const repeat = readRepeat(value, date);
   const update: Update = (change) => onChange(writeRepeat({ ...repeat, ...change, preserved: undefined }));
   const custom = Boolean(repeat.preserved);
   const weekdays = isWeekdaysRepeat(repeat);
-  const shownFrequency: RepeatFrequency = weekdays ? 'weekdays' : repeat.frequency;
-  const activePreset: RepeatPreset | '' = custom
-    ? ''
-    : weekdays
-      ? 'weekdays'
-      : repeat.interval === 1 &&
-          !repeat.afterCompletion &&
-          repeat.endMode === 'never' &&
-          (repeat.frequency === 'daily' ||
-            repeat.frequency === 'weekly' ||
-            (repeat.frequency === 'monthly' && repeat.monthlyMode === 'day' && repeat.monthDays.length === 1))
-        ? repeat.frequency
-        : '';
+  const shownFrequency = visibleFrequency(repeat, weekdays, keepWeeklyOpen);
+  const activePreset = activeRepeatPreset(repeat, custom, weekdays);
+  const effectiveToday = today ?? date;
   const pickPreset = (preset: RepeatPreset) => {
+    setKeepWeeklyOpen(false);
     const fresh = readRepeat('', date);
     onChange(writeRepeat({ ...fresh, frequency: preset, interval: 1, afterCompletion: false, endMode: 'never' }));
   };
+  const selectFrequency = (frequency: RepeatFrequency | 'custom') => {
+    if (frequency === 'custom') return;
+    setKeepWeeklyOpen(frequency === 'weekly');
+    if (frequency === 'weekly' && weekdays) {
+      const fresh = readRepeat('', date);
+      onChange(writeRepeat({ ...fresh, frequency: 'weekly', interval: 1, afterCompletion: false }));
+    } else {
+      update({ frequency });
+    }
+  };
+  const weekdayPreview = shownFrequency === 'weekdays' ? nextOccurrencePreview(value, date, effectiveToday) : '';
+  const frequencyOptions = custom
+    ? [...FREQUENCIES, { value: 'custom' as const, label: 'Existing custom schedule' }]
+    : FREQUENCIES;
   return (
     <div className="repeat-controls">
       <div className="schedule-section-head">
@@ -439,19 +489,8 @@ export function RecurrencePicker({
           plain
           value={custom ? 'custom' : shownFrequency}
           disabled={disabled}
-          options={[
-            ...FREQUENCIES,
-            ...(custom ? [{ value: 'custom' as const, label: 'Existing custom schedule' }] : []),
-          ]}
-          onChange={(frequency) => {
-            if (frequency === 'custom') return;
-            if (frequency === 'weekly' && weekdays) {
-              const fresh = readRepeat('', date);
-              onChange(writeRepeat({ ...fresh, frequency: 'weekly', interval: 1, afterCompletion: false }));
-            } else {
-              update({ frequency });
-            }
-          }}
+          options={frequencyOptions}
+          onChange={selectFrequency}
         />
       </div>
       <div className="repeat-presets">
@@ -469,14 +508,21 @@ export function RecurrencePicker({
       {custom && (
         <p className="repeat-details muted">Your existing schedule is unchanged. Choose a frequency to replace it.</p>
       )}
+      {!custom && shownFrequency === 'weekdays' && (
+        <div className="repeat-details">
+          <RepeatEnds repeat={repeat} date={date} disabled={disabled} update={update} />
+          {weekdayPreview && <p className="repeat-next-preview">{weekdayPreview}</p>}
+        </div>
+      )}
       {!custom && !['none', 'weekdays'].includes(shownFrequency) && (
         <RepeatDetails
           value={value}
           repeat={repeat}
           date={date}
-          today={today ?? date}
+          today={effectiveToday}
           disabled={disabled}
           update={update}
+          onKeepWeekly={() => setKeepWeeklyOpen(true)}
         />
       )}
     </div>
@@ -491,6 +537,7 @@ function RepeatDetails({
   today,
   disabled,
   update,
+  onKeepWeekly,
 }: {
   value: string;
   repeat: RepeatOptions;
@@ -498,6 +545,7 @@ function RepeatDetails({
   today: string;
   disabled: boolean;
   update: Update;
+  onKeepWeekly: () => void;
 }) {
   const [draft, setDraft] = useState<string>();
   const preview = nextOccurrencePreview(value, date, today);
@@ -536,7 +584,7 @@ function RepeatDetails({
         </span>
       </label>
       {!repeat.afterCompletion && repeat.frequency === 'weekly' && (
-        <RepeatDays repeat={repeat} disabled={disabled} update={update} />
+        <RepeatDays repeat={repeat} disabled={disabled} update={update} onKeepWeekly={onKeepWeekly} />
       )}
       {!repeat.afterCompletion && repeat.frequency === 'yearly' && (
         <RepeatMonths repeat={repeat} disabled={disabled} update={update} />
