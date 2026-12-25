@@ -133,6 +133,18 @@ message AttentionItem {
     (google.api.field_behavior) = OUTPUT_ONLY,
     (common.wire.v1.field).format = "Timestamp"
   ];
+  // What the owner is missing, by the code's card: something now, or something once it lasts (`later`, also of a code
+  // without a card). An observed item has its level's: `now` when critical.
+  string loss = 11 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field) = {
+      allowed: [
+        "now",
+        "later",
+        "nothing"
+      ]
+    }
+  ];
 }
 
 // Where an item links to; the UI builds the hash route from it.

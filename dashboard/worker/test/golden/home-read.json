@@ -20,7 +20,8 @@
             "entry": "mail-hero"
           },
           "name": "attentionItems/WyJtYWlsLWhlcm8iLCJlbmRwb2ludF9ibG9ja2VkIiwiZmxvd3MiLCJtYWlsLXRvLXRhc2siLCJkZWxpdmVyIiwibWFpbC1oZXJvIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -40,7 +41,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsInNjaGVkdWxlcl9zdGFsZSIsImZsb3dzIiwid2ViLXdhdGNoIiwiY2hlY2siLCJ3YXRjaCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -62,7 +64,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsIndhdGNoZXNfYnJva2VuIiwiZmxvd3MiLCJ3ZWItd2F0Y2giLCJjaGVjayIsIndhdGNoIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -79,7 +82,8 @@
           },
           "observed": "unknown",
           "name": "attentionItems/WyJ0b2RvZnkiLCJ1bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJ0b2RvZnkiLCIiXQ",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -96,7 +100,8 @@
           },
           "observed": "unknown",
           "name": "attentionItems/WyJsaW5rcyIsInVucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsImxpbmtzIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -113,7 +118,8 @@
           },
           "observed": "unknown",
           "name": "attentionItems/WyJub3Rpb24tcHVibGlzaCIsInVucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsIm5vdGlvbi1wdWJsaXNoIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -130,7 +136,8 @@
           },
           "observed": "unknown",
           "name": "attentionItems/WyJuZXdzbGV0dGVyIiwidW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwibmV3c2xldHRlciIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -147,7 +154,8 @@
           },
           "observed": "unknown",
           "name": "attentionItems/WyJmbGVldCIsInVucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsImZsZWV0IiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -164,7 +172,8 @@
           },
           "observed": "unknown",
           "name": "attentionItems/WyJtYWlsc29ydCIsInVucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsIm1haWxzb3J0IiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -181,7 +190,8 @@
           },
           "observed": "unknown",
           "name": "attentionItems/WyJyZWNhbGwiLCJ1bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJyZWNhbGwiLCIiXQ",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -198,7 +208,8 @@
           },
           "observed": "unknown",
           "name": "attentionItems/WyJ0YXNrcyIsInVucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsInRhc2tzIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -215,7 +226,8 @@
           },
           "observed": "unknown",
           "name": "attentionItems/WyJwZXJzb25hbC1tY3AiLCJ1bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJwZXJzb25hbC1tY3AiLCIiXQ",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -232,7 +244,8 @@
           },
           "observed": "unknown",
           "name": "attentionItems/WyJjb2RleC1nYXRld2F5IiwidW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwiY29kZXgtZ2F0ZXdheSIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -249,7 +262,8 @@
           },
           "observed": "unknown",
           "name": "attentionItems/WyJtb2RlbC1yb3V0ZXIiLCJ1bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJtb2RlbC1yb3V0ZXIiLCIiXQ",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -264,7 +278,8 @@
             "view": "cloudflare"
           },
           "name": "attentionItems/WyJkYXNoYm9hcmQiLCJ1c2FnZV9ub3RfY29uZmlndXJlZCIsImNsb3VkZmxhcmUiLCIiLCIiLCIiLCIiXQ",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -288,7 +303,8 @@
             "entry": "mail-hero"
           },
           "name": "attentionItems/WyJtYWlsLWhlcm8iLCJjYXBhY2l0eV83MCIsImZsb3dzIiwibWFpbC10by10YXNrIiwiaW5nZXN0IiwibWFpbC1oZXJvIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -304,7 +320,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9mYWlsZWQiLCJvcHMiLCIiLCIiLCJ3YXRjaCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -323,7 +340,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9zdGFsZSIsIm9wcyIsIiIsIiIsIndhdGNoIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       }
     ],
@@ -617,7 +635,8 @@
             "entry": "mail-hero"
           },
           "name": "attentionItems/WyJtYWlsLWhlcm8iLCJlbmRwb2ludF9ibG9ja2VkIiwiZmxvd3MiLCJtYWlsLXRvLXRhc2siLCJkZWxpdmVyIiwibWFpbC1oZXJvIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -637,7 +656,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsInNjaGVkdWxlcl9zdGFsZSIsImZsb3dzIiwid2ViLXdhdGNoIiwiY2hlY2siLCJ3YXRjaCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -659,7 +679,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsIndhdGNoZXNfYnJva2VuIiwiZmxvd3MiLCJ3ZWItd2F0Y2giLCJjaGVjayIsIndhdGNoIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -674,7 +695,8 @@
             "view": "cloudflare"
           },
           "name": "attentionItems/WyJkYXNoYm9hcmQiLCJ1c2FnZV9ub3RfY29uZmlndXJlZCIsImNsb3VkZmxhcmUiLCIiLCIiLCIiLCIiXQ",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -698,7 +720,8 @@
             "entry": "mail-hero"
           },
           "name": "attentionItems/WyJtYWlsLWhlcm8iLCJjYXBhY2l0eV83MCIsImZsb3dzIiwibWFpbC10by10YXNrIiwiaW5nZXN0IiwibWFpbC1oZXJvIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -714,7 +737,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9mYWlsZWQiLCJvcHMiLCIiLCIiLCJ3YXRjaCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -733,7 +757,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9zdGFsZSIsIm9wcyIsIiIsIiIsIndhdGNoIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -751,7 +776,8 @@
             "entry": "codex-gateway"
           },
           "name": "attentionItems/WyJjb2RleC1nYXRld2F5IiwiYXBwX3VucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsImNvZGV4LWdhdGV3YXkiLCIiXQ",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -769,7 +795,8 @@
             "entry": "fleet"
           },
           "name": "attentionItems/WyJmbGVldCIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJmbGVldCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -787,7 +814,8 @@
             "entry": "links"
           },
           "name": "attentionItems/WyJsaW5rcyIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJsaW5rcyIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -805,7 +833,8 @@
             "entry": "mailsort"
           },
           "name": "attentionItems/WyJtYWlsc29ydCIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJtYWlsc29ydCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -823,7 +852,8 @@
             "entry": "model-router"
           },
           "name": "attentionItems/WyJtb2RlbC1yb3V0ZXIiLCJhcHBfdW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwibW9kZWwtcm91dGVyIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -841,7 +871,8 @@
             "entry": "newsletter"
           },
           "name": "attentionItems/WyJuZXdzbGV0dGVyIiwiYXBwX3VucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsIm5ld3NsZXR0ZXIiLCIiXQ",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -859,7 +890,8 @@
             "entry": "notion-publish"
           },
           "name": "attentionItems/WyJub3Rpb24tcHVibGlzaCIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJub3Rpb24tcHVibGlzaCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -877,7 +909,8 @@
             "entry": "personal-mcp"
           },
           "name": "attentionItems/WyJwZXJzb25hbC1tY3AiLCJhcHBfdW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwicGVyc29uYWwtbWNwIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -895,7 +928,8 @@
             "entry": "recall"
           },
           "name": "attentionItems/WyJyZWNhbGwiLCJhcHBfdW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwicmVjYWxsIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -913,7 +947,8 @@
             "entry": "tasks"
           },
           "name": "attentionItems/WyJ0YXNrcyIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJ0YXNrcyIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -931,7 +966,8 @@
             "entry": "todofy"
           },
           "name": "attentionItems/WyJ0b2RvZnkiLCJhcHBfdW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwidG9kb2Z5IiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       }
     ],
@@ -963,7 +999,8 @@
       },
       "name": "attentionItems/WyJtYWlsLWhlcm8iLCJlbmRwb2ludF9ibG9ja2VkIiwiZmxvd3MiLCJtYWlsLXRvLXRhc2siLCJkZWxpdmVyIiwibWFpbC1oZXJvIiwiIl0",
       "etag": "a1-*",
-      "dismissed_at": "2026-10-01T14:32:00.000Z"
+      "dismissed_at": "2026-10-01T14:32:00.000Z",
+      "loss": "now"
     }
   },
   "dismissed/read-0": {
@@ -985,7 +1022,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsInNjaGVkdWxlcl9zdGFsZSIsImZsb3dzIiwid2ViLXdhdGNoIiwiY2hlY2siLCJ3YXRjaCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1007,7 +1045,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsIndhdGNoZXNfYnJva2VuIiwiZmxvd3MiLCJ3ZWItd2F0Y2giLCJjaGVjayIsIndhdGNoIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1022,7 +1061,8 @@
             "view": "cloudflare"
           },
           "name": "attentionItems/WyJkYXNoYm9hcmQiLCJ1c2FnZV9ub3RfY29uZmlndXJlZCIsImNsb3VkZmxhcmUiLCIiLCIiLCIiLCIiXQ",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -1046,7 +1086,8 @@
             "entry": "mail-hero"
           },
           "name": "attentionItems/WyJtYWlsLWhlcm8iLCJjYXBhY2l0eV83MCIsImZsb3dzIiwibWFpbC10by10YXNrIiwiaW5nZXN0IiwibWFpbC1oZXJvIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -1062,7 +1103,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9mYWlsZWQiLCJvcHMiLCIiLCIiLCJ3YXRjaCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -1081,7 +1123,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9zdGFsZSIsIm9wcyIsIiIsIiIsIndhdGNoIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -1099,7 +1142,8 @@
             "entry": "codex-gateway"
           },
           "name": "attentionItems/WyJjb2RleC1nYXRld2F5IiwiYXBwX3VucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsImNvZGV4LWdhdGV3YXkiLCIiXQ",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1117,7 +1161,8 @@
             "entry": "fleet"
           },
           "name": "attentionItems/WyJmbGVldCIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJmbGVldCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1135,7 +1180,8 @@
             "entry": "links"
           },
           "name": "attentionItems/WyJsaW5rcyIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJsaW5rcyIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1153,7 +1199,8 @@
             "entry": "mailsort"
           },
           "name": "attentionItems/WyJtYWlsc29ydCIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJtYWlsc29ydCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1171,7 +1218,8 @@
             "entry": "model-router"
           },
           "name": "attentionItems/WyJtb2RlbC1yb3V0ZXIiLCJhcHBfdW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwibW9kZWwtcm91dGVyIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1189,7 +1237,8 @@
             "entry": "newsletter"
           },
           "name": "attentionItems/WyJuZXdzbGV0dGVyIiwiYXBwX3VucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsIm5ld3NsZXR0ZXIiLCIiXQ",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1207,7 +1256,8 @@
             "entry": "notion-publish"
           },
           "name": "attentionItems/WyJub3Rpb24tcHVibGlzaCIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJub3Rpb24tcHVibGlzaCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1225,7 +1275,8 @@
             "entry": "personal-mcp"
           },
           "name": "attentionItems/WyJwZXJzb25hbC1tY3AiLCJhcHBfdW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwicGVyc29uYWwtbWNwIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1243,7 +1294,8 @@
             "entry": "recall"
           },
           "name": "attentionItems/WyJyZWNhbGwiLCJhcHBfdW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwicmVjYWxsIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1261,7 +1313,8 @@
             "entry": "tasks"
           },
           "name": "attentionItems/WyJ0YXNrcyIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJ0YXNrcyIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1279,7 +1332,8 @@
             "entry": "todofy"
           },
           "name": "attentionItems/WyJ0b2RvZnkiLCJhcHBfdW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwidG9kb2Z5IiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       }
     ],
@@ -1305,7 +1359,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsIndhdGNoZXNfYnJva2VuIiwiZmxvd3MiLCJ3ZWItd2F0Y2giLCJjaGVjayIsIndhdGNoIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       }
     ],
@@ -1597,7 +1652,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsInNjaGVkdWxlcl9zdGFsZSIsImZsb3dzIiwid2ViLXdhdGNoIiwiY2hlY2siLCJ3YXRjaCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1612,7 +1668,8 @@
             "view": "cloudflare"
           },
           "name": "attentionItems/WyJkYXNoYm9hcmQiLCJ1c2FnZV9ub3RfY29uZmlndXJlZCIsImNsb3VkZmxhcmUiLCIiLCIiLCIiLCIiXQ",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -1636,7 +1693,8 @@
             "entry": "mail-hero"
           },
           "name": "attentionItems/WyJtYWlsLWhlcm8iLCJjYXBhY2l0eV83MCIsImZsb3dzIiwibWFpbC10by10YXNrIiwiaW5nZXN0IiwibWFpbC1oZXJvIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -1652,7 +1710,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9mYWlsZWQiLCJvcHMiLCIiLCIiLCJ3YXRjaCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -1671,7 +1730,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsImJhY2t1cF9zdGFsZSIsIm9wcyIsIiIsIiIsIndhdGNoIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "later"
         }
       },
       {
@@ -1689,7 +1749,8 @@
             "entry": "codex-gateway"
           },
           "name": "attentionItems/WyJjb2RleC1nYXRld2F5IiwiYXBwX3VucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsImNvZGV4LWdhdGV3YXkiLCIiXQ",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1707,7 +1768,8 @@
             "entry": "fleet"
           },
           "name": "attentionItems/WyJmbGVldCIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJmbGVldCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1725,7 +1787,8 @@
             "entry": "links"
           },
           "name": "attentionItems/WyJsaW5rcyIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJsaW5rcyIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1743,7 +1806,8 @@
             "entry": "mailsort"
           },
           "name": "attentionItems/WyJtYWlsc29ydCIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJtYWlsc29ydCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1761,7 +1825,8 @@
             "entry": "model-router"
           },
           "name": "attentionItems/WyJtb2RlbC1yb3V0ZXIiLCJhcHBfdW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwibW9kZWwtcm91dGVyIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1779,7 +1844,8 @@
             "entry": "newsletter"
           },
           "name": "attentionItems/WyJuZXdzbGV0dGVyIiwiYXBwX3VucmVhY2hhYmxlIiwiaG9tZSIsIiIsIiIsIm5ld3NsZXR0ZXIiLCIiXQ",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1797,7 +1863,8 @@
             "entry": "notion-publish"
           },
           "name": "attentionItems/WyJub3Rpb24tcHVibGlzaCIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJub3Rpb24tcHVibGlzaCIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1815,7 +1882,8 @@
             "entry": "personal-mcp"
           },
           "name": "attentionItems/WyJwZXJzb25hbC1tY3AiLCJhcHBfdW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwicGVyc29uYWwtbWNwIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1833,7 +1901,8 @@
             "entry": "recall"
           },
           "name": "attentionItems/WyJyZWNhbGwiLCJhcHBfdW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwicmVjYWxsIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1851,7 +1920,8 @@
             "entry": "tasks"
           },
           "name": "attentionItems/WyJ0YXNrcyIsImFwcF91bnJlYWNoYWJsZSIsImhvbWUiLCIiLCIiLCJ0YXNrcyIsIiJd",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1869,7 +1939,8 @@
             "entry": "todofy"
           },
           "name": "attentionItems/WyJ0b2RvZnkiLCJhcHBfdW5yZWFjaGFibGUiLCJob21lIiwiIiwiIiwidG9kb2Z5IiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       },
       {
@@ -1889,7 +1960,8 @@
             "entry": "watch"
           },
           "name": "attentionItems/WyJ3YXRjaCIsIndhdGNoZXNfYnJva2VuIiwiZmxvd3MiLCJ3ZWItd2F0Y2giLCJjaGVjayIsIndhdGNoIiwiIl0",
-          "etag": "a1-*"
+          "etag": "a1-*",
+          "loss": "now"
         }
       }
     ],

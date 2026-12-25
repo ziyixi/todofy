@@ -172,6 +172,31 @@ export async function readMessageContent(env: Env, id: string): Promise<ParsedRe
   );
 }
 
+/** The D1 columns and parsed record of a message for a bounded plain-text excerpt. */
+export interface MessageExcerptRow extends ParsedLocation {
+  id: string;
+  subject: string;
+  from: string;
+  received_at: string;
+}
+export interface MessageExcerptSource {
+  message: MessageExcerptRow;
+  parsed: ParsedRecord;
+}
+
+/** Reads a message's metadata and parsed record for GetMessageExcerpt; deleted content is CONTENT_DELETED. */
+export async function readMessageExcerpt(env: Env, id: string): Promise<MessageExcerptSource> {
+  const message = await required<MessageExcerptRow>(
+    env,
+    `SELECT id,COALESCE(subject,'') subject,COALESCE(from_text,'') "from",received_at,parsed_key,content_deleted_at
+    FROM messages WHERE id=? AND origin='cloudflare'`,
+    id,
+  );
+  if (message.content_deleted_at) gone();
+  const parsed = await readParsed(env, message);
+  return { message, parsed };
+}
+
 /** Marks a message read or unread if it is still at `expected` (its version); answers the message. */
 export async function markRead(env: Env, id: string, expected: number, read: boolean): Promise<MessageView> {
   const result = await env.DB.prepare(
