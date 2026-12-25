@@ -2,7 +2,7 @@
 # (docs/design.md). The production configuration and its single source of truth: top level = production, never
 # [env.*] or keep_vars. Every static value is committed here (the repository is public: nothing personal, no secret).
 #
-# Deployed only by CI ("Links deploy" in .github/workflows/ci.yml) through deploy/deploy-vars.mjs, which appends
+# Deployed only by CI ("links deploy" in .github/workflows/deploy.yml) through deploy/deploy-vars.mjs, which appends
 # --var BUILD_SHA (the commit) and passes ACCESS_OWNER and ACCESS_OWNER_ALIASES as Worker secrets
 # with --secrets-file (the dashboard's DASHBOARD_ACCESS_OWNER(_ALIASES), the same owner; README.md "Deploy").
 # A plain `wrangler deploy` of this file DELETES BUILD_SHA.

@@ -215,13 +215,38 @@ export class RecallState extends DurableObject<Env> {
     return (await purgeStep(this.store, this.env.STORE, this.transact)) || forgetting(this.store);
   }
 
+  /** Whether a deletion or site-forget still has rows or marked pages for the alarm. */
+  private deletionsPending(): boolean {
+    return forgetting(this.store) || this.store.one(`SELECT 1 AS x FROM purges LIMIT 1`) !== undefined;
+  }
+
   /** Whether deletions, purges or demotions are left that a pass within the allowance would go on with. */
   private maintenanceLeft(): boolean {
-    return (
-      forgetting(this.store) ||
-      this.store.one(`SELECT 1 AS x FROM purges LIMIT 1`) !== undefined ||
-      indexOverBudget(this.store)
-    );
+    return this.deletionsPending() || indexOverBudget(this.store);
+  }
+
+  /** When the next alarm runs after a completed pass. */
+  private nextAlarmAt(
+    now: number,
+    pass: {
+      readonly purging: boolean;
+      readonly demoting: boolean;
+      readonly retaining: boolean;
+      readonly deletionWaiting: boolean;
+      readonly archive: PassResult;
+    },
+  ): number {
+    let next = pass.purging || pass.demoting || pass.retaining ? now + ALARM_BACKLOG_MS : nextDailyRun(now);
+    if (pass.archive.state === 'more')
+      next = Math.min(next, now + (unfinishedRestore(this.store) === null ? ALARM_BACKLOG_MS : WAKE_MS));
+    else if (pass.archive.state === 'retry') next = Math.min(next, pass.archive.at);
+    // A change committed while the pass ran (e.g. a deferred deletion's tombstone) waits for the next hourly pass.
+    else if (connected(this.store) && this.store.headSeq() > scannedSeq(this.store))
+      next = Math.min(next, now + ARCHIVE_INTERVAL_MS);
+    // An archive_sync_now run or deletion accepted while this pass ran: the next pass begins it at once.
+    if (pass.deletionWaiting || (this.runs.queued() && dropboxAllows(this.store, now)))
+      next = Math.min(next, now + WAKE_MS);
+    return next;
   }
 
   override async alarm(): Promise<void> {
@@ -233,9 +258,11 @@ export class RecallState extends DurableObject<Env> {
    * budget step, the archive's pass to Dropbox (and, once it wrote everything, the monthly read-back when due), then a
    * retention step (texts past the window the archive confirmed leave Cloudflare); then the next alarm:
    * a minute while work is left, the archive's retry time, an hour while changes wait for the archive, else the daily
-   * run. A queued archive_sync_now run (ops-catalog.ts) begins with the archive's pass, which then skips recall's own
-   * backoff (never a wait Dropbox asked for), and is settled by how the pass ended (`alarm_failed` when the alarm
-   * fails before that, never after); one accepted while the pass ran brings the next alarm to now.
+   * run. A deletion or site-forget accepted while the pass awaited Dropbox or R2 brings the next alarm to now (within
+   * today's maintenance allowance). A queued archive_sync_now run (ops-catalog.ts) begins with the archive's pass,
+   * which then skips recall's own backoff (never a wait Dropbox asked for), and is settled by how the pass ended
+   * (`alarm_failed` when the alarm fails before that, never after); one accepted while the pass ran brings the next
+   * alarm to now.
    */
   step(now: number): Promise<StepResult> {
     return this.serially(async () => {
@@ -271,17 +298,23 @@ export class RecallState extends DurableObject<Env> {
         this.charge();
         // After the pass, so that what it just confirmed counts; within the same maintenance allowance.
         const retaining = allowed && (await retentionStep(this.store, this.env.STORE, this.transact, now));
+        // A deletion or site-forget accepted while this pass awaited Dropbox or R2 (api.ts wake()): run it next.
+        const deletionArrived = !purging && this.deletionsPending();
+        const canMaintain = maintenanceAllowed(this.store, now);
+        const deletionWaiting = deletionArrived && canMaintain;
+        const deferredNow = deferred || (deletionArrived && !canMaintain);
         this.charge();
-        let next = purging || demoting || retaining ? now + ALARM_BACKLOG_MS : nextDailyRun(now);
-        if (archive.state === 'more')
-          next = Math.min(next, now + (unfinishedRestore(this.store) === null ? ALARM_BACKLOG_MS : WAKE_MS));
-        else if (archive.state === 'retry') next = Math.min(next, archive.at);
-        // A change committed while the pass ran (a deletion's tombstone) waits for the next hourly pass at most.
-        else if (connected(this.store) && this.store.headSeq() > scannedSeq(this.store))
-          next = Math.min(next, now + ARCHIVE_INTERVAL_MS);
-        // An archive_sync_now run accepted while this pass ran: the next pass begins it at once, unless Dropbox asked to wait.
-        if (this.runs.queued() && dropboxAllows(this.store, now)) next = Math.min(next, now + WAKE_MS);
-        result = { next, purging, demoting, retaining, deferred, archive: archive.state, drill, code: 'ok' };
+        const next = this.nextAlarmAt(now, { purging, demoting, retaining, deletionWaiting, archive });
+        result = {
+          next,
+          purging: purging || deletionWaiting,
+          demoting,
+          retaining,
+          deferred: deferredNow,
+          archive: archive.state,
+          drill,
+          code: 'ok',
+        };
       } catch {
         this.transact(() => {
           this.store.pushError('alarm_failed');

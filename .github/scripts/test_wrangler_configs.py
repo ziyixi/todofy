@@ -1097,7 +1097,7 @@ def assert_dev_commands_pin_their_origin(case: unittest.TestCase, commands) -> N
 class LocalDev(unittest.TestCase):
     """`wrangler dev` takes a config's first route as every local request's URL unless --local-upstream (or
     --host) names the origin. With the production routes committed, a bare dev command would make the Worker
-    see its production host: the loopback / *.localhost DEV_AUTH_BYPASS then refuses (Mail Hero, dashboard)
+    see its production host: the DEV_AUTH_BYPASS, which holds on loopback only, then refuses (Mail Hero, dashboard)
     and the gateway's host routing matches no local host. Every scripted `wrangler dev` of a production config
     therefore pins the origin; docs_audit.py checks the documented ones, since Markdown is not an input of this
     audit. The website is left out: its Worker has no code that reads the request URL (static assets only)."""

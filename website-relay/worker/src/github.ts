@@ -61,7 +61,7 @@ export function id(value: unknown): value is number {
  * 404 for a repository the token cannot see), `github_rate_limited` when it only asks to wait, which it also says as a
  * 403, and `github_unavailable` for its own failures.
  */
-function refusal({ status, headers }: Response): string {
+export function refusal({ status, headers }: Response): string {
   const wait = headers.get('x-ratelimit-remaining') === '0' || headers.has('retry-after');
   if (status === 429 || (status === 403 && wait)) return 'github_rate_limited';
   return status === 401 || status === 403 || status === 404 ? 'github_permission_denied' : 'github_unavailable';

@@ -2,6 +2,7 @@
  * Where an amount went: named stops in columns, ribbons as wide as the amount between them. Hovering a stop or a
  * ribbon lights the whole path through it; a click opens it.
  */
+import { emptyState } from '@ziyixi/ui-dom';
 import { max, min } from 'd3-array';
 import { sankey, type SankeyGraph, type SankeyLink, type SankeyNode } from 'd3-sankey';
 import { count } from './axis.ts';
@@ -131,6 +132,11 @@ function compactName(name: string, room: number): string {
 
 function paint(options: FlowOptions, frame: Frame): void {
   const { height = 280, unit = '', pickStop, pickLink } = options;
+  // The layout divides by the sum of the links, so it cannot place stops that nothing connects.
+  if (!options.links.some((link) => link.value > 0)) {
+    frame.root.append(emptyState('还没有流向可画'));
+    return;
+  }
   const { nodes, links } = arrange(options, frame.width, height);
   const svg = frame.svg(height);
   const shapes = new Map<Link, SVGElement>();

@@ -3,10 +3,23 @@ import { RequestSyncRequestSchema, WebsiteSyncRequestResultSchema } from '@ziyix
 import type { WebsiteSyncRequestResult } from '@ziyixi/proto/website/sync/v1/sync_wire';
 import { step } from '@ziyixi/tracing';
 import type { Env } from './env.ts';
-import { dispatch, id, jsonOf, listRuns, LOOKUP_RUN_PAGE, object, releaseInputs, runUrl, WAIT_MS } from './github.ts';
+import {
+  dispatch,
+  id,
+  jsonOf,
+  listRuns,
+  LOOKUP_RUN_PAGE,
+  object,
+  refusal,
+  releaseInputs,
+  runUrl,
+  WAIT_MS,
+} from './github.ts';
 
 /** An accepted dispatch answers its run's ID and addresses. */
 const DISPATCH_BYTES = 16_384;
+/** The token is refused, or GitHub asks to wait. Any other refusal is about the request itself. */
+const DENIED = new Set([401, 403, 429]);
 
 function result(value: WebsiteSyncRequestResult): WebsiteSyncRequestResult {
   return toWire(
@@ -38,7 +51,7 @@ export async function requestSync(
       return result({
         request_id: requestId,
         state: response.status >= 500 || response.status === 408 ? 'unconfirmed' : 'failed',
-        error_code: response.status === 403 ? 'github_permission_denied' : 'github_dispatch_failed',
+        error_code: DENIED.has(response.status) ? refusal(response) : 'github_dispatch_failed',
       });
     }
     if (response.status === 200) {

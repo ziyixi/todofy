@@ -763,8 +763,8 @@ another dependency map. A metadata edit is published only where actual build/rel
 
 A new owner app starts from the template: `python3 tools/new_app.py <id> --name 名称 --description "一句话" --domain <domain>` (or
 `bazel run //tools:new_app -- <id> …`, with the locked pnpm and Prettier) writes
-`<id>/` (one Worker on `<id>.<zone>` behind Access with an `Ops` entrypoint, its tests, deploy wrapper and bundle
-budget) from [tools/new-app/template](../tools/new-app/template), then runs every generator and
+`<id>/` (one Worker on `<id>.<zone>` behind Access with an `Ops` entrypoint, its tests and deploy
+wrapper) from [tools/new-app/template](../tools/new-app/template), then runs every generator and
 `pnpm install --lockfile-only`. Nothing outside `<id>/` is written by hand: the errors it can report are its
 [`[[signals]]` cards](#signals) in `app.toml`. `//tools/new-app:new_app_test` makes an app
 on a staged copy of the files the generators read and fails when `new_app.py` itself changes a file outside its

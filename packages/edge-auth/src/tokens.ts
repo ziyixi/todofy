@@ -1,11 +1,11 @@
 /**
  * The shared signed-claims token format: `base64url(JSON) "." base64url(HMAC-SHA-256(key, base64url(JSON)))`,
- * both parts unpadded. CSRF tokens in both apps use it; the bytes must never change, or tokens already
- * in browsers stop verifying.
+ * both parts unpadded. Storage's list cursors use it; the bytes must never change, or cursors that callers hold
+ * stop verifying.
  */
 import { base64UrlEncode, constantTimeEqual, decodeJsonSegment, isJsonObject, utf8, type JsonObject } from './bytes.ts';
 
-/** Default and CSRF length cap for a signed-claims token. */
+/** Default length cap for a signed-claims token. */
 export const SIGNED_TOKEN_MAX_CHARS = 1024;
 
 async function mac(key: CryptoKey, payload: string): Promise<string> {

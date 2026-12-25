@@ -20,7 +20,6 @@ const COPY: ErrorCopy<Link> = {
   messages: {
     LINK_EXISTS: '这个短链接已存在',
     ETAG_MISMATCH: '这个短链接已在别处修改，已载入最新内容',
-    CSRF_FAILED: '请求来源或格式无效，请刷新页面后重试',
     NOT_FOUND: '找不到这个短链接',
   } satisfies Partial<Record<Reason, string>>,
   /** The link an ETAG_MISMATCH or LINK_EXISTS carries. */

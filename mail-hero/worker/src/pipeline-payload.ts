@@ -36,7 +36,7 @@ const optional = <K extends string, V>(name: K, value: V | null | undefined): { 
  * may lack a name. */
 const eventAddress = (a: { address: string; name?: string }) => ({ address: a.address, name: a.name ?? '' });
 /** What one event is built from. */
-export interface PayloadInput {
+interface PayloadInput {
   eventID: string;
   messageID: string;
   receivedAt: string;

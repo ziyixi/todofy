@@ -7,10 +7,15 @@ service = "memory.ui.v1.MemoryUiService"
 name = "memory_look"
 title = "Read the owner's memory"
 method = "RecallMemories"
-description = "Read the owner's long-term memory once before personal or historical questions. No query lists summaries. A query returns full matches."
-fields = ["query"]
+description = "Read the owner's long-term memory once before personal or historical questions. Empty lists the index; topic expands one topic; query returns full matches."
+fields = ["query", "topic", "include_tidy"]
 own_records = true
 upfront = true
+
+[tools.words]
+query = "Words, sentence, or memory name."
+topic = "Exact topic name to expand (not with query)."
+include_tidy = "Also return tidy clues."
 
 [[tools]]
 name = "memory_save"
