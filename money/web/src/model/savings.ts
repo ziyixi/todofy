@@ -5,7 +5,7 @@
  * none either, and a savings account counts by its net change, its interest and its fees included.
  */
 import type { BalanceKind, Row } from './book.ts';
-import { addDays } from './months.ts';
+import { BILL_PAYMENT, pairSides } from './sides.ts';
 
 /** A row that changed what an account keeps: positive into `place`, negative back out of it. */
 export interface Move {
@@ -20,17 +20,12 @@ export interface Move {
 const EVERYDAY_PAYMENTS = 3;
 /** nor does one with less than this share of payments among its rows: a savings account has a fee now and then. */
 const EVERYDAY_SHARE = 0.25;
-/** The two sides of a transfer are dated at most this many days apart. */
-const SIDES_APART = 5;
-
-const CARD_PAYMENT =
-  /\b(?:auto-?pay|payment|pymt|epay|e-payment|crd|credit card|card(?:member)? (?:serv|pay)|thank you|american express ach)\b|信用卡|还款/i;
 const CARD_NAME = /\bcard\b|信用卡/i;
 
 /** The words around the name of the other account: how it moved, its reference, the account's last digits. */
 const TRANSFER_WORDS =
   /\b(?:online|internet|mobile|web|ach|wire|instant|scheduled|recurring|automatic|auto|transfers?|xfer|trnsfr|tfr|deposits?|withdrawals?|contributions?|buy|purchases?|sent|to|from|id|ref|ppd|ccd|des|indn|co|llc|inc|svc|moneyline)\b|转账|转到|转入|转出|转回|存入|存到|取回|取出|从/gi;
-const REFERENCE = /[#*:]|\b[a-z]*\d[\w-]*\b/gi;
+const REFERENCE = /[#*:]|\b[a-z]*\d[\w-]*\b|\bexpress internet transfer\b|\b(?:dda|sav|cd|chk) account\b|\bx{3,}\b/gi;
 
 export const UNNAMED = '其他账户';
 
@@ -87,7 +82,7 @@ function habitsOf(rows: readonly Row[], sides: ReadonlyMap<Row, Row>): Map<strin
       continue;
     }
     const other = sides.get(row) ?? from.get(row);
-    const pays = CARD_PAYMENT.test(row.merchant) || (other !== undefined && CARD_PAYMENT.test(other.merchant));
+    const pays = BILL_PAYMENT.test(row.merchant) || (other !== undefined && BILL_PAYMENT.test(other.merchant));
     if (row.cents < 0) own[pays ? 'cardPaid' : 'arrived']++;
     else if (pays) own.paysCard++;
   }
@@ -140,25 +135,13 @@ export function accountUses(
 }
 
 /** The arriving side of each transfer that has one in the ledger, by the leaving side. */
-function otherSides(rows: readonly Row[]): Map<Row, Row> {
-  const transfers = rows.filter((row) => row.kind === 'transfer');
-  const arriving = new Map<number, Row[]>();
-  for (const row of transfers) {
-    if (row.cents < 0) arriving.set(-row.cents, [...(arriving.get(-row.cents) ?? []), row]);
-  }
-  const sides = new Map<Row, Row>();
-  for (const row of transfers.filter((each) => each.cents > 0)) {
-    const waiting = arriving.get(row.cents) ?? [];
-    const near = waiting.findIndex(
-      (other) =>
-        other.account !== row.account &&
-        other.day >= addDays(row.day, -SIDES_APART) &&
-        other.day <= addDays(row.day, SIDES_APART),
-    );
-    const other = near < 0 ? undefined : waiting.splice(near, 1)[0];
-    if (other !== undefined) sides.set(row, other);
-  }
-  return sides;
+export function otherSides(rows: readonly Row[]): Map<Row, Row> {
+  return new Map(
+    pairSides(
+      rows.filter((row) => row.kind === 'transfer'),
+      ({ day, merchant, cents, account, place }) => ({ day, merchant, cents, account, place }),
+    ),
+  );
 }
 
 function move(row: Row, place: string, cents: number): Move[] {
@@ -177,7 +160,7 @@ function move(row: Row, place: string, cents: number): Move[] {
 function lonely(row: Row, use: Use | undefined, accounts: readonly Account[]): Move[] {
   // The side of the savings account itself: it says where the money is.
   if (use === 'savings') return move(row, row.place ?? row.account, -row.cents);
-  if (use === 'card' || use === 'loan' || CARD_PAYMENT.test(row.merchant)) return [];
+  if (use === 'card' || use === 'loan' || BILL_PAYMENT.test(row.merchant)) return [];
   return move(row, row.place ?? placeName(row.merchant, accounts), row.cents);
 }
 

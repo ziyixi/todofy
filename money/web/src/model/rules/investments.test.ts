@@ -1,6 +1,15 @@
 /** Synthetic unit tests for Rule 1: investment/brokerage transfers, HSA fund buys, and same-day reversals. */
 import { applyInvestmentRules } from './investments.ts';
-import { accountKey, INCOME, SPENDING, TRANSFER, type BalanceKind, type ClassifiedEntry } from './types.ts';
+import {
+  accountKey,
+  EXACT_RETIREMENT_INCOME_NAME,
+  HEALTH_INCOME_NAME,
+  INCOME,
+  SPENDING,
+  TRANSFER,
+  type BalanceKind,
+  type ClassifiedEntry,
+} from './types.ts';
 
 const entry = (more: Partial<ClassifiedEntry> = {}): ClassifiedEntry => ({
   day: '2026-04-10',
@@ -76,5 +85,31 @@ describe('Rule 1: investments and same-day reversals', () => {
     );
     expect(result).toHaveLength(2);
     expect(result.map((row) => row.merchant)).toEqual(['Example Employer', 'Apartment Rent']);
+  });
+
+  it('counts what payroll puts into a health account or a 401(k) as earned, and a fund bought there as no move', () => {
+    const accountKinds = new Map<string, BalanceKind>([
+      [accountKey('Example Health', ''), 'hsa'],
+      [accountKey('Example 401k', ''), 'retirement_401k'],
+    ]);
+    const at = (account: string, merchant: string, amountCents: number) =>
+      entry({ account, accountEnding: '', merchant, amountCents, kind: TRANSFER, category: '', parentCategory: '' });
+    const result = applyInvestmentRules(
+      [
+        at('Example Health', 'Employer Contribution', -100_000),
+        at('Example Health', 'Employee Contribution Tax Year', -12_000),
+        at('Example 401k', 'Employee Contribution', -80_000),
+        at('Example Health', 'Investment EXIDX', 12_000),
+        at('Example Health', 'Trustee Transfer', -500_000),
+      ],
+      { accountKinds, displayName },
+    );
+    expect(result.map((row) => [row.kind, row.category, row.skipMove ?? false])).toEqual([
+      [INCOME, HEALTH_INCOME_NAME, false],
+      [INCOME, HEALTH_INCOME_NAME, false],
+      [INCOME, EXACT_RETIREMENT_INCOME_NAME, false],
+      [TRANSFER, '', true],
+      [TRANSFER, '', false],
+    ]);
   });
 });

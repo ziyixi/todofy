@@ -1,100 +1,43 @@
-/** Synthetic unit tests for Rule 8: flagging large unrecognized items & unexplained balance jumps as 待查. */
-import { flagUnrecognized } from './unrecognized.ts';
-import { INCOME, SPENDING, type BalancePoint, type ClassifiedEntry } from './types.ts';
+/** Rule 8: what is set apart as 待查. Invented accounts and round numbers. */
+import { balancesOf, entry } from '../../test/ledger.ts';
+import { accountKey, INCOME, SPENDING, TRANSFER, type BalancePoint, type ClassifiedEntry } from './types.ts';
+import { flagUnrecognized, type UnrecognizedContext } from './unrecognized.ts';
 
-const displayName = (account: string) => account;
+const flag = (
+  entries: readonly ClassifiedEntry[],
+  balances: readonly BalancePoint[],
+  more: Partial<UnrecognizedContext> = {},
+) => flagUnrecognized(entries, { balances, displayName: (account) => account, explainedDeltas: new Set(), ...more });
 
-describe('Rule 8: unrecognized items and unexplained balance jumps', () => {
-  it('excludes large uncategorized spending and one-off unknown income from totals into 待查', () => {
-    const entries: ClassifiedEntry[] = [
-      {
-        day: '2026-03-05',
-        merchant: 'Unknown Wire Credit 8842',
-        amountCents: -900_000,
-        kind: INCOME,
-        category: '',
-        parentCategory: '',
-        account: 'Example Checking',
-        accountEnding: '',
-        excluded: false,
-      },
-      {
-        day: '2026-03-08',
-        merchant: 'Unidentified Debit',
-        amountCents: 450_000,
-        kind: SPENDING,
-        category: '',
-        parentCategory: '',
-        account: 'Example Checking',
-        accountEnding: '',
-        excluded: false,
-      },
-      // Recurring income (appears in 2 months) stays recognized
-      {
-        day: '2026-02-15',
-        merchant: 'Example Employer',
-        amountCents: -500_000,
-        kind: INCOME,
-        category: '',
-        parentCategory: '',
-        account: 'Example Checking',
-        accountEnding: '',
-        excluded: false,
-      },
-      {
-        day: '2026-03-15',
-        merchant: 'Example Employer',
-        amountCents: -500_000,
-        kind: INCOME,
-        category: '',
-        parentCategory: '',
-        account: 'Example Checking',
-        accountEnding: '',
-        excluded: false,
-      },
-      // Small uncategorized purchase (< $3,000) stays in unsorted, not 待查
-      {
-        day: '2026-03-18',
-        merchant: 'Corner Store',
-        amountCents: 90_000,
-        kind: SPENDING,
-        category: '',
-        parentCategory: '',
-        account: 'Example Card',
-        accountEnding: '',
-        excluded: false,
-      },
+describe('Rule 8: large rows', () => {
+  it('sets uncategorised spending and one-off unknown income apart, out of both totals', () => {
+    const income = (day: string, merchant: string, cents: number) =>
+      entry({ day, merchant, amountCents: -cents, kind: INCOME });
+    const rows = [
+      income('2026-03-05', 'Unknown Wire Credit 8842', 900_000),
+      entry({ day: '2026-03-08', merchant: 'Unidentified Debit', amountCents: 450_000, kind: SPENDING }),
+      // An income of two months is known, and a small purchase is only unsorted.
+      income('2026-02-15', 'Example Employer', 500_000),
+      income('2026-03-15', 'Example Employer', 500_000),
+      entry({ day: '2026-03-18', merchant: 'Corner Store', amountCents: 90_000, kind: SPENDING }),
     ];
-    const result = flagUnrecognized(entries, [], displayName, new Set());
-    expect(result.entries.map((row) => row.merchant)).toEqual(['Example Employer', 'Example Employer', 'Corner Store']);
-    expect(result.review).toHaveLength(2);
-    expect(result.review.map((item) => [item.title, item.cents, item.source])).toEqual([
+    const { entries, review } = flag(rows, []);
+    expect(entries.map((row) => row.merchant)).toEqual(['Example Employer', 'Example Employer', 'Corner Store']);
+    expect(review.map((item) => [item.title, item.cents, item.source])).toEqual([
       ['Unidentified Debit', 450_000, 'transaction'],
       ['Unknown Wire Credit 8842', 900_000, 'transaction'],
     ]);
   });
+});
 
-  it('flags unexplained single-day retirement balance jumps as 待查 without adding them to income or spending', () => {
-    const balances: BalancePoint[] = [
-      {
-        day: '2026-07-14',
-        account: 'Example 401k',
-        accountEnding: '',
-        kind: 'retirement_401k',
-        balanceCents: 5_000_000,
-      },
-      {
-        day: '2026-07-15',
-        account: 'Example 401k',
-        accountEnding: '',
-        kind: 'retirement_401k',
-        balanceCents: 6_200_000,
-      },
-    ];
-    const result = flagUnrecognized([], balances, displayName, new Set());
-    expect(result.entries).toHaveLength(0);
-    expect(result.review).toHaveLength(1);
-    expect(result.review[0]).toMatchObject({
+describe('Rule 8: balance jumps', () => {
+  const plan = balancesOf('Example 401k', 'retirement_401k', { '2026-07-14': 5_000_000, '2026-07-15': 6_200_000 });
+
+  it('asks about a jump that nothing explains, and counts it nowhere', () => {
+    const { entries, review } = flag([], plan);
+    expect(entries).toEqual([]);
+    expect(review).toHaveLength(1);
+    expect(review[0]).toMatchObject({
       day: '2026-07-15',
       account: 'Example 401k',
       cents: 1_200_000,
@@ -102,59 +45,55 @@ describe('Rule 8: unrecognized items and unexplained balance jumps', () => {
     });
   });
 
-  it('ignores single-day market drawdowns on market-priced accounts and labels cash drops accurately', () => {
-    const balances: BalancePoint[] = [
-      {
-        day: '2026-07-10',
-        account: 'Example Stock Plan',
-        accountEnding: '',
-        kind: 'stock_plan',
-        balanceCents: 8_000_000,
-      },
-      {
-        day: '2026-07-11',
-        account: 'Example Stock Plan',
-        accountEnding: '',
-        kind: 'stock_plan',
-        balanceCents: 7_000_000,
-      },
-      {
-        day: '2026-07-10',
-        account: 'Example Brokerage',
-        accountEnding: '',
-        kind: 'investment',
-        balanceCents: 6_000_000,
-      },
-      {
-        day: '2026-07-11',
-        account: 'Example Brokerage',
-        accountEnding: '',
-        kind: 'investment',
-        balanceCents: 5_300_000,
-      },
-      {
-        day: '2026-07-12',
-        account: 'Example Checking',
-        accountEnding: '',
-        kind: 'checking',
-        balanceCents: 2_000_000,
-      },
-      {
-        day: '2026-07-13',
-        account: 'Example Checking',
-        accountEnding: '',
-        kind: 'checking',
-        balanceCents: 1_200_000,
-      },
-    ];
-    const result = flagUnrecognized([], balances, displayName, new Set());
-    expect(result.review).toHaveLength(1);
-    expect(result.review[0]).toMatchObject({
-      day: '2026-07-13',
-      account: 'Example Checking',
-      cents: -800_000,
-      source: 'balance_jump',
+  it('asks nothing where the holdings say what was added', () => {
+    const spans = new Map([[accountKey('Example 401k', ''), [{ start: '2026-07-01', end: '2026-07-31' }]]]);
+    expect(flag([], plan, { coveredByHoldings: spans }).review).toEqual([]);
+  });
+
+  it('asks about cash that is gone, not about a price that fell', () => {
+    const { review } = flag(
+      [],
+      [
+        ...balancesOf('Example Stock Plan', 'stock_plan', { '2026-07-10': 8_000_000, '2026-07-11': 7_000_000 }),
+        ...balancesOf('Example Brokerage', 'investment', { '2026-07-10': 6_000_000, '2026-07-11': 5_300_000 }),
+        ...balancesOf('Example Checking', 'checking', { '2026-07-12': 2_000_000, '2026-07-13': 1_200_000 }),
+      ],
+    );
+    expect(review).toHaveLength(1);
+    expect(review[0]).toMatchObject({ day: '2026-07-13', account: 'Example Checking', cents: -800_000 });
+    expect(review[0]?.reason).toContain('大幅下降');
+  });
+
+  it('asks nothing about a jump that is taken back within a week', () => {
+    const blip = { '2026-07-10': 5_000_000, '2026-07-11': 8_000_000, '2026-07-14': 5_010_000 };
+    expect(flag([], balancesOf('Example Brokerage', 'investment', blip)).review).toEqual([]);
+  });
+
+  it('knows a jump by a row of the week before, by several rows, and by a transfer placed there', () => {
+    const rise = balancesOf('Example Savings', 'savings', { '2026-07-10': 1_000_000, '2026-07-11': 2_000_000 });
+    const into = (day: string, cents: number) =>
+      entry({ day, merchant: 'Deposit', amountCents: -cents, kind: TRANSFER, account: 'Example Savings' });
+    const placed = entry({
+      day: '2026-07-08',
+      merchant: 'Bank Transfer',
+      amountCents: 1_000_000,
+      kind: TRANSFER,
+      place: 'Example Savings',
     });
-    expect(result.review[0]?.reason).toContain('大幅下降');
+    expect(flag([], rise).review).toHaveLength(1);
+    expect(flag([into('2026-07-05', 1_000_000)], rise).review).toEqual([]);
+    expect(flag([into('2026-07-10', 400_000), into('2026-07-11', 600_000)], rise).review).toEqual([]);
+    expect(flag([placed], rise).review).toEqual([]);
+    expect(flag([into('2026-07-11', 300_000)], rise).review).toHaveLength(1);
+  });
+
+  it('knows the salary on the day a refused payment came back', () => {
+    const balances = balancesOf('Example Checking', 'checking', {
+      '2026-07-12': 1_000_000,
+      '2026-07-13': 200_000,
+      '2026-07-14': 1_400_000,
+    });
+    const salary = entry({ day: '2026-07-14', merchant: 'Example Payroll', amountCents: -400_000, kind: INCOME });
+    expect(flag([salary], balances).review).toEqual([]);
   });
 });

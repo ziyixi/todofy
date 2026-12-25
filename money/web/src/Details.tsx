@@ -189,6 +189,19 @@ function MerchantDetail({ page, view: { name } }: Props<'merchant'>) {
   );
 }
 
+const ESTIMATE_NOTES: Readonly<Partial<Record<NonNullable<Row['sourceKind']>, string>>> = {
+  equity: '归属的股票没有流水：有股票账户的余额时按余额跳升估算，更早的按卖出股票后转进银行的钱算。',
+  retirement: '工资直扣进 401(k) 的钱没有流水：按账户余额的跳升减去同一天的市场涨跌估算。',
+  interest: '国债账户没有利息流水：按余额的增长减去转入转出估算。',
+};
+
+/** How the estimated rows of a source were found, one sentence for each way. */
+function estimateNote(rows: readonly Row[]): string {
+  const kinds = new Set(rows.flatMap((row) => (row.estimated === true ? [row.sourceKind] : [])));
+  const notes = [...kinds].flatMap((kind) => (kind === undefined ? [] : (ESTIMATE_NOTES[kind] ?? [])));
+  return notes.join('') || '没有逐笔流水，按账户余额的变化估算。';
+}
+
 function SourceDetail({ page, view: { name, of } }: Props<'source'>) {
   const { book, chosen } = page;
   const rows = useMemo(() => book.rows.filter((row) => row.kind === 'income' && of.includes(row.group)), [book, of]);
@@ -206,7 +219,7 @@ function SourceDetail({ page, view: { name, of } }: Props<'source'>) {
       {estimated ? (
         <p className="detail-tags">
           <Tag tone="info">估算</Tag>
-          <span className="quiet">按账户每日余额跳升估算，混有股价波动，并非精确交易流水。</span>
+          <span className="quiet">{estimateNote(picked)}</span>
         </p>
       ) : null}
       <Section title="每个月进来多少">

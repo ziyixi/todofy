@@ -1,10 +1,15 @@
 /**
  * Rule 8: Flag large unrecognized transactions and unexplained single-day balance jumps as `待查` (review_needed).
- * Flagged items are excluded from BOTH income and spending totals — never guessed.
+ * Flagged items are excluded from BOTH income and spending totals — never guessed. A jump that rows explain (the bank
+ * dates a row up to a week earlier), one that is taken back within a week, and one on a day whose complete holdings
+ * say what was added are none.
  */
 import { monthOf } from '../months.ts';
+import { isHoldingCoveredDay, type HoldingSpan } from './holdings.ts';
+import { explainsStep, type Flow } from './row-match.ts';
 import {
   accountKey,
+  daysBetween,
   deltaId,
   deltasOf,
   groupBalances,
@@ -14,6 +19,7 @@ import {
   normalizeMerchant,
   SPENDING,
   type BalanceDelta,
+  type BalanceKind,
   type BalancePoint,
   type ClassifiedEntry,
   type ReviewItem,
@@ -27,6 +33,13 @@ export const HUGE_UNRECOGNIZED_INCOME_CENTS = 1_000_000;
 export const LARGE_BALANCE_JUMP_CENTS = 500_000;
 
 const MAX_JUMP_GAP_DAYS = 3;
+const SETTLED_DAYS = 7;
+const LEAST_TOLERANCE_CENTS = 500;
+const AMOUNT_TOLERANCE = 0.02;
+/** What the market may add to a transfer into a brokerage account on the day it arrives. */
+const MARKET_SHARE = 0.025;
+/** Accounts whose complete daily holdings say what was added: every other change is a price move. */
+const KNOWN_BY_HOLDINGS = new Set<BalanceKind>(['stock_plan', 'retirement_401k', 'roth_ira']);
 const KNOWN_INCOME_WORDS =
   /\b(?:payroll|salary|paycheck|direct\s*dep(?:osit)?|bonus|tax\s*ref(?:und)?|irs|dividend|interest|reimburs|employer)\b|工资|薪资|奖金|退税|分红|利息|报销/i;
 const SUSPICIOUS_DEPOSIT_WORDS =
@@ -58,19 +71,28 @@ function isUnrecognizedTransaction(entry: ClassifiedEntry, recurringIncome: Read
   return false;
 }
 
-function isExplainedByTransactions(delta: BalanceDelta, entries: readonly ClassifiedEntry[]): boolean {
-  const netFlow = entries
-    .filter(
-      (entry) =>
-        !entry.excluded &&
-        accountKey(entry.account, entry.accountEnding) === delta.key &&
-        entry.day > delta.fromDay &&
-        entry.day <= delta.toDay,
-    )
-    .reduce((sum, entry) => sum - entry.amountCents, 0);
-  if (netFlow === 0) return false;
-  const residual = Math.abs(delta.deltaCents - netFlow);
-  return residual < LARGE_BALANCE_JUMP_CENTS || residual <= Math.abs(delta.deltaCents) * 0.25;
+/** Whether half of a jump, or more, was gone again some days later: the source had an account wrong for a while. */
+function isTakenBack(delta: BalanceDelta, points: readonly BalancePoint[]): boolean {
+  const later = points.findLast(({ day }) => day > delta.toDay && daysBetween(delta.toDay, day) <= SETTLED_DAYS);
+  if (later === undefined) return false;
+  return ((later.balanceCents - delta.prevCents) * Math.sign(delta.deltaCents)) / Math.abs(delta.deltaCents) < 0.5;
+}
+
+/**
+ * Whether the account's own rows, or the transfers that another rule sent there, say where a jump comes from: the jump
+ * alone, or all that happened in the week up to it (a refused payment leaves the balance and comes back without a row).
+ */
+function isExplainedByRows(delta: BalanceDelta, flows: readonly Flow[], points: readonly BalancePoint[]): boolean {
+  const market = MARKET_PRICED_KINDS.has(delta.kind) ? Math.abs(delta.prevCents) * MARKET_SHARE : 0;
+  const tolerance = Math.max(LEAST_TOLERANCE_CENTS, Math.abs(delta.deltaCents) * AMOUNT_TOLERANCE, market);
+  if (explainsStep(flows, delta, delta.deltaCents, tolerance)) return true;
+  const after = delta.prevCents + delta.deltaCents;
+  return points.some(({ day, balanceCents }) => {
+    if (day >= delta.toDay || daysBetween(day, delta.toDay) > SETTLED_DAYS) return false;
+    const known = flows.filter((flow) => flow.day > day && flow.day <= delta.toDay);
+    const sum = known.reduce((all, { cents }) => all + cents, 0);
+    return known.length > 0 && Math.abs(after - balanceCents - sum) <= tolerance;
+  });
 }
 
 function isAnomalousJump(delta: BalanceDelta): boolean {
@@ -83,18 +105,50 @@ function isAnomalousJump(delta: BalanceDelta): boolean {
   return delta.prevCents <= 0 || magnitude / Math.abs(delta.prevCents) >= 0.1;
 }
 
+/** What the ledger's rows put into one account: its own rows, and the ones whose other side was found to be there. */
+function flowsInto(entries: readonly ClassifiedEntry[], key: string, name: string): Flow[] {
+  return entries.flatMap((entry): Flow[] => {
+    if (entry.excluded || entry.synthetic === true || entry.amountCents === 0) return [];
+    if (accountKey(entry.account, entry.accountEnding) === key) return [{ day: entry.day, cents: -entry.amountCents }];
+    return entry.place === name ? [{ day: entry.day, cents: entry.amountCents }] : [];
+  });
+}
+
+export interface UnrecognizedContext {
+  readonly balances: readonly BalancePoint[];
+  readonly displayName: (account: string, ending: string) => string;
+  readonly explainedDeltas: ReadonlySet<string>;
+  readonly coveredByHoldings?: ReadonlyMap<string, readonly HoldingSpan[]>;
+}
+
+/** The jumps of one account that nothing explains. */
+function unexplainedJumps(
+  points: readonly BalancePoint[],
+  name: string,
+  entries: readonly ClassifiedEntry[],
+  ctx: UnrecognizedContext,
+): BalanceDelta[] {
+  const latest = points.at(-1);
+  if (latest === undefined || LIABILITY_KINDS.has(latest.kind)) return [];
+  const key = accountKey(latest.account, latest.accountEnding);
+  const covered = KNOWN_BY_HOLDINGS.has(latest.kind) ? ctx.coveredByHoldings?.get(key) : undefined;
+  const jumps = deltasOf(points, name, MAX_JUMP_GAP_DAYS).filter(
+    (delta) =>
+      isAnomalousJump(delta) && !ctx.explainedDeltas.has(deltaId(delta)) && !isHoldingCoveredDay(covered, delta.toDay),
+  );
+  if (jumps.length === 0) return [];
+  const flows = flowsInto(entries, key, name);
+  return jumps.filter((delta) => !isTakenBack(delta, points) && !isExplainedByRows(delta, flows, points));
+}
+
 export interface UnrecognizedResult {
   readonly entries: readonly ClassifiedEntry[];
   readonly review: readonly ReviewItem[];
 }
 
 /** Separates large unrecognized transactions and unexplained single-day balance jumps into `待查`. */
-export function flagUnrecognized(
-  entries: readonly ClassifiedEntry[],
-  balances: readonly BalancePoint[],
-  displayName: (account: string, ending: string) => string,
-  explainedDeltas: ReadonlySet<string>,
-): UnrecognizedResult {
+export function flagUnrecognized(entries: readonly ClassifiedEntry[], ctx: UnrecognizedContext): UnrecognizedResult {
+  const { displayName } = ctx;
   const recurringIncome = recurringIncomeMerchants(entries);
   const kept: ClassifiedEntry[] = [];
   const review: ReviewItem[] = [];
@@ -118,14 +172,11 @@ export function flagUnrecognized(
     });
   });
 
-  const grouped = groupBalances(balances);
-  for (const points of grouped.values()) {
+  for (const points of groupBalances(ctx.balances).values()) {
     const latest = points.at(-1);
-    if (latest === undefined || LIABILITY_KINDS.has(latest.kind)) continue;
+    if (latest === undefined) continue;
     const name = displayName(latest.account, latest.accountEnding);
-    for (const delta of deltasOf(points, name, MAX_JUMP_GAP_DAYS)) {
-      if (explainedDeltas.has(deltaId(delta))) continue;
-      if (!isAnomalousJump(delta) || isExplainedByTransactions(delta, entries)) continue;
+    for (const delta of unexplainedJumps(points, name, entries, ctx)) {
       const direction = delta.deltaCents < 0 ? '大幅下降' : '大幅跳升';
       review.push({
         id: `bal:${delta.toDay}:${delta.key}:${delta.deltaCents}`,

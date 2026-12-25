@@ -1,4 +1,5 @@
 /** End-to-end synthetic pipeline test covering all 8 deterministic classification rules together. */
+import { holding } from '../../test/ledger.ts';
 import { makeBook } from '../book.ts';
 import { flowGraph } from '../flow.ts';
 import { monthOf } from '../months.ts';
@@ -165,11 +166,12 @@ describe('classifyLedger pipeline (all 8 rules)', () => {
       .reduce((sum, row) => sum + row.amountCents, 0);
     expect(spending).toBe(232_000);
 
-    // Total income: CD interest ($300) + stock vest ($10,000 est) + 401k deposit ($1,500 est) = $11,800
+    // Total income: CD interest ($300) + stock vest ($10,000 est) = $10,300. No salary is in this ledger, so nothing
+    // says that the 401(k)'s small rise was a deposit and not its price.
     const income = classified.entries
       .filter((row) => row.kind === INCOME)
       .reduce((sum, row) => sum - row.amountCents, 0);
-    expect(income).toBe(1_180_000);
+    expect(income).toBe(1_030_000);
 
     expect(classified.entries.some((row) => row.merchant === EQUITY_INCOME_NAME && row.estimated === true)).toBe(true);
     expect(classified.entries.some((row) => row.kind === TRANSFER && row.place === '券商账户')).toBe(true);
@@ -232,7 +234,6 @@ describe('classifyLedger pipeline (all 8 rules)', () => {
     const result = classifyLedger(rawEntries, balances);
     expect(result.entries.filter((row) => row.estimated === true)).toEqual([]);
     expect(result.entries.filter((row) => row.kind === INCOME)).toHaveLength(1);
-    expect(result.balanceTransfers).toEqual([]);
     expect(result.review).toEqual([]);
     expect(result.accountKinds.get('Example Mortgage')).toBe('loan');
     expect(result.accountKinds.has('Example Bank')).toBe(false);
@@ -402,7 +403,16 @@ describe('classifyLedger pipeline (all 8 rules)', () => {
       { day, account: 'Example CD', accountEnding: '0058', kind: 'cd', balanceCents: cd },
     ]);
 
-    const classified = classifyLedger(rawEntries, balances);
+    // The 401(k) holds one fund; on the three deposit days $1,500 buys units of it at that day's price.
+    let units = 500;
+    const holdings = series.map(([day, , , k401]) => {
+      const deposit = ['2026-01-03', '2026-02-03', '2026-03-03'].includes(day) ? 1_500 : 0;
+      const price = (k401 / 100 - deposit) / units;
+      units += deposit / price;
+      return holding(day, 'Example 401k', 'EXIDX', units, price);
+    });
+
+    const classified = classifyLedger(rawEntries, balances, holdings);
     // 1. Exactly 3 monthly equity vests ($8,000 each) despite the 02-05 synthetic transfer on Example Stock Plan.
     const vests = classified.entries.filter((row) => row.rule === 'equity-income');
     expect(vests.map((row) => [row.day, row.amountCents])).toEqual([
@@ -422,13 +432,12 @@ describe('classifyLedger pipeline (all 8 rules)', () => {
     const cdInterest = classified.entries.filter((row) => row.rule === 'cd-maturity' && row.kind === INCOME);
     expect(cdInterest.map((row) => [row.day, row.amountCents])).toEqual([['2026-01-20', -40_000]]);
     // 4. Only the genuine $6,000 Stock Plan -> Brokerage transfer matched (0 noise transfers!).
-    expect(classified.balanceTransfers).toHaveLength(1);
-    expect(classified.balanceTransfers[0]).toMatchObject({
-      fromDisplay: 'Example Stock Plan',
-      toDisplay: 'Example Brokerage',
-      cents: 600_000,
-    });
-    // 5. Exactly 3 payday 401k contributions (~$1,500 each, minus market gain/loss) — 01-15 non-payday rally excluded!
+    const inferred = classified.entries.filter((row) => row.rule === 'balance-transfers');
+    expect(inferred.map((row) => [row.account, row.amountCents, row.estimated])).toEqual([
+      ['Example Stock Plan', 600_000, true],
+      ['Example Brokerage', -600_000, true],
+    ]);
+    // 5. Exactly 3 payday 401k contributions of $1,500 each, and nothing of what the price did.
     const k401Rows = classified.entries.filter((row) => row.rule === 'retirement' && row.kind === INCOME);
     expect(k401Rows.map((row) => row.day)).toEqual(['2026-01-03', '2026-02-03', '2026-03-03']);
     for (const row of k401Rows) expect(Math.abs(row.amountCents - -150_000)).toBeLessThanOrEqual(500);
@@ -436,7 +445,7 @@ describe('classifyLedger pipeline (all 8 rules)', () => {
     expect(classified.review).toEqual([]);
 
     // End-to-end flowGraph conservation check over the full 3-month window
-    const book = makeBook(rawEntries, { start: '2026-01-01', end: '2026-03-31', missing: [], balances });
+    const book = makeBook(rawEntries, { start: '2026-01-01', end: '2026-03-31', missing: [], balances, holdings });
     const q1 = { from: monthOf('2026-01-01'), to: monthOf('2026-03-01') };
     const graph = flowGraph(book, { range: q1, moves: moves(book.rows, book.accountKinds), by: 'category' });
     // Income = 3*$4,000 payroll + 3*$8,000 vests + $400 CD interest + 3*$1,500 401k = $40,900
