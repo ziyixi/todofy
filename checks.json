@@ -23,5 +23,13 @@
     "run": "https://github.com/ziyixi/todofy/actions/runs/51679878260/job/159753064470",
     "source": "b02724707d8d87a5ff07a75aaf6bd517ff4391cf"
   },
-  "reconcile": null
+  "reconcile": {
+    "comparison": "success",
+    "conclusion": "success",
+    "event": "workflow_run",
+    "finished_at": "2026-12-25T05:40:28Z",
+    "infrastructure": "success",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51733470816",
+    "source": "b265f9ef67926fac321b8097d8c53ec60494b3f9"
+  }
 }
