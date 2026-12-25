@@ -153,4 +153,84 @@ describe('Rule 9: Treasury / bond account interest estimation', () => {
       sourceKind: 'interest',
     });
   });
+
+  it('detects unnamed steady-yield Treasury brokerage accounts from low-volatility balance profile while rejecting equity ETF accounts', () => {
+    const dayStr = (offset: number): string => {
+      const date = new Date(Date.UTC(2026, 0, 1 + offset));
+      return date.toISOString().slice(0, 10);
+    };
+    const balances: BalancePoint[] = [];
+    // Account A: Plain brokerage name (no "treasury"/"bond"), zero holdings, zero raw interest tx.
+    // 60 daily balance points (~4.2% APR = ~$11.50/day on $100k) plus one +$10,000 transfer on day 35.
+    let tbillCents = 10_000_000;
+    // Account B: Normal equity brokerage account with daily >0.5% ups and downs (~5% net over 60 days).
+    let equityCents = 10_000_000;
+    const equityMoves = [70_000, -85_000, 95_000, -60_000, 45_000, -75_000, 110_000, -80_000];
+    for (let day = 0; day < 60; day++) {
+      if (day > 0) {
+        tbillCents += 1_150; // steady +0.0115%/day (~4.2% APR)
+        if (day === 35) tbillCents += 1_000_000; // +$10,000 transfer in on 2026-02-05
+        equityCents += equityMoves[day % equityMoves.length] ?? 0;
+      }
+      balances.push(
+        {
+          day: dayStr(day),
+          account: 'Example Brokerage Alpha',
+          accountEnding: '0088',
+          kind: 'investment',
+          balanceCents: tbillCents,
+        },
+        {
+          day: dayStr(day),
+          account: 'Example Brokerage Beta',
+          accountEnding: '0089',
+          kind: 'investment',
+          balanceCents: equityCents,
+        },
+      );
+    }
+    // Also test plural/underscore account name matching (`treasury_direct` / `T-Bills`)
+    balances.push(
+      {
+        day: '2026-01-01',
+        account: 'treasury_direct T-Bills',
+        accountEnding: '',
+        kind: 'investment',
+        balanceCents: 5_000_000,
+      },
+      {
+        day: '2026-01-31',
+        account: 'treasury_direct T-Bills',
+        accountEnding: '',
+        kind: 'investment',
+        balanceCents: 5_017_500,
+      },
+    );
+    const entries: ClassifiedEntry[] = [
+      {
+        day: dayStr(34),
+        merchant: 'Transfer to Example Brokerage Alpha',
+        amountCents: 1_000_000,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+        place: 'Example Brokerage Alpha',
+      },
+    ];
+    const result = estimateTreasuryInterest(entries, balances, [], displayName);
+    const estimated = result.filter((row) => row.rule === 'treasury-interest');
+    // Account A (Jan 30 days * $11.50 = $345, Feb 28 days * $11.50 = $322) + treasury_direct ($175)
+    expect(
+      estimated.filter((row) => row.account === 'Example Brokerage Alpha').map((row) => [row.day, row.amountCents]),
+    ).toEqual([
+      ['2026-01-31', -34_500],
+      ['2026-02-28', -32_200],
+    ]);
+    expect(estimated.filter((row) => row.account === 'treasury_direct T-Bills')).toHaveLength(1);
+    // Equity account Beta must NEVER be falsely classified as Treasury!
+    expect(estimated.filter((row) => row.account === 'Example Brokerage Beta')).toEqual([]);
+  });
 });

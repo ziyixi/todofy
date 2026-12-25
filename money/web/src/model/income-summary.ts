@@ -31,6 +31,15 @@ const TRANSFER_DEDUP_DAYS = 5;
 const TRANSFER_DEDUP_RATIO = 0.03;
 const TRANSFER_DEDUP_FLOOR_CENTS = 100;
 const FALLBACK_COUNTERPARTY = '其他账户';
+const ESTIMATED_SUFFIX = /\s*[（(]估算[)）]\s*$/u;
+
+function normalizeAccountLabel(label: string): string {
+  return label.replace(ESTIMATED_SUFFIX, '').trim();
+}
+
+function sameAccount(a: string, b: string): boolean {
+  return normalizeAccountLabel(a) === normalizeAccountLabel(b);
+}
 
 export interface IncomeBucket {
   readonly id: 'salary' | 'equity' | 'interest' | 'other' | 'retirement';
@@ -140,18 +149,21 @@ function resolveMoveEndpoints(
   move: Move,
   peers: ReadonlyMap<Row, string>,
 ): { readonly from: string; readonly to: string } {
-  if (move.place !== move.row.account) {
-    return move.cents > 0 ? { from: move.row.account, to: move.place } : { from: move.place, to: move.row.account };
+  const acct = normalizeAccountLabel(move.row.account);
+  const place = normalizeAccountLabel(move.place);
+  if (!sameAccount(place, acct)) {
+    return move.cents > 0 ? { from: acct, to: place } : { from: place, to: acct };
   }
-  const peer = peers.get(move.row);
-  const derived = placeName(move.row.merchant);
+  const rawPeer = peers.get(move.row);
+  const peer = rawPeer === undefined ? '' : normalizeAccountLabel(rawPeer);
+  const derived = normalizeAccountLabel(placeName(move.row.merchant));
   const other =
-    peer !== undefined && peer !== move.row.account
+    peer !== '' && peer !== acct
       ? peer
-      : derived !== move.row.account && derived !== UNNAMED
+      : derived !== '' && derived !== acct && derived !== UNNAMED
         ? derived
         : FALLBACK_COUNTERPARTY;
-  return move.cents < 0 ? { from: move.row.account, to: other } : { from: other, to: move.row.account };
+  return move.cents < 0 ? { from: acct, to: other } : { from: other, to: acct };
 }
 
 function matchesBalanceTransfer(move: Move, from: string, to: string, match: BalanceTransferMatch): boolean {
@@ -162,9 +174,9 @@ function matchesBalanceTransfer(move: Move, from: string, to: string, match: Bal
     Math.round(Math.max(absCents, match.cents) * TRANSFER_DEDUP_RATIO),
   );
   if (Math.abs(absCents - match.cents) > limit) return false;
-  if (from === match.fromDisplay && to === match.toDisplay) return true;
-  if (move.cents > 0 && move.place === match.toDisplay) return true;
-  if (move.cents < 0 && move.place === match.fromDisplay) return true;
+  if (sameAccount(from, match.fromDisplay) && sameAccount(to, match.toDisplay)) return true;
+  if (move.cents > 0 && sameAccount(move.place, match.toDisplay)) return true;
+  if (move.cents < 0 && sameAccount(move.place, match.fromDisplay)) return true;
   return false;
 }
 
@@ -173,10 +185,15 @@ function summarizeTransfers(book: Book, allMoves: readonly Move[], chosen: Month
   let totalCents = 0;
   let count = 0;
 
-  const inRangeMatches = book.balanceTransfers.filter((match) => within(monthOf(match.day), chosen) && match.cents > 0);
+  const inRangeMatches = book.balanceTransfers.filter(
+    (match) =>
+      within(monthOf(match.day), chosen) && match.cents > 0 && !sameAccount(match.fromDisplay, match.toDisplay),
+  );
   for (const match of inRangeMatches) {
-    const label = `${match.fromDisplay} → ${match.toDisplay}`;
-    const current = byRoute.get(label) ?? { label, place: match.toDisplay, cents: 0, estimated: false };
+    const fromLabel = normalizeAccountLabel(match.fromDisplay);
+    const toLabel = normalizeAccountLabel(match.toDisplay);
+    const label = `${fromLabel} → ${toLabel}`;
+    const current = byRoute.get(label) ?? { label, place: toLabel, cents: 0, estimated: false };
     current.cents += match.cents;
     byRoute.set(label, current);
     totalCents += match.cents;
@@ -186,15 +203,18 @@ function summarizeTransfers(book: Book, allMoves: readonly Move[], chosen: Month
   // Two-sided savings->savings transfers produce two Move entries for the same row: (place=from, -X) and (place=to, +X).
   // Skip the outgoing self-move twin so we never double-count or render an `A -> A` route.
   const rowsWithDestination = new Set<Row>(
-    allMoves.filter((move) => move.row.kind === 'transfer' && move.place !== move.row.account).map((move) => move.row),
+    allMoves
+      .filter((move) => move.row.kind === 'transfer' && !sameAccount(move.place, move.row.account))
+      .map((move) => move.row),
   );
   const peers = transferPeers(book.rows);
   const consumedMatches = new Set<number>();
 
   for (const move of allMoves) {
     if (!within(move.row.month, chosen) || move.row.kind !== 'transfer' || move.cents === 0) continue;
-    if (move.place === move.row.account && rowsWithDestination.has(move.row)) continue;
+    if (sameAccount(move.place, move.row.account) && rowsWithDestination.has(move.row)) continue;
     const { from, to } = resolveMoveEndpoints(move, peers);
+    if (sameAccount(from, to)) continue;
     const matchedIdx = inRangeMatches.findIndex(
       (match, idx) => !consumedMatches.has(idx) && matchesBalanceTransfer(move, from, to, match),
     );
@@ -204,7 +224,12 @@ function summarizeTransfers(book: Book, allMoves: readonly Move[], chosen: Month
     }
     const absCents = Math.abs(move.cents);
     const label = `${from} → ${to}`;
-    const current = byRoute.get(label) ?? { label, place: move.place, cents: 0, estimated: false };
+    const current = byRoute.get(label) ?? {
+      label,
+      place: normalizeAccountLabel(move.place),
+      cents: 0,
+      estimated: false,
+    };
     current.cents += absCents;
     if (move.estimated === true) current.estimated = true;
     byRoute.set(label, current);

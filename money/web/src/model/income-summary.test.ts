@@ -277,4 +277,70 @@ describe('buildThreePartSummary', () => {
       expect(from).not.toBe(to);
     }
   });
+
+  it('never renders `<Account>（估算） → <Account>` self-routes for estimated retirement transfers', () => {
+    // Roth IRA balance rises $700 with no checking leg -> retirement.ts emits an estimated synthetic TRANSFER
+    // with merchant `Example Roth IRA存入（估算）` on `Example Roth IRA` (place = `Example Roth IRA`).
+    // placeName() strips `存入` leaving `Example Roth IRA（估算）`; TransfersPanel must normalize `（估算）` and
+    // never emit `Example Roth IRA（估算） → Example Roth IRA`.
+    const raw: RawEntry[] = [
+      {
+        day: '2026-03-01',
+        merchant: 'Example Employer Payroll',
+        amountCents: -500_000,
+        kind: INCOME,
+        category: '工资',
+        parentCategory: '工资',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+      {
+        day: '2026-03-15',
+        merchant: 'Example Employer Payroll',
+        amountCents: -500_000,
+        kind: INCOME,
+        category: '工资',
+        parentCategory: '工资',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+    ];
+    const balances: BalancePoint[] = [
+      {
+        day: '2026-03-01',
+        account: 'Example Roth IRA',
+        accountEnding: '0098',
+        kind: 'roth_ira',
+        balanceCents: 2_000_000,
+      },
+      {
+        day: '2026-03-02',
+        account: 'Example Roth IRA',
+        accountEnding: '0098',
+        kind: 'roth_ira',
+        balanceCents: 2_070_000,
+      },
+    ];
+    const book = makeBook(raw, { start: '2026-03-01', end: '2026-03-31', missing: [], balances });
+    const mar = { from: monthOf('2026-03-01'), to: monthOf('2026-03-01') };
+    const bookMoves = moves(book.rows, book.accountKinds);
+    const summary = buildThreePartSummary(book, bookMoves, [], mar);
+
+    expect(summary.transfers.routes).toEqual([
+      {
+        label: '其他账户 → Example Roth IRA',
+        place: 'Example Roth IRA',
+        cents: 70_000,
+        estimated: true,
+      },
+    ]);
+    for (const route of summary.transfers.routes) {
+      const [from = '', to = ''] = route.label.split(' → ');
+      const clean = (name: string) => name.replace(/\s*[（(]估算[)）]\s*$/u, '').trim();
+      expect(clean(from)).not.toBe(clean(to));
+      expect(route.label).not.toContain('（估算）');
+    }
+  });
 });
