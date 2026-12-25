@@ -6,24 +6,12 @@ import {
   analyticsUnavailable,
   configDrift,
   driftView,
-  guardShed,
   healthy,
   quotaRows,
   withWorkers,
   type Scenario,
 } from '../test/fixtures';
-import {
-  apiError,
-  freezeClock,
-  installAuthenticator,
-  passkeyAnswer,
-  renderApp,
-  SECRET,
-  serve,
-  type Call,
-  type Handler,
-  PATHS,
-} from '../test/harness';
+import { freezeClock, renderApp, serve, type Call, type Handler, PATHS } from '../test/harness';
 import { usageHistory } from '../test/ops-fixtures';
 
 interface Shown {
@@ -69,14 +57,14 @@ function withRows(patch: Parameters<typeof quotaRows>[0]): Scenario {
 }
 
 describe('用量 on its first screen', () => {
-  it('says the plan, whether the allowances last and when they were read, then shows all 14, the fullest first', async () => {
+  it('says the plan, whether the allowances last and when they were read, then shows all 15, the fullest first', async () => {
     await showCloudflare(healthy());
-    expect(document.querySelector('.pc-facts')).toHaveTextContent('套餐 Workers Free');
+    expect(document.querySelector('.pc-facts')).toHaveTextContent('套餐 Workers Paid 账期 9月24日 到 10月23日');
     expect(document.querySelector('.pc-facts')).toHaveTextContent('预计 都够用');
     expect(document.querySelector('.pc-facts')).toHaveTextContent('读取于 今天 00:30');
     const rows = within(section('每项额度用了多少')).getAllByRole('button');
-    expect(rows).toHaveLength(14);
-    expect(allowance('Workers 请求')).toHaveTextContent('712 / 10万 次');
+    expect(rows).toHaveLength(15);
+    expect(allowance('Workers 请求')).toHaveTextContent('7.1万 / 1000万 次');
     // Trouble is the colour of its part: nothing on this page lists it.
     expect(screen.queryByRole('region', { name: /全部正常|需关注/ })).toBeNull();
   });
@@ -90,8 +78,8 @@ describe('用量 on its first screen', () => {
   it("opens an allowance's window: what is used, where it is heading, its days and who used the most", async () => {
     const calls = await showCloudflare(healthy());
     const window_ = await openAllowance('Workers 请求');
-    expect(window_).toHaveTextContent('已用 712 次，共 100,000 次（0.7%）。');
-    expect(window_).toHaveTextContent('按当前速度线性估算，本 UTC 日结束约 790 次（0.8%）');
+    expect(window_).toHaveTextContent('已用 71,200 次，共 10,000,000 次（0.7%）。');
+    expect(window_).toHaveTextContent('按当前速度线性估算，本账期结束约 390,000 次（3.9%）');
     // Top contributors carry their registry names; unknown scripts stay raw.
     const who = within(window_).getByRole('group', { name: 'Workers 请求，谁用得最多' });
     expect(who).toHaveTextContent('mail-hero（邮件 › 收件）');
@@ -273,37 +261,34 @@ describe('a storage reading kept from an earlier answer', () => {
 });
 
 describe('用量 in 明细', () => {
-  it('lists the allowances of the plan by period, with when each starts again and what the guard does', async () => {
+  it('lists the allowances of the plan by period, with when each starts again and what is past them', async () => {
     await showCloudflare(healthy(), { part: '套餐' });
     const plan = section('套餐和额度');
     for (const name of ['每日', '每月', '存储']) expect(within(plan).getByRole('region', { name })).toBeInTheDocument();
-    expect(within(plan).getByText(/每天 00:00 UTC 重置/)).toHaveTextContent(
-      '每天 00:00 UTC 重置，计入自动降载（Workers AI neurons 除外）',
-    );
+    expect(within(plan).getByRole('region', { name: '每月' })).toHaveTextContent('按订阅账期累计，跨自然月不清零');
+    expect(within(plan).getByRole('region', { name: '每日' })).toHaveTextContent('每天 00:00 UTC 重置；超出按量计费');
+    expect(plan).toHaveTextContent('Workers / Durable Objects 会被账户消费上限全部拦截到账期结束');
     const row = within(plan).getByRole('row', { name: /^Workers 请求/ });
     expect(
       within(row)
         .getAllByRole('cell')
         .map((cell) => cell.textContent?.trim()),
-    ).toEqual(['712 次', '100,000 次', '0.7%', '0.8%']);
+    ).toEqual(['71,200 次', '10,000,000 次', '0.7%', '3.9%']);
   });
 
-  it("warns on Workers AI at 80 % but never names it as the guard's highest trigger", async () => {
+  it('marks Workers AI past 95 % and says what is left of the day', async () => {
     await showCloudflare(withRows({ ai_neurons: { used: 9_650.4, projected: null, projected_percent: null } }), {
       part: '套餐',
     });
     expect(within(section('套餐和额度')).getByRole('row', { name: /^Workers AI neurons/ })).toHaveTextContent(
       '超过 95%',
     );
-    const guard = section('非关键后台工作');
-    expect(guard).toHaveTextContent('未降载');
-    expect(guard).not.toHaveTextContent('Workers AI');
     // Rounded down: 349.6 left reads 349, never more than there is.
     expect(await openAllowance('Workers AI neurons')).toHaveTextContent('剩余 349 neurons');
   });
 
-  it('marks a quota row by its measured value, as the guard does: 79.95 % reads 80 % but is below it (C3)', async () => {
-    await showCloudflare(withRows({ d1_rows_read: { used: 3_997_500 }, d1_rows_written: { used: 80_000 } }), {
+  it('marks a quota row by its measured value, as the Worker does: 79.95 % reads 80 % but is below it (C3)', async () => {
+    await showCloudflare(withRows({ d1_rows_read: { used: 19_987_500_000 }, d1_rows_written: { used: 40_000_000 } }), {
       part: '套餐',
     });
     const plan = section('套餐和额度');
@@ -313,7 +298,7 @@ describe('用量 in 明细', () => {
     expect(within(plan).getByRole('row', { name: /^D1 写入行数/ })).toHaveTextContent('超过 80%');
   });
 
-  it('lists the discovered Workers with owner, flows, errors and CPU against 10 ms', async () => {
+  it('lists the discovered Workers with owner, flows, errors and CPU', async () => {
     await showCloudflare(healthy());
     const table = within(section('Worker · 5 个（自动发现）')).getByRole('table');
     const rows = within(table).getAllByRole('row').slice(1);
@@ -333,12 +318,11 @@ describe('用量 in 明细', () => {
         .map((tag) => tag.textContent),
     ).toEqual(['邮件 → 任务', '每日简报']);
     expect(within(todofy).getByText('2 · 0.9%')).toBeInTheDocument();
-    expect(within(todofy).getByRole('img', { name: 'CPU p99 3.6 ms，Free 上限 10 ms' })).toBeInTheDocument();
+    expect(within(todofy).getByText(/\/ p99 3.6 ms$/)).toBeInTheDocument();
 
     const notion = rows[1] as HTMLElement;
     expect(within(notion).getByText('样本太少（< 20 次），不判定', { selector: '.cell-note' })).toBeInTheDocument();
-    expect(within(notion).getByRole('img', { name: 'CPU p99 8.4 ms，Free 上限 10 ms，接近上限' })).toBeInTheDocument();
-    expect(within(notion).getByText('接近 Free 10 ms')).toBeInTheDocument();
+    expect(within(notion).getByText(/\/ p99 8.4 ms$/)).toBeInTheDocument();
 
     expect(within(rows[2] as HTMLElement).getByText('612', { selector: 'td' })).toBeInTheDocument();
     expect(within(rows[3] as HTMLElement).getByText('个人控制台')).toBeInTheDocument();
@@ -680,19 +664,6 @@ describe('用量 in 明细', () => {
     expect(within(section('最近账户操作')).getByText('完成检查后显示账户操作历史。')).toBeInTheDocument();
   });
 
-  it('shows the guard read-only, each service linked to its page, where it is adjusted', async () => {
-    await showCloudflare(guardShed(), { part: '套餐' });
-    const guard = section('非关键后台工作');
-    expect(guard).toHaveTextContent('降载中');
-    expect(guard).toHaveTextContent('配额：D1 读取行数');
-    expect(guard).toHaveTextContent('80% 自动降载 / 70% 解除');
-    expect(guard).toHaveTextContent('邮件 › 收件 已生效');
-    expect(guard).toHaveTextContent('邮件 › 摘要 已生效（上次下发失败）');
-    expect(within(guard).getByRole('link', { name: '邮件 › 摘要' })).toHaveAttribute('href', '#/apps/todofy');
-    expect(guard).toHaveTextContent('在各应用页调整');
-    expect(within(guard).queryByRole('button')).toBeNull();
-  });
-
   it('refreshes the usage through RefreshCloudflareView and says when it was too soon', async () => {
     let refreshed = true;
     const base = healthy();
@@ -700,7 +671,7 @@ describe('用量 in 明细', () => {
       ...base,
       cloudflare: {
         ...base.cloudflare,
-        usage: { ...base.cloudflare.usage, rows: quotaRows({ workers_requests: { used: 800 } }) },
+        usage: { ...base.cloudflare.usage, rows: quotaRows({ workers_requests: { used: 80_000 } }) },
         // A declined refresh answers with the Worker's next window (60 s here).
         refresh: {
           ...base.cloudflare.refresh,
@@ -718,7 +689,7 @@ describe('用量 in 明细', () => {
     await user.click(button);
     await waitFor(() => expect(screen.getByText('用量已刷新，配置核验状态见明细。')).toHaveAttribute('role', 'status'));
     expect(calls.map((call) => call.path)).toContain(PATHS.refreshCloudflare);
-    expect(allowance('Workers 请求')).toHaveTextContent('800 / 10万 次');
+    expect(allowance('Workers 请求')).toHaveTextContent('8万 / 1000万 次');
 
     refreshed = false;
     await user.click(screen.getByRole('button', { name: '刷新用量与配置' }));
@@ -777,56 +748,12 @@ describe('用量 in 明细', () => {
     );
   });
 
-  it('previews Workers Paid monthly allowances and switches the active plan with the passkey', async () => {
-    installAuthenticator();
-    const base = healthy();
-    const calls = await showCloudflare(
-      (call) => {
-        if (call.path === '/api/v1/cloudflareView:switchQuotaPlan') {
-          const paidRows = (base.cloudflare.usage.alternate_rows ?? base.cloudflare.usage.rows).map((r) =>
-            r.id === 'do_duration'
-              ? { ...r, used: 200_000, percent: 50, projected: 420_000, projected_percent: 105 }
-              : r,
-          );
-          return {
-            ...base,
-            cloudflare: {
-              ...base.cloudflare,
-              usage: {
-                ...base.cloudflare.usage,
-                plan: 'paid',
-                rows: paidRows,
-                alternate_rows: base.cloudflare.usage.rows,
-              },
-            },
-          };
-        }
-        return base;
-      },
-      { other: (call) => passkeyAnswer(call) ?? apiError(404, 'not_found'), part: '套餐' },
-    );
-    const quota = section('套餐和额度');
-    const user = userEvent.setup();
-    await user.click(within(quota).getByRole('button', { name: 'Paid · 月度含额' }));
-    expect(within(quota).getByText('按订阅账期累计，跨自然月不清零；只提醒，不触发降载')).toBeInTheDocument();
-    expect(within(quota).getByText(/按订阅账期累计（9月24日 – 10月23日（UTC），跨自然月不清零）/)).toBeInTheDocument();
-    expect(within(quota).getByRole('row', { name: /^Workers 请求 712 次 10,000,000 次 0%/ })).toBeInTheDocument();
-    expect(
-      within(quota).getByRole('row', { name: /^Workers CPU 时间 12,000 ms 30,000,000 ms 0%/ }),
-    ).toBeInTheDocument();
-    const activate = within(quota).getByRole('button', { name: '设为生效套餐' });
-    await user.click(activate);
-    await waitFor(() => expect(screen.getByText(/已将生效套餐切换为 Workers Paid/)).toBeInTheDocument());
-    const switched = calls.filter((call) => call.path === '/api/v1/cloudflareView:switchQuotaPlan');
-    expect(switched).toHaveLength(1);
-    expect(JSON.parse(switched[0]?.body ?? '{}')).toMatchObject({ proof: SECRET });
-    const assertion = calls.find((call) => call.path.endsWith(':startPasskeyAssertion'));
-    expect(JSON.parse(assertion?.body ?? '{}')).toEqual({ purpose: { kind: 'quota_plan', value: 'paid' } });
-    expect(screen.queryByText('接近 Free 10 ms')).toBeNull();
+  it('says what will not last to the end of the period, and what happens then', async () => {
+    await showCloudflare(withRows({ do_duration: { used: 200_000, projected: 420_000, projected_percent: 105 } }));
     expect(document.querySelector('.pc-facts')).toHaveTextContent('预计 Durable Objects 时长会超');
     const duration = await openAllowance('Durable Objects 时长');
     expect(duration).toHaveTextContent('Workers / Durable Objects 会被消费上限全部拦截到账期结束');
-    await user.click(within(duration).getByRole('button', { name: '关闭' }));
+    await userEvent.setup().click(within(duration).getByRole('button', { name: '关闭' }));
     expect(await openAllowance('Durable Objects 请求')).toHaveTextContent(
       '已按命名空间归属剔除跨 Worker 的 Service Binding 调用',
     );

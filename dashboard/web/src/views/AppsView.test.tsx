@@ -249,8 +249,7 @@ describe('应用', () => {
       '9月28日 17:00 · 你 · 被拒绝（今天的次数已用完）',
     ]);
     expect(within(runs[0] as HTMLElement).getByRole('link', { name: 'M-4' })).toHaveAttribute('href', '#/items/M-4');
-    // The guard's shed is the one operation the owner runs here (OverrideGuard); the others run through an item's plan.
-    expect(operations.getByRole('button', { name: '邮件 › 收件：延后 24 小时' })).toBeInTheDocument();
+    // Home runs these by itself when an error's card names them: there is no button for it here.
     expect(operations.queryByRole('button', { name: /立即备份/ })).toBeNull();
 
     // One part at a time: the others wait behind their names.
@@ -398,23 +397,6 @@ describe('应用', () => {
     expect(within(backup).getByText('重复运行无害 · 每天最多 1 次').closest('details')).toBeNull();
   });
 
-  it('sends the guard override from the app page, confirmed first', async () => {
-    freezeClock();
-    const scenario = healthy();
-    const calls = serve(scenario, () => json({ guard: scenario.ops.guard }));
-    renderApp('#/apps/todofy');
-    const user = userEvent.setup();
-    await openPart('操作');
-    await user.click(await screen.findByRole('button', { name: '邮件 › 摘要：延后 24 小时' }));
-    const dialog = screen.getByRole('dialog', { name: '邮件 › 摘要：延后非关键工作？' });
-    await user.click(within(dialog).getByRole('button', { name: '确认' }));
-    await waitFor(() => expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1));
-    expect(JSON.parse(calls.find((call) => call.method === 'POST')?.body ?? '{}')).toMatchObject({
-      app: 'todofy',
-      level: 'shed',
-    });
-  });
-
   it("shows an app's second copy and newest verification under 备份, never their counters as numbers", async () => {
     freezeClock();
     const base = healthy();
@@ -471,16 +453,11 @@ describe('应用', () => {
     expect(await operations.findByRole('button', { name: '立即运行金丝雀' })).toBeInTheDocument();
     expect(
       operations.getAllByRole('link', { name: '在「用量」里做 →' }).map((link) => link.getAttribute('href')),
-    ).toEqual(['#/usage', '#/usage']);
+    ).toEqual(['#/usage']);
     expect(operations.getByRole('link', { name: '在「网站同步」页立即同步 →' })).toHaveAttribute(
       'href',
       '#/apps/notion-publish',
     );
-    const switchPlan = operations
-      .getAllByRole('listitem')
-      .find((row) => row.textContent?.startsWith('切换套餐口径')) as HTMLElement;
-    expect(switchPlan).toHaveTextContent('要你来运行');
-    expect(switchPlan).toHaveTextContent('要手动恢复 · 只能由你在 Home 上运行');
     await openPart('备份');
     expect(await within(screen.getByRole('region', { name: '备份' })).findByText('上次失败')).toBeInTheDocument();
     await openPart('通行密钥');
@@ -525,19 +502,11 @@ describe('应用', () => {
 
   it("keeps the owner's own controls when the app's record cannot be read", async () => {
     freezeClock();
-    serve({ ...healthy(), records: { 'mail-hero': null, home: null } });
-    const first = renderApp('#/apps/mail-hero');
+    serve({ ...healthy(), records: { home: null } });
+    renderApp('#/apps/home');
     const operations = within(await screen.findByRole('region', { name: '操作' }));
     expect(await operations.findByText(/无法读取操作/)).toBeInTheDocument();
-    expect(await operations.findByRole('button', { name: '邮件 › 收件：延后 24 小时' })).toBeInTheDocument();
-    first.unmount();
-
-    renderApp('#/apps/home');
-    expect(
-      await within(await screen.findByRole('region', { name: '操作' })).findByRole('button', {
-        name: '立即运行金丝雀',
-      }),
-    ).toBeInTheDocument();
+    expect(await operations.findByRole('button', { name: '立即运行金丝雀' })).toBeInTheDocument();
   });
 
   it('says of releases, items and copies it could not read that it could not, never that there are none', async () => {

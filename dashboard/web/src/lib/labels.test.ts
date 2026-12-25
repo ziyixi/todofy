@@ -8,8 +8,6 @@ import {
   counterInfo,
   counterShort,
   counterValue,
-  deferredJobLabel,
-  guardReasonLabel,
   isKnownCounter,
   modeInfo,
   usageErrorLabel,
@@ -24,7 +22,6 @@ import watchOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/watch-ok.js
 import recallDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/recall-degraded.json';
 import recallOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/recall-ok.json';
 import tasksOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/tasks-ok.json';
-import shedWatch from '../../../../contracts/ops-v1/fixtures/GuardState/shed-watch.json';
 import actionsWorkflows from '../../../worker/src/actions-workflows.json';
 
 /** Every quota of the IDL (Usage.rows), read from the descriptors. */
@@ -130,7 +127,6 @@ describe('labels', () => {
   it('names every quota resource', () => {
     for (const id of QUOTA_RESOURCES) expect(QUOTA[id]).toBeTruthy();
     expect(isKnownCounter('stores_over_limit')).toBe(true);
-    expect(guardReasonLabel('quota_r2_class_a')).toBe('配额：R2 A 类操作');
   });
 
   it('labels every metric, counter and mode in the contract fixtures', () => {
@@ -156,12 +152,6 @@ describe('labels', () => {
       for (const [name, value] of Object.entries(status.modes))
         expect(modeInfo(name, value).usual, `${status.app} ${name}`).toBe(true);
     }
-    for (const job of shedWatch.deferred) expect(deferredJobLabel(job)).not.toBe(job);
-  });
-
-  it("names the jobs Personal MCP's shed defers (personal-mcp guard.ts DEFERRED_JOBS)", () => {
-    expect(deferredJobLabel('source_checks')).toBe('事件来源检查');
-    expect(deferredJobLabel('work_watch_checks')).toBe('网页监视的动态检查');
   });
 
   it("names Todofy's model budget metrics in their units, and knows which keys it has no name for", () => {
@@ -174,7 +164,7 @@ describe('labels', () => {
   });
 
   it("names every metric Home's own conditions carry and the live apps' signals the fixtures lack", () => {
-    // Home: dashboard/worker/src/digest.ts (usage, quotas, history, tick, drift, guard, canary, apps), backup.ts,
+    // Home: dashboard/worker/src/digest.ts (usage, quotas, history, tick, drift, canary, apps), backup.ts,
     // guardrails/conditions.ts and selftest.ts, ops-policy.ts. canary_skipped's one key is its reason (ItemsView).
     const home = [
       'minutes_since',
@@ -271,7 +261,6 @@ describe('labels', () => {
   });
 
   it('keeps unknown codes raw', () => {
-    expect(guardReasonLabel('d1_reads_high')).toBe('d1_reads_high');
     expect(canaryCodeLabel('llm_new_code')).toBe('llm_new_code');
     expect(counterInfo('__proto__')).toEqual({ label: '__proto__', kind: 'count' });
   });
@@ -301,7 +290,7 @@ describe('labels', () => {
   });
 
   it('words the codes any app may end a run with, naming no app', () => {
-    // Home's own refresh, switch_quota_plan, usage_window and canary_run end lost (`interrupted`,
+    // Home's own refresh, usage_window and canary_run end lost (`interrupted`,
     // worker/src/state-tick.ts), and a Storage cleanup run fails with `internal` (storage/worker/src/cleanup.ts).
     expect(runCodeLabel('interrupted')).toBe('运行中断，不会再执行');
     expect(runCodeLabel('internal')).toBe('内部出错');

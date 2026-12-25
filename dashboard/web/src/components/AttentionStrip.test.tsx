@@ -181,7 +181,6 @@ describe('提醒', () => {
             code: 'gemini_budget_80',
             target: { view: 'flows' as const, flow: 'mail-to-task', stage: 'consume', entry: 'todofy' },
           },
-          { entry: 'todofy', code: 'owner_shed', target: { view: 'ops' as const, entry: 'todofy' } },
         ],
         control_unavailable_count: 2,
       },
@@ -207,9 +206,6 @@ describe('提醒', () => {
 
     const tags = within(strip).getByRole('list', { name: '已暂停与提示' });
     expect(within(tags).getByText(/已暂停：邮件 › 摘要 生成摘要（模型预算超过 80%）/)).toBeInTheDocument();
-    // The guard's code for a pause the owner made is no reminder's code, and has words of its own.
-    expect(tags).toHaveTextContent('（手动降载）');
-    expect(tags).not.toHaveTextContent('owner_shed');
   });
 
   it('opens by itself while there is one, and stays off every other page: trouble there is the colour of its part', async () => {
