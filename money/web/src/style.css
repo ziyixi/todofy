@@ -392,6 +392,12 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.income-no-data {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-m);
+  font-weight: 400;
+}
+
 .retirement-block {
   margin-top: 12px;
   padding-top: 12px;

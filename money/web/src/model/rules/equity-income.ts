@@ -1,10 +1,11 @@
 /**
- * Rule 6: Employer stock vesting income estimation.
- * Stock-plan accounts have daily balances and zero raw transaction rows. Positive step jumps far above normal daily
- * price volatility (and not already explained by an incoming transfer) are estimated as employer equity income,
- * flagged `estimated: true` and drawn as their own left-side branch (`股票收入（估算）`).
- * Only original raw transactions determine whether an account already reports transactions — synthetic rows injected
- * earlier by `balance-transfers` never hide an account's vesting jumps.
+ * Rule 6: company stock as income, where no daily holdings say the vested units exactly (holdings.ts).
+ * - While the ledger knows no stock plan, the only trace of a vest is the money its broker sends after the sale: a
+ *   deposit into a bank account from a broker that the owner never sends money to. That is what the vest brought in,
+ *   after the taxes withheld. From the plan's first balance on, such a deposit is only the sale of shares already
+ *   counted when they vested.
+ * - A stock plan has daily balances and no rows. Its balance rising out of nothing, or by a step no price makes in a
+ *   day, is a vest. A smaller step stays uncounted: a good day of the share price looks the same.
  */
 import { isHoldingCoveredDay, type HoldingSpan } from './holdings.ts';
 import {
@@ -15,7 +16,9 @@ import {
   groupBalances,
   INCOME,
   median,
+  SPENDING,
   type BalanceDelta,
+  type BalanceKind,
   type BalancePoint,
   type ClassifiedEntry,
   type RawEntry,
@@ -23,10 +26,13 @@ import {
 
 const MAX_VEST_GAP_DAYS = 7;
 const MIN_VEST_CENTS = 100_000;
-const MIN_VEST_RATIO = 0.05;
-const LARGE_VEST_CENTS = 500_000;
-const LARGE_VEST_RATIO = 0.04;
+/** One share seldom moves this much in a day, results included. */
+const MIN_VEST_RATIO = 0.12;
 const DEFAULT_DAILY_PCT = 0.015;
+const MIN_SALE_CENTS = 10_000;
+const PLAN_BROKERS =
+  /\b(?:schwab|e\s*\*?\s*trade|etrade|morgan\s+stanley|shareworks|solium|computershare|equatex|carta|equityzen|stockplan(?:connect)?|netbenefits)\b|股票计划|股票归属/i;
+const BANK_KINDS = new Set<BalanceKind | undefined>([undefined, 'checking', 'savings']);
 
 function typicalDailyMovePct(deltas: readonly BalanceDelta[]): number {
   const daily = deltas
@@ -41,8 +47,47 @@ function isVestingJump(delta: BalanceDelta, dailyPct: number): boolean {
   if (delta.prevCents <= 0) return true;
   const pct = delta.deltaCents / delta.prevCents;
   const threshold = Math.max(MIN_VEST_RATIO, dailyPct * 3 * Math.sqrt(delta.gapDays));
-  if (pct >= threshold) return true;
-  return delta.gapDays <= 2 && delta.deltaCents >= LARGE_VEST_CENTS && pct >= LARGE_VEST_RATIO;
+  return pct >= threshold;
+}
+
+function brokerOf(text: string): string | undefined {
+  return PLAN_BROKERS.exec(text)?.[0]
+    .toLowerCase()
+    .replace(/[^a-z\u4e00-\u9fff]/g, '');
+}
+
+/** The brokers that are the owner's own: with an account in the ledger, or sent money from one. */
+function ownBrokers(entries: readonly ClassifiedEntry[], balances: readonly BalancePoint[]): Set<string> {
+  const accounts = balances.filter(({ kind }) => kind !== 'stock_plan').map(({ account }) => account);
+  const sentTo = entries.filter(({ excluded, amountCents }) => !excluded && amountCents > 0);
+  const texts = [...accounts, ...entries.map(({ account }) => account), ...sentTo.map(({ merchant }) => merchant)];
+  return new Set(texts.flatMap((text) => brokerOf(text) ?? []));
+}
+
+/** Counts what the broker of a stock plan sent to the bank, as long as the ledger does not know the plan itself. */
+export function countStockSales(
+  entries: readonly ClassifiedEntry[],
+  balances: readonly BalancePoint[],
+  accountKinds: ReadonlyMap<string, BalanceKind>,
+): ClassifiedEntry[] {
+  const planDays = balances.filter(({ kind }) => kind === 'stock_plan').map(({ day }) => day);
+  const firstPlanDay = planDays.reduce((first, day) => (day < first ? day : first), '9999-12-31');
+  const own = ownBrokers(entries, balances);
+  return entries.map((entry) => {
+    const broker = brokerOf(entry.merchant);
+    if (broker === undefined || own.has(broker) || entry.excluded || entry.day >= firstPlanDay) return entry;
+    if (entry.kind === SPENDING || entry.amountCents > -MIN_SALE_CENTS) return entry;
+    if (!BANK_KINDS.has(accountKinds.get(accountKey(entry.account, entry.accountEnding)))) return entry;
+    return {
+      ...entry,
+      kind: INCOME,
+      category: EQUITY_INCOME_NAME,
+      parentCategory: EQUITY_INCOME_NAME,
+      estimated: true,
+      sourceKind: 'equity',
+      rule: 'equity-income',
+    };
+  });
 }
 
 function accountsWithOriginalTransactions(
