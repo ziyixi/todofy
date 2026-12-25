@@ -108,6 +108,7 @@ LONGEST = 300
 HEAD = """# {project}：进度
 
 > 几个线程和 agent 共同维护，每个只改自己那一节：开工、开 PR、合并、卡住、停下时就改，做完整节拿掉。
+> 接一节：只接写明没人做的，或者 Ziyi 交给你的。先 `put` 一行「谁：<你>」，打印 `SAVED` 再动手。
 > 时间是 UTC。不写密钥和私人的事。
 > 用这个分支里的 `track.py` 改，不要整篇重写，也不用开 PR。在这个仓库的检出里跑 `git fetch origin {branch}`，
 > `git show FETCH_HEAD:track.py > /tmp/track.py`，再 `python3 /tmp/track.py . show`；它开头的说明里有全部命令。
@@ -131,6 +132,13 @@ def git(checkout: str, *args: str, given: str | None = None) -> str:
     if out.returncode:
         raise RuntimeError(f"git {args[0]}: {out.stderr.strip()}")
     return out.stdout
+
+
+def own_top(checkout: str) -> None:
+    """Refuse a folder inside another checkout: in an empty submodule git would write to the parent's repository."""
+    top = git(checkout, "rev-parse", "--show-toplevel").strip()
+    if not Path(top).samefile(checkout):
+        refuse(f"{checkout} belongs to the checkout {top}. For an empty submodule: git submodule update --init {checkout}")
 
 
 def newest(checkout: str) -> str:
@@ -250,6 +258,7 @@ def init(checkout: str, project: str, goal: str) -> None:
 
 
 def main(checkout: str, command: str, *rest: str) -> None:
+    own_top(checkout)
     match command, *rest:
         case "show", *none if not none:
             show(checkout)

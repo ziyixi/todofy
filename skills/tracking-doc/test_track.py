@@ -84,6 +84,14 @@ class TrackTests(unittest.TestCase):
         self.assertIn("CHECKOUT", self.track("b", "decide"))
         self.assertEqual(self.document(), before)
 
+    def test_an_empty_submodule_never_writes_to_the_parent(self):
+        (self.home / "a" / "private").mkdir()
+        self.git("-C", "origin.git", "update-ref", "-d", "refs/heads/tracking")
+        for args in (("init", "x", "y"), ("show",)):
+            with self.subTest(args=args):
+                self.assertIn("submodule update --init", self.track("a/private", *args))
+        self.assertEqual(self.git("-C", "origin.git", "branch", "--list"), "")
+
     def test_decisions_are_added_and_corrected_in_place(self):
         self.track("a", "decide", "登录只留邮箱，因为短信要花钱")
         self.track("b", "decide", "第二件")

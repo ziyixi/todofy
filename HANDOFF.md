@@ -24,10 +24,11 @@ process or the operating boundaries change, never for a branch, a release or an 
 
 `TRACKING.md` on the branch `tracking` of the private repository, kept by every agent, each only its own section. Read it
 before you start, and change your section when you start, open or merge a pull request, are blocked, or stop; take it out
-when the work is done. A scheduled run, or work that one small pull request finishes, needs no section. In a checkout
-with `private/`:
+when the work is done. A scheduled run, or work that one small pull request finishes, needs no section. An empty
+`private/` must be filled first, because git would otherwise work on this public repository:
 
 ```sh
+git submodule update --init private   # only when private/ is empty
 git -C private fetch origin tracking
 git -C private show FETCH_HEAD:track.py > /tmp/track.py
 python3 /tmp/track.py private show
