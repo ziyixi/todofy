@@ -1,6 +1,6 @@
 /** What Recall tells Home of itself: each signal raised by what causes it, and gone once that clears. */
 import { RecallUiService } from '@ziyixi/proto/recall/ui/v1/recall_ui_service_pb';
-import { eventually, expect, expectCall, fail, serviceTest } from '@ziyixi/service-test';
+import { eventually, expect, expectCall, replyHttp, serviceTest } from '@ziyixi/service-test';
 import { causes, reported } from '@ziyixi/service-test/status';
 import { connect, DAY, dropbox, HOUR, sendBatch, upload, uuid, visitItem } from './support.ts';
 
@@ -28,10 +28,12 @@ serviceTest(
     const { fake, uploads } = dropbox(mockHost);
     const service = await start();
     await connect(service, fake);
-    expectCall(uploads.method).willRepeatedly(fail());
+    expectCall(uploads.method).willRepeatedly(replyHttp(503));
     expect((await upload(service, 'A synthetic text.')).status).toBe(200);
 
-    await service.advanceClock(25 * HOUR);
+    await service.advanceClock(2 * HOUR);
+    await uploads.method.called();
+    await service.advanceClock(23 * HOUR);
     expect(await reported(service)).toContain('archive_behind');
 
     expectCall(uploads.method).willRepeatedly(uploads.answer);
