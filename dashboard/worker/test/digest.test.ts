@@ -23,8 +23,6 @@ import { cardOf, lossOf, type SignalCard } from '../src/signal-cards.ts';
 
 const NOW = Date.parse('2026-09-29T14:00:00Z');
 
-type Breakdown = QuotaRow['breakdown'][number];
-
 function quota(id: QuotaRow['id'], percent: number): QuotaRow {
   return {
     id,
@@ -35,7 +33,6 @@ function quota(id: QuotaRow['id'], percent: number): QuotaRow {
     percent,
     projected: percent * 1500,
     projected_percent: percent * 1.5,
-    guard_trigger: true,
     truncated: false,
     breakdown: [],
     source: 'https://developers.cloudflare.com/',
@@ -90,7 +87,6 @@ function input(overrides: Partial<DigestInput> = {}): DigestInput {
   return {
     now: NOW,
     usage: usage(),
-    guardFailures: perApp(() => 0),
     latestFinished: null,
     lastTickAt: NOW,
     apps: {
@@ -178,7 +174,6 @@ describe('digest items', () => {
       unit: 'neurons',
       used: percent * 100,
       limit: 10_000,
-      guard_trigger: false,
     });
     const at = (percent: number) => items({ usage: usage([ai(percent)]) }).map((i) => [itemKey(i), almostUsedUp(i)]);
     expect(at(79.9)).toEqual([]);
@@ -191,33 +186,6 @@ describe('digest items', () => {
       limit: 10_000,
       projected_percent: 145.5,
     });
-  });
-
-  it('warns when any single Durable Object namespace exceeds 15 % of the daily duration allowance (1,950 GB-s)', () => {
-    const doRow = (breakdown: QuotaRow['breakdown'], used = 3_000): QuotaRow => ({
-      ...quota('do_duration', Math.round((used / 13_000) * 1000) / 10),
-      unit: 'gb_seconds',
-      used,
-      limit: 13_000,
-      breakdown,
-    });
-    // Exactly at 1,950 GB-s (15 %): no warning.
-    const [a, b] = [1_950, 1_050].map((value, n) => ({ name: `ns-${String(n)}`, value })) as [Breakdown, Breakdown];
-    expect(items({ usage: usage([doRow([a, b])]) })).toEqual([]);
-    // Above 1,950 GB-s: warns even when account-wide DO duration is well below 80 %.
-    const above = [
-      { ...a, value: 2_600 },
-      { ...b, value: 2_000 },
-      { name: 'ns-2', value: 400 },
-    ];
-    const high = items({ usage: usage([doRow(above, 5_000)]) });
-    expect(high).toEqual([
-      raised(
-        'do_namespace_duration_high',
-        { used: 2_600, percent: 20, limit: 1_950, namespaces: 2 },
-        { source: 'cloudflare' },
-      ),
-    ]);
   });
 
   it('reports the analytics token missing or failing for 2 h', () => {
@@ -435,11 +403,6 @@ describe('digest items', () => {
     ]);
   });
 
-  it('reports repeated setGuard failures', () => {
-    const list = items({ guardFailures: { ...perApp(() => 0), 'mail-hero': 2, todofy: 1 } });
-    expect(list.map(itemKey)).toEqual(['mail-hero:guard_apply_failed']);
-  });
-
   it('reports the latest finished canary run when it failed or was skipped (with its reason)', () => {
     const run = newRun('canary-2026-09-29', 'scheduled', NOW - 3 * 3_600_000);
     const failed = finish(
@@ -570,24 +533,7 @@ describe('digest items', () => {
     expect(Object.keys(cleanMetrics(many))).toHaveLength(METRICS_MAX_KEYS);
   });
 
-  it('evaluates do_namespace_duration_high against each row limit (Free vs Paid)', () => {
-    const row: QuotaRow = {
-      ...quota('do_duration', 19.2),
-      unit: 'gb_seconds',
-      used: 2_500,
-      limit: 13_000,
-      breakdown: [{ name: 'ns-a', value: 2_500 }],
-    };
-    const found = (value: DigestInput['usage']) =>
-      candidates(input({ usage: value })).find((item) => item.code === 'do_namespace_duration_high');
-    expect(found(usage([row]))).toMatchObject({
-      metrics: { used: 2_500, percent: 19.2, limit: 1_950, namespaces: 1 },
-    });
-    const paid: QuotaRow = { ...row, period: 'monthly', limit: 400_000, percent: 0.6 };
-    expect(found(usage([paid], { plan: 'paid' }))).toBeUndefined();
-  });
-
-  it('warns under Paid when a monthly quota projects to >= 100 % even while current usage is < 80 %', () => {
+  it('warns when a monthly quota projects to >= 100 % even while current usage is < 80 %', () => {
     const row: QuotaRow = {
       ...quota('workers_cpu_ms', 20),
       period: 'monthly',
@@ -596,19 +542,15 @@ describe('digest items', () => {
       limit: 30_000_000,
       projected: 36_000_000,
       projected_percent: 120,
-      guard_trigger: false,
     };
-    const found = (plan: 'paid' | 'free') =>
-      candidates(input({ usage: usage([row], { plan }) })).find(
-        (item) => item.code === 'workers_cpu_ms_projected_high',
-      );
-    expect(found('paid')).toEqual({
+    const found = (value: QuotaRow) =>
+      candidates(input({ usage: usage([value]) })).find((item) => item.code === 'workers_cpu_ms_projected_high');
+    expect(found(row)).toEqual({
       source: 'cloudflare',
       code: 'workers_cpu_ms_projected_high',
       metrics: { percent: 20, used: 6_000_000, limit: 30_000_000, projected: 36_000_000, projected_percent: 120 },
     });
-    // Under Free, monthly rows do not emit _projected_high.
-    expect(found('free')).toBeUndefined();
+    expect(found({ ...row, projected: 29_000_000, projected_percent: 96.7 })).toBeUndefined();
   });
 
   it('leaves a line forecast today to its forecast, not to the straight-line projection, which knows no windows', () => {
@@ -620,7 +562,6 @@ describe('digest items', () => {
       percent: 54,
       projected: 1_080_000,
       projected_percent: 108,
-      guard_trigger: false,
     };
     // The forecast takes a window's expected extra out of the rate: the line lasts its period.
     const lasts = {
@@ -634,7 +575,7 @@ describe('digest items', () => {
       remaining_at_period_end: 10_000,
     };
     const codes = (usageHistory: NonNullable<DigestInput['usageHistory']> | null) =>
-      items({ usage: usage([row], { plan: 'paid' }), usageHistory }).map((item) => item.code);
+      items({ usage: usage([row]), usageHistory }).map((item) => item.code);
     expect(codes({ anomalies: [], forecasts: [lasts] })).toEqual([]);
     expect(codes({ anomalies: [], forecasts: [{ ...lasts, runs_out: true, days_left: 12 }] })).toEqual([
       'do_requests_exhaustion',

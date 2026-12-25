@@ -11,7 +11,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import mailHeroDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
 import watchDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/watch-degraded.json';
-import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
 import storageOk from './fixtures/storage-ok.json';
 import newsletterConsoleOk from './fixtures/newsletter-console-ok.json';
 import type { ReadHomeResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
@@ -50,9 +49,9 @@ const GOLDEN_APPS = [
   'links',
 ];
 
-/** An app's Ops entrypoint: `status` answers the app's current synthetic status, `setGuard` a normal guard. */
+/** An app's Ops entrypoint: `status` answers the app's current synthetic status. */
 function app(status: () => unknown) {
-  return { status: () => Promise.resolve(status()), setGuard: () => Promise.resolve(guardNormal) };
+  return { status: () => Promise.resolve(status()) };
 }
 
 function homeOn(store: SqliteStore, statuses: { mail: unknown; watch: unknown }): HomeState {

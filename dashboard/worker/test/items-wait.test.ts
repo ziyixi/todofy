@@ -4,7 +4,6 @@
  * since Home first read it, not before it was gone once. A blip opens nothing, and one that comes and goes adds up. Then
  * HomeState's own ticks with the real cards. Synthetic conditions only (items-store-fixture.ts).
  */
-import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
 import mailHeroDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UNKNOWN_WAIT_MS } from '../src/items/cards.ts';

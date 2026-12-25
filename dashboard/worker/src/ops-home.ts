@@ -38,18 +38,11 @@ import {
   type AskKind,
   type Item,
 } from './items/schema.ts';
+import type { ActiveChange } from './items/brief.ts';
 import { BRIEF_READS_KEY, ENDED_STATES, type ItemStore } from './items/store.ts';
 import { cardOf } from './items/cards.ts';
 import { given } from './given.ts';
-import type {
-  ActiveChange,
-  Guardrails,
-  GuardCode,
-  ItemDetail,
-  Outcome,
-  OwnerDecision,
-  SwitchView,
-} from './guardrails/gate.ts';
+import type { Guardrails, GuardCode, ItemDetail, Outcome, OwnerDecision, SwitchView } from './guardrails/gate.ts';
 import { appOfSource, sourceOf } from './guardrails/rules.ts';
 import type { RunState } from './guardrails/schema.ts';
 import type { RepairWake } from './guardrails/wake.ts';

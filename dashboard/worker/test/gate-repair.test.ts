@@ -16,7 +16,6 @@ import {
   audited,
   cameBack,
   code,
-  command,
   decide,
   EXPLAINED,
   FAILED,

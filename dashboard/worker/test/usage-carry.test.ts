@@ -32,33 +32,28 @@ describe('keepStorage', () => {
   const evening = read(FULL, EVENING);
   const night = keepStorage(read(NO_STORAGE, NIGHT), stored(evening, EVENING));
 
-  it('keeps every storage reading the new answer lacks, on both plans, and says when it was read', () => {
+  it('keeps every storage reading the new answer lacks, and says when it was read', () => {
     for (const id of ['d1_storage', 'd1_database_max', 'do_storage', 'r2_storage'] as const) {
-      for (const [rows, before] of [
-        [night.rows, evening.rows],
-        [night.paid_rows, evening.paid_rows],
-      ] as const) {
-        const { used, percent, breakdown } = row(before, id);
-        expect(used).not.toBeNull();
-        expect(row(rows, id)).toMatchObject({ used, percent, breakdown });
-        expect(Date.parse(row(rows, id).measured_at ?? '')).toBe(EVENING);
-      }
+      const { used, percent, breakdown } = row(evening.paid_rows, id);
+      expect(used).not.toBeNull();
+      expect(row(night.paid_rows, id)).toMatchObject({ used, percent, breakdown });
+      expect(Date.parse(row(night.paid_rows, id).measured_at ?? '')).toBe(EVENING);
     }
   });
 
   it('leaves the lines that are counted by the day or the month to the new answer', () => {
     const fresh = read(NO_STORAGE, NIGHT);
     const counted = (rows: readonly QuotaRow[]): QuotaRow[] => rows.filter(({ period }) => period !== 'storage');
-    expect(counted(night.rows)).toEqual(counted(fresh.rows));
+    expect(night.rows).toEqual(fresh.rows);
     expect(counted(night.paid_rows)).toEqual(counted(fresh.paid_rows));
   });
 
   it('keeps the time of the first read through later answers without data, and drops it with a new reading', () => {
     const later = keepStorage(read(NO_STORAGE, LATER), stored(night, NIGHT));
-    expect(Date.parse(row(later.rows, 'r2_storage').measured_at ?? '')).toBe(EVENING);
+    expect(Date.parse(row(later.paid_rows, 'r2_storage').measured_at ?? '')).toBe(EVENING);
     const next = keepStorage(read({ ...FULL, r2Storage: [] }, LATER), stored(night, NIGHT));
-    expect(row(next.rows, 'do_storage')).not.toHaveProperty('measured_at');
-    expect(row(next.rows, 'r2_storage')).toHaveProperty('measured_at');
+    expect(row(next.paid_rows, 'do_storage')).not.toHaveProperty('measured_at');
+    expect(row(next.paid_rows, 'r2_storage')).toHaveProperty('measured_at');
   });
 
   it("keeps each resource's size, and a stored resource nothing has used since", () => {
@@ -85,6 +80,6 @@ describe('keepStorage', () => {
     const first = read(NO_STORAGE, NIGHT);
     expect(keepStorage(first, NO_USAGE)).toEqual(first);
     // A line that never had a reading stays without one.
-    expect(row(keepStorage(first, stored(first, EVENING)).rows, 'do_storage').used).toBeNull();
+    expect(row(keepStorage(first, stored(first, EVENING)).paid_rows, 'do_storage').used).toBeNull();
   });
 });

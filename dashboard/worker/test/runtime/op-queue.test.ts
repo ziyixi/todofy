@@ -15,7 +15,7 @@
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import { outboundPerRefresh, outboundPerTick } from '../../src/registry.ts';
-import { answerProbes, PATHS, startFlows, status, type FlowHarness } from './flows.ts';
+import { answerProbes, startFlows, status, type FlowHarness } from './flows.ts';
 import { agentPolicy, storeAgentMode, type QueueProbe, type StubApp } from './harness.ts';
 
 /**

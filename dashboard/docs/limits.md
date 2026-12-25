@@ -1,57 +1,32 @@
 # Home quota configuration and budgets
 
-These are the dashboard's configured Workers Free and Workers Paid reference allowances, mirrored from
-`worker/src/limits.ts`.
+These are the Workers Paid allowances Home measures, mirrored from `worker/src/limits.ts`.
 They are account-wide observations, shared with every Worker, database and bucket in the account. The numeric
-values, guard flags and source links below are executable documentation: `worker/test/limits.test.ts` checks them
+values and source links below are executable documentation: `worker/test/limits.test.ts` checks them
 against the implementation. Changing a configured allowance requires reviewing the provider's current primary
 documentation and the code together; this page is not a live billing or account verification.
 
 ## 1. Configured quota rows
 
-The Cloudflare view previews both Workers Free and Workers Paid allowances and lets the owner switch which plan drives
-alerts and the automatic shed guard via `SwitchQuotaPlan`.
-
-### 1.1 Workers Free
-
-| Resource id | Period | Allowance | `limits.ts` value | Guard trigger | Source |
-| --- | --- | --- | --- | --- | --- |
-| `workers_requests` | day | 100,000 requests | 100000 | yes | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/#daily-requests) |
-| `d1_rows_read` | day | 5,000,000 rows | 5000000 | yes | [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) |
-| `d1_rows_written` | day | 100,000 rows | 100000 | yes | [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) |
-| `do_requests` | day | 100,000 requests (HTTP, RPC, alarms) | 100000 | yes | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
-| `do_duration` | day | 13,000 GB-s | 13000 | yes | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
-| `do_rows_read` | day | 5,000,000 rows (SQLite) | 5000000 | yes | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
-| `do_rows_written` | day | 100,000 rows (SQLite; each `setAlarm()` is one) | 100000 | yes | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
-| `ai_neurons` | day | 10,000 Neurons (Workers AI, all models) | 10000 | no | [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
-| `r2_class_a` | month | 1,000,000 operations | 1000000 | yes | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
-| `r2_class_b` | month | 10,000,000 operations | 10000000 | yes | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
-| `d1_storage` | total | 5 GB per account | 5000000000 | no | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) |
-| `d1_database_max` | per database | 500 MB (the largest database is shown) | 500000000 | no | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) |
-| `do_storage` | total | 5 GB (SQLite-backed objects) | 5000000000 | no | [DO limits](https://developers.cloudflare.com/durable-objects/platform/limits/) |
-| `r2_storage` | total (GB-month) | 10 GB-month (Standard storage only) | 10000000000 | no | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
-
-### 1.2 Workers Paid
-
 Paid monthly rows track the Workers Paid subscription billing cycle (anchored on the 24th UTC from the 2026-11-24 upgrade, without resetting on the 1st of the calendar month). All Paid monthly rows keep `guardTrigger = no`: exceeding 80% used or 100% projected to the billing-period end (a row with today's exhaustion forecast, [design §20](design.md#20-usage-history), is judged by that forecast instead of the straight-line projection) emits owner alerts warning that spend limits would hard-block Workers / Durable Objects until the billing period ends, without auto-shedding daily apps (background batch jobs read `HomeService.ReadUsage` and yield separately). Durable Object requests exclude cross-Worker `WorkerEntrypoint` RPC calls identified by caller `namespaceId` != `scriptName`, and measure Analytics RPC invocations & alarms (Cloudflare Billing counts RPC sessions).
 
-| Resource id | Period | Allowance | `limits.ts` value | Guard trigger | Source |
-| --- | --- | --- | --- | --- | --- |
-| `workers_requests` | billing cycle | 10,000,000 requests included | 10000000 | no | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) |
-| `workers_cpu_ms` | billing cycle | 30,000,000 CPU ms included | 30000000 | no | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) |
-| `d1_rows_read` | billing cycle | 25,000,000,000 rows included | 25000000000 | no | [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) |
-| `d1_rows_written` | billing cycle | 50,000,000 rows included | 50000000 | no | [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) |
-| `do_requests` | billing cycle | 1,000,000 requests included | 1000000 | no | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
-| `do_duration` | billing cycle | 400,000 GB-s included | 400000 | no | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
-| `do_rows_read` | billing cycle | 25,000,000,000 rows included | 25000000000 | no | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
-| `do_rows_written` | billing cycle | 50,000,000 rows included | 50000000 | no | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
-| `ai_neurons` | day | 10,000 Neurons free/day, pay-as-you-go beyond | 10000 | no | [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
-| `r2_class_a` | billing cycle | 1,000,000 operations | 1000000 | no | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
-| `r2_class_b` | billing cycle | 10,000,000 operations | 10000000 | no | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
-| `d1_storage` | total | 5 GB included per account | 5000000000 | no | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) |
-| `d1_database_max` | per database | 10 GB (the largest database is shown) | 10000000000 | no | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) |
-| `do_storage` | total | 5 GB included (SQLite-backed objects) | 5000000000 | no | [DO limits](https://developers.cloudflare.com/durable-objects/platform/limits/) |
-| `r2_storage` | total (GB-month) | 10 GB-month (Standard storage only) | 10000000000 | no | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
+| Resource id | Period | Allowance | `limits.ts` value | Source |
+| --- | --- | --- | --- | --- |
+| `workers_requests` | billing cycle | 10,000,000 requests included | 10000000 | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) |
+| `workers_cpu_ms` | billing cycle | 30,000,000 CPU ms included | 30000000 | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) |
+| `d1_rows_read` | billing cycle | 25,000,000,000 rows included | 25000000000 | [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) |
+| `d1_rows_written` | billing cycle | 50,000,000 rows included | 50000000 | [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) |
+| `do_requests` | billing cycle | 1,000,000 requests included | 1000000 | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
+| `do_duration` | billing cycle | 400,000 GB-s included | 400000 | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
+| `do_rows_read` | billing cycle | 25,000,000,000 rows included | 25000000000 | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
+| `do_rows_written` | billing cycle | 50,000,000 rows included | 50000000 | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
+| `ai_neurons` | day | 10,000 Neurons free/day, pay-as-you-go beyond | 10000 | [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
+| `r2_class_a` | billing cycle | 1,000,000 operations | 1000000 | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
+| `r2_class_b` | billing cycle | 10,000,000 operations | 10000000 | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
+| `d1_storage` | total | 5 GB included per account | 5000000000 | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) |
+| `d1_database_max` | per database | 10 GB (the largest database is shown) | 10000000000 | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) |
+| `do_storage` | total | 5 GB included (SQLite-backed objects) | 5000000000 | [DO limits](https://developers.cloudflare.com/durable-objects/platform/limits/) |
+| `r2_storage` | total (GB-month) | 10 GB-month (Standard storage only) | 10000000000 | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
 
 The dashboard uses decimal GB (10⁹ bytes). Usage/storage samples and their freshness come from their respective
 provider datasets; an absent dataset is unknown, not zero, and storage without a new sample shows its last reading

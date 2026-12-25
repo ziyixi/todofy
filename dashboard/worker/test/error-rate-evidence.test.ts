@@ -12,7 +12,6 @@ const base = (patch: Partial<AttentionInput> = {}): AttentionInput => ({
   neverRan: false,
   items: [],
   canaryEnabled: true,
-  desired: { level: 'normal', reason: 'quota_normal', until: null, source: 'auto' },
   statuses: { 'mail-hero': status('mail-hero'), todofy: status('todofy'), watch: status('watch') },
   ...patch,
 });

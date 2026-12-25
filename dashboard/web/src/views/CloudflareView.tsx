@@ -19,6 +19,7 @@ import { UsageBoard, type UsagePick } from '../components/UsageBoard';
 import { UsageDetail } from '../components/UsageDetail';
 import { UsageWindows } from '../components/UsageWindows';
 import { Parts } from '../components/Parts';
+import { LevelMark } from '../components/status';
 import { Button, More, Notice, Time } from '../components/ui';
 import {
   formatBytesDecimal,
@@ -32,16 +33,7 @@ import {
   formatUtcDay,
 } from '../lib/format';
 import { QUOTA, USAGE_STATUS, usageErrorLabel } from '../lib/labels';
-import {
-  appHash,
-  flowOf,
-  nameOf,
-  resourceOf,
-  unclassifiedLabel,
-  unregisteredLabel,
-  workerOf,
-  type Reg,
-} from '../lib/registry';
+import { flowOf, nameOf, resourceOf, unclassifiedLabel, unregisteredLabel, workerOf, type Reg } from '../lib/registry';
 import { coloursOf, requestsBy, unreadUsage } from '../lib/usage';
 
 const DAY_MS = 86_400_000;
@@ -111,9 +103,7 @@ function UsageNotices({ data, now }: { data: CloudflareViewData; now: Date }) {
   return (
     <>
       {usage.status === 'not_configured' ? (
-        <Notice tone="warn">
-          未配置 Cloudflare 用量查询令牌（CF_ANALYTICS_TOKEN），无法显示用量。
-        </Notice>
+        <Notice tone="warn">未配置 Cloudflare 用量查询令牌（CF_ANALYTICS_TOKEN），无法显示用量。</Notice>
       ) : null}
       {usage.last_error && usage.status !== 'not_configured' ? (
         <Notice tone={usage.status === 'ok' ? 'warn' : 'danger'}>
@@ -334,12 +324,7 @@ function WorkersGrid({ reg, rows, sort, onSort, focus, now }: WorkersGridProps) 
           </th>
           <SortHeader label="今日请求" column="requests" sort={sort} onSort={onSort} className="num" />
           <SortHeader label="错误" column="errors" sort={sort} onSort={onSort} />
-          <SortHeader
-            label="CPU p50 / p99"
-            column="cpu"
-            sort={sort}
-            onSort={onSort}
-          />
+          <SortHeader label="CPU p50 / p99" column="cpu" sort={sort} onSort={onSort} />
           <SortHeader label="子请求" column="subrequests" sort={sort} onSort={onSort} className="num" />
           <th role="columnheader" scope="col" className="num">
             DO 请求
@@ -429,17 +414,7 @@ function WorkersGrid({ reg, rows, sort, onSort, focus, now }: WorkersGridProps) 
   /* eslint-enable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 }
 
-function WorkersTable({
-  reg,
-  data,
-  focus,
-  now,
-}: {
-  reg: Reg;
-  data: CloudflareViewData;
-  focus?: string;
-  now: Date;
-}) {
+function WorkersTable({ reg, data, focus, now }: { reg: Reg; data: CloudflareViewData; focus?: string; now: Date }) {
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: 'errors', descending: true });
   const onSort = (key: SortKey) =>
     setSort((current) => (current.key === key ? { key, descending: !current.descending } : { key, descending: true }));
@@ -481,8 +456,8 @@ function WorkersTable({
       <More>
         <p className="small muted">
           错误率在今日请求 ≥ {ERROR_RATE_MIN_REQUESTS} 时判定：≥ {ERROR_RATE_WARN_PERCENT}% 需关注，≥{' '}
-          {ERROR_RATE_CRITICAL_PERCENT}% 故障。
-          单次 CPU 默认上限为 30 s。实际资源清单包含没有请求的 Worker；未写进注册表的当前资源标为“未登记”。
+          {ERROR_RATE_CRITICAL_PERCENT}% 故障。 单次 CPU 默认上限为 30 s。实际资源清单包含没有请求的
+          Worker；未写进注册表的当前资源标为“未登记”。
         </p>
       </More>
     </section>
@@ -622,7 +597,8 @@ function PlanPart({ usage }: { usage: CloudflareViewData['usage'] }) {
       <More>
         <p className="small muted">
           月度包含量已用 ≥ 80% 或照现在的速度到账期末会用完时出提醒。超出包含量后，Workers / Durable Objects
-          会被账户消费上限全部拦截到账期结束。Workers AI 每天 1 万 neurons 以内免费，超出按量计费。账期前 3 小时内不估算。
+          会被账户消费上限全部拦截到账期结束。Workers AI 每天 1 万 neurons 以内免费，超出按量计费。账期前 3
+          小时内不估算。
         </p>
       </More>
       {usage.rows.length > 0 ? <QuotaTables rows={usage.rows} /> : <p className="empty">还没有用量数据。</p>}
@@ -735,13 +711,7 @@ export function CloudflareView({
       {history.isError && history.data === undefined ? (
         <Notice tone="danger">读不到每天的用量：{errorText(history.error)}</Notice>
       ) : null}
-      <UsageBoard
-        reg={registry}
-        rows={usage.rows}
-        workers={workers}
-        history={history.data}
-        onPick={setPicked}
-      />
+      <UsageBoard reg={registry} rows={usage.rows} workers={workers} history={history.data} onPick={setPicked} />
       <Parts
         key={focus ?? ''}
         first="workers"
@@ -782,7 +752,7 @@ export function CloudflareView({
           workers={workers}
           days={days ?? []}
           named={named}
-            now={now}
+          now={now}
           onPick={setPicked}
           onClose={() => setPicked(null)}
         />

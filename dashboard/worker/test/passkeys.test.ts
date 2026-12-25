@@ -250,10 +250,7 @@ describe('the WebAuthn building blocks', () => {
       ],
       [{ kind: 'remove_passkey', passkey: 'passkeys/AAAA' }, '["remove_passkey","passkeys/AAAA"]'],
       [REGISTER, '["register_passkey"]'],
-      [{ kind: 'quota_plan', value: 'paid' }, '["quota_plan","paid"]'],
       [{ kind: 'restore_trash', batch: 'tasks-copies:sample-1' }, '["restore_trash","tasks-copies:sample-1"]'],
-      [{ kind: 'guard_clear', app: 'mail-hero' }, '["guard_clear","mail-hero"]'],
-      [{ kind: 'undo', change: 'op-synthetic-1' }, '["undo","op-synthetic-1"]'],
       [{ kind: 'decide', item: 'M-17', decision: 'shelve' }, '["decide","M-17","shelve"]'],
     ];
     for (const [purpose, key] of kinds) expect(purposeKey(purpose)).toBe(key);
@@ -268,12 +265,12 @@ describe('the WebAuthn building blocks', () => {
       { kind: 'remove_passkey', passkey: 'AAAA' },
       { kind: 'remove_passkey', passkey: 'passkeys/AAAA', item: 'M-1' },
       { kind: 'register_passkey', passkey: 'passkeys/AAAA' },
-      { kind: 'quota_plan' },
-      { kind: 'quota_plan', value: 'Paid Plan' },
       { kind: 'restore_trash', batch: 'tasks-copies:../other' },
       { kind: 'restore_trash', batch: 'tasks-copies:sample-1', app: 'another' },
-      { kind: 'guard_clear', app: 'Mail Hero' },
-      { kind: 'undo', change: '' },
+      // The purposes that left with the quota brake.
+      { kind: 'quota_plan', value: 'paid' },
+      { kind: 'guard_clear', app: 'mail-hero' },
+      { kind: 'undo', change: 'op-synthetic-1' },
       { kind: 'other' },
       { kind: 'toString' },
       null,
@@ -584,9 +581,6 @@ describe('assertion and proof', () => {
       { kind: 'switch' as const, setting: 'synthetic_switch', value: 'synthetic_level' },
       removing(spare),
       REGISTER,
-      { kind: 'quota_plan' as const, value: 'paid' },
-      { kind: 'guard_clear' as const, app: 'mail-hero' },
-      { kind: 'undo' as const, change: 'op-synthetic-1' },
       { kind: 'restore_trash' as const, batch: 'tasks-copies:sample-1' },
       { ...YES, decision: 'close' as const },
       { ...YES, decision: 'shelve' as const },
@@ -607,7 +601,7 @@ describe('assertion and proof', () => {
       { ...YES, item: 'M-18' },
       { ...YES, item: 'M-1' },
       { kind: 'switch' as const, setting: 'synthetic_switch', value: 'synthetic_level' },
-      { kind: 'undo' as const, change: 'M-17' },
+      { kind: 'restore_trash' as const, batch: 'tasks-copies:sample-1' },
     ]) {
       const proof = await proofFrom(passkeys, authenticator, YES);
       expect(await passkeys.verifyProof(proof, other, NOW), JSON.stringify(other)).toBe('purpose_mismatch');
@@ -713,7 +707,7 @@ describe('assertion and proof', () => {
     const asked: PasskeyPurpose[] = [];
     const actionable = (purpose: PasskeyPurpose) => {
       asked.push(purpose);
-      return purpose.kind !== 'undo';
+      return purpose.kind !== 'restore_trash';
     };
     const { storage } = passkeyStore();
     const passkeys = new Passkeys(storage, OPEN, { actionable });
@@ -723,12 +717,11 @@ describe('assertion and proof', () => {
     expect(await passkeys.startAssertion({ kind: 'remove_passkey', passkey: 'passkeys/AAAA' }, NOW)).toEqual(
       refused('purpose_closed'),
     );
-    expect(await passkeys.startAssertion({ kind: 'undo', change: 'op-synthetic-1' }, NOW)).toEqual(
-      refused('purpose_closed'),
-    );
+    const gone = { kind: 'restore_trash', batch: 'tasks-copies:sample-1' } as const;
+    expect(await passkeys.startAssertion(gone, NOW)).toEqual(refused('purpose_closed'));
     expect((await passkeys.startAssertion(YES, NOW)).ok).toBe(true);
     // The passkeys' own purposes are theirs to judge; the hook judges the others.
-    expect(asked).toEqual([{ kind: 'undo', change: 'op-synthetic-1' }, YES]);
+    expect(asked).toEqual([gone, YES]);
     // Another passkey's registration: only in the window, and only while it takes a proof.
     expect((await passkeys.startAssertion(REGISTER, NOW)).ok).toBe(true);
     expect(await passkeys.startAssertion(REGISTER, OPEN.registrationUntil ?? 0)).toEqual(refused('purpose_closed'));
@@ -746,12 +739,20 @@ describe('assertion and proof', () => {
     await proofFrom(passkeys, authenticator, YES);
     await proofFrom(passkeys, spare, { ...YES, item: 'M-18', decision: 'close' });
     await proofFrom(passkeys, authenticator, removing(spare));
-    await proofFrom(passkeys, authenticator, { kind: 'quota_plan', value: 'paid' });
+    await proofFrom(passkeys, authenticator, {
+      kind: 'switch',
+      setting: 'synthetic_switch',
+      value: 'synthetic_level',
+    });
     expect(audited).toEqual([
       { op: 'passkey_proof', item: 17, params: { purpose: 'decide', label: 'phone', decision: 'yes' } },
       { op: 'passkey_proof', item: 18, params: { purpose: 'decide', label: 'phone', decision: 'close' } },
       { op: 'passkey_proof', item: null, params: { purpose: 'remove_passkey', label: 'phone', removes: 'phone' } },
-      { op: 'passkey_proof', item: null, params: { purpose: 'quota_plan', label: 'phone', value: 'paid' } },
+      {
+        op: 'passkey_proof',
+        item: null,
+        params: { purpose: 'switch', label: 'phone', setting: 'synthetic_switch', value: 'synthetic_level' },
+      },
     ]);
     // A refused assertion audits nothing.
     const challenge = await challengeFor(passkeys);

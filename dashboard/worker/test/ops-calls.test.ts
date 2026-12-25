@@ -513,18 +513,14 @@ describe("the owner's commands", () => {
     expect((await ops.agent.readOverview({})).agent_mode).toBe('read_only');
   });
 
-  it('hold an operation for hours or until a time, within its bound, and undo it', async () => {
+  it('hold an operation for hours or until a time, within its bound', async () => {
     const ops = await setUp();
-    const shed = { kind: 'tighten', app: 'mail-hero', op: 'shed' } as const;
-    const held = await command(ops, { ...shed, hours: 4 });
-    expect(held).toEqual({ ...DONE, applied: 'shed', until: iso(NOW + 4 * HOUR), run_id: held.run_id });
+    const pause = { kind: 'tighten', app: 'mail-hero', op: 'pause_sending' } as const;
+    const held = await command(ops, { ...pause, hours: 4 });
+    expect(held).toEqual({ ...DONE, applied: 'pause_sending', until: iso(NOW + 4 * HOUR), run_id: held.run_id });
     expect(held.run_id).toMatch(/^op-/);
-    expect(await command(ops, { kind: 'undo', change_id: held.run_id ?? '' }, 2)).toMatchObject({
-      ok: true,
-      applied: 'undo',
-    });
     // The policy's longest pause is 20 hours.
-    expect(await command(ops, { kind: 'usage_window', until: iso(NOW + 9 * DAY) }, 3)).toMatchObject({
+    expect(await command(ops, { kind: 'usage_window', until: iso(NOW + 9 * DAY) }, 2)).toMatchObject({
       ok: true,
       applied: 'usage_window',
       until: iso(NOW + 20 * HOUR),
@@ -550,13 +546,11 @@ describe("the owner's commands", () => {
       { kind: 'switch', switch: 'agent_mode' },
       { kind: 'switch', switch: 'agent_mode', to: 'allow' },
       { kind: 'switch', switch: 'agent_mode', to: 'off', hours: 1 },
-      { kind: 'tighten', app: 'mail-hero', op: 'shed' },
-      { kind: 'tighten', app: 'mail-hero', op: 'shed', hours: 1, until: iso(NOW + HOUR) },
-      { kind: 'tighten', app: 'mail-hero', op: 'shed', hours: 1, note: '合成' },
-      { kind: 'undo' },
-      { kind: 'undo', change_id: 'op-1', app: APP },
+      { kind: 'tighten', app: 'mail-hero', op: 'pause_sending' },
+      { kind: 'tighten', app: 'mail-hero', op: 'pause_sending', hours: 1, until: iso(NOW + HOUR) },
+      { kind: 'tighten', app: 'mail-hero', op: 'pause_sending', hours: 1, note: '合成' },
       { kind: 'owner_question', app: APP },
-      { kind: 'owner_question', app: APP, note: '合成？', op: 'shed' },
+      { kind: 'owner_question', app: APP, note: '合成？', op: 'pause_sending' },
       { kind: 'usage_window' },
       { kind: 'usage_window', hours: 1, app: 'mail-hero' },
     ];

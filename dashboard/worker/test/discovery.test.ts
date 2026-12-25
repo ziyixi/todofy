@@ -251,7 +251,7 @@ describe('the quota breakdowns', () => {
   const parsed = (extra = {}) => {
     const data = parseUsage(graphqlBody({ ...REALISTIC_USAGE, ...aiNeurons(3), ...extra }), T0);
     if (data === null) throw new Error('fixture did not parse');
-    return data.rows;
+    return data.paid_rows;
   };
   const breakdown = (rows: ReturnType<typeof parsed>, id: string) => rows.find((r) => r.id === id)?.breakdown;
 

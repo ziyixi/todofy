@@ -1,6 +1,5 @@
 /** A HomeState on a node:sqlite store (backup-fixture.ts) with synthetic bindings. */
 import mailHeroDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
-import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
 import type { Env } from '../src/env.ts';
 import { HomeState } from '../src/state.ts';
 import type { MemoryBucket, SqliteStore } from './backup-fixture.ts';

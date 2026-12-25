@@ -37,7 +37,6 @@ function digestInput(apps: Partial<Record<OpsApp, OpsStatus>>, now = NOW): Diges
   return {
     now,
     usage: { configured: true, fresh: true, rows: [], fetched_at: now, consecutive_failures: 0, last_http_status: 200 },
-    guardFailures: Object.fromEntries(OPS_APPS.map((app) => [app, 0])) as Record<OpsApp, number>,
     latestFinished: null,
     lastTickAt: now,
     apps: Object.fromEntries(

@@ -1,13 +1,13 @@
 /** Owner requests use real Home SQLite receipts and synthetic service-binding responses only. */
 import { afterEach, describe, expect, it } from 'vitest';
+import type { AddUsageWindowResponse } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type {
-  AddUsageWindowResponse,
   HomeView,
   RequestWebsiteSyncResponse,
   WebsiteSyncRequestResult,
   WebsiteSyncStatus,
 } from '../../src/api-types.ts';
-import { answerProbes, NOW, PATHS, startFlows, status, type FlowHarness } from './flows.ts';
+import { answerProbes, NOW, startFlows, status, type FlowHarness } from './flows.ts';
 
 let h: FlowHarness | undefined;
 afterEach(async () => {

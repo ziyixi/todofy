@@ -16,6 +16,7 @@
  * read of the body, the AIP-155 request log and the answer written by the profile).
  */
 import { describe, expect, it } from 'vitest';
+import type { AddUsageWindowResponse } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import {
   assertBelow,
   COLD_ISOLATES,
@@ -25,7 +26,7 @@ import {
   type Isolate,
   type Measurement,
 } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
-import { VIEW_BUDGET_SOURCES, type AddUsageWindowResponse } from '../../src/api-types.ts';
+import { VIEW_BUDGET_SOURCES } from '../../src/api-types.ts';
 import { viewSources } from '../../src/registry.ts';
 import { usageWithScripts } from '../graphql-fixture.ts';
 import { answerProbes, NOW, PATHS, startFlows, type FlowHarness } from './flows.ts';

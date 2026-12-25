@@ -3,7 +3,6 @@
  * into it and who has that, what recovery is, a projection that fails, and the retention in its Alarm. How long an error
  * waits is items-wait.test.ts. Synthetic statuses only.
  */
-import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
 import mailHeroDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
 import newsletterOk from '../../../contracts/ops-v1/fixtures/OpsStatus/newsletter-ok.json';
 import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';

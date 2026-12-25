@@ -66,7 +66,6 @@ describe('the daily job', () => {
     expect(job.storeTables(store.storage.sql).map((table) => table.name)).toEqual([
       'attention_occurrences',
       'canary_runs',
-      'guard_applied',
       'item_since',
       'ops_audit',
       'ops_fix_locks',
@@ -130,7 +129,6 @@ describe('the daily job', () => {
       'status_days',
       'usage_days',
       'usage_windows',
-      'guard_applied',
       'website_sync_requests',
       'ops_audit',
       'ops_items',

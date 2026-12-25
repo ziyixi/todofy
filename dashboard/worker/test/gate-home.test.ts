@@ -3,11 +3,10 @@
  * HomeState's real schema in node:sqlite: the switches and a batch of Storage's trash; the passkey proof each takes, and which purposes Home may ask one for.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { POLICY_MISSING } from '../src/ops-policy.ts';
 import type { PasskeyPurpose } from '../src/passkeys.ts';
 import { closeStores } from './backup-fixture.ts';
 import { audit, DAY, harness, HOUR, MINUTE, NOW, setSwitches, switches, type Harness } from './guardrails-fixture.ts';
-import { audited, code, command, opened, ready, runsOf, signed, tighten } from './guardrails-steps.ts';
+import { audited, code, command, opened, ready, runsOf, signed } from './guardrails-steps.ts';
 
 afterEach(closeStores);
 
