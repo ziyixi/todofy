@@ -134,6 +134,8 @@ message FocusTimer {
   // Once the session has counted this long, its clients ask whether the owner is still at it. Twice the task's estimate
   // (45 minutes without one) and at least 30 minutes over it, at most the 4 hours a session counts; ACTION_KEEP moves
   // it. Unset for a pomodoro, which ends by itself, and while idle.
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: "after" is the rule itself: the question comes once this long has been counted. --)
   optional int32 ask_after_seconds = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
   // What the session is saved with when it ends after ask_after_seconds and the command does not say how long it was:
   // the estimate, or the time when the owner last said they were still at it. Set with ask_after_seconds.
