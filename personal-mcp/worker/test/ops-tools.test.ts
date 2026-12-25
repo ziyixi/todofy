@@ -257,7 +257,6 @@ describe('the operations connections', () => {
       { kind: 'switch', switch: 'agent_mode', to: 'read_only' },
       { kind: 'switch', switch: 'mcp_command', to: 'off' },
       { kind: 'tighten', app: 'synthetic-app', op: 'synthetic_op', hours: 2 },
-      { kind: 'undo', change_id: 'change-synthetic-1' },
       { kind: 'owner_question', app: 'synthetic-app', note: 'Synthetic question.' },
       { kind: 'usage_window', hours: 3 },
     ]) {
@@ -269,14 +268,14 @@ describe('the operations connections', () => {
     // Nothing but the whitelist's kinds and values: no operation, approval, restore or raise of another switch.
     for (const command of [
       { kind: 'run', app: 'synthetic-app', op: 'synthetic_op' },
-      { kind: 'approve', change_id: 'change-synthetic-1' },
+      { kind: 'approve', app: 'synthetic-app' },
       { kind: 'restore', app: 'synthetic-app' },
       { kind: 'raise', switch: 'agent_mode', to: 'allow' },
       { kind: 'switch', switch: 'maintenance', to: 'off' },
       { kind: 'switch', switch: 'agent_mode', to: 'full' },
       { kind: 'tighten', app: 'synthetic-app', op: 'synthetic_op', hours: 0 },
       { kind: 'tighten', app: 'synthetic-app', op: 'synthetic_op', hours: 9601 },
-      { kind: 'undo', change_id: 'not an id' },
+      { kind: 'undo', app: 'synthetic-app' },
       {
         kind: 'owner_question',
         app: 'synthetic-app',

@@ -213,13 +213,14 @@ option (google.api.resource_definition) = {
   plural: "canaries"
 };
 
-// The owner's operations dashboard: the four views, the registry they are drawn from, the manual
-// canary, the owner's passkeys, the error queue's pages, the usage history, the overview of every backup Home
-// can see and the assistant's records. HomeState's own backup is common.backup.v1's BackupService, which the same
-// Worker serves beside this service under the same prefix (proto/README.md).
+// The owner's operations dashboard: the four views, the registry they are drawn from, the manual canary, the owner's
+// passkeys, the error queue's pages, the usage history, the overview of every backup Home can see and the assistant's
+// records. HomeState's own backup is common.backup.v1's BackupService, which the same Worker serves beside this service
+// under the same prefix (proto/README.md).
 // (-- api-linter: core::0121::resource-must-support-get=disabled
-//     aip.dev/not-precedent: the canary is shown inside the views that need it (CanaryView), the passkeys inside PasskeyStatus, the switches and changes inside OpsInbox, and the usage windows
-//     inside UsageHistory; a Get of one alone would have no caller. --)
+//     aip.dev/not-precedent: the canary is shown inside the views that need it (CanaryView), the passkeys inside
+//     PasskeyStatus, the switches and changes inside OpsInbox, and the usage windows inside UsageHistory; a Get of one
+//     alone would have no caller. --)
 // (-- api-linter: core::0121::resource-must-support-list=disabled
 //     aip.dev/not-precedent: ListOpsItems answers the items as a list shows them (OpsItemSummary); the item in full
 //     is one GetOpsItem. --)

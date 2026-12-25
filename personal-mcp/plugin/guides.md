@@ -339,7 +339,6 @@ Home 自己做过的，`joined` 是跟着它来的。
 | 主人说 | `command` |
 | --- | --- |
 | 「先停掉自动维修」 | `switch`，`agent_mode` 调到 `off`；只想让它看、不让它改就用 `read_only` |
-| 「撤销刚才那个暂停」 | `undo`，`change_id` 用 `changes` 里的 `id` |
 | 「把某应用的某件事停到明天」 | `tighten` |
 | 「查一下为什么……」 | `owner_question`，写他的原话，自动维修会去查 |
 | 「这几个小时用量会高」 | `usage_window` |
