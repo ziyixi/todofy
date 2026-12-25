@@ -149,8 +149,6 @@ def prepare(root: Path, sha: str, images: dict[str, str], output: Path) -> None:
             "profile": {
                 **{key: profile["vps"][key] for key in ("namespace", "state_root", "observer_node_key")},
                 "fleet_host": profile["platform_hostname"],
-                "runtime_host": profile["vps"]["platform_runtime_host"],
-                "repository": profile["repository"],
             },
         },
     )

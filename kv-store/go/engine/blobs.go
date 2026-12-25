@@ -213,8 +213,8 @@ func (e *Engine) GetBlob(digest, namespace string, fetcher BlobFetcher) ([]byte,
 	if err != nil {
 		return nil, err
 	}
-	if sha256Hex(fetched) != digest {
-		return nil, NewKvError("INTERNAL", "KV_REMOTE_BLOB_CORRUPT", "Remote blob failed SHA-256 verification")
+	if sha256Hex(fetched) != digest { // the last copy is damaged: the caller is told what it is told for one that is gone
+		return nil, NewKvError("NOT_FOUND", "KV_REMOTE_BLOB_CORRUPT", "Remote blob failed SHA-256 verification")
 	}
 	if _, err := e.PutBlob(digest, fetched, "", true); err != nil {
 		return nil, err

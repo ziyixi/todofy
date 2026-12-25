@@ -54,7 +54,6 @@ _RARE = {
         "0" * 64,
         "2026-10-27T14:10:00+00:00",
     ),
-    "workflow_archives": (console_world.RUN_27, "archived", "", ""),
     "workflow_repairs": (
         console_world.RUN_24,
         console_world.EDITION_24,

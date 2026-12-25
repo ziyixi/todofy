@@ -540,9 +540,9 @@ class MatchesTheApps(unittest.TestCase):
         self.assertIn("aud_tag   = [cloudflare_zero_trust_access_application.codex_gateway.aud]", code)
 
     def test_platform_services_tunnel_routes_data_plane_workloads_by_cluster_dns(self):
-        """The cluster's tunnel routes codex-gateway, kv-store, the Newsletter console read API, the release daemon and
-        the Kubernetes API to in-cluster addresses with their application audiences, and exports only its tunnel ID via
-        sensitive handoff. The host's older tunnel routes nothing, and the hostnames leave it first."""
+        """The cluster's tunnel routes codex-gateway, kv-store, the Newsletter console read API, the platform's status
+        API and the Kubernetes API to in-cluster addresses with their application audiences, and exports only its tunnel
+        ID via sensitive handoff. The host's older tunnel routes nothing, and the hostnames leave it first."""
         code = (INFRA / "platform.tf").read_text()
         tunnel = re.search(
             r'resource "cloudflare_zero_trust_tunnel_cloudflared" "platform_services" \{(.*?)^\}',

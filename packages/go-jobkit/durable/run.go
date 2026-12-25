@@ -20,8 +20,9 @@ import (
 
 const (
 	maxStepResult = 1 << 20
-	// stateBusy is what a look says that found another run at work; no slot is in this state.
-	stateBusy = "busy"
+	// What a look says that found another run at work, or that SIGTERM ended; no slot is in these states.
+	stateBusy    = "busy"
+	stateStopped = "stopped"
 )
 
 var stepPattern = regexp.MustCompile(`\A[a-z0-9][a-z0-9_./-]{0,127}\z`)
@@ -147,7 +148,7 @@ func (r *Run) finish(name, result string) error {
 // The code says whether the job is where its schedule wants it, which is what a monitor of the process should tell: a
 // failed try that the next look repeats is no failure yet, and a slot that nobody did in time is one at every look,
 // also at those that had nothing to run. A run on demand (Options.Extra) also answers for itself: whoever asked for it
-// is told that it failed or could not start.
+// is told that it failed, could not start or was stopped.
 func Execute(job Job, handler Handler, opts Options) (int, error) {
 	if opts.LockWait == 0 {
 		opts.LockWait = time.Minute
@@ -175,6 +176,9 @@ func Execute(job Job, handler Handler, opts Options) (int, error) {
 		if opts.Extra && fields["state"] == stateBusy {
 			return nil, gojobkit.NewJobError("job_busy")
 		}
+		if opts.Extra && fields["state"] == stateStopped {
+			return nil, gojobkit.NewJobError("deadline")
+		}
 		if !late && (!opts.Extra || fields["state"] != StateFailed) {
 			return fields, nil
 		}
@@ -189,7 +193,7 @@ func Execute(job Job, handler Handler, opts Options) (int, error) {
 func look(ctx context.Context, slots slotRunner) (map[string]any, error) {
 	job, opts := slots.job, slots.opts
 	if opts.Extra { // before the wait: a run that waits in vain stays owed, and the next look runs it
-		if err := slots.log.owe(job, opts.Now()); err != nil {
+		if err := slots.log.ask(job, opts.Now()); err != nil {
 			return nil, err
 		}
 	}
@@ -198,7 +202,7 @@ func look(ctx context.Context, slots slotRunner) (map[string]any, error) {
 		return map[string]any{"state": stateBusy}, nil
 	}
 	if ctx.Err() != nil {
-		return map[string]any{"state": "stopped"}, nil
+		return map[string]any{"state": stateStopped}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -212,7 +216,7 @@ func look(ctx context.Context, slots slotRunner) (map[string]any, error) {
 		return nil, err
 	}
 	fields := map[string]any{"state": "nothing_owed"}
-	for _, row := range due {
+	for i, row := range due {
 		result, over, err := slots.run(ctx, row)
 		if err != nil {
 			return nil, err
@@ -221,6 +225,9 @@ func look(ctx context.Context, slots slotRunner) (map[string]any, error) {
 			fields = result
 		}
 		if over {
+			if i < len(due)-1 && fields["state"] == StateDone { // stopped as this slot was done: the others are still owed
+				fields = map[string]any{"state": stateStopped}
+			}
 			break
 		}
 	}
@@ -297,7 +304,7 @@ func (s slotRunner) run(ctx context.Context, row Record) (fields map[string]any,
 	}
 	if failure != nil {
 		if ctx.Err() != nil {
-			fields["state"] = "stopped" // from outside: the slot stays as it is, and the next look resumes it
+			fields["state"] = stateStopped // from outside: the slot stays as it is, and the next look resumes it
 			return fields, true, nil
 		}
 		if timed.Err() != nil {
