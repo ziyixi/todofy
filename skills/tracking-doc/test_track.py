@@ -105,6 +105,16 @@ class TrackTests(unittest.TestCase):
             self.assertIn("SAVED decide", process.communicate(timeout=60)[0])
         self.assertEqual(sorted(re.findall(r"第 (\d) 件", self.document())), list("012345"))
 
+    def test_only_one_of_several_takes_a_free_section(self):
+        self.track("a", "put", "login", given=SECTION.format(title="登录", who="没有人做"))
+        work = [self.start("ab"[number % 2], "put", "login") for number in range(3)]
+        for number, process in enumerate(work):
+            process.stdin.write(f"谁：第 {number} 个\n")
+        said = [process.communicate(timeout=60)[0] for process in work]
+        self.assertEqual(sum("TAKEN from «没有人做»" in text for text in said), 1, said)
+        self.assertEqual(sum("TAKEN from «第" in text for text in said), 2, said)
+        self.assertNotIn("TAKEN", self.track("a", "put", "login", given="卡在：等回信"))
+
     def test_an_old_section_is_named(self):
         self.track("a", "put", "login", given=SECTION.format(title="登录", who="甲"))
         self.assertNotIn("OLD", self.track("b", "show"))

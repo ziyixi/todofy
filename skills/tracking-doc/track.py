@@ -29,7 +29,8 @@ LONGEST = 300
 HEAD = """# {project}：进度
 
 > 几个线程和 agent 共同维护，每个只改自己那一节：开工、开 PR、合并、卡住、停下时就改，做完整节拿掉。
-> 接一节：只接写明没人做的，或者 Ziyi 交给你的。先 `put` 一行「谁：<你>」，打印 `SAVED` 再动手。
+> 接一节：只接写明没人做的，或者 Ziyi 交给你的。先 `put` 一行「谁：<你>」，看它打印的 `TAKEN from`：
+> 是没人做的就动手，是别人就把「谁」改回去，那一节刚被接走。
 > 时间是 UTC。不写密钥和私人的事。
 > 用这个分支里的 `track.py` 改，不要整篇重写，也不用开 PR。在这个仓库的检出里跑 `git fetch origin {branch}`，
 > `git show FETCH_HEAD:track.py > /tmp/track.py`，再 `python3 /tmp/track.py . show`；它开头的说明里有全部命令。
@@ -133,6 +134,24 @@ def put(text: str, name: str, given: str) -> str:
     return text[: old.start()] + new + text[old.end() :] if old else text.rstrip("\n") + "\n\n" + new
 
 
+def holder(text: str, name: str) -> str:
+    old = section(text, name)
+    return re.findall(r"^- 谁：(.*)$", old.group(), re.MULTILINE)[0] if old else ""
+
+
+def put_section(checkout: str, name: str, given: str) -> None:
+    held: list[str] = []  # who had the section before and after, in the text that the push replaced
+
+    def edit(text: str) -> str:
+        new = put(text, name, given)
+        held[:] = [holder(text, name), holder(new, name)]
+        return new
+
+    change(checkout, f"{name}: update", edit)
+    if held[0] and held[0] != held[1]:
+        print(f"TAKEN from «{held[0]}»")
+
+
 def done(text: str, name: str) -> str:
     old = section(text, name)
     return text[: old.start()] + text[old.end() :] if old else refuse(f"there is no section {name}")
@@ -186,8 +205,7 @@ def main(checkout: str, command: str, *rest: str) -> None:
         case "init", project, goal:
             init(checkout, project, goal)
         case "put", name:
-            given = sys.stdin.read()
-            change(checkout, f"{name}: update", lambda text: put(text, name, given))
+            put_section(checkout, name, sys.stdin.read())
         case "done", name:
             change(checkout, f"{name}: done", lambda text: done(text, name))
         case "decide", line if line.strip():
