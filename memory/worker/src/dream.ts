@@ -197,7 +197,9 @@ function planMerge(ctx: PlanContext, op: DreamOperation, reason: string, mergeGr
     { id: source.id, kind: ChangeKind.MERGED_SOURCE, mergeGroup, reason, before: source, next: nextSource },
     { id: target.id, kind: ChangeKind.MERGED_TARGET, mergeGroup, reason, before: target, next: nextTarget },
   ];
-  for (const refId of ctx.store.referencedBy(source.id)) {
+  const referrers = new Set(ctx.store.referencedBy(source.id));
+  for (const row of ctx.byId.values()) if (row.merged_into === source.id) referrers.add(row.id);
+  for (const refId of [...referrers].sort()) {
     if (refId === source.id || refId === target.id) continue;
     const ref = ctx.byId.get(refId);
     if (ref === undefined) continue;
@@ -217,34 +219,43 @@ function planMerge(ctx: PlanContext, op: DreamOperation, reason: string, mergeGr
   return writes;
 }
 
-function planAsks(
-  asks: readonly DreamAsk[],
-  byId: ReadonlyMap<string, MemoryRow>,
-  dreamId: string,
-  now: number,
-): DreamAskRow[] {
+interface ValidatedAsk {
+  readonly kind: string;
+  readonly ids: readonly string[];
+}
+
+function validateAsks(asks: readonly DreamAsk[], byId: ReadonlyMap<string, MemoryRow>): ValidatedAsk[] {
   if (asks.length > DREAM_ASKS_MAX) bad(`recorded_asks has at most ${String(DREAM_ASKS_MAX)} items`);
-  const rows: DreamAskRow[] = [];
-  for (const ask of asks) {
+  return asks.map((ask) => {
     const kind = ask.kind.trim();
     if (kind === '' || longer(kind, DREAM_ASK_KIND_MAX))
       bad(`ask kind is 1 to ${String(DREAM_ASK_KIND_MAX)} characters`);
     if (looksSecret(kind)) throw memoryError('LOOKS_SECRET');
     if (ask.memoryIds.length === 0) bad('each recorded_ask needs at least one memory_id');
-    const members: (readonly [string, number])[] = ask.memoryIds.map((raw) => {
-      const row = requireMemory(byId, raw, 'recorded_asks.memory_ids');
-      return [row.id, row.revision] as const;
-    });
-    const sorted = [...new Map(members).entries()].sort(([a], [b]) => a.localeCompare(b));
-    rows.push({
-      ask_key: askKey(sorted),
+    const ids = [
+      ...new Set(ask.memoryIds.map((raw) => requireMemory(byId, raw, 'recorded_asks.memory_ids').id)),
+    ].sort();
+    return { kind, ids };
+  });
+}
+
+function buildAskRows(
+  asks: readonly ValidatedAsk[],
+  byId: ReadonlyMap<string, MemoryRow>,
+  afterRev: ReadonlyMap<string, number>,
+  dreamId: string,
+  now: number,
+): DreamAskRow[] {
+  return asks.map(({ kind, ids }) => {
+    const members = ids.map((id) => [id, afterRev.get(id) ?? byId.get(id)?.revision ?? 0] as const);
+    return {
+      ask_key: askKey(members),
       kind,
-      members_json: JSON.stringify(sorted),
+      members_json: JSON.stringify(members),
       asked_at: now,
       dream_id: dreamId,
-    });
-  }
-  return rows;
+    };
+  });
 }
 
 function planAll(ctx: PlanContext, operations: readonly DreamOperation[]): PlannedWrite[] {
@@ -291,19 +302,21 @@ export function applyMemoryDream(
   const all = store.memories();
   const byId = new Map(all.map((row) => [row.id, row]));
   const ctx: PlanContext = { store, byId, known: new Set(byId.keys()), touched: new Set(), today };
-  const asks = planAsks(request.recordedAsks, byId, dreamId, now);
+  const validatedAsks = validateAsks(request.recordedAsks, byId);
   const writes = planAll(ctx, request.operations);
-  for (const ask of asks) store.putDreamAsk(ask);
   if (writes.length === 0) {
+    for (const ask of buildAskRows(validatedAsks, byId, new Map(), dreamId, now)) store.putDreamAsk(ask);
     return create(ApplyMemoryDreamResponseSchema, {
       appliedCount: 0,
-      recordedAskCount: asks.length,
+      recordedAskCount: validatedAsks.length,
       noop: true,
       replayed: false,
     });
   }
+  const afterRev = new Map<string, number>();
   const changes: DreamChangeRow[] = writes.map((item, index) => {
     const after = revise(writing, item.id, item.next, item.before);
+    afterRev.set(item.id, after.revision);
     return {
       dream_id: dreamId,
       seq: index + 1,
@@ -319,6 +332,7 @@ export function applyMemoryDream(
       rollback_revision: 0,
     };
   });
+  for (const ask of buildAskRows(validatedAsks, byId, afterRev, dreamId, now)) store.putDreamAsk(ask);
   const run: DreamRunRow = {
     dream_id: dreamId,
     writer,
@@ -332,7 +346,7 @@ export function applyMemoryDream(
   return create(ApplyMemoryDreamResponseSchema, {
     dream: dreamMessage(run, changes, today),
     appliedCount: changes.length,
-    recordedAskCount: asks.length,
+    recordedAskCount: validatedAsks.length,
     noop: false,
     replayed: false,
   });

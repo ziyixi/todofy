@@ -9,6 +9,10 @@ it('detects Chinese and English polarity contradictions while allowing matching 
   expect(isPolarityContradiction('早上十点前不开会', '上午十点前不安排会议')).toBe(false);
   expect(isPolarityContradiction('客厅灯偏好暖光', '客厅使用暖色温灯泡')).toBe(false);
   expect(isPolarityContradiction('不仅喜欢喝茶也喝咖啡', '喜欢喝茶和咖啡')).toBe(false);
+  // `别` inside 特别/别人/分别 must not be misread as negation.
+  expect(isPolarityContradiction('特别喜欢冷光', '不喜欢冷光')).toBe(true);
+  expect(isPolarityContradiction('特别喜欢暖光', '喜欢暖光')).toBe(false);
+  expect(isPolarityContradiction('别在周末安排会议', '周末可以安排会议')).toBe(true);
 });
 
 it('merges quotes byte-for-byte without inventing words and rejects overflow', () => {

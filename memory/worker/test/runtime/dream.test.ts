@@ -328,12 +328,8 @@ describe('Memory Dream: invariants, idempotency, rollback, and backups', () => {
         ),
       ).toBe('DREAM_ID_CONFLICT');
 
-      // Record ask bound to current revision (tea-one@r2 + tea-two@r1) -> suppressed in include_tidy
-      const asksOnly = await assistant.applyMemoryDream({
-        dreamId: UUID_4,
-        recordedAsks: [{ kind: 'similar_pair', memoryIds: ['tea-two', 'tea-one'] }],
-      });
-      expect(asksOnly).toMatchObject({ noop: true, appliedCount: 0, recordedAskCount: 1 });
+      // Combined ENRICH(tea-one r1->r2) + recordedAsks([tea-one, tea-two]) binds post-Dream rev (tea-one@r2+tea-two@r1)
+      // and suppresses tea-one / tea-two in include_tidy immediately without needing a second call!
       const suppressed = await assistant.recallMemories({ includeTidy: true });
       expect(suppressed.tidy).not.toContain('tea-one / tea-two');
 
@@ -341,6 +337,15 @@ describe('Memory Dream: invariants, idempotency, rollback, and backups', () => {
       await memory.owner.saveMemory({ memoryId: 'tea-two', detail: '偏好炭焙乌龙' });
       const reappeared = await assistant.recallMemories({ includeTidy: true });
       expect(reappeared.tidy).toContain('tea-one / tea-two');
+
+      // Asks-only call (0 operations) writes only dream_asks (noop=true, 0 dream_runs) and suppresses again.
+      const asksOnly = await assistant.applyMemoryDream({
+        dreamId: UUID_4,
+        recordedAsks: [{ kind: 'similar_pair', memoryIds: ['tea-two', 'tea-one'] }],
+      });
+      expect(asksOnly).toMatchObject({ noop: true, appliedCount: 0, recordedAskCount: 1 });
+      expect((await memory.owner.listMemoryDreams({})).memoryDreams).toHaveLength(1);
+      expect((await assistant.recallMemories({ includeTidy: true })).tidy).not.toContain('tea-one / tea-two');
     }));
 
   it('T6: supports single-item & full rollback restoring content+links, protects owner edits, and skips deleted targets', () =>
@@ -361,6 +366,15 @@ describe('Memory Dream: invariants, idempotency, rollback, and backups', () => {
         topic: '工作',
         related: ['dup-a'],
       });
+      // Chained retired memory whose merged_into points to dup-a even after its related list was cleared.
+      await memory.owner.saveMemory({
+        memoryId: 'legacy-a',
+        summary: '最早的书桌朝向笔记',
+        topic: '工作',
+        separate: true,
+      });
+      await memory.owner.saveMemory({ memoryId: 'legacy-a', retired: true, mergedInto: 'dup-a' });
+      await memory.owner.saveMemory({ memoryId: 'legacy-a', retired: true, clearedLists: ['related'] });
       await memory.owner.saveMemory({
         memoryId: 'exp-item',
         summary: '旧的临时活动',
@@ -424,15 +438,17 @@ describe('Memory Dream: invariants, idempotency, rollback, and backups', () => {
           },
         ],
       });
-      expect(applied.appliedCount).toBe(5);
+      expect(applied.appliedCount).toBe(6);
       expect(applied.dream?.changes.map((c) => c.kind)).toEqual([
         ChangeKind.ENRICHED,
         ChangeKind.RETIRED_EXPIRED,
         ChangeKind.MERGED_SOURCE,
         ChangeKind.MERGED_TARGET,
         ChangeKind.LINK_REDIRECTED,
+        ChangeKind.LINK_REDIRECTED,
       ]);
       expect((await memory.owner.getMemory({ name: 'memories/watcher' })).related).toEqual(['dup-b']);
+      expect((await memory.owner.getMemory({ name: 'memories/legacy-a' })).mergedInto).toBe('dup-b');
 
       // 1) Single-item rollback of MERGE (by passing watcher) restores entire merge_group atomically!
       const undoMerge = await memory.owner.rollbackMemoryDream({
@@ -441,11 +457,12 @@ describe('Memory Dream: invariants, idempotency, rollback, and backups', () => {
         requestId: UUID_3,
       });
       expect(undoMerge.conflicts).toEqual([]);
-      expect(undoMerge.rolledBackMemoryIds.sort()).toEqual(['dup-a', 'dup-b', 'watcher']);
+      expect(undoMerge.rolledBackMemoryIds.sort()).toEqual(['dup-a', 'dup-b', 'legacy-a', 'watcher']);
       expect((await memory.owner.getMemory({ name: 'memories/dup-a' })).state).toBe(State.ACTIVE);
       expect((await memory.owner.getMemory({ name: 'memories/dup-a' })).mergedInto).toBe('');
       expect((await memory.owner.getMemory({ name: 'memories/dup-b' })).quote).toBe('Desk faces north');
       expect((await memory.owner.getMemory({ name: 'memories/watcher' })).related).toEqual(['dup-a']);
+      expect((await memory.owner.getMemory({ name: 'memories/legacy-a' })).mergedInto).toBe('dup-a');
       expect(undoMerge.dream?.rolledBack).toBe(false);
 
       // 2) Owner edits `anchor` after Dream -> full rollback restores `exp-item`, skips `anchor` with conflict!

@@ -21,7 +21,7 @@ import type { DreamChangeRow, DreamRunRow, MemoryRow } from './store.ts';
 export const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const ZH_NEGATION =
-  /(?:不要|不能|不可|不会|不用|不必|别|禁止|停用|拒绝|严禁|切勿|从不|不再|没有|没|讨厌|厌恶|反感|排斥|不(?![仅只光错凡]))/u;
+  /(?:不要|不能|不可|不会|不用|不必|(?<![特分区差类级性识告离个辨])别(?![人处名致墅的])|禁止|停用|拒绝|严禁|切勿|从不|不再|没有|没|讨厌|厌恶|反感|排斥|不(?![仅只光错凡]))/u;
 const EN_NEGATION =
   /\b(?:never|no|not|don't|dont|doesn't|doesnt|won't|wont|can't|cant|cannot|avoid|stop|without|forbid|ban)\b/i;
 
