@@ -22,8 +22,8 @@
       "state": "converged"
     },
     "dashboard": {
-      "desired": "91f0ea66d734e3e66440bedb2bb913828eee8754",
-      "observed": "db13491b76a7404ce47fa242892e210a3f47e0cf",
+      "desired": "c49361f7fcfc94e00fd7db997451d23c1a866725",
+      "observed": "91f0ea66d734e3e66440bedb2bb913828eee8754",
       "state": "due"
     },
     "fleet": {
@@ -83,8 +83,8 @@
     },
     "newsletter-console": {
       "desired": "91f0ea66d734e3e66440bedb2bb913828eee8754",
-      "observed": "db13491b76a7404ce47fa242892e210a3f47e0cf",
-      "state": "due"
+      "observed": "91f0ea66d734e3e66440bedb2bb913828eee8754",
+      "state": "converged"
     },
     "personal-mcp": {
       "desired": "07c5797e9b7f3c545fbf6a203d176469e9fdfd30",
@@ -102,7 +102,7 @@
       "state": "converged"
     },
     "private": {
-      "desired": "91f0ea66d734e3e66440bedb2bb913828eee8754",
+      "desired": "c49361f7fcfc94e00fd7db997451d23c1a866725",
       "observed": "fcbbe8366696c7236691e76e3ba0438ad2071bcd",
       "state": "due"
     },
@@ -161,14 +161,14 @@
   "failures": {},
   "format": "deploy-desired-v1",
   "green": {
-    "id": 51856040027,
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51856040027",
-    "source": "91f0ea66d734e3e66440bedb2bb913828eee8754",
-    "tree": "71a275931b2bf9b4782dc4d7a2286e6f87f4a347"
+    "id": 51856275135,
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51856275135",
+    "source": "c49361f7fcfc94e00fd7db997451d23c1a866725",
+    "tree": "6e0530d07e3b1f4a23e3dc93cda8298a69ab3746"
   },
   "holds": [],
   "retried": {},
-  "run": 51856730027,
+  "run": 51857654205,
   "units": {
     "api": {
       "check": {
@@ -210,8 +210,8 @@
     },
     "dashboard": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51856040027",
-      "source": "91f0ea66d734e3e66440bedb2bb913828eee8754"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51856275135",
+      "source": "c49361f7fcfc94e00fd7db997451d23c1a866725"
     },
     "fleet": {
       "check": {
@@ -348,8 +348,8 @@
     "private": {
       "gitlink": "aeebc94c018b4e68a1c18059180c8284333996c2",
       "kind": "private",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51856040027",
-      "source": "91f0ea66d734e3e66440bedb2bb913828eee8754"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51856275135",
+      "source": "c49361f7fcfc94e00fd7db997451d23c1a866725"
     },
     "recall": {
       "check": {
