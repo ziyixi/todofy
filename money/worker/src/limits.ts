@@ -47,3 +47,16 @@ export const FEED_STALE_MS = 50 * HOUR_MS;
 export const REQUEST_ID_TTL_MS = DAY_MS;
 /** How long an uncommitted balance import staging session stays before auto-pruning. */
 export const BALANCE_IMPORT_TTL_MS = 2 * HOUR_MS;
+
+/** Minimum consecutive calendar days an active non-zero account must stay strictly unchanged before alerting. */
+export const STALE_ACCOUNT_MIN_DAYS = 20;
+/** How many days of daily account balances before the latest balance day are inspected for activity and staleness. */
+export const STALE_ACCOUNT_LOOKBACK_DAYS = 180;
+/** Minimum distinct prior balance changes required to classify an account as historically active/fluctuating. */
+export const STALE_ACCOUNT_MIN_CHANGES = 6;
+/** Minimum calendar span of prior balance history before the current unchanged run. */
+export const STALE_ACCOUNT_MIN_PRIOR_DAYS = 14;
+/** Maximum median calendar days between consecutive prior balance changes for an active/fluctuating account. */
+export const STALE_ACCOUNT_MAX_MEDIAN_GAP_DAYS = 5;
+/** Maximum average calendar days per prior balance change (priorSpanDays / changeCount) for an active account. */
+export const STALE_ACCOUNT_MAX_AVG_GAP_DAYS = 10;

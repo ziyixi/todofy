@@ -875,3 +875,88 @@ describe('classification rules in the UI', () => {
     expect(earnedScope.getByText('退休存入').closest('.retirement-block')).toHaveTextContent('$1,200');
   });
 });
+
+describe('stale account notice', () => {
+  it('stays hidden when no account is stale', async () => {
+    await open();
+    expect(screen.queryByRole('region', { name: '余额停更提醒' })).toBeNull();
+  });
+
+  it('lists stale accounts inline with Copilot reconnect guidance when 1–3 accounts are stale', async () => {
+    await open({
+      '/api/v1/ledger': () =>
+        ledgerAnswer({
+          staleAccounts: [
+            {
+              account: '券商账户',
+              accountEnding: '0042',
+              kind: AccountKind.INVESTMENT,
+              unchangedDays: 24,
+              lastChangedDay: '2026-11-27',
+            },
+            {
+              account: '日常信用卡',
+              accountEnding: '1111',
+              kind: AccountKind.CREDIT,
+              unchangedDays: 21,
+              lastChangedDay: '2026-11-30',
+            },
+          ],
+        }),
+    });
+    const bar = screen.getByRole('region', { name: '余额停更提醒' });
+    expect(bar).toHaveTextContent('2 个账户余额超过 20 天未变动');
+    expect(bar).toHaveTextContent('请去 Copilot 重新连接');
+    expect(bar).toHaveTextContent('券商账户 ··0042');
+    expect(bar).toHaveTextContent('24 天未变');
+    expect(bar).toHaveTextContent('日常信用卡 ··1111');
+    expect(bar).toHaveTextContent('21 天未变');
+    expect(within(bar).queryByRole('button', { name: /查看全部/ })).toBeNull();
+  });
+
+  it('shows the top 3 inline and opens a full table dialog when more than 3 accounts are stale', async () => {
+    await open({
+      '/api/v1/ledger': () =>
+        ledgerAnswer({
+          staleAccounts: [
+            {
+              account: '账户一',
+              accountEnding: '0001',
+              kind: AccountKind.INVESTMENT,
+              unchangedDays: 28,
+              lastChangedDay: '2026-11-23',
+            },
+            {
+              account: '账户二',
+              accountEnding: '0002',
+              kind: AccountKind.RETIREMENT_401K,
+              unchangedDays: 25,
+              lastChangedDay: '2026-11-26',
+            },
+            {
+              account: '账户三',
+              accountEnding: '0003',
+              kind: AccountKind.CHECKING,
+              unchangedDays: 22,
+              lastChangedDay: '2026-11-29',
+            },
+            {
+              account: '',
+              accountEnding: '',
+              kind: AccountKind.HSA,
+              unchangedDays: 20,
+              lastChangedDay: '2026-12-01',
+            },
+          ],
+        }),
+    });
+    const bar = screen.getByRole('region', { name: '余额停更提醒' });
+    expect(bar).toHaveTextContent('4 个账户余额超过 20 天未变动');
+    expect(bar).toHaveTextContent('账户一 ··0001');
+    expect(bar).not.toHaveTextContent('（无名称）');
+    fireEvent.click(within(bar).getByRole('button', { name: '查看全部 4 个' }));
+    expect(detail().getByRole('heading', { level: 2, name: '余额长时间未变动的账户' })).toBeVisible();
+    expect(detail().getByText('（无名称）')).toBeVisible();
+    expect(detail().getByText('20 天')).toBeVisible();
+  });
+});

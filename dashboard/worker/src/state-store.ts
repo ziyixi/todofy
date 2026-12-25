@@ -89,37 +89,6 @@ export function migrateCanaryId(storage: Pick<DurableObjectStorage, 'sql'>): voi
   }
 }
 
-/**
- * Until 2026-10-05 guard_applied had a CHECK listing the ops-v1 apps, and SQLite cannot alter a CHECK, so every new
- * app meant a rebuild. Only OpsApp values are ever written (typed here), so the CHECK went; a store that still has it
- * is rebuilt once more without it, rows kept: new table, copy, drop, rename, in one transaction.
- * Remove after 2026-11-01, when every deployed store has run it (the first start of any later release does).
- */
-export function migrateGuardApplied(storage: DurableObjectStorage): void {
-  const sql =
-    storage.sql
-      .exec<{ sql: string }>("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'guard_applied'")
-      .toArray()[0]?.sql ?? '';
-  if (!sql.includes('CHECK')) return;
-  storage.transactionSync(() => {
-    storage.sql.exec(
-      `CREATE TABLE guard_applied_v2 (
-        app TEXT PRIMARY KEY,
-        input TEXT,
-        state TEXT,
-        last_call_at INTEGER,
-        last_error TEXT,
-        consecutive_failures INTEGER NOT NULL DEFAULT 0
-      )`,
-    );
-    storage.sql.exec(
-      'INSERT INTO guard_applied_v2 (app, input, state, last_call_at, last_error, consecutive_failures) SELECT app, input, state, last_call_at, last_error, consecutive_failures FROM guard_applied',
-    );
-    storage.sql.exec('DROP TABLE guard_applied');
-    storage.sql.exec('ALTER TABLE guard_applied_v2 RENAME TO guard_applied');
-  });
-}
-
 /** The ops-v1 apps this dashboard calls (OPS_APPS), as a SQL list. */
 const OPS_APPS_SQL = OPS_APPS.map((app) => `'${app}'`).join(', ');
 
@@ -470,7 +439,6 @@ export abstract class HomeStore extends DurableObject<Env> {
       for (const statement of SCHEMA) ctx.storage.sql.exec(statement);
       migrateAttentionSequence(ctx.storage);
       migrateCanaryId(ctx.storage);
-      migrateGuardApplied(ctx.storage);
       addCardColumns(ctx.storage, Date.now());
       dropRetiredColumns(ctx.storage);
       dropSeverity(ctx.storage.sql);

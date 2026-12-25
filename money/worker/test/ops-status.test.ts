@@ -15,6 +15,8 @@ const READY: AppFacts = {
   accessProblems: [],
   feedTime: null,
   refusal: null,
+  staleAccounts: 0,
+  oldestStaleDays: 0,
   host: null,
   restoring: false,
   backup: null,
@@ -67,6 +69,14 @@ describe('the ops-v1 status', () => {
     expect(status({ feedTime: hours(51) })).toMatchObject({
       health: 'degraded',
       signals: [{ code: 'ledger_stale' }],
+    });
+  });
+
+  it('raises one account_balance_stale signal with count and oldest days only', () => {
+    expect(status({ staleAccounts: 0, oldestStaleDays: 0 })).toMatchObject({ health: 'ok', signals: [] });
+    expect(status({ staleAccounts: 3, oldestStaleDays: 25 })).toMatchObject({
+      health: 'degraded',
+      signals: [{ code: 'account_balance_stale', metrics: { stale_accounts: 3, oldest_stale_days: 25 } }],
     });
   });
 

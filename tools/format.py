@@ -1,7 +1,7 @@
-"""Format workspace TypeScript/JavaScript/CSS and Python files with Bazel's locked Prettier and Ruff.
+"""Format workspace TypeScript/JavaScript/CSS, Python and Go files with Bazel's locked Prettier, Ruff and gofmt.
 
-Invoked through root `bazel run` targets (`//:format`, `//:format_ts`, `//:format_py`) so formatting uses the
-repository's pinned Node/Prettier and Ruff toolchains rather than host-installed binaries.
+Invoked through root `bazel run` targets (`//:format`, `//:format_ts`, `//:format_py`, `//:format_go`) so formatting
+uses the repository's pinned toolchains rather than host-installed binaries.
 """
 
 from __future__ import annotations

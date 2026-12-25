@@ -309,6 +309,20 @@ export class Store extends MeteredStore {
     );
   }
 
+  /** The newest calendar day present in `account_balances`, or null when empty. */
+  latestBalanceDay(): string | null {
+    const rows = this.all<{ day: string | null }>(`SELECT MAX(day) AS day FROM account_balances`);
+    return rows[0]?.day ?? null;
+  }
+
+  /** All account balance rows on or after `sinceDay`, oldest first (uses the leading `day` primary-key index). */
+  recentAccountBalances(sinceDay: string): AccountBalanceRow[] {
+    return this.all<AccountBalanceRow>(
+      `SELECT * FROM account_balances WHERE day >= ? ORDER BY day, account, account_ending, kind`,
+      sinceDay,
+    );
+  }
+
   /** Up to `limit` account balances of `range`, oldest first, after the cursor (day, account, account_ending, kind). */
   balancePage(
     range: DayRange,

@@ -112,6 +112,7 @@ The `Ops` entrypoint answers ops-v1 with its signals and no number about money; 
 | `access_not_configured` | now | A login setting is missing or malformed, or the local-only dev bypass is on; the metrics name which, such as `access_owner`: nobody can open the page |
 | `maintenance_mode` | now | A restore is unfinished: hand-overs and the page wait for it. With `store_not_empty`: an older backup came after the first new rows ([backup](backup.md#restore)) |
 | `ledger_stale` | now | The last accepted hand-over that reached the current days is over 50 hours old: two daily runs were missed or refused. Silent before the first one |
+| `account_balance_stale` | later | One or more historically active accounts with non-zero balances have had strictly identical balances for at least 20 calendar days (likely an expired bank connection). Metrics carry only `stale_accounts` (count) and `oldest_stale_days`; account names appear only on the Money page |
 | `backup_stale`, `backup_failed`, `second_copy_failed`, `second_copy_missing`, `second_copy_stale` | as in every app | The [backup](backup.md) and its second copy |
 
 A filled gap or an import does not count as a daily hand-over.

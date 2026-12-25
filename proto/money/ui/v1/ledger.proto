@@ -42,6 +42,23 @@ message Ledger {
   // When the transactions of any day were last replaced, by a hand-over or an import: what was read under another time
   // may be out of date. Unset until the first change since the app keeps it.
   google.protobuf.Timestamp update_time = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Active accounts with non-zero balances whose daily balance has stayed unchanged for at least 20 days,
+  // longest unchanged first. Shown only on the owner's Money page so the owner knows which account to reconnect.
+  repeated StaleAccount stale_accounts = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// An active non-zero account whose daily balance has stayed strictly unchanged for at least 20 calendar days.
+message StaleAccount {
+  // The account's normalized name; empty when unnamed.
+  string account = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The account's normalized last digits; empty when absent.
+  string account_ending = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What kind of account this is.
+  money.feed.v1.AccountKind kind = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many consecutive calendar days its balance has stayed unchanged up to the latest balance feed day.
+  int32 unchanged_days = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The last calendar day on which its balance changed, YYYY-MM-DD.
+  string last_changed_day = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // A refused hand-over.

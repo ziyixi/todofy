@@ -4,9 +4,11 @@
  * tests import it.
  *
  * Signals, each a [[signals]] card of app.toml: access_not_configured (it stops every owner page),
- * maintenance_mode (a restore is unfinished, or an older backup came too late for one), ledger_stale (warning:
- * the daily hand-over worked before and stopped) and the backup's and its second copy's (backup.ts). No amount, merchant, account or count of transactions
- * leaves the app: the only counters are the backup's times, and there is no guard.
+ * maintenance_mode (a restore is unfinished, or an older backup came too late for one), ledger_stale (the daily
+ * hand-over worked before and stopped), account_balance_stale (one or more historically active non-zero accounts stayed
+ * unchanged for >= 20 days; counts & days only, never names or amounts), and the backup's and its second copy's
+ * (backup.ts). No amount, merchant, account or count of transactions leaves the app: the only counters are the backup's
+ * times, and there is no guard.
  */
 import { storeReport } from '@ziyixi/backup-kit/store';
 import { accessSignals, causeMetrics, joinParts, statusSignal, writeStatus } from '@ziyixi/ops-kit';
@@ -27,6 +29,14 @@ export function appStatus(facts: AppFacts, now: number): wire.OpsStatus {
   const signals = [
     ...accessSignals(facts.accessProblems),
     ...(feedStale(facts.feedTime, now) ? [statusSignal('ledger_stale', causeMetrics([[facts.refusal, 1]]))] : []),
+    ...(facts.staleAccounts > 0
+      ? [
+          statusSignal('account_balance_stale', {
+            stale_accounts: facts.staleAccounts,
+            oldest_stale_days: facts.oldestStaleDays,
+          }),
+        ]
+      : []),
   ];
   return writeStatus(
     { app: 'money', cards: SIGNALS, now, host: facts.host, capabilities: [], knownModes: { maintenance } },

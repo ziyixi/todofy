@@ -13,7 +13,7 @@
 # closes the passkey registration window) and PASSKEY_RECOVERY (which turns it off).
 #
 # Run wrangler from worker/ (the pinned wrangler lives in worker/node_modules) with --config ../wrangler.toml.
-# Local dev (docs/setup.md §5): local bindings only, local values in dashboard/.dev.vars (see
+# Local dev (docs/setup.md §3): local bindings only, local values in dashboard/.dev.vars (see
 # .dev.vars.example). The route must stay this dashboard's own host, never an app's
 # (.github/scripts/test_wrangler_configs.py checks it against mail-hero/ and todofy/).
 name = "home"

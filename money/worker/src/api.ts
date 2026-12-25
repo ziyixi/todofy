@@ -55,6 +55,7 @@ import {
   SEARCH_PAGE_MAX,
 } from './limits.ts';
 import { moneyError } from './reasons.ts';
+import type { StaleAccountSummary } from './stale-accounts.ts';
 import type { AccountBalanceRow, Store, TransactionRow } from './store.ts';
 
 /** What MoneyState gives every handler. */
@@ -64,6 +65,10 @@ export interface ApiState {
   readonly backup: StoreHost;
   /** Sets the Alarm for a restore that started. */
   readonly arm: () => Promise<void>;
+  /** Currently stale active accounts (cached on MoneyState). */
+  readonly staleAccounts: () => readonly StaleAccountSummary[];
+  /** Invalidates cached balance summaries after a commit modifies account_balances. */
+  readonly onBalancesChanged: () => void;
 }
 
 function bad(message: string): never {
@@ -72,7 +77,7 @@ function bad(message: string): never {
 
 type Call = OwnerCall<ApiState>;
 
-function ledgerMessage({ env: { store }, now }: Call): Ledger {
+function ledgerMessage({ env: { store, staleAccounts }, now }: Call): Ledger {
   const given = store.given();
   const feedTime = store.feedTime();
   const updateTime = store.updateTime();
@@ -96,6 +101,13 @@ function ledgerMessage({ env: { store }, now }: Call): Ledger {
     missingRanges: gaps(given)
       .slice(-MISSING_RANGES_MAX)
       .map((gap) => ({ startDay: gap.start, endDay: gap.end })),
+    staleAccounts: staleAccounts().map((item) => ({
+      account: item.account,
+      accountEnding: item.accountEnding,
+      kind: item.kind,
+      unchangedDays: item.unchangedDays,
+      lastChangedDay: item.lastChangedDay,
+    })),
   });
 }
 
@@ -444,6 +456,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, Call> = {
       const range = { start: session.start_day, end: session.end_day };
       const diff = call.env.store.balanceImportDiff(session.session_id, range);
       call.env.store.commitBalanceImport(session.session_id, range);
+      call.env.onBalancesChanged();
       call.env.store.pruneRequests(call.now);
       const response = create(CommitBalanceImportResponseSchema, {
         startDay: session.start_day,
