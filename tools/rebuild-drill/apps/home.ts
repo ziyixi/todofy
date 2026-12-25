@@ -49,6 +49,10 @@ export const home: AppRebuild = {
       rows: ({ day }) => String(day) >= utcDay(copied),
     },
     'HomeState kv:own_restore_drill': 'monthly scratch checks belong to the account that ran them',
+    'DB settings': {
+      why: 'the new account stamps its own finished round for GitHub, and Settings pushes the rest',
+      rows: ({ name }) => name === 'home_round',
+    },
   }),
   namespace: 'home-copies',
   async fill(account) {
