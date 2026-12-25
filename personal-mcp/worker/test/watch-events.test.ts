@@ -190,7 +190,7 @@ it('reads on to the end of the feed for a Work tool, and says so when its bound 
   head = 1200;
   advance();
   const calls = f.calls.length;
-  await f.source.refresh(WATCH_POLL_INTERVAL_MS);
+  await f.source.refresh(1);
   expect(f.calls).toHaveLength(calls + 1);
   expect(f.source.status()).toMatchObject({ error_code: null, caught_up: false });
   vi.setSystemTime(Date.now() + 1000);
