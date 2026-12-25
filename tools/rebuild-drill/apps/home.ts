@@ -38,10 +38,11 @@ export const home: AppRebuild = {
     'HomeState ops_items': {
       why:
         'each round brings the items up to date (critical_at: since when an error is back on its open item), and one ' +
-        'opened or closed after the copy is so again',
+        'opened, closed or reopened after the copy is so again',
       columns: ['active', 'critical_at', 'evidence', 'last_seen'],
-      // A round's time is its half-hour, and it may run a little later, after the copy was begun.
-      rows: (row) => Number(row['state_at']) > copied.getTime() - HALF,
+      // A round's time is its half-hour, and it may run a little later, after the copy was begun; a closed item may
+      // also reopen on the new account when its condition recurs during the rebuild outage.
+      rows: (row) => Number(row['state_at']) > copied.getTime() - HALF || row['state'] === 'closed',
     },
     'HomeState status_days': {
       why: "each round adds its half-hour to the day's availability, and the copy was made during a day",

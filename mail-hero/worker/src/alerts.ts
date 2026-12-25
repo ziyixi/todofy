@@ -1,3 +1,4 @@
+import { causeMetrics } from '@ziyixi/ops-kit';
 import type { Env } from './types.ts';
 import { capacitySnapshot } from './capacity.ts';
 import { SIGNALS } from './signals.ts';
@@ -28,7 +29,13 @@ export type AlertSnapshot = {
   forwarding: number;
   capacity_used_bytes?: number;
   capacity_limit_bytes?: number;
+  /** Why, by signal: Mail Hero's own error codes, each with the number of mails. */
+  causes?: Partial<Record<keyof typeof SIGNALS, Causes>>;
 };
+type Causes = readonly (readonly [code: string | null, count: number])[];
+/** What `json_group_object(code, count)` answers. */
+const causesOf = (json: string | null | undefined): Causes =>
+  Object.entries(JSON.parse(json ?? '{}') as Record<string, number>);
 
 export function alertSignals(value: AlertSnapshot, time = Date.now()): Signal[] {
   const capacityUsed = value.capacity_used_bytes,
@@ -41,6 +48,7 @@ export function alertSignals(value: AlertSnapshot, time = Date.now()): Signal[] 
   const backupAge = Math.max(0, time - Date.parse(value.last_backup_at || value.created_at));
   const pendingAge = value.oldest_pending_at ? Math.max(0, time - Date.parse(value.oldest_pending_at)) : 0;
   const count = (name: keyof AlertSnapshot) => Number(value[name]) || 0;
+  const why = (code: keyof typeof SIGNALS) => causeMetrics(value.causes?.[code] ?? []);
   const currentBlocked = count('current_blocked') > 0,
     blockedWaiting = count('blocked_waiting');
   // Auto recheck only when every block in view has a cooldown; any permanent
@@ -68,17 +76,22 @@ export function alertSignals(value: AlertSnapshot, time = Date.now()): Signal[] 
     {
       code: 'pending_stale',
       active: pendingAge >= 3_600_000,
-      metrics: { oldest_age_seconds: Math.floor(pendingAge / 1000) },
+      metrics: { oldest_age_seconds: Math.floor(pendingAge / 1000), ...why('pending_stale') },
     },
     {
       code: 'parse_failed',
       active: value.parse_failed > 0,
-      metrics: { count: count('parse_failed') },
+      metrics: { count: count('parse_failed'), ...why('parse_failed') },
     },
     {
       code: 'endpoint_blocked',
       active: currentBlocked || blockedWaiting > 0,
-      metrics: { waiting_deliveries: blockedWaiting, current_blocked: +currentBlocked, auto_recheck: +autoRecheck },
+      metrics: {
+        waiting_deliveries: blockedWaiting,
+        current_blocked: +currentBlocked,
+        auto_recheck: +autoRecheck,
+        ...why('endpoint_blocked'),
+      },
     },
     {
       code: 'endpoint_paused',
@@ -88,7 +101,7 @@ export function alertSignals(value: AlertSnapshot, time = Date.now()): Signal[] 
     {
       code: 'delivery_failed',
       active: count('delivery_failed') > 0,
-      metrics: { count: count('delivery_failed') },
+      metrics: { count: count('delivery_failed'), ...why('delivery_failed') },
     },
     {
       code: 'policy_error',
@@ -99,49 +112,68 @@ export function alertSignals(value: AlertSnapshot, time = Date.now()): Signal[] 
 }
 
 /** Live parse backlog and failures. The partial index excludes tombstones. */
-export async function parseStatus(env: Env): Promise<{ oldest_at: string | null; failed: number }> {
+export async function parseStatus(env: Env): Promise<{ oldest_at: string | null; failed: number; causes: Causes }> {
   const row = await env.DB.prepare(
     `SELECT min(CASE WHEN parse_state IN('pending','parsing') THEN received_at END) oldest_at,
-    COALESCE(sum(parse_state='failed'),0) failed FROM messages INDEXED BY messages_live_lifecycle_idx
+    COALESCE(sum(parse_state='failed'),0) failed,
+    (SELECT json_group_object(code,n) FROM (SELECT COALESCE(parse_error,'') code,count(*) n
+      FROM messages INDEXED BY messages_live_lifecycle_idx
+      WHERE origin='cloudflare' AND content_deleted_at IS NULL AND parse_state='failed' GROUP BY parse_error)) causes
+    FROM messages INDEXED BY messages_live_lifecycle_idx
     WHERE origin='cloudflare' AND content_deleted_at IS NULL AND parse_state IN('pending','parsing','failed')`,
-  ).first<{ oldest_at: string | null; failed: number }>();
-  return { oldest_at: row?.oldest_at ?? null, failed: Number(row?.failed) || 0 };
+  ).first<{ oldest_at: string | null; failed: number; causes: string | null }>();
+  return { oldest_at: row?.oldest_at ?? null, failed: Number(row?.failed) || 0, causes: causesOf(row?.causes) };
 }
 /** Unsettled live mail: forward-ready mail with no event, stopped deliveries and archive-only policy errors. Settled
  * mail has left this partial index. */
 export async function unsettledMail(
   env: Env,
-): Promise<{ oldest_unsent_at: string | null; delivery_failed: number; policy_error: number }> {
+): Promise<{ oldest_unsent_at: string | null; delivery_failed: number; policy_error: number; causes: Causes }> {
+  const stopped = `EXISTS(SELECT 1 FROM deliveries d WHERE d.message_id=m.id AND d.state='failed')
+      AND NOT EXISTS(SELECT 1 FROM deliveries d WHERE d.message_id=m.id AND d.state IN('delivered','pending','retry_wait','sending'))`;
+  const live = `messages m INDEXED BY messages_unsettled_idx
+    WHERE m.origin='cloudflare' AND m.content_deleted_at IS NULL AND m.retention_started_at IS NULL`;
   const unsettled = await env.DB.prepare(
     `SELECT
     min(CASE WHEN m.parse_state='ready' AND m.receive_mode='forward' AND NOT EXISTS(SELECT 1 FROM deliveries d WHERE d.message_id=m.id) THEN m.received_at END) oldest_unsent_at,
-    COALESCE(sum(EXISTS(SELECT 1 FROM deliveries d WHERE d.message_id=m.id AND d.state='failed')
-      AND NOT EXISTS(SELECT 1 FROM deliveries d WHERE d.message_id=m.id AND d.state IN('delivered','pending','retry_wait','sending'))),0) delivery_failed,
+    COALESCE(sum(${stopped}),0) delivery_failed,
+    (SELECT json_group_object(code,n) FROM (SELECT COALESCE((SELECT d.last_error FROM deliveries d
+        WHERE d.message_id=m.id AND d.state='failed' ORDER BY d.created_at DESC LIMIT 1),'') code,count(*) n
+      FROM ${live} AND ${stopped} GROUP BY code)) causes,
     COALESCE(sum(m.policy_error IS NOT NULL AND NOT EXISTS(SELECT 1 FROM deliveries d WHERE d.message_id=m.id AND d.state='delivered')),0) policy_error
-    FROM messages m INDEXED BY messages_unsettled_idx WHERE m.origin='cloudflare' AND m.content_deleted_at IS NULL AND m.retention_started_at IS NULL`,
-  ).first<{ oldest_unsent_at: string | null; delivery_failed: number; policy_error: number }>();
+    FROM ${live}`,
+  ).first<{ oldest_unsent_at: string | null; delivery_failed: number; policy_error: number; causes: string | null }>();
   return {
     oldest_unsent_at: unsettled?.oldest_unsent_at ?? null,
     delivery_failed: Number(unsettled?.delivery_failed) || 0,
     policy_error: Number(unsettled?.policy_error) || 0,
+    causes: causesOf(unsettled?.causes),
   };
 }
 /** Deliveries waiting on an effective block, a permanent block, or a paused or archived target. */
 async function waitingDeliveries(
   env: Env,
   timestamp: string,
-): Promise<{ blocked_waiting: number; blocked_permanent_waiting: number; paused_waiting: number }> {
+): Promise<
+  Record<'blocked_waiting' | 'blocked_permanent_waiting' | 'paused_waiting', number> & { blocked_reason: string | null }
+> {
   const effective = '(r.blocked_reason IS NOT NULL AND (r.blocked_until IS NULL OR r.blocked_until>?))';
   const waiting = await env.DB.prepare(
-    `SELECT COALESCE(sum(${effective}),0) blocked_waiting,
+    `SELECT min(CASE WHEN ${effective} THEN r.blocked_reason END) blocked_reason,COALESCE(sum(${effective}),0) blocked_waiting,
     COALESCE(sum(r.blocked_reason IS NOT NULL AND r.blocked_until IS NULL),0) blocked_permanent_waiting,
     COALESCE(sum(e.paused=1 OR e.archived_at IS NOT NULL),0) paused_waiting
     FROM deliveries d INDEXED BY deliveries_due_idx JOIN endpoint_revisions r ON r.id=d.endpoint_revision_id JOIN webhook_endpoints e ON e.id=r.endpoint_id
     WHERE d.state IN('pending','retry_wait') AND (${effective} OR e.paused=1 OR e.archived_at IS NOT NULL)`,
   )
-    .bind(timestamp, timestamp)
-    .first<{ blocked_waiting: number; blocked_permanent_waiting: number; paused_waiting: number }>();
+    .bind(timestamp, timestamp, timestamp)
+    .first<{
+      blocked_reason: string | null;
+      blocked_waiting: number;
+      blocked_permanent_waiting: number;
+      paused_waiting: number;
+    }>();
   return {
+    blocked_reason: waiting?.blocked_reason ?? null,
     blocked_waiting: Number(waiting?.blocked_waiting) || 0,
     blocked_permanent_waiting: Number(waiting?.blocked_permanent_waiting) || 0,
     paused_waiting: Number(waiting?.paused_waiting) || 0,
@@ -173,14 +205,20 @@ export async function alertSnapshot(env: Env, time = Date.now()): Promise<AlertS
   const parse = await parseStatus(env);
   const unsettled = await unsettledMail(env);
   const inflight = await env.DB.prepare(
-    `SELECT min(d.created_at) oldest_at FROM deliveries d INDEXED BY deliveries_due_idx JOIN messages m ON m.id=d.message_id
+    `SELECT min(d.created_at) oldest_at,d.last_error reason FROM deliveries d INDEXED BY deliveries_due_idx JOIN messages m ON m.id=d.message_id
     WHERE d.state IN('pending','retry_wait','sending') AND m.content_deleted_at IS NULL`,
-  ).first<{ oldest_at: string | null }>();
-  const waiting = await waitingDeliveries(env, timestamp);
-  const oldest =
-    [parse.oldest_at, unsettled.oldest_unsent_at, inflight?.oldest_at]
-      .filter((value): value is string => !!value)
-      .sort()[0] ?? null;
+  ).first<{ oldest_at: string | null; reason: string | null }>();
+  const { blocked_reason: waitsFor, ...waiting } = await waitingDeliveries(env, timestamp);
+  // The oldest mail that waits, and what for: its parse, its delivery to be made, or what the target last answered.
+  const [oldest, step] = (
+    [
+      [parse.oldest_at, 'parse_waits'],
+      [unsettled.oldest_unsent_at, 'delivery_not_made'],
+      [inflight?.oldest_at, inflight?.reason ?? 'delivery_waits'],
+    ] as const
+  )
+    .filter((entry): entry is readonly [string, string] => !!entry[0])
+    .sort(([a], [b]) => (a < b ? -1 : 1))[0] ?? [null, null];
   const forward = settings.mode === 'forward' && settings.current_endpoint_id;
   const currentBlocked =
     forward && settings.blocked_reason && (!settings.blocked_until || Date.parse(settings.blocked_until) > time);
@@ -197,6 +235,12 @@ export async function alertSnapshot(env: Env, time = Date.now()): Promise<AlertS
     current_auto_recheck: currentBlocked && settings.blocked_until ? 1 : 0,
     current_paused: forward && settings.endpoint_paused ? 1 : 0,
     ...waiting,
+    causes: {
+      parse_failed: parse.causes,
+      delivery_failed: unsettled.causes,
+      pending_stale: [[step, 1]],
+      endpoint_blocked: [[(currentBlocked && settings.blocked_reason) || waitsFor, 1]],
+    },
     // Read by ops-v1 status() only (modes); alertSignals ignores them.
     send_paused: settings.send_paused ? 1 : 0,
     forwarding: forward ? 1 : 0,

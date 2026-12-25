@@ -359,6 +359,16 @@ export class Store extends MeteredStore {
     return this.count("SELECT COUNT(*) n FROM runs WHERE state='failed' AND ended>=?", now - 7 * DAY);
   }
 
+  /** Why the runs that `failedCount` counts failed: their failed steps by failure code. */
+  failures(now: number): Record<string, number> {
+    const rows = this.all<{ failure: string; n: number }>(
+      `SELECT s.failure, COUNT(*) n FROM runs r JOIN run_steps s ON s.run_id=r.id AND s.state='failed'
+      WHERE r.state='failed' AND r.ended>=? GROUP BY s.failure`,
+      now - 7 * DAY,
+    );
+    return Object.fromEntries(rows.map(({ failure, n }) => [failure, n]));
+  }
+
   lastRunTime(flow: string): number | null {
     return (
       this.one<{ started: number | null }>('SELECT MAX(started) AS started FROM runs WHERE flow=?', flow)?.started ??

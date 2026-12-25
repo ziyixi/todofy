@@ -21,7 +21,7 @@
  * already report.
  */
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { type SignalFacts, statusSignal as signal, writeStatus } from '@ziyixi/ops-kit';
+import { causeMetrics, type SignalFacts, statusSignal as signal, writeStatus } from '@ziyixi/ops-kit';
 import { readRestore } from './archive-restore.ts';
 import { LOST_REASONS } from './ingest.ts';
 import { connected, drillReport, waitingSince } from './backup.ts';
@@ -73,7 +73,13 @@ function signals(store: Store, now: number): SignalFacts<keyof typeof SIGNALS>[]
   const lost = rejectedItems(store, now).filter(
     (item) => LOST_REASONS.includes(item.reason) && now - item.lastMs <= DAY,
   );
-  if (lost.length > 0) out.push(signal('items_rejected', { count: lost.reduce((sum, item) => sum + item.count, 0) }));
+  if (lost.length > 0)
+    out.push(
+      signal('items_rejected', {
+        count: lost.reduce((sum, item) => sum + item.count, 0),
+        ...causeMetrics(lost.map(({ reason, count }) => [reason, count])),
+      }),
+    );
   const usedMib = store.databaseSize / MIB;
   if (usedMib > STORAGE_HIGH_MIB)
     out.push(signal('storage_high', { used_mib: Math.ceil(usedMib), budget_mib: STORAGE_BUDGET_MIB }));

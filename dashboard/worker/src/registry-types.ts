@@ -69,8 +69,6 @@ export type StatusSource =
     }
   /** The probe alone; `enabled: false` shows 未接入 instead. */
   | ({ readonly type: 'public_http'; readonly enabled: boolean } & PublicProbe)
-  /** From the tick's GraphQL data of the entry's workers: error rate and hours since the last request. */
-  | { readonly type: 'analytics'; readonly max_idle_hours: number }
   /** The dashboard's own tick freshness (tick_stale). */
   | { readonly type: 'self' }
   /** Access-protected or private: a link, never probed (an anonymous probe sees only Access). */

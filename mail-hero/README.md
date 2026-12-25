@@ -50,6 +50,7 @@ bazel build //mail-hero
 ## 仓库结构
 
 - `worker/src/`：收信、解析、持久调度、webhook 与管理 API。
+- `assistant/`：助理只读工具声明与说明（`mail_archive_search`、`mail_archive_read`）。
 - `migrations/`、`worker/test/`：D1 schema 与原生运行环境测试。
 - `web/`：React UI；构建资源输出到 `web/dist/`。
 - `deploy/`：账户辅助、发布校验与备份恢复工具；工作流在单仓库根目录的 `.github/workflows/`。
@@ -57,6 +58,6 @@ bazel build //mail-hero
 
 运维面：Worker 另外导出命名入口 `Ops`（[ops-v1](../contracts/ops-v1/README.md)），供同一账户内的 Home 通过 service binding 读取健康状态、设置降载 guard、发起并查询端到端金丝雀，并按操作目录（`op_catalog`）发起和查询立即备份、失败投递重试和定时暂停投递；没有新增公开路由，默认 `fetch`/`email` 行为不变。细节见 [worker/README.md](worker/README.md#ops-entrypoint-contractsops-v1) 与[设置说明 §2.3](docs/cloudflare-setup.md#23-运维入口ops-v1)。
 
-拿到钥匙的程序经[程序入口](../api/README.md)走同一套 owner API（命名入口 `MailHeroUiApi`，没有公网地址），也能下载原件和附件；页面能做的都能做，只有新建、修改 Webhook 目标和更换凭据留在页面上。
+拿到钥匙的程序经[程序入口](../api/README.md)走同一套 owner API（命名入口 `MailHeroUiApi`，没有公网地址），也能下载原件和附件；页面能做的都能做，只有新建、修改 Webhook 目标和更换凭据留在页面上。助理经 Personal MCP 通过同一入口的只读绑定（`access = "read"`）搜索归档邮件并读取截断纯文本摘要（`GetMessageExcerpt`，不含 HTML 与原始邮件头）。
 
 消费者合同仍是 [mail.received.v1](../contracts/mail-received-v1/mail-received-v1.md)；开发协作和验收边界见 [AGENTS.md](AGENTS.md)。

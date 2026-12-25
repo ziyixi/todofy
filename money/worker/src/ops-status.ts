@@ -9,7 +9,7 @@
  * leaves the app: the only counters are the backup's times, and there is no guard.
  */
 import { storeReport } from '@ziyixi/backup-kit/store';
-import { accessSignals, joinParts, statusSignal, writeStatus } from '@ziyixi/ops-kit';
+import { accessSignals, causeMetrics, joinParts, statusSignal, writeStatus } from '@ziyixi/ops-kit';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { feedStale } from './ledger.ts';
 import type { StateReport } from './state.ts';
@@ -26,7 +26,7 @@ export function appStatus(facts: AppFacts, now: number): wire.OpsStatus {
   const maintenance = facts.restoring;
   const signals = [
     ...accessSignals(facts.accessProblems),
-    ...(feedStale(facts.feedTime, now) ? [statusSignal('ledger_stale')] : []),
+    ...(feedStale(facts.feedTime, now) ? [statusSignal('ledger_stale', causeMetrics([[facts.refusal, 1]]))] : []),
   ];
   return writeStatus(
     { app: 'money', cards: SIGNALS, now, host: facts.host, capabilities: [], knownModes: { maintenance } },

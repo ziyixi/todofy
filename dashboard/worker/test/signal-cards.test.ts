@@ -70,8 +70,6 @@ const ENTRY_CODES = [
   'unreachable',
   'stale',
   'never_checked',
-  'never_seen',
-  'idle',
   'app_degraded',
   'canary_failed',
   'error_rate',

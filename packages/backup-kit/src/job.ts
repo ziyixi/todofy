@@ -21,6 +21,7 @@
  * The job's state lives in the object's KV under `backup`, with the field names the apps always stored, so a job that
  * runs across a release goes on. Logs carry keys, counts and codes only, never row content.
  */
+import { causeMetrics } from '@ziyixi/ops-kit';
 import { limitedBucket } from '@ziyixi/worker-kit/dependency';
 import type { Job as JobReport } from '@ziyixi/proto/common/jobs/v1/jobs_wire';
 import { drillRecord, provenBackup } from './drill.ts';
@@ -81,6 +82,8 @@ export interface BackupFacts {
   since: number | null;
   /** A job runs after one that failed. */
   retrying?: true;
+  /** Why the last job that ended failed. */
+  error_code?: string;
 }
 /** What a manual backup decides by, read at the moment of the decision. */
 export interface ManualFacts {
@@ -301,10 +304,10 @@ export interface BackupSignal<Code extends string> {
 /**
  * Ops' view of a backup: the counter backup_age_seconds and the last backup's time once there is one, the signals
  * backup_stale and backup_failed (the last job that ended failed, also while a later one runs, so only a success clears
- * it). Nothing without the binding.
+ * it), each with the error code of that job. Nothing without the binding.
  */
 export function backupOps(
-  facts: Pick<BackupFacts, 'status' | 'last_backup_at' | 'since' | 'retrying'> | null,
+  facts: Pick<BackupFacts, 'status' | 'last_backup_at' | 'since' | 'retrying' | 'error_code'> | null,
   now: number,
 ) {
   const counters: Record<string, number> = {};
@@ -313,12 +316,13 @@ export function backupOps(
   const age = last === null ? null : Math.max(Math.floor((now - last) / 1000), 0);
   if (age !== null) counters.backup_age_seconds = age;
   const since = last ?? facts?.since ?? null;
+  const why = causeMetrics([[facts?.error_code, 1]]);
   if (since !== null && now - since > BACKUP_STALE_MS)
     signals.push({
       code: 'backup_stale',
-      metrics: age === null ? { has_backup: 0 } : { age_seconds: age, has_backup: 1 },
+      metrics: { ...(age === null ? { has_backup: 0 } : { age_seconds: age, has_backup: 1 }), ...why },
     });
-  if (facts?.status === 'failed' || facts?.retrying) signals.push({ code: 'backup_failed', metrics: {} });
+  if (facts?.status === 'failed' || facts?.retrying) signals.push({ code: 'backup_failed', metrics: why });
   return { counters, signals, lastBackupAt: last === null ? null : new Date(last).toISOString() };
 }
 
@@ -348,6 +352,7 @@ function backupStatus(
       last_key: state.last_key,
       since: state.since,
       ...(state.job && state.status === 'failed' ? { retrying: true as const } : {}),
+      ...(state.status === 'failed' ? { error_code: state.error_code } : {}),
     },
     due,
   };

@@ -13,6 +13,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { validate } from '../../../contracts/ops-v1/validate.mjs';
+import type { FailureCode } from '../src/health.ts';
 import { activeShed, guardState, iso, NEW_CHANGES_COUNTED, setGuard, uiUrl, watchStatus } from '../src/ops-status.ts';
 import { Store } from '../src/store.ts';
 import type { StoreReport } from '@ziyixi/backup-kit/store';
@@ -42,18 +43,18 @@ function watch(
   target: Store,
   id: string,
   state: 'active' | 'paused' | 'broken',
-  failures = 0,
-  failureStart: number | null = null,
+  failed: { failures: number; start: number; code?: FailureCode } | null = null,
 ): void {
   target.run(
-    `INSERT INTO watches (id, settings, host, read_hash, check_hash, state, etag, create_time, update_time, failures, failure_start)
-     VALUES (?, '{"display_name":"合成示例"}', 'shop.example.org', 'r', 'c', ?, 'e', ?, ?, ?, ?)`,
+    `INSERT INTO watches (id, settings, host, read_hash, check_hash, state, etag, create_time, update_time, failures, failure_start, last_failure)
+     VALUES (?, '{"display_name":"合成示例"}', 'shop.example.org', 'r', 'c', ?, 'e', ?, ?, ?, ?, ?)`,
     id,
     state,
     NOW - 30 * DAY,
     NOW - 30 * DAY,
-    failures,
-    failureStart,
+    failed?.failures ?? 0,
+    failed?.start ?? null,
+    failed?.code ?? null,
   );
 }
 
@@ -91,7 +92,7 @@ function backedUp(status: 'ok' | 'failed', lastBackupAt: number): Facts {
 function cases(): Record<string, unknown> {
   const fresh = store();
   watch(fresh, 'kettle', 'active');
-  watch(fresh, 'jobs', 'active', 1, NOW - 2 * HOUR);
+  watch(fresh, 'jobs', 'active', { failures: 1, start: NOW - 2 * HOUR });
   watch(fresh, 'quiet', 'paused');
   change(fresh, 'c1', 'kettle', 'confirmed');
   change(fresh, 'c2', 'jobs', 'confirmed');
@@ -101,8 +102,8 @@ function cases(): Record<string, unknown> {
   fresh.setMeta('last_alarm_at', String(NOW - 5 * MINUTE));
 
   const degraded = store();
-  watch(degraded, 'old', 'broken', 3, NOW - 3 * DAY);
-  watch(degraded, 'older', 'broken', 5, NOW - 5 * DAY);
+  watch(degraded, 'old', 'broken', { failures: 3, start: NOW - 3 * DAY, code: 'SELECTOR_MISS' });
+  watch(degraded, 'older', 'broken', { failures: 5, start: NOW - 5 * DAY, code: 'HTTP_ERROR' });
   watch(degraded, 'fine', 'active');
   degraded.setMeta('last_alarm_at', String(NOW - 13 * HOUR));
   const shed = { level: 'shed', reason: 'do_rows_read_high', until: '2026-10-02T01:00:00Z' };

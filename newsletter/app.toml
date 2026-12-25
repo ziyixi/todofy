@@ -221,6 +221,7 @@ caused_by = [
 ]
 stage = "daily-newsletter/fetch"
 note = "最近的报告没有看到它在跑。看它的 Pod、最近一次发布和进程的日志。"
+test = "fleet/faults/signals.fault.test.ts"
 
 [[signals]]
 code = "newsletter_delivery_overdue"
@@ -238,6 +239,7 @@ caused_by = [
 ]
 stage = "daily-newsletter/fetch"
 note = "早上 6 点开始的那次，9 点半后还没有投递的记录，或结果 2.5 小时没有确认。指标里 run_ 是那次运行停下的原因，step_ 是哪一步出错（step_quota 是订阅的额度用完了，step_rate_limit 是一下子请求太多）。补发前先核对有没有真的寄出，免得寄两封。"
+test = "fleet/faults/signals.fault.test.ts"
 
 [[signals]]
 code = "newsletter_delivery_rejected"
@@ -247,6 +249,7 @@ loss_text = "最近一期简报没有寄出来"
 repair = "claude"
 stage = "daily-newsletter/fetch"
 note = "邮件服务拒绝了发送。看这一期投递记录里的错误码；不会自动重寄，先核对这封的结果再补发。"
+test = "fleet/faults/signals.fault.test.ts"
 
 [[signals]]
 code = "newsletter_side_effect_unknown"
@@ -257,6 +260,7 @@ wait_minutes = 1440
 repair = "claude"
 stage = "daily-newsletter/fetch"
 note = "缺少最终结果的发信记录，邮件可能已经寄出；计数可能重叠，不等于失败的封数。先核对投递记录，再核对实际收到的邮件；绝不自动重发。"
+test = "fleet/faults/signals.fault.test.ts"
 
 [[signals]]
 code = "newsletter_unknown"
@@ -265,6 +269,7 @@ loss = "nothing"
 repair = "self"
 stage = "daily-newsletter/fetch"
 note = "有几步操作缺少最终结果，不影响收信；可能已经寄出邮件的会另有一条。"
+test = "fleet/faults/signals.fault.test.ts"
 
 [[signals]]
 code = "newsletter_paused"
@@ -274,6 +279,7 @@ repair = "self"
 held = true
 stage = "daily-newsletter/fetch"
 note = "正在换新版本，或有人让它停着；换好后自己接着跑。"
+test = "fleet/faults/signals.fault.test.ts"
 
 [[signals]]
 code = "newsletter_delivery_accepted"
@@ -282,6 +288,7 @@ loss = "nothing"
 repair = "self"
 stage = "daily-newsletter/fetch"
 note = "最近一期已经寄出。"
+test = "fleet/faults/signals.fault.test.ts"
 
 [[signals]]
 code = "newsletter_config_failed"
@@ -290,6 +297,7 @@ loss = "later"
 loss_text = "简报的新设置没有生效，还在用上一份"
 repair = "claude"
 note = "看配置检查的错误码和现在生效的版本。简报照常按上一份寄。"
+test = "fleet/faults/signals.fault.test.ts"
 
 [[signals]]
 code = "newsletter_config_stale"
@@ -299,6 +307,7 @@ loss_text = "改了简报的设置也不会生效"
 repair = "claude"
 caused_by = [{ code = "newsletter_unavailable" }, { code = "host_missing" }, { code = "host_stale" }]
 note = "超过 30 分钟没有检查过配置。看配置同步的进程。"
+test = "fleet/faults/signals.fault.test.ts"
 
 [[signals]]
 codes = { newsletter_config_pending = "每日简报的配置等着启用", newsletter_config_current = "已是上次检查到的版本", newsletter_config_pinned = "每日简报的配置固定在一个版本", newsletter_config_unobserved = "每日简报的配置没有完整的记录" }
@@ -306,3 +315,4 @@ name = "{}"
 loss = "nothing"
 repair = "self"
 note = "只说明简报现在用的是哪一份设置。"
+test = "fleet/faults/signals.fault.test.ts"

@@ -32,7 +32,7 @@ import { errorLevel, errorPercent, todayOf, workerRows, type CfScriptsDoc } from
 import type { ProbeDoc, StatusDoc } from './docs.ts';
 import { usageFresh, type DesiredGuard } from './guard.ts';
 import { REGISTRY, entryProbe, stageScripts } from './registry.ts';
-import { cardOf, heldOf } from './signal-cards.ts';
+import { cardOf, heldOf, lossOf } from './signal-cards.ts';
 import { HOUR_MS, MINUTE_MS, isoOrNull } from './time.ts';
 import { unreadRelay } from './website-sync.ts';
 
@@ -277,26 +277,6 @@ function entryVerdict(
         ? statusVerdict(entry.id, input.statuses[entry.id], verdict, now, registry)
         : verdict;
     }
-    case 'analytics': {
-      const doc = input.scripts;
-      if (!input.analyticsConfigured || doc === null) return { level: 'unknown', reason: 'never_checked' };
-      if (!scriptsFresh(doc, now)) return { level: 'unknown', reason: 'stale' };
-      const activity = activityOf(entryScripts(entry.id, registry), doc, now);
-      let verdict: Verdict = OK;
-      const errors = errorLevel(activity.requests, activity.errors);
-      if (errors !== 'ok') verdict = { level: errors, reason: 'error_rate' };
-      const idleMs = status.max_idle_hours * HOUR_MS;
-      if (activity.last_active_hour === null) {
-        // Nothing seen since discovery started: judged only once discovery has watched long enough.
-        verdict = worse(
-          verdict,
-          now - doc.since > idleMs ? { level: 'warning', reason: 'idle' } : { level: 'unknown', reason: 'never_seen' },
-        );
-      } else if (now - (activity.last_active_hour + HOUR_MS) > idleMs) {
-        verdict = worse(verdict, { level: 'warning', reason: 'idle' });
-      }
-      return verdict;
-    }
     case 'ops_v1': {
       const doc = input.statuses[entry.id];
       const verdict = statusVerdict(entry.id, doc, reachability(doc, now), now, registry);
@@ -407,8 +387,6 @@ function entryChecks(entry: EntryDef, input: EvalInput, registry: RegistryDef): 
       return opsChecks(entry.id, entry.status.probe !== undefined, input, registry);
     case 'public_http':
       return probeChecks(entry.id, entry.status.body === 'ops_v1', input, registry);
-    case 'analytics':
-      return { ...UNCHECKED, checkedAt: input.scripts?.observed_at ?? null };
     case 'self':
       return { ...UNCHECKED, checkedAt: input.lastTickAt };
     case 'link_only':
@@ -731,7 +709,7 @@ export interface AttentionInput {
   readonly evaluation?: EvalInput;
 }
 
-type AttentionSource = Omit<AttentionItem, 'target' | 'since'> & { readonly since: string };
+type AttentionSource = Omit<AttentionItem, 'target' | 'since' | 'loss'> & { readonly since: string };
 
 export const NO_BADGES: Badges = { home: 0, flows: 0, cloudflare: 0, ops: 0 };
 
@@ -759,6 +737,7 @@ function observedItem(
     metrics,
     target,
     observed: level,
+    loss: level === 'critical' ? 'now' : 'later',
   };
 }
 
@@ -937,7 +916,7 @@ export function attentionView(
       continue;
     }
     if (ownerShed && item.source === 'dashboard' && item.code === 'guard_shed') continue;
-    items.push({ ...item, target });
+    items.push({ ...item, target, loss: lossOf(registry.signals, item.source, item.code) });
   }
   if (!input.neverRan && input.evaluation !== undefined)
     items.push(...observedItems(items, input.evaluation, registry));
@@ -950,6 +929,7 @@ export function attentionView(
           since: null,
           metrics: {},
           target: targetOf(CANARY_DISABLED_ITEM.source, CANARY_DISABLED_ITEM.code, registry),
+          loss: 'nothing',
         },
       ];
   const level = rollupAttention(items, input.neverRan);

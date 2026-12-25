@@ -674,7 +674,12 @@ test('alerts report stopped deliveries, policy errors and target state without f
   assert.equal(snapshot.oldest_pending_at, iso(time - 5 * DAY));
   const blocked = alertSignals(snapshot, time).find((signal) => signal.code === 'endpoint_blocked');
   assert.equal(blocked.active, true);
-  assert.deepEqual(blocked.metrics, { waiting_deliveries: 1, current_blocked: 1, auto_recheck: 1 });
+  assert.deepEqual(blocked.metrics, {
+    waiting_deliveries: 1,
+    current_blocked: 1,
+    auto_recheck: 1,
+    cause_http_404: 1,
+  });
   await env.DB.prepare('UPDATE endpoint_revisions SET blocked_reason=NULL,blocked_until=NULL').run();
   await env.DB.prepare("UPDATE webhook_endpoints SET paused=1,paused_reason='retry_after_over_24h'").run();
   snapshot = await alertSnapshot(env);

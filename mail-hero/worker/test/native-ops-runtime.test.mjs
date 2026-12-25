@@ -72,7 +72,12 @@ test(
     const failed = await ops('status', 'OpsStatus');
     assert.deepEqual(
       failed.value.signals.find((signal) => signal.code === 'parse_failed'),
-      { code: 'parse_failed', severity: 'critical', metrics: { count: 1 }, since: '2026-09-28T07:00:00.000Z' },
+      {
+        code: 'parse_failed',
+        severity: 'critical',
+        metrics: { count: 1, cause_synthetic_error: 1 },
+        since: '2026-09-28T07:00:00.000Z',
+      },
     );
 
     // setGuard: idempotent, bounded, rejects with the code only, expires by itself.

@@ -713,7 +713,11 @@ describe('the attention strip', () => {
     const { attention, badges } = attentionView(base({ items }));
     expect(attention.level).toBe('critical');
     // Worst first (stable within a level).
-    expect(attention.items.map((i) => i.code)).toEqual(['d1_rows_read_high', 'gemini_budget_80', 'tick_stale']);
+    expect(attention.items.map((i) => [i.code, i.loss])).toEqual([
+      ['d1_rows_read_high', 'later'],
+      ['gemini_budget_80', 'now'],
+      ['tick_stale', 'now'],
+    ]);
     // tick_stale (Home's own ticks) counts on 应用 (the ops view): no flow stage claims it.
     expect(badges).toEqual({ home: 0, flows: 1, cloudflare: 1, ops: 1 });
     expect(attention.info).toEqual([]);
@@ -773,6 +777,7 @@ describe('the attention strip', () => {
         metrics: { http_status: 503 },
         target: { view: 'home', entry: 'website' },
         observed: 'warning',
+        loss: 'later',
       },
     ]);
     expect(badges).toEqual({ home: 1, flows: 0, cloudflare: 0, ops: 0 });
@@ -811,6 +816,7 @@ describe('the attention strip', () => {
         metrics: { http_status: 302 },
         target: { view: 'home', entry: 'links' },
         observed: 'critical',
+        loss: 'now',
       },
     ]);
     expect(badges).toEqual({ home: 1, flows: 0, cloudflare: 0, ops: 0 });
@@ -895,6 +901,7 @@ describe('the attention strip', () => {
         since: null,
         metrics: {},
         target: { view: 'flows', flow: 'mail-to-task' },
+        loss: 'nothing',
       },
     ]);
     expect(off.level).toBe('ok');

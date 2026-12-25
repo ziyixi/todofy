@@ -77,7 +77,8 @@ binding's props as the second argument of `status`; `degrades(signal)` names the
   `status_unavailable` when the read throws or breaks the contract. A signal is a code with its numbers and never says
   how bad it is: `frame.cards` is the app's generated `src/signals.ts`, each code it may report with what it costs the
   owner (its card's `loss`, [Signals](../../docs/service-catalog.md#signals)), and the severity, the order and the health
-  come from there. A code without a card does not compile. `joinParts`, `statusTime`,
+  come from there. A code without a card does not compile. `causeMetrics` writes why into the numbers, `cause_<code>`:
+  the eight most frequent error codes with their counts. `joinParts`, `statusTime`,
   `statusSignal`, `accessSignals` (`access_not_configured` with the settings that are wrong, from
   `ownerService(...).accessProblems(env)`) and `uiUrl` are its pieces. The guard is three meta rows (`GUARD_KEYS`): `setGuardRows(meta, input,
   now, shed, write)` reads the input strictly, and `ShedRules` (the jobs a shed defers and how far ahead its until may

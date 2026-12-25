@@ -594,10 +594,11 @@ jobs:
 
   personal-mcp-deploy:
     name: personal-mcp deploy
-    needs: [record, todofy-deploy, watch-deploy, recall-deploy, tasks-deploy, storage-deploy, ui-deploy, money-deploy, books-deploy, memory-deploy, flows-deploy]
+    needs: [record, mail-hero-deploy, todofy-deploy, watch-deploy, recall-deploy, tasks-deploy, storage-deploy, ui-deploy, money-deploy, books-deploy, memory-deploy, flows-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
+      && (needs.mail-hero-deploy.result == 'success' || needs.record.outputs.mail_hero_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mail-hero|')) && needs.mail-hero-deploy.outputs.busy_until == ''
       && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|')) && needs.todofy-deploy.outputs.busy_until == ''
       && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|')) && needs.watch-deploy.outputs.busy_until == ''
       && (needs.recall-deploy.result == 'success' || needs.record.outputs.recall_deploy == 'false' || contains(needs.record.outputs.unreleased, '|recall|')) && needs.recall-deploy.outputs.busy_until == ''

@@ -19,7 +19,7 @@ import {
   type ServiceTestContext,
 } from '@ziyixi/service-test';
 import { backupFaults, emptyStore } from '@ziyixi/service-test/backup';
-import { statusFaults } from '@ziyixi/service-test/status';
+import { guardFaults, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 const DAY = 24 * 60 * 60_000;
@@ -105,6 +105,20 @@ serviceTest('answers a tool in time while its app hangs, and goes on serving the
   expect(await tool(service, 'connection_status')).not.toMatchObject({ isError: true });
 });
 
+serviceTest(
+  'answers a Mail Hero archive tool with MAIL_HERO_UNAVAILABLE while Mail Hero hangs, and keeps serving other tools',
+  async (context) => {
+    const mailHero = context.binding('ASSISTANT_MAIL_HERO');
+    expectCall(mailHero).willOnce(blackhole());
+    const service = await start(context);
+    expect(await tool(service, 'mail_archive_search')).toMatchObject({
+      isError: true,
+      structuredContent: { error: { code: 'MAIL_HERO_UNAVAILABLE' } },
+    });
+    expect(await tool(service, 'connection_status')).not.toMatchObject({ isError: true });
+  },
+);
+
 serviceTest('answers a tool in time while the answer of its app trickles in without an end', async (context) => {
   const watch = context.binding('ASSISTANT_WATCH');
   expectCall(watch).willOnce(trickle());
@@ -177,4 +191,5 @@ serviceTest('writes when the assistant is at work after a task changed, again wh
 });
 
 statusFaults('personal-mcp', [], copies, emptyStore);
+guardFaults(copies, emptyStore);
 backupFaults({ ready: emptyStore, fill: record });

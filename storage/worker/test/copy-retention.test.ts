@@ -495,7 +495,7 @@ describe('retentionOps', () => {
       signals: [],
     });
     expect(retentionOps({ namespaces: { a: namespace(0, FAILED_ERRORS), b: namespace(1, 0) } }).signals).toEqual([
-      { code: 'copy_retention_failed', metrics: { namespaces: 1 } },
+      { code: 'copy_retention_failed', metrics: { namespaces: 1, cause_unavailable: 1 } },
     ]);
   });
 });
