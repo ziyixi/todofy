@@ -1,6 +1,6 @@
 // The dashboard's owner API: the HTTP/JSON interface between its UI (dashboard/web) and the Worker "home"
-// (dashboard/worker), whose Durable Object HomeState holds every status, probe, usage read, canary run and the
-// guard (dashboard/docs/design-v2.md §5) and the owner's passkeys (dashboard/docs/design.md "Passkeys").
+// (dashboard/worker), whose Durable Object HomeState holds every status, probe, usage read and canary run and the
+// owner's passkeys (dashboard/docs/design-v2.md §5, dashboard/docs/design.md "Passkeys").
 //
 // Callers. Only the dashboard's own UI calls it (same origin, home.ziyixi.science). The dashboard reads the other
 // apps through ops-v1 service bindings (proto/ops/v1), never through this API.
@@ -15,13 +15,13 @@
 // Authentication, in front of the transcoder (packages/edge-auth, the dashboard's parameters in its SPEC §5.4):
 // the whole host is behind Cloudflare Access, and every route needs the owner's Access JWT (header
 // Cf-Access-Jwt-Assertion or cookie CF_Authorization); every method other than GET also needs the same-origin
-// Origin header and the fixed header X-CSRF-Token: 1. OverrideGuard and RunCanary take a `request_id`
+// Origin header and the fixed header X-CSRF-Token: 1. RunCanary, among others, takes a `request_id`
 // (AIP-155, a UUID4 the browser makes once per user action): repeating it within 24 hours answers the first
 // response and changes nothing; reused for another rpc it is INVALID_ARGUMENT (BAD_REQUEST). Without one the
 // request is applied as it comes.
 //
 // The views. Each Get of a view is one RPC to HomeState, which builds the view from its tables and serializes it
-// once; the Worker passes those bytes through without decoding them (Workers Free gives a request 10 ms of CPU).
+// once; the Worker passes those bytes through without decoding them (a view is some 30 KB).
 // The answer carries `ETag: "<rev>-<hash>"` (the hash covers the body without generated_at, so a level that went
 // stale changes it) and `Cache-Control: no-store`; a GET whose If-None-Match names the current ETag is answered
 // 304 Not Modified without a body. The registry is static per build (`ETag: "<build>"`). A refresh is a custom
@@ -65,7 +65,6 @@ import "dashboard/ui/v1/attention.proto";
 import "dashboard/ui/v1/canary.proto";
 import "dashboard/ui/v1/cloudflare_view.proto";
 import "dashboard/ui/v1/flows_view.proto";
-import "dashboard/ui/v1/guard.proto";
 import "dashboard/ui/v1/home_view.proto";
 import "dashboard/ui/v1/job_overview.proto";
 import "dashboard/ui/v1/ops_view.proto";
@@ -81,7 +80,6 @@ import "google/api/field_behavior.proto";
 import "google/api/field_info.proto";
 import "google/api/resource.proto";
 import "google/protobuf/timestamp.proto";
-import "ops/v1/ops.proto";
 import "traces/query/v2/traces_query_service.proto";
 import "website/sync/v1/sync.proto";
 
@@ -169,7 +167,7 @@ option (common.wire.v1.formats) = {
 option (common.wire.v1.formats) = {
   name: "Object"
   pattern: "([A-Za-z0-9][A-Za-z0-9._:-]{0,127})?"
-  description: "The plan or resource an item's condition is about; empty for an app-wide condition."
+  description: "The resource an item's condition is about; empty for an app-wide condition."
 };
 option (common.wire.v1.formats) = {
   name: "ShortText"
@@ -198,14 +196,6 @@ option (common.wire.v1.formats) = {
   pattern: "a1-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
   description: "Identity of the current reminder occurrence, independent of the view revision."
 };
-// The guard (a singleton): what the dashboard wants every guarded app to do. Shown inside the cloudflare and ops
-// views (GuardView); OverrideGuard changes it.
-option (google.api.resource_definition) = {
-  type: "home.ziyixi.science/Guard"
-  pattern: "guard"
-  singular: "guard"
-  plural: "guards"
-};
 // A window of expected usage (`usageWindows/<id>`, UsageWindow): shown inside UsageHistory; AddUsageWindow registers
 // one and EndUsageWindow ends one.
 option (google.api.resource_definition) = {
@@ -223,13 +213,12 @@ option (google.api.resource_definition) = {
   plural: "canaries"
 };
 
-// The owner's operations dashboard: the four views, the registry they are drawn from, the guard override, the
-// manual canary, the owner's passkeys, the error queue's pages, the usage history, the overview of every backup Home
+// The owner's operations dashboard: the four views, the registry they are drawn from, the manual
+// canary, the owner's passkeys, the error queue's pages, the usage history, the overview of every backup Home
 // can see and the assistant's records. HomeState's own backup is common.backup.v1's BackupService, which the same
 // Worker serves beside this service under the same prefix (proto/README.md).
 // (-- api-linter: core::0121::resource-must-support-get=disabled
-//     aip.dev/not-precedent: the guard and the canary are shown inside the views that need them (GuardView,
-//     CanaryView), the passkeys inside PasskeyStatus, the switches and changes inside OpsInbox, and the usage windows
+//     aip.dev/not-precedent: the canary is shown inside the views that need it (CanaryView), the passkeys inside PasskeyStatus, the switches and changes inside OpsInbox, and the usage windows
 //     inside UsageHistory; a Get of one alone would have no caller. --)
 // (-- api-linter: core::0121::resource-must-support-list=disabled
 //     aip.dev/not-precedent: ListOpsItems answers the items as a list shows them (OpsItemSummary); the item in full
@@ -313,18 +302,6 @@ service DashboardUiService {
     option (google.api.method_signature) = "name,request_id";
   }
 
-  // The owner's guard override (AIP-136): `shed` forces a shed on every guarded app for 24 hours (until cleared),
-  // `normal` ends a forced shed and suppresses the automatic one until the next 00:00 UTC, with a passkey proof for
-  // exactly that app (purpose `guard_clear`; PASSKEY_REQUIRED without one). Replaces POST /api/v2/guard.
-  rpc OverrideGuard(OverrideGuardRequest) returns (OverrideGuardResponse) {
-    option (google.api.http) = {
-      post: "/api/v1/{name=guard}:override"
-      body: "*"
-    };
-    option (common.effect.v1.effect) = EFFECT_OPERATE;
-    option (google.api.method_signature) = "name,level";
-  }
-
   // Starts a manual run of the canary with its first step (AIP-136); the ticks follow it to its end. At most one
   // run at a time (CANARY_ACTIVE) and 3 manual runs a UTC day (CANARY_LIMIT); none while the canary is switched
   // off (CANARY_DISABLED). Replaces POST /api/v2/canary.
@@ -359,19 +336,6 @@ service DashboardUiService {
     };
     option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name,etag,request_id";
-  }
-
-  // Switches the active Cloudflare quota plan and re-evaluates alerts and the shed guard, with a passkey proof for
-  // exactly that plan (purpose `quota_plan`; PASSKEY_REQUIRED without one).
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc SwitchQuotaPlan(SwitchQuotaPlanRequest) returns (CloudflareView) {
-    option (google.api.http) = {
-      post: "/api/v1/{name=cloudflareView}:switchQuotaPlan"
-      body: "*"
-    };
-    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
-    option (google.api.method_signature) = "name,plan";
   }
 
   // The owner's passkeys (AIP-131, a singleton; dashboard/docs/design.md "Passkeys"): the registered ones and the
@@ -507,17 +471,6 @@ service DashboardUiService {
     };
     option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name,batch";
-  }
-
-  // Undoes a change in effect (AIP-136), one made on Home too, with a passkey proof for exactly that change (purpose
-  // `undo`); only the guard's shed has an undo so far (OPS_REFUSED, `not_yet_available`). Takes a `request_id`.
-  rpc UndoOpsChange(UndoOpsChangeRequest) returns (UndoOpsChangeResponse) {
-    option (google.api.http) = {
-      post: "/api/v1/{name=opsChanges/*}:undo"
-      body: "*"
-    };
-    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
-    option (google.api.method_signature) = "name";
   }
 
   // An app's page beyond its status (AIP-131; dashboard/docs/design.md "Home's pages"): the operations its app.toml
@@ -952,81 +905,6 @@ message GetOpsViewRequest {
   ];
 }
 
-// Input of OverrideGuard.
-message OverrideGuardRequest {
-  // One registry app with guard capability. Absent legacy input must request a page refresh.
-  optional string app = 4 [(common.wire.v1.field) = {
-    allowed: [
-      "mail-hero",
-      "todofy",
-      "watch",
-      "mailsort",
-      "personal-mcp"
-    ]
-  }];
-  // `guard`.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "home.ziyixi.science/Guard"
-  ];
-  // shed: force a shed for 24 hours; normal: clear it and suppress the automatic shed until 00:00 UTC.
-  ops.v1.GuardLevel level = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
-  // The idempotency key (AIP-155); see DashboardUiService.
-  string request_id = 3 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
-  // normal: a passkey proof for exactly this app (VerifyPasskeyAssertion, purpose `guard_clear`).
-  optional string proof = 5 [
-    (google.api.field_behavior) = OPTIONAL,
-    (common.wire.v1.field).format = "PasskeySecret"
-  ];
-}
-
-// Input of SwitchQuotaPlan.
-message SwitchQuotaPlanRequest {
-  // `cloudflareView`.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "home.ziyixi.science/CloudflareView"
-  ];
-  // Billing plan to make active for allowances, alerts, and guard checks.
-  QuotaPlan plan = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
-  // The idempotency key (AIP-155); see DashboardUiService.
-  string request_id = 3 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
-  // Optional UTC day-of-month (1-31) when the Workers Paid subscription renews; defaults to 24.
-  optional int32 billing_anchor_day = 4 [
-    (google.api.field_behavior) = OPTIONAL,
-    (common.wire.v1.field) = {
-      minimum: 1
-      maximum: 31
-    }
-  ];
-  // A passkey proof for exactly this plan (VerifyPasskeyAssertion, purpose `quota_plan` with the plan as its `value`).
-  optional string proof = 5 [
-    (google.api.field_behavior) = OPTIONAL,
-    (common.wire.v1.field).format = "PasskeySecret"
-  ];
-}
-
-// Output of OverrideGuard.
-message OverrideGuardResponse {
-  // The guard after the override, with each app's answer to the new setGuard.
-  GuardView guard = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
-}
-
 // Input of RunCanary.
 message RunCanaryRequest {
   // `canaries/mail-todofy` (another canary is NOT_FOUND).
@@ -1128,8 +1006,8 @@ message Passkey {
 // a union here multiplied its cost.
 message PasskeyPurpose {
   // Plans and incidents no longer exist; `key_id` was the retired VPS operations signing key's.
-  reserved 3, 4, 8, 9;
-  reserved "plan_id", "fingerprint", "incident", "key_id";
+  reserved 3, 4, 8, 9, 10, 11;
+  reserved "plan_id", "fingerprint", "incident", "key_id", "app", "change";
 
   // Which action.
   PasskeyPurposeKind kind = 1 [
@@ -1140,23 +1018,13 @@ message PasskeyPurpose {
   optional string item = 2 [(google.api.field_behavior) = OPTIONAL];
   // `switch`: the switch (`agent_mode`, `mcp_command`).
   optional string setting = 5 [(google.api.field_behavior) = OPTIONAL];
-  // `switch`: its new value; `quota_plan`: the plan (`free`, `paid`).
+  // `switch`: its new value.
   optional string value = 6 [(google.api.field_behavior) = OPTIONAL];
   // `remove_passkey`: the passkey to remove.
   optional string passkey = 7 [
     (google.api.field_behavior) = OPTIONAL,
     (google.api.resource_reference).type = "home.ziyixi.science/Passkey",
     (common.wire.v1.field).format = "PasskeyName"
-  ];
-  // `guard_clear`: the app whose shed the guard override clears.
-  optional string app = 10 [
-    (google.api.field_behavior) = OPTIONAL,
-    (common.wire.v1.field).format = "Source"
-  ];
-  // `undo`: the change to undo (its run id).
-  optional string change = 11 [
-    (google.api.field_behavior) = OPTIONAL,
-    (common.wire.v1.field).format = "Id"
   ];
   // `decide`: the decision on the item.
   optional string decision = 12 [
@@ -1561,7 +1429,7 @@ message OpsSignalRef {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Code"
   ];
-  // The plan or resource it is about; empty for an app-wide one.
+  // The resource it is about; empty for an app-wide one.
   string object = 3 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Object"
@@ -1751,6 +1619,9 @@ message OpsActivity {
 
 // A change in effect that an operation made.
 message OpsChange {
+  reserved 6;
+  reserved "undoable";
+
   option (google.api.resource) = {
     type: "home.ziyixi.science/OpsChange"
     pattern: "opsChanges/{ops_change}"
@@ -1778,13 +1649,11 @@ message OpsChange {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Timestamp"
   ];
-  // How it is undone: `expires`, `manual`, `idempotent`, or `home` for one made on Home.
+  // How it ends: `expires`, or `home` for one made on Home.
   string undo = 5 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Code"
   ];
-  // Whether UndoOpsChange can undo it now.
-  bool undoable = 6 [(google.api.field_behavior) = REQUIRED];
   // The operation's title as its app declares it (app.toml); null when the registry has none.
   optional string op_title = 7 [
     (google.api.field_behavior) = REQUIRED,
@@ -1912,7 +1781,7 @@ message OpsItem {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Code"
   ];
-  // The plan or resource the condition is about; empty for an app-wide one.
+  // The resource the condition is about; empty for an app-wide one.
   string object = 5 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Object"
@@ -2520,39 +2389,13 @@ message RestoreStorageBatchResponse {
   ];
 }
 
-// Input of UndoOpsChange.
-message UndoOpsChangeRequest {
-  // `opsChanges/<run id>`.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "home.ziyixi.science/OpsChange",
-    (common.wire.v1.field).format = "OpsChangeName"
-  ];
-  // The idempotency key (AIP-155); required here.
-  string request_id = 2 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
-  // A passkey proof for exactly this change (VerifyPasskeyAssertion, purpose `undo`).
-  optional string proof = 3 [
-    (google.api.field_behavior) = OPTIONAL,
-    (common.wire.v1.field).format = "PasskeySecret"
-  ];
-}
-
-// Output of UndoOpsChange.
-message UndoOpsChangeResponse {
-  // The run that undoes it, queued for HomeState's Alarm.
-  string run_id = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Id"
-  ];
-}
-
 // Home's usage history (dashboard/docs/design.md §20), a singleton (AIP-156): one quota line's UTC days, the windows
-// of expected usage, the active plan's exhaustion forecasts and the last complete day's anomalies. Codes, numbers,
+// of expected usage, the exhaustion forecasts and the last complete day's anomalies. Codes, numbers,
 // days and times only.
 message UsageHistory {
+  reserved 10;
+  reserved "plan";
+
   option (google.api.resource) = {
     type: "home.ziyixi.science/UsageHistory"
     pattern: "usageHistory"
@@ -2588,7 +2431,7 @@ message UsageHistory {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 16
   ];
-  // The forecasts of the active plan's monthly lines, Durable Object requests first; none while the last read is
+  // The forecasts of the monthly lines, Durable Object requests first; none while the last read is
   // not fresh, or for a line with fewer than three complete days.
   repeated UsageForecast forecasts = 7 [
     (google.api.field_behavior) = REQUIRED,
@@ -2599,16 +2442,11 @@ message UsageHistory {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 15
   ];
-  // When Home computed the forecasts and the anomalies (each tick, and after a window or the plan changed); null:
+  // When Home computed the forecasts and the anomalies (each tick, and after a window changed); null:
   // never.
   optional string forecast_at = 9 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Timestamp"
-  ];
-  // The plan whose allowances the forecasts use.
-  QuotaPlan plan = 10 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
   ];
 }
 
@@ -2696,8 +2534,8 @@ message EndUsageWindowResponse {
 
 // The action a passkey's proof is for (PasskeyPurpose.kind).
 enum PasskeyPurposeKind {
-  reserved 1, 2, 5, 6;
-  reserved "PASSKEY_PURPOSE_KIND_APPROVE", "PASSKEY_PURPOSE_KIND_HOME_OP", "PASSKEY_PURPOSE_KIND_CLEAR_INCIDENT", "PASSKEY_PURPOSE_KIND_ROTATE_PLATFORM_OPS_KEY";
+  reserved 1, 2, 5, 6, 8, 9, 10;
+  reserved "PASSKEY_PURPOSE_KIND_APPROVE", "PASSKEY_PURPOSE_KIND_HOME_OP", "PASSKEY_PURPOSE_KIND_CLEAR_INCIDENT", "PASSKEY_PURPOSE_KIND_ROTATE_PLATFORM_OPS_KEY", "PASSKEY_PURPOSE_KIND_QUOTA_PLAN", "PASSKEY_PURPOSE_KIND_GUARD_CLEAR", "PASSKEY_PURPOSE_KIND_UNDO";
 
   // Never sent.
   PASSKEY_PURPOSE_KIND_UNSPECIFIED = 0;
@@ -2707,12 +2545,6 @@ enum PasskeyPurposeKind {
   PASSKEY_PURPOSE_KIND_REMOVE_PASSKEY = 4;
   // Registering another passkey (StartPasskeyRegistration).
   PASSKEY_PURPOSE_KIND_REGISTER_PASSKEY = 7;
-  // Switching the active quota plan (SwitchQuotaPlan).
-  PASSKEY_PURPOSE_KIND_QUOTA_PLAN = 8;
-  // Clearing an app's shed with the guard override (OverrideGuard, level normal).
-  PASSKEY_PURPOSE_KIND_GUARD_CLEAR = 9;
-  // Undoing a change in effect (UndoOpsChange).
-  PASSKEY_PURPOSE_KIND_UNDO = 10;
   // Saying yes to wider access or to deleting data, or closing or shelving an item whose error costs the owner something
   // now or waits for them (DecideOpsItem).
   PASSKEY_PURPOSE_KIND_DECIDE = 11;

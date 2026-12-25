@@ -36,8 +36,6 @@ enum ErrorReason {
   ERROR_REASON_CANARY_LIMIT = 3;
   // ABORTED (409): the condition resolved or its occurrence changed after the owner read it.
   ERROR_REASON_ATTENTION_CHANGED = 4;
-  // FAILED_PRECONDITION (400): old UI requested a global guard mutation; refresh to select one app.
-  ERROR_REASON_REFRESH_REQUIRED = 5;
   // FAILED_PRECONDITION (400): a restore from a backup is running or did not finish (dashboard/docs/backup.md);
   // every call but BackupService's (common.backup.v1, whose own reasons RestoreBackup answers) waits until it is
   // done (RestoreBackup may be repeated).
@@ -57,7 +55,7 @@ enum ErrorReason {
   // PERMISSION_DENIED (403): the action needs a proof of the owner's passkey for exactly it, and has none or one that
   // is unknown, expired, used or for another purpose (ErrorInfo's metadata `code`).
   ERROR_REASON_PASSKEY_REQUIRED = 15;
-  // FAILED_PRECONDITION (400): the error queue's guardrails refused the owner's decision, switch or undo on Home: the
+  // FAILED_PRECONDITION (400): the error queue's guardrails refused the owner's decision or switch on Home: the
   // item changed since the page read it, it has no question to answer, the policy is unavailable, ... (the closed code
   // in ErrorInfo's metadata `code`). Nothing changed.
   ERROR_REASON_OPS_REFUSED = 16;
@@ -68,6 +66,6 @@ enum ErrorReason {
   // ErrorInfo's metadata `code`. Nothing changed.
   ERROR_REASON_PASSKEY_PRECONDITION = 18;
 
-  reserved 7, 8, 9;
-  reserved "ERROR_REASON_STORE_NOT_EMPTY", "ERROR_REASON_BACKUP_NOT_FOUND", "ERROR_REASON_BACKUP_UNSUPPORTED";
+  reserved 5, 7, 8, 9;
+  reserved "ERROR_REASON_STORE_NOT_EMPTY", "ERROR_REASON_BACKUP_NOT_FOUND", "ERROR_REASON_BACKUP_UNSUPPORTED", "ERROR_REASON_REFRESH_REQUIRED";
 }

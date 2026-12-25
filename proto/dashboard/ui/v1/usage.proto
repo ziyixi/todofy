@@ -1,5 +1,5 @@
 // The account's usage as the dashboard reads it from Cloudflare's GraphQL Analytics API (dashboard/docs/design.md §7,
-// limits.md): one row per quota of the active plan, its largest contributors, and the read's own state; and Home's
+// limits.md): one row per quota, its largest contributors, and the read's own state; and Home's
 // usage history (design.md §20): each quota line's days, the windows of expected usage, the exhaustion forecasts and
 // the last day's anomalies. Output messages only; the wire rules of attention.proto apply.
 //
@@ -41,6 +41,9 @@ option (common.wire.v1.formats) = {
 
 // The usage read of the current UTC day and month.
 message Usage {
+  reserved 11;
+  reserved "alternate_rows";
+
   // ok: fetched for the current UTC day within 90 minutes; stale: older; unavailable: never fetched.
   State status = 1 [
     (google.api.field_behavior) = REQUIRED,
@@ -70,14 +73,12 @@ message Usage {
   ];
   // Failed reads since the last success.
   int32 consecutive_failures = 7 [(google.api.field_behavior) = REQUIRED];
-  // One row per quota of the active plan, in the order of QuotaResource.
+  // One row per quota, in the order of QuotaResource.
   repeated QuotaRow rows = 8 [(google.api.field_behavior) = REQUIRED];
   // R2 operations whose actionType is in neither documented class; counted as Class A.
   double unclassified_r2_operations = 9 [(google.api.field_behavior) = REQUIRED];
-  // Active Cloudflare billing plan applied to `rows`.
+  // The Cloudflare billing plan whose allowances `rows` use: always Workers Paid (a private app reads it).
   QuotaPlan plan = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Comparison rows evaluated against the other plan's allowances.
-  repeated QuotaRow alternate_rows = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
   // First UTC day (YYYY-MM-DD) of the Workers Paid subscription billing period.
   optional string billing_period_start = 12 [
     (google.api.field_behavior) = OUTPUT_ONLY,
@@ -104,8 +105,11 @@ message Usage {
   }
 }
 
-// One Workers Free allowance and the account's use of it.
+// One allowance of the plan and the account's use of it.
 message QuotaRow {
+  reserved 9;
+  reserved "guard_trigger";
+
   // The quota.
   QuotaResource id = 1 [
     (google.api.field_behavior) = REQUIRED,
@@ -123,7 +127,7 @@ message QuotaRow {
   ];
   // Account-wide usage; null when the dataset returned no data.
   optional double used = 4 [(google.api.field_behavior) = REQUIRED];
-  // The Workers Free allowance (dashboard/docs/limits.md).
+  // The allowance (dashboard/docs/limits.md).
   double limit = 5 [(google.api.field_behavior) = REQUIRED];
   // used / limit x 100, one decimal; null when used is null.
   optional double percent = 6 [(google.api.field_behavior) = REQUIRED];
@@ -131,8 +135,6 @@ message QuotaRow {
   optional double projected = 7 [(google.api.field_behavior) = REQUIRED];
   // The projection in percent of the limit.
   optional double projected_percent = 8 [(google.api.field_behavior) = REQUIRED];
-  // The quota counts for the guard rule (daily quotas but Workers AI, and R2 operations; never storage).
-  bool guard_trigger = 9 [(google.api.field_behavior) = REQUIRED];
   // The dataset returned as many rows as the query's limit: `used` is a lower bound.
   bool truncated = 10 [(google.api.field_behavior) = REQUIRED];
   // The largest contributors, at most 5 (empty on the home view's mini bars).
@@ -255,10 +257,10 @@ message UsageWindow {
   bool open = 8 [(google.api.field_behavior) = REQUIRED];
 }
 
-// A quota line's exhaustion forecast in the active plan's period (dashboard/docs/design.md §20): the recent daily
+// A quota line's exhaustion forecast in the billing period (dashboard/docs/design.md §20): the recent daily
 // rate, without the windows' expected extra, against what is left of the allowance.
 message UsageForecast {
-  // The line: a monthly row of the active plan.
+  // The line: a monthly row.
   QuotaResource quota = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
@@ -325,7 +327,7 @@ message UsageAnomaly {
   double ratio = 5 [(google.api.field_behavior) = REQUIRED];
 }
 
-// The Workers Free quotas the dashboard tracks.
+// The quotas the dashboard tracks.
 enum QuotaResource {
   // Never sent.
   QUOTA_RESOURCE_UNSPECIFIED = 0;
@@ -405,12 +407,13 @@ enum StorageKind {
   STORAGE_KIND_R2 = 3;
 }
 
-// A Cloudflare Workers billing plan whose allowances bound Usage rows and guard thresholds.
+// A Cloudflare Workers billing plan whose allowances bound Usage rows.
 enum QuotaPlan {
+  reserved 1;
+  reserved "QUOTA_PLAN_FREE";
+
   // Never sent.
   QUOTA_PLAN_UNSPECIFIED = 0;
-  // Workers Free: daily compute and D1/DO allowances, 500 MB per-database D1 cap.
-  QUOTA_PLAN_FREE = 1;
   // Workers Paid: monthly included compute and D1/DO allowances, 10 GB per-database D1 cap.
   QUOTA_PLAN_PAID = 2;
 }
