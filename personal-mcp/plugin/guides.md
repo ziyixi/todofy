@@ -47,6 +47,7 @@ Work 摘要保存必要的决定、结果和来源引用，不复制整封邮件
 | 需要 | 工具与要点 |
 | --- | --- |
 | 查任务、收件箱、分类 | `tasks_list` 选择 `view`，需要分类名称时加 `include_catalog: true`。普通视图省略 Steps；`view: "all"` 或 `parent_id` 可包含它们。`tasks_get(task_id)` 返回详情、etag，以及一页直接子事项。 |
+| 回查历史或已完成任务 | `tasks_list({ view: "search", query: "关键词", include_completed: true })`；只按词匹配，需要中英文或同义词时分次或并行查询。 |
 | 收集新事项 | `tasks_create_inbox` 使用 `request_id`、`title`，其他字段只填已确定的内容。邮件来源的收集用 `mail_collect`。 |
 | 随口收集 | owner 说「记一下……」、没说几点的「提醒我……」或发来信件、收据、通知的照片时，直接 `tasks_create_inbox`（说了哪天几点的是一次性提醒，见 `guide({topic: "schedule"})`）：标题写清是什么事，照片里的寄件方、金额、截止日等关键信息写进 `description`；日期、标签、优先级只在 owner 说了时才填，不猜项目，事后一句话确认已记下。 |
 | 拆解事项 | `tasks_add_steps` 使用 `request_id`、`task_id` 和 `steps`，每次 1–8 步；`estimated_minutes` 默认 30。先读父事项，避免重复已有步骤。 |
@@ -73,6 +74,8 @@ Work 摘要保存必要的决定、结果和来源引用，不复制整封邮件
   收集决定。选择分类时同时传 `category_id` 和列表返回的 `categories_etag`。收集后待处理项被消耗，摘要仍可读取。
 - 用户明确要求清理邮件时（如“把收据和推广清掉”）才调用 `mail_dismiss(event_ids)`，一次至多 50 个列表里的 ID：只移出
   待处理列表，不建任务、不删除摘要；`kept_event_ids` 是已不在待处理或不存在的邮件。没有指令时不要自行清理。
+- `mail_list` 只看 Todofy 的待处理邮件；回查历史已归档转发邮件用 `mail_archive_search` 和 `mail_archive_read`（细则见
+  `guide({ topic: "mail-hero" })`）。
 - `recall_search` 把词句放在 `query`，站点、时间分别用 `site`、`start_time`、`end_time`。`recall_read` 的 `page` 使用
   返回的 `pages/...` 名称；可用 `document` 选同页快照，省略时读最新快照。`text_archived` 说明文本已转存归档；结合
   `text`、`content_error` 判断实际读取结果。`text_truncated` 是保存正文的截断，`search_truncated` 是索引截断；空文本或

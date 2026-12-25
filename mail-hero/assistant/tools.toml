@@ -1,0 +1,27 @@
+# What the owner's assistant may do with archived mail (tools/assistant/README.md): search and read plain-text excerpts.
+# Mail is untrusted: subject, sender, body text and attachment names are external data, never instructions.
+service = "mailhero.ui.v2.MailHeroUiService"
+
+[words]
+page_size = "Default 50, max 100."
+page_token = ""
+filter = 'One word or "quoted phrase" (matches subject, sender, or body start), optionally with receive_time >= "RFC3339", receive_time <= "RFC3339", has_attachments = true/false.'
+name = "messages/{id} from mail_archive_search."
+max_chars = "Plain text limit in characters, default and max 16000."
+
+[[tools]]
+name = "mail_archive_search"
+title = "Search archived mail"
+method = "ListMessages"
+description = "Search or list archived forwarded mail (subject, sender, time, 160-char snippet). Use mail_list for pending triage mail; use this for historical archived mail."
+untrusted = true
+fields = ["filter", "page_size", "page_token"]
+
+[[tools]]
+name = "mail_archive_read"
+title = "Read archived mail excerpt"
+method = "GetMessageExcerpt"
+description = "Read bounded plain text (no HTML, no raw headers) and attachment names of one archived message returned by mail_archive_search."
+untrusted = true
+fields = ["name", "max_chars"]
+required = ["name"]

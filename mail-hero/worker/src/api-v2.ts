@@ -79,6 +79,7 @@ import {
   markRead,
   PARSE_STATES,
   readMessageContent,
+  readMessageExcerpt,
   reparseMessage,
   sendMessage,
   type MessageFilter,
@@ -122,6 +123,7 @@ import {
   toContent,
   toDelivery,
   toEndpoint,
+  toExcerpt,
   toMessage,
   toNote,
   toOverview,
@@ -720,6 +722,12 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailHeroUiService>, Call> 
   async getMessageContent(request, { env }) {
     const id = idOf(request.name, 'messages', '/content');
     return toContent(id, await readMessageContent(env, id));
+  },
+
+  async getMessageExcerpt(request, { env }) {
+    if (request.maxChars < 0) bad();
+    const id = idOf(request.name, 'messages');
+    return toExcerpt(await readMessageExcerpt(env, id), request.maxChars);
   },
 
   async sendMessage(request, ctx) {
