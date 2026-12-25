@@ -118,8 +118,8 @@
     },
     "storage": {
       "desired": "de3939dcdd02d288ce2e875f3070df181c1aa306",
-      "observed": "0a242ef34ffbfca2142687fe3b7245acc370695b",
-      "state": "due"
+      "observed": "de3939dcdd02d288ce2e875f3070df181c1aa306",
+      "state": "converged"
     },
     "tasks": {
       "desired": "db13491b76a7404ce47fa242892e210a3f47e0cf",
@@ -168,7 +168,7 @@
   },
   "holds": [],
   "retried": {},
-  "run": 51806800184,
+  "run": 51808595019,
   "units": {
     "api": {
       "kind": "worker",
