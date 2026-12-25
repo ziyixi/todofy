@@ -504,7 +504,6 @@ const ENTRIES: readonly EntryDef[] = [
     access: false,
     status: { type: 'none', reason: 'resource_only', note: '只登记 R2 备份桶，不是应用' },
     tile_metric: null,
-    app_only_signals: [],
     order: 2,
   },
 ];

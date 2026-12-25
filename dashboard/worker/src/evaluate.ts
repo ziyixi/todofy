@@ -4,7 +4,7 @@
  * here calls out or writes. Flows reorganize what the ticks already know; they never add alarm items,
  * so the digest's items are unchanged.
  */
-import { CANARY_DISABLED_ITEM, type OpsSignal, type OpsStatus } from './api-types.ts';
+import { CANARY_DISABLED_ITEM, LEVEL_OF_LOSS, type OpsStatus } from './api-types.ts';
 import {
   LEVEL_RANK,
   type AttentionItem,
@@ -32,7 +32,7 @@ import { errorLevel, errorPercent, todayOf, workerRows, type CfScriptsDoc } from
 import type { ProbeDoc, StatusDoc } from './docs.ts';
 import { usageFresh, type DesiredGuard } from './guard.ts';
 import { REGISTRY, entryProbe, stageScripts } from './registry.ts';
-import { cardOf, heldOf, lossOf } from './signal-cards.ts';
+import { cardOf, heldOf, LOSS_RANK, lossOf } from './signal-cards.ts';
 import { HOUR_MS, MINUTE_MS, isoOrNull } from './time.ts';
 import { unreadRelay } from './website-sync.ts';
 
@@ -81,9 +81,6 @@ export function rollup(levels: readonly Level[]): RollupLevel | null {
   return best;
 }
 
-const severityLevel = (severity: OpsSignal['severity']): RollupLevel =>
-  severity === 'critical' ? 'critical' : 'warning';
-
 // ---- registry helpers ------------------------------------------------------------------------------
 
 /** Flows in display order: group order, then flow order. */
@@ -112,11 +109,11 @@ export function freshStatus(doc: StatusDoc | undefined, now: number): OpsStatus 
 /** The errors that make an app `down` by themselves (packages/ops-kit writeStatus); any other is what it leaves undone. */
 const DOWN_CODES: readonly string[] = ['maintenance_mode', 'status_unavailable'];
 
-/** Why an app says it is down: the error that makes it so, else its first one that breaks something now. */
-function downReason({ signals }: OpsStatus): string {
+/** Why the app `id` says it is down: the error that makes it so, else its first one that the owner misses now. */
+function downReason(id: string, { signals }: OpsStatus, registry: RegistryDef): string {
   const reason =
     signals.find((signal) => DOWN_CODES.includes(signal.code)) ??
-    signals.find((signal) => signal.severity === 'critical');
+    signals.find((signal) => lossOf(registry.signals, id, signal.code) === 'now');
   return reason?.code ?? 'app_down';
 }
 
@@ -125,7 +122,7 @@ function downReason({ signals }: OpsStatus): string {
  * warning; no status fresher than OBSERVATION_STALE_MS → unknown (`unreachable` when the last poll
  * failed, else `stale`); health `down` → critical.
  */
-function reachability(doc: StatusDoc | undefined, now: number): Verdict {
+function reachability(id: string, doc: StatusDoc | undefined, now: number, registry: RegistryDef): Verdict {
   if (doc === undefined || doc.checked_at === null) return { level: 'unknown', reason: 'never_checked' };
   let verdict: Verdict = OK;
   if (doc.consecutive_failures >= 2) verdict = { level: 'critical', reason: 'unreachable' };
@@ -137,16 +134,16 @@ function reachability(doc: StatusDoc | undefined, now: number): Verdict {
   const unread = unreadRelay(status);
   if (unread !== null) return worse(verdict, { level: 'unknown', reason: unread });
   if (status.health === 'down') {
-    verdict = worse(verdict, { level: 'critical', reason: downReason(status) });
+    verdict = worse(verdict, { level: 'critical', reason: downReason(id, status, registry) });
   }
   return verdict;
 }
 
-/** A signal's level: a hold signal is `held` whatever its severity; other info signals say nothing. */
-function signalVerdict(signal: OpsSignal, holds: ReadonlySet<string>): Verdict | null {
-  if (holds.has(signal.code)) return { level: 'held', reason: signal.code };
-  if (signal.severity === 'info') return null;
-  return { level: severityLevel(signal.severity), reason: signal.code };
+/** What a code of the entry `id` makes of its level, by its card: `held` by a switch, or how soon the owner misses it. */
+function signalVerdict(id: string, code: string, registry: RegistryDef): Verdict | null {
+  if (holdCodes(id, registry).has(code)) return { level: 'held', reason: code };
+  const loss = lossOf(registry.signals, id, code);
+  return loss === 'nothing' ? null : { level: LEVEL_OF_LOSS[loss], reason: code };
 }
 
 function scriptsFresh(doc: CfScriptsDoc | null, now: number): doc is CfScriptsDoc {
@@ -279,7 +276,7 @@ function entryVerdict(
     }
     case 'ops_v1': {
       const doc = input.statuses[entry.id];
-      const verdict = statusVerdict(entry.id, doc, reachability(doc, now), now, registry);
+      const verdict = statusVerdict(entry.id, doc, reachability(entry.id, doc, now, registry), now, registry);
       // The probe beside the status: what only an anonymous request sees (the app's host and route).
       return status.probe === undefined ? verdict : worse(verdict, probeVerdict(entry, status.probe, input, registry));
     }
@@ -297,11 +294,10 @@ function statusVerdict(
   let verdict = base;
   const fresh = freshStatus(doc, now);
   if (fresh === null) return verdict;
-  const holds = holdCodes(id, registry);
   let alarm = false;
   let held = false;
   for (const signal of fresh.signals) {
-    const v = signalVerdict(signal, holds);
+    const v = signalVerdict(id, signal.code, registry);
     if (v === null) continue;
     if (v.level === 'held') held = true;
     else alarm = true;
@@ -335,21 +331,19 @@ function tileMetric(entry: EntryDef, level: Level, input: EvalInput, registry: R
   }
 }
 
-const SEVERITY_RANK = { critical: 0, warning: 1, info: 2 } as const;
-
-/** The tile's signals from an app status (fresh only): warning and critical, and info ones the registry holds. */
+/** The tile's signals from an app status (fresh only): those the owner misses something by, and the ones that hold it. */
 function topSignalsOf(
   id: string,
   doc: StatusDoc | undefined,
   now: number,
   registry: RegistryDef,
 ): EntryState['top_signals'] {
-  const holds = holdCodes(id, registry);
+  const rank = ({ code }: { readonly code: string }): number => LOSS_RANK[lossOf(registry.signals, id, code)];
   return (freshStatus(doc, now)?.signals ?? [])
-    .filter((signal) => signal.severity !== 'info' || holds.has(signal.code))
-    .sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity])
+    .filter((signal) => signalVerdict(id, signal.code, registry) !== null)
+    .sort((a, b) => rank(a) - rank(b))
     .slice(0, TOP_SIGNALS_MAX)
-    .map((signal) => ({ code: signal.code, severity: signal.severity, since: signal.since ?? null }));
+    .map((signal) => ({ code: signal.code, since: signal.since ?? null }));
 }
 
 /** What a tile shows of its checks: when it was last checked, the failures in a row and its top signals. */
@@ -476,24 +470,24 @@ function unmonitoredStage(stage: StageDef): StageState {
 /** An Ops stage's own share of its app's status: reachability worsened by the signals it claims, and its counters. */
 function claimedState(
   stage: StageDef,
-  doc: StatusDoc | undefined,
-  now: number,
+  id: string,
+  { statuses, now }: Pick<EvalInput, 'statuses' | 'now'>,
+  registry: RegistryDef,
 ): Pick<StageState, 'held' | 'signals' | 'counters'> & { readonly verdict: Verdict } {
+  const doc = statuses[id];
   // The app's reachability, not its other stages' signals: each stage shows its own share.
-  let verdict = reachability(doc, now);
+  let verdict = reachability(id, doc, now, registry);
   let held = false;
   const status = freshStatus(doc, now);
-  const holds = new Set(stage.hold_signals ?? []);
   const claimed = (status?.signals ?? []).filter((signal) => stage.signals.includes(signal.code));
   for (const signal of claimed) {
-    const v = signalVerdict(signal, holds);
+    const v = signalVerdict(id, signal.code, registry);
     if (v === null) continue;
     if (v.level === 'held') held = true;
     verdict = worse(verdict, v);
   }
   const signals = claimed.map((signal) => ({
     code: signal.code,
-    severity: signal.severity,
     since: signal.since ?? null,
     metrics: signal.metrics,
   }));
@@ -547,7 +541,7 @@ function stageState(
 
   const claimed: ReturnType<typeof claimedState> =
     entry.status.type === 'ops_v1'
-      ? claimedState(stage, input.statuses[entry.id], now)
+      ? claimedState(stage, entry.id, input, registry)
       : { verdict: { level: own.level, reason: own.reason }, held: false, signals: [], counters: [] };
   let { verdict } = claimed;
 
@@ -628,7 +622,7 @@ export function flowStates(input: EvalInput, registry: RegistryDef = REGISTRY): 
       if (entry?.status.type !== 'ops_v1') continue;
       for (const signal of freshStatus(input.statuses[entryId], input.now)?.signals ?? []) {
         if (cardOf(registry.signals, entryId, signal.code) === undefined)
-          unclassified.push({ entry: entryId, code: signal.code, severity: signal.severity });
+          unclassified.push({ entry: entryId, code: signal.code });
       }
     }
     return {
@@ -732,7 +726,6 @@ function observedItem(
   return {
     source,
     code,
-    severity: level === 'critical' ? 'critical' : 'warning',
     since: null,
     metrics,
     target,
@@ -863,7 +856,7 @@ function observedWorkers(
   }
 }
 
-/** Adds the holds seen in the current statuses (info-severity ones are not in the digest) and the owner's sheds. */
+/** Adds the holds seen in the current statuses (the digest leaves out those the owner misses nothing by) and the owner's sheds. */
 function addStatusHolds(
   input: AttentionInput,
   registry: RegistryDef,
@@ -908,14 +901,12 @@ export function attentionView(
 
   const items: AttentionItem[] = [];
   for (const item of input.items) {
-    if (item.severity === 'info') continue;
     const target = targetOf(item.source, item.code, registry);
     const entry = registry.entries.find((e) => e.id === item.source);
     if (entry !== undefined && holdCodes(entry.id, registry).has(item.code)) {
       addHeld(entry.id, item.code, target);
       continue;
     }
-    if (ownerShed && item.source === 'dashboard' && item.code === 'guard_shed') continue;
     items.push({ ...item, target, loss: lossOf(registry.signals, item.source, item.code) });
   }
   if (!input.neverRan && input.evaluation !== undefined)
@@ -925,11 +916,12 @@ export function attentionView(
     ? []
     : [
         {
-          ...CANARY_DISABLED_ITEM,
+          source: CANARY_DISABLED_ITEM.source,
+          code: CANARY_DISABLED_ITEM.code,
           since: null,
           metrics: {},
           target: targetOf(CANARY_DISABLED_ITEM.source, CANARY_DISABLED_ITEM.code, registry),
-          loss: 'nothing',
+          loss: CANARY_DISABLED_ITEM.loss,
         },
       ];
   const level = rollupAttention(items, input.neverRan);

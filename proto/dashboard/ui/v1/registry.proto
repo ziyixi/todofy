@@ -147,6 +147,9 @@ message FlowGroup {
 
 // Something the owner can open, or a background service with a status line (a tile on 首页).
 message RegistryEntry {
+  reserved 10;
+  reserved "app_only_signals";
+
   // `^[a-z][a-z0-9-]{0,31}$`; an ops-v1 entry uses its app's ops-v1 name.
   string id = 1 [(google.api.field_behavior) = REQUIRED];
   // The display name.
@@ -210,8 +213,6 @@ message RegistryEntry {
   bool access = 8 [(google.api.field_behavior) = REQUIRED];
   // The one number the tile shows next to its level.
   TileMetricDef tile_metric = 9 [(google.api.field_behavior) = REQUIRED];
-  // Signals of this entry shown only on its detail, on no flow stage. Kept for a page loaded before `Registry.signals`.
-  repeated string app_only_signals = 10 [(google.api.field_behavior) = REQUIRED];
   // The place within the group; tiles never reorder by status.
   int32 order = 11 [(google.api.field_behavior) = REQUIRED];
   // Where the entry's own health comes from (design-v2.md §3).

@@ -20,7 +20,6 @@
   "signals": [
     {
       "code": "maintenance_mode",
-      "severity": "critical",
       "metrics": {}
     }
   ],

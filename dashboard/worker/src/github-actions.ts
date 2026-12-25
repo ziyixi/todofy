@@ -709,7 +709,6 @@ export async function pollActions(
 export interface ActionsCondition {
   readonly source: 'dashboard';
   readonly code: string;
-  readonly severity: 'warning';
   readonly metrics: Readonly<Record<string, number>>;
   readonly since: string;
 }
@@ -754,11 +753,10 @@ function privateOverdueWorkflows(
   return out;
 }
 
-/** A warning of ours. */
-const warning = (code: string, metrics: Readonly<Record<string, number>>, since: number): ActionsCondition => ({
+/** A condition of ours. */
+const condition = (code: string, metrics: Readonly<Record<string, number>>, since: number): ActionsCondition => ({
   source: 'dashboard',
   code,
-  severity: 'warning',
   metrics,
   since: iso(since),
 });
@@ -785,7 +783,7 @@ function failedRunConditions(doc: ActionsDoc): ActionsCondition[] {
       ...(workflow.workflow_id === null ? {} : { workflow_id: workflow.workflow_id }),
       ...(count === 0 ? {} : { jobs_failed: count }),
     };
-    out.push(warning(code, metrics, workflow.failing_since ?? run.completed_at));
+    out.push(condition(code, metrics, workflow.failing_since ?? run.completed_at));
   }
   return out;
 }
@@ -799,7 +797,7 @@ function waitingConditions(doc: ActionsDoc, now: number): ActionsCondition[] {
     waiting_hours: Math.max(...waiting.map(({ hours }) => hours)),
     ...namedHours(waiting, ACTIONS_WAITING_NAMED_MAX, '_waiting_hours'),
   };
-  return [warning(ACTIONS_NO_RUNNER_CODE, metrics, Math.min(...waiting.map(({ since }) => since)))];
+  return [condition(ACTIONS_NO_RUNNER_CODE, metrics, Math.min(...waiting.map(({ since }) => since)))];
 }
 
 /** The overdue scheduled workflows: how many, and each one's hours since its last start as <name>_hours. */
@@ -814,7 +812,7 @@ function overdueConditions(
     workflows_overdue: overdue.length,
     ...namedHours(overdue, ACTIONS_OVERDUE_NAMED_MAX, '_hours'),
   };
-  return [warning(ACTIONS_OVERDUE_CODE, metrics, Math.min(...overdue.map(({ since }) => since)))];
+  return [condition(ACTIONS_OVERDUE_CODE, metrics, Math.min(...overdue.map(({ since }) => since)))];
 }
 
 /** The workflows that must stay enabled and are not: how many. */
@@ -826,7 +824,7 @@ function disabledConditions(
   const privateDisabled = privateChecks.filter((check) => check.disabled).length;
   const count = states.disabled.length + privateDisabled;
   if (count === 0 || (states.disabled_since === null && privateDisabled === 0)) return [];
-  return [warning(ACTIONS_DISABLED_CODE, { workflows_disabled: count }, states.disabled_since ?? now)];
+  return [condition(ACTIONS_DISABLED_CODE, { workflows_disabled: count }, states.disabled_since ?? now)];
 }
 
 /** Reads that keep failing: how many, the last HTTP status, whether rate limited. */
@@ -837,7 +835,7 @@ function unavailableConditions(doc: ActionsDoc): ActionsCondition[] {
     http_status: doc.last_http_status,
     rate_limited: doc.rate_limited ? 1 : 0,
   };
-  return [warning(ACTIONS_UNAVAILABLE_CODE, metrics, doc.unavailable_since)];
+  return [condition(ACTIONS_UNAVAILABLE_CODE, metrics, doc.unavailable_since)];
 }
 
 /** The digest's conditions, none without the token. */

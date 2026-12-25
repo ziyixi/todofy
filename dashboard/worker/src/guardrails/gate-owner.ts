@@ -388,7 +388,6 @@ export abstract class GuardOwner extends GuardRepair {
         app: command.app,
         code: OWNER_QUESTION,
         object: requestId,
-        severity: 'info',
         signature: JSON.stringify([OWNER_QUESTION, requestId]),
         evidence: NO_EVIDENCE,
         linked_to: null,

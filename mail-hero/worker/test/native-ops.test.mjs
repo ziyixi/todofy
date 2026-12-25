@@ -256,18 +256,18 @@ test('status: alert signals with since, ops signals, what is missing now first, 
   });
   assert.equal(value.health, 'degraded');
   assert.deepEqual(
-    value.signals.map((signal) => [signal.severity, signal.code]),
+    value.signals.map((signal) => signal.code),
     [
-      ['critical', 'endpoint_blocked'],
-      ['critical', 'parse_failed'],
-      ['critical', 'pending_stale'],
-      ['warning', 'backup_stale'],
-      ['warning', 'ingest_quota_80'],
-      ['info', 'backup_active'],
-      ['info', 'force_send_paused'],
-      ['info', 'forwarding_off'],
-      ['info', 'guard_shed'],
-      ['info', 'send_paused'],
+      'endpoint_blocked',
+      'parse_failed',
+      'pending_stale',
+      'backup_stale',
+      'ingest_quota_80',
+      'backup_active',
+      'force_send_paused',
+      'forwarding_off',
+      'guard_shed',
+      'send_paused',
     ],
   );
   const byCode = Object.fromEntries(value.signals.map((signal) => [signal.code, signal]));
@@ -288,9 +288,7 @@ test('status: alert signals with since, ops signals, what is missing now first, 
     coordinator: { ...coordinator, pause: { until: NOW + 90 * 60_000, since: NOW - 30 * 60_000 } },
   });
   assert.equal(held.health, 'ok');
-  assert.deepEqual(held.signals, [
-    { code: 'op_paused', severity: 'info', metrics: { seconds_left: 5400 }, since: iso(-30 * 60_000) },
-  ]);
+  assert.deepEqual(held.signals, [{ code: 'op_paused', metrics: { seconds_left: 5400 }, since: iso(-30 * 60_000) }]);
   assert.deepEqual(held.modes, {
     maintenance: false,
     force_send_paused: false,
@@ -323,7 +321,7 @@ test('status: maintenance is down; an unreadable source is down with only status
   for (const missing of [{ coordinator: null }, { snapshot: null }, { active: null }]) {
     const value = status(missing);
     assert.equal(value.health, 'down');
-    assert.deepEqual(value.signals, [{ code: 'status_unavailable', severity: 'critical', metrics: {} }]);
+    assert.deepEqual(value.signals, [{ code: 'status_unavailable', metrics: {} }]);
     assert.deepEqual(value.counters, {});
     assert.equal(value.last_backup_at, null);
     assert.deepEqual(value.modes, { maintenance: false, force_send_paused: false }, 'only the deployment variables');

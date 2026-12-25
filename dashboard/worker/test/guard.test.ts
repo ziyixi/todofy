@@ -14,7 +14,6 @@ import {
   desiredGuard,
   evaluateAuto,
   guardInput,
-  hoursLeft,
   needsApply,
   ownerOverride,
   reachesPercent,
@@ -284,11 +283,6 @@ describe('desired guard and overrides', () => {
     }
     const far = guardInput({ level: 'shed', reason: 'owner_shed', until: now + 40 * 3_600_000, source: 'owner' }, now);
     expect(Date.parse(far.until ?? '') - now).toBeLessThan(OPS_LIMITS.guardMaxAheadSeconds * 1000);
-  });
-
-  it('reports hours left with one decimal', () => {
-    expect(hoursLeft(now + 5_400_000, now)).toBe(1.5);
-    expect(hoursLeft(null, now)).toBe(0);
   });
 });
 

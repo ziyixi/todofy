@@ -41,10 +41,9 @@ const DATA_CODES = [
   ...every<DrillCondition['code']>()(['restore_drill_failed', 'restore_drill_stale']),
 ];
 
-/** The digest's own conditions about Home (digest.ts): its tick, guard, usage reads, drift check and canary. */
+/** The digest's own conditions about Home (digest.ts): its tick, usage reads, drift check and canary. */
 const DIGEST_CODES = [
   'tick_stale',
-  'guard_shed',
   'usage_not_configured',
   'usage_unavailable',
   'config_drift',

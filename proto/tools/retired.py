@@ -18,7 +18,7 @@ full name, with the date and the reason:
   ``(common.wire.v1.field).allowed`` list.
 - ``methods``: ``{"service": "a.v1.Service", "name": "DoThing"}``: the rpc left the service; a service whose every
   rpc is listed went with them.
-- ``messages``: ``{"message": "a.v1.DoThingRequest"}``: the top-level message is gone.
+- ``messages``: ``{"message": "a.v1.DoThingRequest"}``: the top-level message, or enum, is gone.
 - ``fields``: ``{"field": "a.v1.Message.name", "number": 13}``: the field left its message and both its number and
   its name are reserved there, so neither can be reused.
 
@@ -108,10 +108,9 @@ def services(image: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
 
 
 def messages(image: dict[str, Any]) -> Iterator[str]:
-    """The full name of every top-level message in the image."""
+    """The full name of every top-level message and enum in the image."""
     for file in image.get("file", []):
-        for message in file.get("messageType", []):
-            yield f"{file.get('package', '')}.{message['name']}"
+        yield from defined(file)
 
 
 def uses(type_name: str, retired: set[str]) -> str | None:
@@ -269,13 +268,15 @@ def _drop_methods(retired: dict[str, Any], image: dict[str, Any], removed: list[
 
 
 def _drop_messages(retired: dict[str, Any], image: dict[str, Any], removed: list[str]) -> set[str]:
-    """Remove the retired messages from the base image; the full names of those it had."""
+    """Remove the retired messages and enums from the base image; the full names of those it had."""
     gone_messages = {entry["message"] for entry in retired.get("messages", [])} & set(messages(image))
     for file in image["file"]:
-        listed = [m for m in file.get("messageType", []) if f"{file.get('package', '')}.{m['name']}" in gone_messages]
-        if listed:
-            file["messageType"] = [m for m in file["messageType"] if m not in listed]
-            removed += [f"message {file.get('package', '')}.{m['name']}" for m in listed]
+        package = file.get("package", "")
+        for kind, what in (("messageType", "message"), ("enumType", "enum")):
+            listed = [m for m in file.get(kind, []) if f"{package}.{m['name']}" in gone_messages]
+            if listed:
+                file[kind] = [m for m in file[kind] if m not in listed]
+                removed += [f"{what} {package}.{m['name']}" for m in listed]
     return gone_messages
 
 

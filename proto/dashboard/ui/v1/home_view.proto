@@ -111,7 +111,7 @@ message EntryState {
   ];
   // Failed checks since the last success.
   int32 consecutive_failures = 5 [(google.api.field_behavior) = REQUIRED];
-  // At most 3 signals, worst first (ops-v1 entries only).
+  // At most 3 signals, what costs the owner most first (ops-v1 entries only).
   repeated TopSignal top_signals = 6 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 3
@@ -122,13 +122,11 @@ message EntryState {
 
 // A signal on a tile.
 message TopSignal {
+  reserved 2;
+  reserved "severity";
+
   // The signal's code.
   string code = 1 [(google.api.field_behavior) = REQUIRED];
-  // How bad it is.
-  ops.v1.Severity severity = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
   // When the app first saw it, if it tracks that.
   optional string since = 3 [
     (google.api.field_behavior) = REQUIRED,

@@ -8,12 +8,12 @@ import { attentionFor } from './AttentionActions';
 const item: AttentionItem = {
   source: 'newsletter',
   code: 'newsletter_side_effect_unknown',
-  severity: 'warning',
   since: null,
   metrics: { count: 32, unknown_revision: 7 },
   target: { view: 'flows', flow: 'daily-newsletter', stage: 'fetch', entry: 'newsletter' },
   name: 'attentionItems/synthetic-newsletter',
   etag: 'a1-0d8f7a9e-1c2b-4d3e-8f4a-5b6c7d8e9f0a',
+  loss: 'later',
 };
 const path = `/api/v1/${item.name}:dismiss`;
 
@@ -140,14 +140,5 @@ describe('owner reminder actions', () => {
     expect(await screen.findByRole('button', { name: '不再提醒这批 32 条记录' })).toBeInTheDocument();
     expect(screen.getByText('影响：不知道有几次发信到底成没成')).toBeInTheDocument();
     expect(screen.queryByText(/需要你|不用处理/)).toBeNull();
-  });
-
-  it('counts an older Fleet newsletter_unknown batch by unknown_count', async () => {
-    const scenario = warned();
-    const legacy = { ...item, code: 'newsletter_unknown', metrics: { unknown_count: 12, unknown_revision: 7 } };
-    scenario.home = { ...scenario.home, attention: { level: 'warning', items: [legacy], info: [], held: [] } };
-    serve(scenario, () => apiError(404, 'not_found'));
-    renderApp('#/items');
-    expect(await screen.findByRole('button', { name: '不再提醒这批 12 条记录' })).toBeInTheDocument();
   });
 });

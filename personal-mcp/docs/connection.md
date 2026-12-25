@@ -110,6 +110,12 @@ some of its reminders ([the memory](assistant-records.md#the-memory)). After a d
 edition showed (a mail's source is `todofy`); `day_brief` marks the same tasks and mails `in_newsletter` that day, so
 the morning brief does not say them twice.
 
+Its `missing` is empty on a usual day, when the assistant tells the owner what is broken. While Claude is away (a repair
+run Home called did not come, or no scheduled full brief was read for 26 hours, as when Claude's quota is used up) it
+lists what the owner is missing now, from Home's light brief: at most five losses in the words of their cards, each with
+the moment it began. The newsletter puts them first in its reminders; it is written by another provider's model and
+goes out without Claude.
+
 ## Scheduled run reports
 
 `run_report` (`worker/src/run-reports.ts`) is how an unattended scheduled Claude session tells the owner what it

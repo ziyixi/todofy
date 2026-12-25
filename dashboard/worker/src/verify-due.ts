@@ -3,8 +3,8 @@
  * verification ended VERIFY_DUE_DAYS ago or more, or that it has none while it has a complete backup. Its card starts
  * that app's `backup_verify`. One per app whose catalog declares the operation (Home's own
  * under its source `dashboard`), from what the backup overview reads (each app's last status, HomeState's KV), and only
- * while the policy is approved: a draft policy runs nothing, so its items would wait for no one. Info severity: the
- * strip and the apps' levels never show it. It is absent once a verification ends within the bound, which recovers its
+ * while the policy is approved: a draft policy runs nothing, so its items would wait for no one. The strip and the
+ * apps' levels never show it. It is absent once a verification ends within the bound, which recovers its
  * item at the next tick. Pure: the caller reads the overview.
  */
 import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
@@ -35,7 +35,6 @@ export function verifyDueConditions(registry: RegistryDef, overview: BackupOverv
       {
         source: app.entry === home ? 'dashboard' : app.entry,
         code: VERIFY_DUE_CODE,
-        severity: 'info',
         metrics,
         since: null,
       },

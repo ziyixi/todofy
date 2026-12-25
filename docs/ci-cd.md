@@ -280,6 +280,10 @@ to a merge commit that keeps both sides; never by force. When it cannot, the run
 `PRIVATE_MAIN_CONFLICT`: the two sides do not merge cleanly, so merge them on a private branch and pin its commit.
 `PRIVATE_MAIN_PUSH_FAILED`: three pushes were refused, and the hourly run tries again.
 
+The job that writes Home's settings also looks whether Home works: when its last finished round is two hours old, it
+starts the repair run ([Waking a repair run](../dashboard/docs/design.md#14-guardrails)). It prints `HOME_WATCH` with
+`alive`, `no_round_yet`, `waits`, `woken` or `uncertain`, and fails only when the wake itself is refused.
+
 ## Private checks
 
 The reusable [Private Bazel](../.github/workflows/private-check.yml) workflow runs alongside public checks and is

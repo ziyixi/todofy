@@ -5,7 +5,7 @@
  */
 import { MeteredStore } from '@ziyixi/worker-kit/store';
 import { OWNER } from './caller.ts';
-import { REVISIONS_KEPT, USE_DAYS_MAX } from './limits.ts';
+import { DREAM_RUNS_KEPT, REVISIONS_KEPT, USE_DAYS_MAX } from './limits.ts';
 import { addDays } from './days.ts';
 
 const CONTENT = `summary TEXT NOT NULL,
@@ -53,6 +53,42 @@ const SCHEMA: readonly (readonly string[])[] = [
     ) WITHOUT ROWID`,
     `CREATE INDEX memory_links_target ON memory_links (target_id, source_id)`,
   ],
+  [
+    `CREATE TABLE dream_runs (
+      dream_id TEXT PRIMARY KEY,
+      writer TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      summary TEXT NOT NULL,
+      request_hash TEXT NOT NULL,
+      change_count INTEGER NOT NULL,
+      rolled_back_at INTEGER NOT NULL DEFAULT 0
+    ) WITHOUT ROWID`,
+    `CREATE INDEX dream_runs_time ON dream_runs (created_at, dream_id)`,
+    `CREATE TABLE dream_changes (
+      dream_id TEXT NOT NULL,
+      seq INTEGER NOT NULL,
+      merge_group INTEGER NOT NULL DEFAULT 0,
+      memory_id TEXT NOT NULL,
+      kind INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      before_revision INTEGER NOT NULL,
+      after_revision INTEGER NOT NULL,
+      before_json TEXT NOT NULL,
+      after_json TEXT NOT NULL,
+      rolled_back_at INTEGER NOT NULL DEFAULT 0,
+      rollback_revision INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (dream_id, seq)
+    ) WITHOUT ROWID`,
+    `CREATE INDEX dream_changes_memory ON dream_changes (memory_id, dream_id, seq)`,
+    `CREATE TABLE dream_asks (
+      ask_key TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      members_json TEXT NOT NULL,
+      asked_at INTEGER NOT NULL,
+      dream_id TEXT NOT NULL
+    ) WITHOUT ROWID`,
+    `CREATE INDEX dream_asks_time ON dream_asks (asked_at, ask_key)`,
+  ],
 ];
 export const SCHEMA_VERSION = SCHEMA.length;
 
@@ -90,8 +126,44 @@ export interface UseRow extends Record<string, SqlStorageValue> {
 /** What a call was. */
 export type Use = 'lists' | 'searches' | 'saves';
 
+export interface DreamRunRow extends Record<string, SqlStorageValue> {
+  dream_id: string;
+  writer: string;
+  created_at: number;
+  summary: string;
+  request_hash: string;
+  change_count: number;
+  rolled_back_at: number;
+}
+
+export interface DreamChangeRow extends Record<string, SqlStorageValue> {
+  dream_id: string;
+  seq: number;
+  merge_group: number;
+  memory_id: string;
+  kind: number;
+  reason: string;
+  before_revision: number;
+  after_revision: number;
+  before_json: string;
+  after_json: string;
+  rolled_back_at: number;
+  rollback_revision: number;
+}
+
+export interface DreamAskRow extends Record<string, SqlStorageValue> {
+  ask_key: string;
+  kind: string;
+  members_json: string;
+  asked_at: number;
+  dream_id: string;
+}
+
 /** Where a page of revisions goes on: the last one's time, memory and number. */
 export type RevisionCursor = readonly [number, string, number];
+
+/** Where a page of Dream runs goes on: the last one's time and id. */
+export type DreamCursor = readonly [number, string];
 
 export class Store extends MeteredStore {
   constructor(sql: SqlStorage) {
@@ -242,5 +314,61 @@ export class Store extends MeteredStore {
     if ((this.getMeta('tidied_week') ?? '') >= monday) return false;
     this.setMeta('tidied_week', monday);
     return true;
+  }
+
+  // ---- memory dreams -------------------------------------------------------------------------------------------------
+
+  dreamRun(dreamId: string): DreamRunRow | undefined {
+    return this.one<DreamRunRow>(`SELECT * FROM dream_runs WHERE dream_id = ?`, dreamId);
+  }
+
+  dreamChanges(dreamId: string): DreamChangeRow[] {
+    return this.all<DreamChangeRow>(`SELECT * FROM dream_changes WHERE dream_id = ? ORDER BY seq`, dreamId);
+  }
+
+  dreamRunsPage(before: DreamCursor | null, limit: number): DreamRunRow[] {
+    const [time, id] = before ?? [Number.MAX_SAFE_INTEGER, ''];
+    return this.all<DreamRunRow>(
+      `SELECT * FROM dream_runs WHERE (created_at, dream_id) < (?, ?) ORDER BY created_at DESC, dream_id DESC LIMIT ?`,
+      time,
+      id,
+      limit,
+    );
+  }
+
+  /** Inserts a Dream run and all its changes, then prunes oldest runs beyond DREAM_RUNS_KEPT. */
+  putDreamRun(run: DreamRunRow, changes: readonly DreamChangeRow[]): void {
+    this.putRow('dream_runs', run);
+    for (const change of changes) this.putRow('dream_changes', change);
+    const expired = this.all<{ dream_id: string }>(
+      `SELECT dream_id FROM dream_runs ORDER BY created_at DESC, dream_id DESC LIMIT -1 OFFSET ?`,
+      DREAM_RUNS_KEPT,
+    );
+    for (const old of expired) {
+      this.run(`DELETE FROM dream_changes WHERE dream_id = ?`, old.dream_id);
+      this.run(`DELETE FROM dream_runs WHERE dream_id = ?`, old.dream_id);
+    }
+  }
+
+  markDreamChangeRolledBack(dreamId: string, seq: number, rolledBackAt: number, rollbackRevision: number): void {
+    this.run(
+      `UPDATE dream_changes SET rolled_back_at = ?, rollback_revision = ? WHERE dream_id = ? AND seq = ?`,
+      rolledBackAt,
+      rollbackRevision,
+      dreamId,
+      seq,
+    );
+  }
+
+  markDreamRunRolledBack(dreamId: string, rolledBackAt: number): void {
+    this.run(`UPDATE dream_runs SET rolled_back_at = ? WHERE dream_id = ?`, rolledBackAt, dreamId);
+  }
+
+  putDreamAsk(ask: DreamAskRow): void {
+    this.putRow('dream_asks', ask);
+  }
+
+  dreamAskKeys(): Set<string> {
+    return new Set(this.all<{ ask_key: string }>(`SELECT ask_key FROM dream_asks`).map((row) => row.ask_key));
   }
 }

@@ -27,11 +27,29 @@ from tests import mail_contract
 ROOT = mail_contract.TODOFY.parent / "contracts" / "ops-v1"
 SCHEMA = json.loads((ROOT / "ops-v1.schema.json").read_text())
 LEGACY = json.loads((ROOT / "legacy" / "ops-v1.schema.json").read_text())
-# The apps the hand-written schema knew. OpsStatus.app is no list any more: any app's name (the format AppName)
-# answers ops-v1, and no dashboard using the legacy schema binds an app that joined later, so compare as if its
-# App list had grown to every such name.
+# The apps the hand-written schema knew. OpsStatus.app is no list any more (any AppName answers ops-v1), and
+# Signal.severity / OpsReportItem.severity were retired in favor of the signal cards (proto/retired.json). Compare as
+# if the legacy schema had grown to AppName and retired severity, so every remaining guarantee stays checked.
 LEGACY_APPS = LEGACY["$defs"]["App"]["enum"]
-LEGACY_GROWN = {**LEGACY, "$defs": {**LEGACY["$defs"], "App": SCHEMA["$defs"]["AppName"]}}
+LEGACY_SIGNAL = {
+    **LEGACY["$defs"]["Signal"],
+    "required": [k for k in LEGACY["$defs"]["Signal"]["required"] if k != "severity"],
+    "properties": {k: v for k, v in LEGACY["$defs"]["Signal"]["properties"].items() if k != "severity"},
+}
+LEGACY_REPORT_ITEM = {
+    **LEGACY["$defs"]["OpsReportItem"],
+    "required": [k for k in LEGACY["$defs"]["OpsReportItem"]["required"] if k != "severity"],
+    "properties": {k: v for k, v in LEGACY["$defs"]["OpsReportItem"]["properties"].items() if k != "severity"},
+}
+LEGACY_GROWN = {
+    **LEGACY,
+    "$defs": {
+        **LEGACY["$defs"],
+        "App": SCHEMA["$defs"]["AppName"],
+        "Signal": LEGACY_SIGNAL,
+        "OpsReportItem": LEGACY_REPORT_ITEM,
+    },
+}
 # validate.mjs: KEYWORDS plus the annotations it skips.
 SUPPORTED = {
     *("$ref", "type", "enum", "const", "required", "properties", "additionalProperties", "propertyNames"),
@@ -100,8 +118,9 @@ def test_valid_fixture(name, path):
     assert _errors(name, path) == []
     value = json.loads(path.read_text())
     joined = name == "OpsStatus" and value["app"] not in LEGACY_APPS
-    # The frozen reader refuses exactly the apps that joined after it.
-    assert _validator(LEGACY, name).is_valid(value) != joined
+    has_signals = name == "OpsStatus" and bool(value.get("signals"))
+    # The frozen reader refuses only joined apps and signals whose severity field was retired.
+    assert _validator(LEGACY, name).is_valid(value) == (not joined and not has_signals)
     assert _validator(LEGACY_GROWN, name).is_valid(value)
 
 
@@ -109,9 +128,9 @@ def test_valid_fixture(name, path):
 def test_invalid_fixture(name, path):
     assert _errors(name, path) != []
     value = json.loads(path.read_text())
-    legacy = list(_validator(LEGACY, name).iter_errors(value))
+    legacy = list(_validator(LEGACY_GROWN, name).iter_errors(value))
     assert legacy != []
-    # The frozen reader must reject the fixture's own mutation, not only an app it never knew (a joined one).
+    # The adapted frozen reader must reject the fixture's own mutation, not only an app it never knew.
     assert all(list(error.absolute_path) != ["app"] for error in legacy)
 
 

@@ -132,7 +132,7 @@ describe('website content sync owner requests', () => {
     await h.answer('notion-publish', 'status', {
       value: await status('notion-publish', {
         health: 'down',
-        signals: [{ code: 'website_sync_unobserved', severity: 'warning', metrics: { reason_github_unavailable: 1 } }],
+        signals: [{ code: 'website_sync_unobserved', metrics: { reason_github_unavailable: 1 } }],
       }),
     });
     await h.tick(at);

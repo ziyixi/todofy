@@ -332,6 +332,7 @@ def _reminder_digest(
         context.mutes if context else (),
         today,
         top,
+        context.missing if context else (),
     )
     notes = []
     if report is None:
@@ -516,7 +517,7 @@ class Todofy:
             report = read
         elif (
             context is None
-            or "today" in context.unavailable
+            or ("today" in context.unavailable and not context.missing)
             or not isinstance(
                 read,
                 (_UnreadableError, ValueError, UnicodeError, RecursionError),

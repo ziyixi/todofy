@@ -82,7 +82,7 @@ test('before the first backup, without the bucket, and without the database', ()
   const down = linksStatus({ now: NOW, host: null, database: false, report: null });
   expect(down).toMatchObject({
     health: 'down',
-    signals: [{ code: 'status_unavailable', severity: 'critical' }],
+    signals: [{ code: 'status_unavailable' }],
     counters: {},
   });
   expect(down.ui_url).toBeNull();
@@ -94,7 +94,7 @@ test('a database that waits for its backup: down for the owner, and critical', (
   const answer = linksStatus({ now: NOW, host, database: true, report });
   expect(answer).toMatchObject({
     modes: { maintenance: true },
-    signals: [{ code: 'maintenance_mode', severity: 'critical' }],
+    signals: [{ code: 'maintenance_mode' }],
   });
   expect(validate(SCHEMA, 'OpsStatus', answer)).toEqual([]);
 });

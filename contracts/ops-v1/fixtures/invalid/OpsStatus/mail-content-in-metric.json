@@ -20,7 +20,6 @@
   "signals": [
     {
       "code": "parse_failed",
-      "severity": "warning",
       "metrics": {
         "count": "Subject: Your invoice"
       }

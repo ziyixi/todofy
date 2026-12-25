@@ -29,7 +29,7 @@ function status(facts: Partial<AppFacts> = {}): ReturnType<typeof appStatus> {
   expect(() => fromWire(OpsStatusSchema, answer as never, { strict: true })).not.toThrow();
   return answer;
 }
-const codes = (facts: Partial<AppFacts>) => status(facts).signals.map(({ code, severity }) => [code, severity]);
+const codes = (facts: Partial<AppFacts>) => status(facts).signals.map(({ code }) => code);
 
 describe('the ops-v1 status', () => {
   it('reports a working store with its counters and nothing else', () => {
@@ -46,10 +46,10 @@ describe('the ops-v1 status', () => {
   });
 
   it('says when no export can arrive, or none does any more', () => {
-    expect(codes({ ingest: false })).toEqual([['ingest_not_configured', 'critical']]);
+    expect(codes({ ingest: false })).toEqual(['ingest_not_configured']);
     expect(codes({ receivedAt: null })).toEqual([]);
     expect(codes({ receivedAt: NOW - 2 * HOUR })).toEqual([]);
-    expect(codes({ receivedAt: NOW - 4 * HOUR })).toEqual([['ingest_silent', 'critical']]);
+    expect(codes({ receivedAt: NOW - 4 * HOUR })).toEqual(['ingest_silent']);
   });
 
   it('reports a late archive, a restore, the backup and its copy, what is missing now first', () => {
@@ -57,11 +57,11 @@ describe('the ops-v1 status', () => {
     const backup = { status: 'failed' as const, last_backup_at: NOW - 4 * DAY, last_key: 'backups/x/', since: 0 };
     const copy = { status: 'ok' as const, copied_at: NOW - DAY, backup_at: NOW - 4 * DAY, code: null, since: 0 };
     expect(codes({ lateDays: 2, restoring: true, backup, copy })).toEqual([
-      ['maintenance_mode', 'critical'],
-      ['archive_late', 'warning'],
-      ['backup_failed', 'warning'],
-      ['backup_stale', 'warning'],
-      ['second_copy_stale', 'warning'],
+      'maintenance_mode',
+      'archive_late',
+      'backup_failed',
+      'backup_stale',
+      'second_copy_stale',
     ]);
     expect(status({ lateDays: 2, archiveFailure: 'archive_storage_error' }).signals[0]?.metrics).toEqual({
       days: 2,

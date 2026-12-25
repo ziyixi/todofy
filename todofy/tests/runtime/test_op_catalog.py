@@ -174,7 +174,7 @@ def test_pause_processing_holds_and_an_until_at_or_before_now_ends_it(stack: Ops
     assert datetime.fromisoformat(held["effect_until"]) == datetime.fromisoformat(until)
     status = stack.ops("status")["ok"]
     [signal] = [item for item in status["signals"] if item["code"] == "op_paused"]
-    assert signal["severity"] == "info" and 7100 <= signal["metrics"]["seconds_left"] <= 7200, signal
+    assert 7100 <= signal["metrics"]["seconds_left"] <= 7200, signal
     assert status["modes"]["processing_paused"] is False
     event_id = seed_stuck(stack)
     refused = op_run(stack, "runOp", run_input(new_run_id()))

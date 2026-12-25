@@ -84,7 +84,7 @@ export interface OpsAnswer {
   modes: Record<string, boolean>;
   last_backup_at: string | null;
   counters: Record<string, number>;
-  signals: { code: string; severity: string; metrics: Record<string, number> }[];
+  signals: { code: string; metrics: Record<string, number> }[];
 }
 export type Harness = Awaited<ReturnType<typeof startHarness>>;
 

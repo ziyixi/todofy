@@ -226,8 +226,3 @@ export function settled(applied: AppliedGuard): AppliedGuard {
     ? applied
     : { ...applied, last_error: null, consecutive_failures: 0 };
 }
-
-/** Hours left of a shed, one decimal (digest metric). */
-export function hoursLeft(until: number | null, now: number): number {
-  return until === null ? 0 : Math.max(0, Math.round(((until - now) / HOUR_MS) * 10) / 10);
-}

@@ -26,7 +26,5 @@ export function renewalDue(state: PolicyState, now: number): ConnectionName[] {
 /** Home's own condition while a connection is due (state-tick.ts runDigest projects it beside the policy's). */
 export function renewalConditions(state: PolicyState, now: number): InboxCondition[] {
   const due = renewalDue(state, now);
-  return due.length === 0
-    ? []
-    : [{ source: 'dashboard', code: RENEWAL_CODE, severity: 'warning', metrics: { connections: due.length } }];
+  return due.length === 0 ? [] : [{ source: 'dashboard', code: RENEWAL_CODE, metrics: { connections: due.length } }];
 }

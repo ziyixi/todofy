@@ -501,7 +501,6 @@ describe("Home's own operations", () => {
         app: 'cloudflare',
         code: 'do_requests_exhaustion',
         object: '',
-        severity: 'warning',
         signature: '["synthetic"]',
         evidence: { codes: [], metrics: {}, times: {}, ids: {} },
         linked_to: null,

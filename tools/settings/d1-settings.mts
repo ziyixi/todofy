@@ -84,25 +84,33 @@ export function d1Query(config: string, token: string, fetcher: typeof fetch = f
   };
 }
 
-/** Writes the row `read` returns into the database that the Worker configuration at `wrangler` names, and reports it. */
-async function pushRow(wrangler: string, read: () => Setting, readable?: Readable): Promise<void> {
-  const token = process.env.CLOUDFLARE_API_TOKEN;
-  if (!token) throw new SettingsError('SETTINGS_CREDENTIAL_MISSING');
-  const row = read();
-  const outcome = await push(d1Query(readFileSync(wrangler, 'utf8'), token), row, readable);
-  console.log(`SETTINGS_PUSH ${row.name} ${outcome}`);
-  if (outcome === 'waiting')
-    console.log(
-      '::notice::The release that reads this setting is not live yet; Deploy state starts this again when it is.',
-    );
-  const summary = process.env.GITHUB_STEP_SUMMARY;
-  if (summary) appendFileSync(summary, `\`${row.name}\`: ${outcome}\n`);
-}
-
-/** A push script's whole run: a failure prints only this module's own codes, since another's text may name a value. */
-export function run(wrangler: string, read: () => Setting, readable?: Readable): void {
-  pushRow(wrangler, read, readable).catch((error: unknown) => {
+/**
+ * A script's whole run on the database that the Worker configuration at `wrangler` names: a failure prints only this
+ * module's own codes, since another's text may name a value.
+ */
+export function withDatabase(wrangler: string, work: (query: Query) => Promise<void>): void {
+  const started = async (): Promise<void> => {
+    const token = process.env.CLOUDFLARE_API_TOKEN;
+    if (!token) throw new SettingsError('SETTINGS_CREDENTIAL_MISSING');
+    await work(d1Query(readFileSync(wrangler, 'utf8'), token));
+  };
+  started().catch((error: unknown) => {
     console.error(error instanceof SettingsError ? error.message : 'SETTINGS_REQUEST_FAILED');
     process.exitCode = 1;
+  });
+}
+
+/** A push script's whole run: writes the row `read` returns and reports it. */
+export function run(wrangler: string, read: () => Setting, readable?: Readable): void {
+  withDatabase(wrangler, async (query) => {
+    const row = read();
+    const outcome = await push(query, row, readable);
+    console.log(`SETTINGS_PUSH ${row.name} ${outcome}`);
+    if (outcome === 'waiting')
+      console.log(
+        '::notice::The release that reads this setting is not live yet; Deploy state starts this again when it is.',
+      );
+    const summary = process.env.GITHUB_STEP_SUMMARY;
+    if (summary) appendFileSync(summary, `\`${row.name}\`: ${outcome}\n`);
   });
 }

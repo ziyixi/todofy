@@ -12,8 +12,10 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Design: [`docs/design.md`
 - **Nothing is lost by a save.** Each change makes a revision that says who wrote it, and the page brings any of them back.
   Deleting for good is on the page only; an assistant retires.
 - **No credential is stored** (`worker/src/secret.ts`). Loosening a shape there needs a real memory that was refused.
-- **Two tools, short texts.** Every assistant carries them in every conversation. A new wish becomes a field or an answer,
-  not a third tool; a longer text has to show in the [experiment](docs/experiment.md) that it helps.
+- **Two upfront tools, short texts; Dream tools on demand.** Every assistant carries `memory_look` and `memory_save`
+  (`upfront = true`) in every conversation. A new daily wish becomes a field or an answer, not another upfront tool; a
+  longer upfront text has to show in the [experiment](docs/experiment.md) that it helps. Infrequent consolidation tools
+  (`memory_dream`, `memory_dream_list`, `memory_dream_rollback`) stay `upfront = false` (0 upfront token tax).
 - **The program does the bookkeeping, not a model**: what is close, old or double is found by rules (`words.ts`,
   `list.ts`), so it costs nothing and gives the same answer twice.
 - **A change to the search passes the exam** (`worker/test/words.test.ts`) with its recorded questions unchanged.

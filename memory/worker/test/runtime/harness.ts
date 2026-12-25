@@ -93,6 +93,7 @@ export class Harness {
   startBackup = () => this.tell('startBackup', []);
   loseEverything = () => this.tell('loseEverything', []);
   seedV1BackupAndLose = () => this.tell('seedV1BackupAndLose', []);
+  seedV2BackupAndLose = () => this.tell('seedV2BackupAndLose', []);
   pass = (days: number) => this.tell('pass', [days]);
   signals = async () =>
     ((await this.tell('status', [])) as { readonly signals: { readonly code: string }[] }).signals.map(

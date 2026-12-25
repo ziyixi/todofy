@@ -257,6 +257,8 @@ describe("a policy made before the errors' cards", () => {
     ['policy', 'fix_run', 'ci_failures_max'],
     ['policy', 'fix_run', 'auto_approve'],
     ['policy', 'health', 'agent_missing_after_missed_rounds'],
+    ['policy', 'health', 'brief_unread_after_hours'],
+    ['policy', 'health', 'home_tick_stale_after_minutes'],
     ['policy', 'owner_caps', 'approve_t2'],
     ['policy', 'owner_caps', 'approve_code_fix'],
     ['policy', 'agent_caps', 'ops_per_round'],
@@ -478,10 +480,10 @@ describe('what Home takes from it', () => {
   it('opens its own item for a missing or invalid policy only', async () => {
     const { draft, missing, invalid } = await states();
     expect(policyConditions(missing)).toEqual([
-      { source: 'dashboard', code: POLICY_INVALID_CODE, severity: 'critical', metrics: { missing: 1 } },
+      { source: 'dashboard', code: POLICY_INVALID_CODE, metrics: { missing: 1 } },
     ]);
     expect(policyConditions(invalid)).toEqual([
-      { source: 'dashboard', code: POLICY_INVALID_CODE, severity: 'critical', metrics: { missing: 0 } },
+      { source: 'dashboard', code: POLICY_INVALID_CODE, metrics: { missing: 0 } },
     ]);
     expect(policyConditions(draft)).toEqual([]);
   });

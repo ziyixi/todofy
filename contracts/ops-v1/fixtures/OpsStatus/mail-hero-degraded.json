@@ -24,7 +24,6 @@
   "signals": [
     {
       "code": "endpoint_blocked",
-      "severity": "critical",
       "metrics": {
         "waiting_deliveries": 3,
         "current_blocked": 1,
@@ -34,7 +33,6 @@
     },
     {
       "code": "capacity_70",
-      "severity": "warning",
       "metrics": {
         "used_bytes": 3865470566,
         "logical_bytes": 3758096384,
@@ -46,7 +44,6 @@
     },
     {
       "code": "guard_shed",
-      "severity": "info",
       "metrics": {
         "seconds_left": 32100
       }

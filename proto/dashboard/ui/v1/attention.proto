@@ -21,7 +21,6 @@ package dashboard.ui.v1;
 import "common/wire/v1/wire.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
-import "ops/v1/ops.proto";
 
 option java_multiple_files = true;
 option java_outer_classname = "AttentionProto";
@@ -82,15 +81,13 @@ message AttentionItem {
     singular: "attentionItem"
     plural: "attentionItems"
   };
+  reserved 3;
+  reserved "severity";
+
   // Where it comes from: an app (`mail-hero`), `dashboard` or `cloudflare`.
   string source = 1 [(google.api.field_behavior) = REQUIRED];
   // What the condition is (a code; the UI shows an unknown one as it is).
   string code = 2 [(google.api.field_behavior) = REQUIRED];
-  // The digest severity; an observed item is `critical` when critical, else `warning`.
-  ops.v1.Severity severity = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
   // When the episode started; null for page-only items.
   optional string since = 4 [
     (google.api.field_behavior) = REQUIRED,

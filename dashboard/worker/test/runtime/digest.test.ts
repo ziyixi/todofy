@@ -44,9 +44,9 @@ const NEUTRAL = {
   next_due_at: null,
 } as const;
 
-/** The stored items as `source:code:severity`. */
+/** The stored items as `source:code`. */
 async function items(harness: FlowHarness): Promise<string[]> {
-  return (await harness.snapshot()).digest.items.map((i: OpsReportItem) => `${i.source}:${i.code}:${i.severity}`);
+  return (await harness.snapshot()).digest.items.map((i: OpsReportItem) => `${i.source}:${i.code}`);
 }
 
 describe("the digest's items", () => {
@@ -66,15 +66,13 @@ describe("the digest's items", () => {
     h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23' }, usage: d1Reads(96) });
     await h.tick('2026-09-29T10:00:00Z');
     const quota = (await h.snapshot()).digest.items.find((i) => i.code === 'd1_rows_read_high');
-    expect(quota).toMatchObject({ source: 'cloudflare', severity: 'critical', since: '2026-09-29T10:00:00.000Z' });
+    expect(quota).toMatchObject({ source: 'cloudflare', since: '2026-09-29T10:00:00.000Z' });
     expect(quota?.metrics).toMatchObject({ percent: 96, used: 4_800_000, limit: 5_000_000 });
-    expect(await items(h)).toContain('dashboard:guard_shed:warning');
 
     h.analytics.answer = d1Reads(85);
     await h.tick('2026-09-30T00:00:00Z');
-    // The severity changed (critical -> warning); the episode's start did not.
+    // The reading changed; the episode's start did not.
     expect((await h.snapshot()).digest.items.find((i) => i.code === 'd1_rows_read_high')).toMatchObject({
-      severity: 'warning',
       since: '2026-09-29T10:00:00.000Z',
       metrics: { percent: 85 },
     });
@@ -149,15 +147,13 @@ describe('app health', () => {
     expect(await items(h)).toEqual([]);
     await h.tick('2026-09-29T11:00:00Z');
     const snap = await h.snapshot();
-    expect(snap.digest.items.map((i) => `${i.source}:${i.code}:${i.severity}`)).toEqual([
-      'mail-hero:app_unreachable:critical',
-    ]);
+    expect(snap.digest.items.map((i) => `${i.source}:${i.code}`)).toEqual(['mail-hero:app_unreachable']);
     expect(snap.digest.items[0]?.metrics).toEqual({ consecutive_failures: 2 });
 
     expect(snap.overall.level).toBe('critical');
     // (These synthetic ticks lie in the past, so the banner also says the ticks stopped.)
     expect(snap.overall.items.filter((item) => item.code !== 'tick_stale')).toEqual([
-      { source: 'mail-hero', code: 'app_unreachable', severity: 'critical' },
+      { source: 'mail-hero', code: 'app_unreachable', loss: 'now' },
     ]);
     expect(snap.apps['mail-hero']).toMatchObject({
       reachable: false,
@@ -180,8 +176,8 @@ describe('app health', () => {
     expect(snap.overall).toEqual({
       level: 'critical',
       items: [
-        { source: 'mail-hero', code: 'app_unreachable', severity: 'critical' },
-        { source: 'todofy', code: 'app_unreachable', severity: 'critical' },
+        { source: 'mail-hero', code: 'app_unreachable', loss: 'now' },
+        { source: 'todofy', code: 'app_unreachable', loss: 'now' },
       ],
     });
   });
@@ -198,12 +194,12 @@ describe('app health', () => {
     expect(await h.called()).toEqual(['mail-hero.status', 'todofy.status']);
   });
 
-  it('passes on down health and warning/critical signals', async () => {
+  it('passes on down health and the signals of an app', async () => {
     h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23' } });
     await h.answer('mail-hero', 'status', { value: await fixture('OpsStatus/mail-hero-maintenance.json') });
     await h.tick('2026-09-29T10:00:00Z');
-    expect(await items(h)).toContain('mail-hero:app_down:critical');
-    expect(await items(h)).toContain('mail-hero:maintenance_mode:critical');
+    expect(await items(h)).toContain('mail-hero:app_down');
+    expect(await items(h)).toContain('mail-hero:maintenance_mode');
   });
 });
 
@@ -268,7 +264,6 @@ describe('GitHub Actions on main', () => {
     expect((await h.snapshot()).digest.items.find((item) => item.code === 'actions_ci_failed')).toEqual({
       source: 'dashboard',
       code: 'actions_ci_failed',
-      severity: 'warning',
       since: '2026-09-29T09:40:00.000Z',
       metrics: { failure: 1, run_id: 101, workflow_id: 7001, jobs_failed: 2 },
     });
@@ -282,9 +277,7 @@ describe('GitHub Actions on main', () => {
       expect(sent[1]).toBe(url(ci));
     }
     expect(new Set(github(h))).toEqual(new Set([jobs, ...files.map(url)]));
-    expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual([
-      'dashboard:actions_ci_failed:warning',
-    ]);
+    expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual(['dashboard:actions_ci_failed']);
     // A later push fixed it: the very next tick sees the success, not only once ci.yml's turn comes round again; every
     // workflow's runs were read, so that tick lists the workflows' states first.
     h.routes.set(url(ci), listing('success', 103, '2026-09-29T11:10:00Z'));

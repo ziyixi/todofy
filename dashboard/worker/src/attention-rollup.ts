@@ -5,10 +5,10 @@
  */
 import { attentionLevel, type Attention, type AttentionItem } from './api-types.ts';
 
-type Ranked = Pick<AttentionItem, 'severity' | 'observed'>;
+type Ranked = Pick<AttentionItem, 'loss' | 'observed'>;
 
 /** Strip order: critical, then unknown, then warning. */
-const STRIP_RANK = { critical: 0, unknown: 1, warning: 2, info: 3 } as const;
+const STRIP_RANK = { critical: 0, unknown: 1, warning: 2, ok: 3 } as const;
 
 /** Sorts `items` in place into strip order (stable within a level) and returns them. */
 export function sortAttention<T extends Ranked>(items: T[]): T[] {
@@ -16,12 +16,11 @@ export function sortAttention<T extends Ranked>(items: T[]): T[] {
 }
 
 /**
- * The strip's level over its open items: unknown before anything ran; else critical beats an observed unknown
- * (a view that cannot tell), which beats a warning; info items and an empty strip are ok.
+ * The strip's level over its open items: unknown before anything ran; else critical (something is missed now) beats an
+ * observed unknown (a view that cannot tell), which beats a warning (it will be missed); an empty strip is ok.
  */
 export function rollupAttention(items: readonly Ranked[], neverRan = false): Attention['level'] {
   if (neverRan) return 'unknown';
-  if (items.some((item) => item.severity === 'critical')) return 'critical';
-  if (items.some((item) => item.observed === 'unknown')) return 'unknown';
-  return items.some((item) => item.severity === 'warning') ? 'warning' : 'ok';
+  const levels = items.map(attentionLevel);
+  return (['critical', 'unknown', 'warning'] as const).find((level) => levels.includes(level)) ?? 'ok';
 }

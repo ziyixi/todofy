@@ -14,7 +14,6 @@ import { expect, test } from 'vitest';
 import { scheduledRunId, manualRunId } from '../src/canary.ts';
 import { guardInput } from '../src/guard.ts';
 import type { OpsApp } from '../src/api-types.ts';
-import { REGISTRY } from '../src/registry.ts';
 import {
   asCanaryDelivery,
   asCanaryResult,
@@ -59,7 +58,7 @@ const READERS: Readonly<Record<string, ((value: unknown) => unknown) | undefined
   OpsStatus: (value) => {
     const app = (value as { app?: unknown }).app;
     const called = (OPS_APPS as readonly unknown[]).includes(app) ? (app as OpsApp) : 'mail-hero';
-    return asStatus(called, REGISTRY.signals)(value);
+    return asStatus(called)(value);
   },
   // Inputs the dashboard sends: the same schema check, as its own tests run on what it builds.
   SetGuardInput: (value) => conform(SetGuardInputSchema, value),
@@ -85,10 +84,7 @@ function cases(): Record<string, unknown> {
   };
   for (const [name, def, value] of fixtures()) out[`read/${name}`] = READERS[def]?.(value) ?? null;
   // A newer producer: fields and codes this build does not know yet.
-  out['read/newer/status-extra-fields'] = asStatus(
-    'mail-hero',
-    REGISTRY.signals,
-  )({
+  out['read/newer/status-extra-fields'] = asStatus('mail-hero')({
     ...statusOk,
     next_field: 1,
     guard: { ...(statusOk.guard as object), hint: 'x' },

@@ -103,7 +103,6 @@ def built() -> list[dict]:
         signals=(
             ops_pb.Signal(
                 code="gemini_budget_80",
-                severity=ops_pb.Severity.WARNING,
                 metrics={"percent": 82.4, "used_tokens": 2460000, "zeta": 0.0001},
             ),
         ),

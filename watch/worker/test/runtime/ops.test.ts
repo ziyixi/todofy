@@ -173,12 +173,11 @@ describe('the Ops entrypoint (manual alarms)', () => {
     await h.clock(at + 2 * HOUR);
     const status = (await h.opsStatus()) as {
       health: string;
-      signals: { code: string; severity: string; metrics: Record<string, number>; since?: string }[];
+      signals: { code: string; metrics: Record<string, number>; since?: string }[];
     };
     expect(status.health).toBe('ok');
     expect(status.signals.find((signal) => signal.code === 'op_paused')).toEqual({
       code: 'op_paused',
-      severity: 'info',
       metrics: { seconds_left: 3600 },
       since: iso(at),
     });

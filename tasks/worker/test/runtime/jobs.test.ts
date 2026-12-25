@@ -245,7 +245,7 @@ test("Home's status arms the jobs object's Alarm and reports the newest day, wit
     generated_at: string;
     health: string;
     counters: Record<string, number>;
-    signals: { code: string; severity: string; metrics: Record<string, number> }[];
+    signals: { code: string; metrics: Record<string, number> }[];
   };
   // The exact ages below hold while workerd's clock reads within the hour after Node's `now`.
   const skew = Date.parse(status.generated_at) - now;
@@ -253,6 +253,6 @@ test("Home's status arms the jobs object's Alarm and reports the newest day, wit
   expect(skew).toBeLessThan(HOUR);
   expect(status.counters).toMatchObject({ inbox_open: 5, inbox_oldest_days: 12, overdue: 3, completed_7d: 4 });
   expect(status.counters).not.toHaveProperty('review_age_days');
-  expect(status.signals).toEqual([{ code: 'gtd_stale', severity: 'critical', metrics: { age_hours: 72 } }]);
+  expect(status.signals).toEqual([{ code: 'gtd_stale', metrics: { age_hours: 72 } }]);
   expect(status.health).toBe('degraded');
 });

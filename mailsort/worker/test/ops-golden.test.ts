@@ -52,11 +52,9 @@ test('Ops reports only the selected provider failure and keeps Claude accounting
   expect(sortStatus(target, configured, NOW).signals).toEqual([]);
   expect(sortStatus(target, configured, NOW).counters.claude_spent_usd).toBe(20);
   target.setMeta('codex_error', 'codex_auth');
-  expect(sortStatus(target, configured, NOW).signals).toMatchObject([{ code: 'codex_auth', severity: 'critical' }]);
+  expect(sortStatus(target, configured, NOW).signals).toMatchObject([{ code: 'codex_auth' }]);
   writeSettings(target, { ...DEFAULTS, mode: 'live', classificationProvider: 'claude' }, NOW + 1);
-  expect(sortStatus(target, configured, NOW).signals).toMatchObject([
-    { code: 'claude_spend_limit', severity: 'critical' },
-  ]);
+  expect(sortStatus(target, configured, NOW).signals).toMatchObject([{ code: 'claude_spend_limit' }]);
 });
 
 test('Ops names a saved prompt for seven days as info, without degrading health', () => {
@@ -69,9 +67,7 @@ test('Ops names a saved prompt for seven days as info, without degrading health'
   saveClassificationPrompt(target, { baseText: 'base', personalRules: '' }, savedAt);
   const status = sortStatus(target, env, NOW);
   expect(status.health).toBe('ok');
-  expect(status.signals).toEqual([
-    { code: 'prompt_changed', severity: 'info', since: iso(savedAt), metrics: { age_seconds: 7200 } },
-  ]);
+  expect(status.signals).toEqual([{ code: 'prompt_changed', since: iso(savedAt), metrics: { age_seconds: 7200 } }]);
   expect(validate(SCHEMA, 'OpsStatus', status)).toEqual([]);
   const codes = (at: number) => sortStatus(target, env, at).signals.map((item) => item.code);
   expect(codes(savedAt + PROMPT_CHANGED_MS - 1)).toContain('prompt_changed');
@@ -252,17 +248,14 @@ test('every answer passes the generated schema; a refusal is invalid_input', () 
   }
 });
 
-test('what the owner misses now is critical, by its card', () => {
+test('what the owner misses makes the status degraded, by its card', () => {
   const degraded = cases()['status/degraded'] as {
     health: string;
-    signals: { code: string; severity: string }[];
+    signals: { code: string }[];
     modes: Record<string, boolean>;
   };
   expect(degraded.health).toBe('degraded');
-  expect(degraded.signals.map((s) => [s.code, s.severity])).toEqual([
-    ['claude_spend_limit', 'critical'],
-    ['gmail_auth_failed', 'critical'],
-  ]);
+  expect(degraded.signals.map((s) => s.code)).toEqual(['claude_spend_limit', 'gmail_auth_failed']);
   expect(degraded.modes).toMatchObject({ live: true, breaker: false });
 });
 
@@ -280,7 +273,7 @@ test('model errors become safe configuration, capacity or availability signals f
     ['claude_bad_items', 'claude_unavailable'],
   ]) {
     target.setMeta('claude_error', code ?? '');
-    expect(sortStatus(target, env, NOW).signals).toMatchObject([{ code: expected, severity: 'critical' }]);
+    expect(sortStatus(target, env, NOW).signals).toMatchObject([{ code: expected }]);
   }
   writeSettings(target, { ...DEFAULTS, classificationProvider: 'codex' }, NOW);
   for (const [code, expected] of [
@@ -292,7 +285,7 @@ test('model errors become safe configuration, capacity or availability signals f
     ['codex_timeout', 'codex_unavailable'],
   ]) {
     target.setMeta('codex_error', code ?? '');
-    expect(sortStatus(target, env, NOW).signals).toMatchObject([{ code: expected, severity: 'critical' }]);
+    expect(sortStatus(target, env, NOW).signals).toMatchObject([{ code: expected }]);
   }
   expect(sortStatus(target, { ...env, MODE: 'off' }, NOW).signals).toEqual([]);
 });
@@ -312,7 +305,6 @@ test("a failed request's signal names what the Router said and since when, until
   expect(signals(NOW)).toEqual([
     {
       code: 'openai_unavailable',
-      severity: 'critical',
       since: iso(NOW - 5 * HOUR),
       metrics: { age_hours: 5, http_status: 503, model_unavailable: 1, rpc_code: 14 },
     },
@@ -325,7 +317,7 @@ test("a failed request's signal names what the Router said and since when, until
   expect(signals(NOW)).toEqual([]);
   // An error without a recorded request (an earlier release's, or a local one) names nothing it does not know.
   target.setMeta('openai_error', 'openai_unavailable');
-  expect(signals(NOW)).toEqual([{ code: 'openai_unavailable', severity: 'critical', metrics: {} }]);
+  expect(signals(NOW)).toEqual([{ code: 'openai_unavailable', metrics: {} }]);
   recordModelError(target, 'openai', 'openai_unexpected', undefined, NOW);
   expect(signals(NOW)).toMatchObject([{ code: 'openai_unavailable', metrics: { age_hours: 0 } }]);
 });
@@ -378,8 +370,8 @@ test("the daily backup's age, a stale backup and a failed job are the contract's
   expect(answer).toMatchObject({
     health: 'degraded',
     signals: [
-      { code: 'backup_failed', severity: 'warning', metrics: {} },
-      { code: 'backup_stale', severity: 'warning', metrics: { age_seconds: 345_660, has_backup: 1 } },
+      { code: 'backup_failed', metrics: {} },
+      { code: 'backup_stale', metrics: { age_seconds: 345_660, has_backup: 1 } },
     ],
     counters: { backup_age_seconds: 345_660 },
     last_backup_at: '2026-10-02T13:59:00Z',
@@ -407,16 +399,12 @@ test("the monthly restore drill: its age once one passed, a failed drill's code,
   };
   const failed = sortStatus(target, { ...env, MODE: 'off' }, NOW, { drill });
   expect(validate(SCHEMA, 'OpsStatus', failed)).toEqual([]);
-  expect(failed.signals).toMatchObject([
-    { code: 'restore_drill_failed', severity: 'warning', metrics: { part_sha256: 1, age_hours: 1 } },
-  ]);
+  expect(failed.signals).toMatchObject([{ code: 'restore_drill_failed', metrics: { part_sha256: 1, age_hours: 1 } }]);
   expect(failed.counters.restore_drill_age_hours).toBe(3);
   const never = sortStatus(target, { ...env, MODE: 'off' }, NOW, {
     drill: { ...drill, last: null, last_passed_at: null },
   });
-  expect(never.signals).toMatchObject([
-    { code: 'restore_drill_stale', severity: 'warning', metrics: { has_passed: 0 } },
-  ]);
+  expect(never.signals).toMatchObject([{ code: 'restore_drill_stale', metrics: { has_passed: 0 } }]);
   expect(never.counters).not.toHaveProperty('restore_drill_age_hours');
   // Before the first drill: nothing.
   expect(sortStatus(target, { ...env, MODE: 'off' }, NOW).signals).toEqual([]);

@@ -73,7 +73,6 @@ it('fails the drill of a copy whose part was changed, and warns', async () => {
   expect(status.signals.filter((signal) => signal.code.startsWith('restore_drill'))).toEqual([
     {
       code: 'restore_drill_failed',
-      severity: 'warning',
       metrics: { apps: 1, app_home: 1, reason_gzip_invalid: 1 },
     },
   ]);

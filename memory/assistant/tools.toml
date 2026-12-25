@@ -30,3 +30,30 @@ upfront = true
 [tools.words]
 related = "Linked memory_ids (<=20). Omit to keep; [] to clear."
 merged_into = "Target memory_id when retiring via merge/rename (with retired=true)."
+
+[[tools]]
+name = "memory_dream"
+title = "Apply atomic Memory Dream"
+method = "ApplyMemoryDream"
+description = "Atomically apply safe Memory Dream consolidations (enrich cues/links, retire past-last_day, merge exact-meaning duplicates) and record owner-question dedup keys. Server enforces quote preservation, etags, and contradiction guards."
+fields = ["dream_id", "summary", "operations", "recorded_asks"]
+own_records = true
+upfront = false
+
+[[tools]]
+name = "memory_dream_list"
+title = "List Memory Dream runs"
+method = "ListMemoryDreams"
+description = "List recent Memory Dream consolidation runs and their per-item change logs, newest first."
+fields = ["page_size", "page_token"]
+own_records = true
+upfront = false
+
+[[tools]]
+name = "memory_dream_rollback"
+title = "Roll back a Memory Dream"
+method = "RollbackMemoryDream"
+description = "Roll back an entire Memory Dream run or one memory_id (or merge group) within it, restoring content and links without overwriting owner edits. Call only when the owner explicitly asks to undo."
+fields = ["name", "memory_id", "request_id"]
+own_records = true
+upfront = false

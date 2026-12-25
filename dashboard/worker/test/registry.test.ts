@@ -318,10 +318,7 @@ describe('the registry', () => {
         per_utc_day: null,
         via: null,
         cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
-        expected_signals: [
-          { source: op.entry, code: 'guard_shed' },
-          { source: 'dashboard', code: 'guard_shed' },
-        ],
+        expected_signals: [{ source: op.entry, code: 'guard_shed' }],
       });
     }
     expect(operationOf('mail-hero', 'shed')).toBe(shed[0]);
@@ -604,7 +601,13 @@ describe('validateRegistry', () => {
         order: 99,
         status: { type: 'public_http', ...probe, enabled: true },
         tile_metric: { kind: 'counter', name: 'backup_age_hours' },
-        app_only_signals: ['backup_stale'],
+      });
+      r.signals.push({
+        source: 'probe-demo',
+        code: 'backup_stale',
+        name: '合成的错误',
+        loss: 'later',
+        repair: 'claude',
       });
       return r;
     };
@@ -694,7 +697,7 @@ describe('validateRegistry', () => {
       cost: { source_requests: 0, storage_requests: null, model_microusd: 0 },
       expected_signals: [
         { source: 'mail-hero', code: 'backup_active' },
-        { source: 'dashboard', code: 'guard_shed' },
+        { source: 'dashboard', code: 'tick_stale' },
       ],
     };
     expect(problems({ ...r, operations: [...r.operations, base] })).toEqual([]);

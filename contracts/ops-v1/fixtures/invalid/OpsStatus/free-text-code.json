@@ -20,7 +20,6 @@
   "signals": [
     {
       "code": "Endpoint blocked!",
-      "severity": "critical",
       "metrics": {}
     }
   ],

@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { MEETINGS, serve, show } from './test/world.tsx';
+import { DREAM, LAMP, MEETINGS, serve, show, TRIP } from './test/world.tsx';
 
 /** The window that is open; jsdom has no layout. */
 const inWindow = (name: string | RegExp) => within(screen.getByRole('dialog', { name }));
@@ -102,5 +102,71 @@ describe('the page', () => {
     serve({ 'GET /api/v1/memories': () => new Response('no', { status: 500 }) });
     show();
     expect(await screen.findByText('读不到记忆')).toBeVisible();
+  });
+
+  it('shows 1-hop related links and backlinks, and edits related via RelatedPicker with cleared_lists', async () => {
+    const linkedMeetings = { ...MEETINGS, related: ['lamp'] };
+    const linkedTrip = { ...TRIP, related: ['meetings-after-ten'] };
+    const seen = serve({ 'GET /api/v1/memories': () => ({ memories: [LAMP, linkedMeetings, linkedTrip] }) });
+    show();
+    expect(await row(/^早上十点以前不开会/)).toHaveTextContent('关联 1');
+    const detail = await openWindow();
+    const links = within(detail.getByRole('region', { name: '关联记忆' }));
+    expect(links.getByRole('button', { name: '灯不用修了' })).toBeVisible();
+    expect(links.getByText('已停用')).toBeVisible();
+    expect(links.getByRole('button', { name: '一月去山里住三天' })).toBeVisible();
+
+    // Edit and clear the only related link -> sends cleared_lists: ['related'].
+    fireEvent.click(detail.getByRole('button', { name: '修改' }));
+    const form = await waitFor(() => inWindow('修改'));
+    fireEvent.click(form.getByRole('button', { name: '移除关联 灯不用修了' }));
+    fireEvent.click(form.getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]?.body).toMatchObject({
+      memory_id: 'meetings-after-ten',
+      cleared_lists: ['related'],
+    });
+    expect(seen[0]?.body).not.toHaveProperty('related');
+  });
+
+  it('switches to Dream history, rolls back one item, and shows owner-edit conflicts without overwriting', async () => {
+    const rollbackUrl = `POST /api/v1/${DREAM.name}:rollback`;
+    const seen = serve({
+      [rollbackUrl]: () => ({
+        dream: DREAM,
+        rolled_back_memory_ids: ['lamp'],
+        conflicts: [
+          {
+            memory_id: 'meetings-after-ten',
+            reason: 'modified_after_dream',
+            dream_after_etag: 'r2',
+            current_etag: 'r3',
+            current_writer: 'owner',
+            current_summary: '早上十点以前不开会',
+          },
+        ],
+        warnings: [],
+      }),
+    });
+    show();
+    fireEvent.click(await screen.findByRole('tab', { name: /^整理记录/ }));
+    expect(await screen.findByRole('heading', { name: '每周例行整理' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '整次撤销' }));
+    const confirmBox = await waitFor(() => within(screen.getByRole('alertdialog')));
+    fireEvent.click(confirmBox.getByRole('button', { name: '确认撤销' }));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]?.body).toMatchObject({ request_id: expect.any(String) as string });
+    expect(seen[0]?.body).not.toHaveProperty('memory_id');
+    const conflictsDialog = await waitFor(() => inWindow('部分条目未被覆盖'));
+    expect(conflictsDialog.getByText('整理后被修改')).toBeVisible();
+    expect(conflictsDialog.getByText(/其余 1 条未改动项已撤销恢复/)).toBeVisible();
+    fireEvent.click(conflictsDialog.getByRole('button', { name: '知道了' }));
+
+    // Single-item undo sends the exact memory_id.
+    fireEvent.click(screen.getAllByRole('button', { name: '撤销这一条' })[0]!);
+    const singleConfirm = await waitFor(() => within(screen.getByRole('alertdialog')));
+    fireEvent.click(singleConfirm.getByRole('button', { name: '确认撤销' }));
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[1]?.body).toMatchObject({ memory_id: 'meetings-after-ten' });
   });
 });

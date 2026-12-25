@@ -17,7 +17,6 @@
   "signals": [
     {
       "code": "status_unavailable",
-      "severity": "critical",
       "metrics": {}
     }
   ],

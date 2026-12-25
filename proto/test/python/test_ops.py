@@ -87,8 +87,8 @@ class SchemaTest(unittest.TestCase):
     def test_every_defs_name_of_the_hand_written_schema_still_resolves(self) -> None:
         """Readers outside the monorepo may resolve "#/$defs/<name>" by the names the schema had before it was
         generated: each one is still there and says the same (descriptions aside), except App, which no longer lists
-        the apps: any app's name, of the format AppName, answers (every name the frozen list held matches it), and
-        OpsReport, whose method was retired with no implementer left."""
+        the apps: any app's name, of the format AppName, answers (every name the frozen list held matches it),
+        OpsReport, whose method was retired with no implementer left, and Severity, which an error's card says."""
         root = REPO / "contracts" / "ops-v1"
         legacy = json.loads((root / "legacy" / "ops-v1.schema.json").read_text(encoding="utf-8"))["$defs"]
         generated = json.loads((root / "ops-v1.schema.json").read_text(encoding="utf-8"))["$defs"]
@@ -98,7 +98,7 @@ class SchemaTest(unittest.TestCase):
                 entry = generated[entry["$ref"].removeprefix("#/$defs/")]
             return {key: value for key, value in entry.items() if key != "description"}
 
-        self.assertEqual(set(legacy) - set(generated), {"OpsReport"})
+        self.assertEqual(set(legacy) - set(generated), {"OpsReport", "Severity"})
         for name in ("App", "Counters", "Metrics", "Modes", "OpsErrorCode"):
             with self.subTest(name):
                 now = resolved(generated[name])
@@ -120,7 +120,7 @@ class NonNullTest(unittest.TestCase):
                 if singular and field.required and not field.declared_optional:
                     self.assertTrue(field.rules.non_null, f"{cls.__name__}.{field.name}")
                     checked.append(f"{cls.__name__}.{field.name}")
-        self.assertEqual(len(checked), 9)
+        self.assertEqual(len(checked), 7)
 
     def test_a_producer_cannot_write_null_for_a_required_enum_or_message(self) -> None:
         status = from_wire(pb.OpsStatus, json.loads((OPS / "OpsStatus" / "watch-ok.json").read_text(encoding="utf-8")))

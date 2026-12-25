@@ -30,7 +30,6 @@ type Signal = OpsStatus['signals'][number];
 /** An app's error `code`, there since `at`. */
 export const signal = (code: string, at = T): Signal => ({
   code,
-  severity: 'warning',
   metrics: {},
   since: new Date(at).toISOString(),
 });

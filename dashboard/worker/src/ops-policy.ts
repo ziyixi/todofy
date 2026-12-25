@@ -71,8 +71,6 @@ export interface PolicySection {
     readonly wake_task?: string;
   };
   readonly health: {
-    readonly brief_unread_after_hours: number;
-    readonly home_tick_stale_after_minutes: number;
     readonly renewal_after_days: number;
     /** How long a connection's grant lasts, in days; absent (an older policy): no connection is judged. */
     readonly grant_days?: number;
@@ -276,14 +274,18 @@ function grantDate(value: unknown): number {
 
 /** The health thresholds, and the connections' grant length and dates (optional: an older policy has neither). */
 function health(value: unknown): PolicySection['health'] {
-  const names = ['brief_unread_after_hours', 'home_tick_stale_after_minutes', 'renewal_after_days'] as const;
-  const object = closed(value, names, ['grant_days', 'connections_granted', 'agent_missing_after_missed_rounds']);
+  const names = ['renewal_after_days'] as const;
+  const object = closed(value, names, [
+    'grant_days',
+    'connections_granted',
+    'agent_missing_after_missed_rounds',
+    'brief_unread_after_hours',
+    'home_tick_stale_after_minutes',
+  ]);
   const granted =
     object.connections_granted === undefined ? {} : closed(object.connections_granted, [], CONNECTION_NAMES);
   return {
     ...integers(Object.fromEntries(names.map((name) => [name, object[name]])), names, {
-      brief_unread_after_hours: 1,
-      home_tick_stale_after_minutes: 1,
       renewal_after_days: 1,
     }),
     ...(object.grant_days === undefined ? {} : { grant_days: integer(object.grant_days, 1) }),
@@ -533,18 +535,15 @@ export function inboxPolicy(state: PolicyState): InboxPolicy | null {
 }
 
 /**
- * Home's own inbox conditions of its policy: a missing or invalid one is critical (Home runs no operation and hands out no
+ * Home's own inbox conditions of its policy: a missing or invalid one (Home then runs no operation and hands out no
  * ticket), with `missing` 1 or 0. Never part of the digest or the strip.
  */
-export function policyConditions(
-  state: PolicyState,
-): Pick<OpsReportItem, 'source' | 'code' | 'severity' | 'metrics'>[] {
+export function policyConditions(state: PolicyState): Pick<OpsReportItem, 'source' | 'code' | 'metrics'>[] {
   if (state.policy !== null) return [];
   return [
     {
       source: 'dashboard',
       code: POLICY_INVALID_CODE,
-      severity: 'critical',
       metrics: { missing: state.status === 'missing' ? 1 : 0 },
     },
   ];

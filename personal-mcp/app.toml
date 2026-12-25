@@ -201,7 +201,7 @@ tier = "T1"
 undo = "expires"
 until_max_hours = 36
 cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
-expected_signals = [{ source = "personal-mcp", code = "guard_shed" }, { source = "dashboard", code = "guard_shed" }]
+expected_signals = [{ source = "personal-mcp", code = "guard_shed" }]
 
 [[operations]]
 id = "backup_now"

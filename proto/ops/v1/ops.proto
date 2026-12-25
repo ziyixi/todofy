@@ -254,17 +254,15 @@ enum Health {
   HEALTH_DOWN = 3;
 }
 
-// One active condition.
+// One active condition. How bad it is stands on the code's card.
 message Signal {
+  reserved 2;
+  reserved "severity";
+
   // What the condition is: the code of a card in the app's app.toml (docs/service-catalog.md "Signals").
   string code = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Code"
-  ];
-  // How bad it is.
-  Severity severity = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
   ];
   // Numbers only, named by codes.
   map<string, double> metrics = 3 [
@@ -277,20 +275,6 @@ message Signal {
   ];
   // When the condition was first seen, if the app tracks it.
   optional string since = 4 [(common.wire.v1.field).format = "Timestamp"];
-}
-
-// A signal's or a report item's severity.
-enum Severity {
-  option (common.wire.v1.closed) = true;
-
-  // Never sent.
-  SEVERITY_UNSPECIFIED = 0;
-  // Informational; never makes an app degraded or reaches the digest.
-  SEVERITY_INFO = 1;
-  // Needs attention.
-  SEVERITY_WARNING = 2;
-  // Needs attention now.
-  SEVERITY_CRITICAL = 3;
 }
 
 // The effective guard of an app (output of SetGuard, and OpsStatus.guard). An expired or normal guard reads as
@@ -611,6 +595,9 @@ message CanaryResult {
 
 // One item of the dashboard's digest (dashboard.ui.v1's Digest embeds it; no app sends or reads one).
 message OpsReportItem {
+  reserved 3;
+  reserved "severity";
+
   // Where it comes from.
   string source = 1 [
     (google.api.field_behavior) = REQUIRED,
@@ -620,11 +607,6 @@ message OpsReportItem {
   string code = 2 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Code"
-  ];
-  // How bad it is.
-  Severity severity = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
   ];
   // When it was first seen.
   string since = 4 [

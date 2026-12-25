@@ -86,15 +86,15 @@ export interface ViewAnswer<T> {
 /**
  * What the flow tests read, assembled from GetOpsView (guard, canary, digest, app details, the shared
  * shell) and GetCloudflareView (usage). `overall` is the attention strip as v1's banner
- * was: the digest's warning/critical items worst first, then the page-only info items, as {source,
- * code, severity}, with their level; `observed` lists the strip's observed items (tiles, stages,
+ * was: the digest's items, what is missed now first, then the page-only info items, as {source,
+ * code, loss}, with their level; `observed` lists the strip's observed items (tiles, stages,
  * Workers no digest item explains) apart, so the flow tests keep checking the unchanged item set.
  */
 export interface Snapshot {
   readonly ops: OpsView;
   readonly overall: {
     readonly level: OverallLevel;
-    readonly items: readonly { source: string; code: string; severity: string }[];
+    readonly items: readonly { source: string; code: string; loss: string | undefined }[];
   };
   readonly observed: readonly { source: string; code: string; level: string }[];
   readonly apps: Readonly<Record<StubApp, AppDetail>>;
@@ -283,9 +283,9 @@ export async function startFlows(
         return detail;
       };
       const digestItems = ops.attention.items.filter((item) => item.observed === undefined);
-      const level: OverallLevel = digestItems.some((item) => item.severity === 'critical')
+      const level: OverallLevel = digestItems.some((item) => item.loss === 'now')
         ? 'critical'
-        : digestItems.some((item) => item.severity === 'warning')
+        : digestItems.some((item) => item.loss === 'later')
           ? 'warning'
           : ops.attention.level === 'unknown' && ops.attention.items.length === 0
             ? 'unknown'
@@ -294,11 +294,7 @@ export async function startFlows(
         ops,
         overall: {
           level,
-          items: [...digestItems, ...ops.attention.info].map(({ source, code, severity }) => ({
-            source,
-            code,
-            severity,
-          })),
+          items: [...digestItems, ...ops.attention.info].map(({ source, code, loss }) => ({ source, code, loss })),
         },
         observed: ops.attention.items.flatMap((item) =>
           item.observed === undefined ? [] : [{ source: item.source, code: item.code, level: item.observed }],

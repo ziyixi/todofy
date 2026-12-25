@@ -105,10 +105,10 @@ const ATTENTION_ITEM: AttentionItem = {
   etag: 'a1-00000000-0000-4000-8000-000000000001',
   source: 'newsletter',
   code: 'delivery_failed',
-  severity: 'warning',
   since: '2026-09-29T15:00:00Z',
   metrics: {},
   target: { view: 'ops', entry: 'newsletter' },
+  loss: 'now',
 };
 
 /** A run of the website's sync workflow. */

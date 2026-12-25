@@ -12,7 +12,7 @@ const refused = {
   active: { revision: 'a'.repeat(40) },
   refusal: { version: { revision: REVISION }, reason: 'limit_exceeded' },
 };
-const signal = { code: 'setting_refused', severity: 'warning', metrics: { count: 1 } } as const;
+const signal = { code: 'setting_refused', metrics: { count: 1 } } as const;
 const refusing = { ...modelRouter, signals: [signal] } as OpsStatus;
 
 /** The statuses of a tick: `refusing` for the named apps, none for the rest. */

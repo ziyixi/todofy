@@ -19,10 +19,18 @@ body {
   font-size: var(--pc-text-s);
 }
 
-/* ---- The list ---- */
+/* ---- The list & tabs ---- */
+
+.view-tabs {
+  margin-bottom: 16px;
+}
 
 .memories {
   margin-top: 28px;
+}
+
+.dreams {
+  margin-top: 8px;
 }
 
 .section-head {
@@ -159,6 +167,124 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
+}
+
+/* ---- Related links & picker ---- */
+
+.related-section {
+  margin: 18px 0;
+}
+
+.related-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.related-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.related-item .pc-link,
+.dream-change-head .pc-link {
+  text-align: start;
+}
+
+.related-picker {
+  display: grid;
+  gap: 8px;
+}
+
+.related-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.related-suggestions {
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-l);
+  background: var(--pc-surface);
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+
+/* ---- Dream history ---- */
+
+.dream-list {
+  display: grid;
+  gap: 12px;
+}
+
+.dream-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dream-title {
+  margin: 0;
+  font-size: var(--pc-text-m);
+}
+
+.dream-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dream-changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dream-change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 0;
+}
+
+.dream-change + .dream-change {
+  border-top: 1px solid var(--pc-line);
+}
+
+.dream-change-main {
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+
+.dream-change-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dream-conflicts {
+  display: grid;
+  gap: 12px;
+}
+
+.dream-conflict-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
 }
 
 @media (max-width: 700px) {

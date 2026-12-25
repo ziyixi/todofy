@@ -61,21 +61,18 @@
     "signals": [
       {
         "code": "attention",
-        "severity": "critical",
         "metrics": {
           "count": 2
         }
       },
       {
         "code": "due_backlog",
-        "severity": "critical",
         "metrics": {
           "oldest_age_seconds": 7200
         }
       },
       {
         "code": "gemini_budget_80",
-        "severity": "critical",
         "metrics": {
           "percent": 82.4,
           "used_tokens": 2460000,
@@ -85,12 +82,10 @@
       },
       {
         "code": "backup_failed",
-        "severity": "warning",
         "metrics": {}
       },
       {
         "code": "backup_stale",
-        "severity": "warning",
         "metrics": {
           "age_seconds": 792000,
           "has_backup": 1
@@ -98,12 +93,10 @@
       },
       {
         "code": "backup_active",
-        "severity": "info",
         "metrics": {}
       },
       {
         "code": "guard_shed",
-        "severity": "info",
         "metrics": {
           "seconds_left": 32400
         }
@@ -149,7 +142,6 @@
     "signals": [
       {
         "code": "gemini_budget_95",
-        "severity": "critical",
         "metrics": {
           "percent": 99.7,
           "used_tokens": 2990000,
@@ -159,12 +151,10 @@
       },
       {
         "code": "maintenance_mode",
-        "severity": "critical",
         "metrics": {}
       },
       {
         "code": "processing_paused",
-        "severity": "info",
         "metrics": {}
       }
     ],
@@ -207,7 +197,6 @@
     "signals": [
       {
         "code": "gemini_budget_95",
-        "severity": "critical",
         "metrics": {
           "percent": 100,
           "used_tokens": 412880,
@@ -217,7 +206,6 @@
       },
       {
         "code": "backup_stale",
-        "severity": "warning",
         "metrics": {
           "has_backup": 0
         }
@@ -261,7 +249,6 @@
     "signals": [
       {
         "code": "status_unavailable",
-        "severity": "critical",
         "metrics": {}
       }
     ],
@@ -297,7 +284,6 @@
     "signals": [
       {
         "code": "status_unavailable",
-        "severity": "critical",
         "metrics": {}
       }
     ],

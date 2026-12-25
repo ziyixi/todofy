@@ -428,9 +428,7 @@ describe('optional private registration', () => {
     const at = (share: number) => catalogSizeConditions(Math.floor(PRIVATE_CATALOG_MAX_BYTES * share));
     expect(catalogSizeConditions(homeCatalog().privateBytes)).toEqual([]);
     expect(at(0.749)).toEqual([]);
-    expect(at(0.75)).toEqual([
-      { source: 'dashboard', code: CATALOG_NEAR_LIMIT_CODE, severity: 'warning', metrics: { percent: 75 } },
-    ]);
+    expect(at(0.75)).toEqual([{ source: 'dashboard', code: CATALOG_NEAR_LIMIT_CODE, metrics: { percent: 75 } }]);
     expect(at(1)).toMatchObject([{ metrics: { percent: 100 } }]);
   });
 

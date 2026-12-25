@@ -36,7 +36,7 @@ export function inbox(policy: InboxPolicy | null = bounds(), store = homeStore()
 
 /** A condition of Mail Hero's, as the digest finalizes it. */
 export function condition(code: string, overrides: Partial<InboxCondition> = {}): InboxCondition {
-  return { source: 'mail-hero', code, severity: 'warning', since: null, metrics: {}, ...overrides };
+  return { source: 'mail-hero', code, since: null, metrics: {}, ...overrides };
 }
 
 interface Seeing extends ProjectionOptions {

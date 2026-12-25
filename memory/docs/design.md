@@ -24,6 +24,7 @@ One memory is one lasting thing about the owner, in one line that says the thing
 | Cues | The occasions it matters on, in Chinese and English; searched, never listed |
 | Quote | The owner's own words. An assistant that infers something, or takes it over from an older note, leaves them out, and the list says so |
 | First and last day | From when it holds, and until when; after its last day no reader is handed it |
+| Related & `merged_into` | Up to 20 structured links to other `memory_id`s (validated, no self-links); `merged_into` records the surviving target when retired by a merge or rename |
 | Newsletter, mutes | Whether the daily newsletter follows it, and which of its reminders it silences |
 
 Not here: tasks, mail and notes, which have their own apps; and credentials. `worker/src/secret.ts` refuses text shaped
@@ -34,13 +35,17 @@ to its reader each time.
 
 ## Reading
 
-`RecallMemories` answers two questions, so that an assistant needs one tool:
+`RecallMemories` answers three questions, so that an assistant needs one tool:
 
-- **Without a query, everything**: a heading for each topic, a line for each memory, its name first. `+` says there is
-  more to read, `?` that none of the owner's words are kept for it, and a note that something under way was not confirmed for a month. It has at
-  most 12,000 characters, about 250 memories; what does not fit is counted under its topic, the oldest facts first, and is
-  still found by a search.
-- **With a query**, a sentence or a name: at most eight memories in full.
+- **Without a query or topic, everything (L0 index)**: a heading for each topic, a line for each memory, its name first.
+  `+` says there is more to read, `↔` that it has linked memories (never expanded inline), `?` that none of the owner's
+  words are kept for it, and a note that something under way was not confirmed for a month. It has at most 12,000
+  characters, about 250 memories; what does not fit is counted under its topic, the oldest facts first, and is still
+  found by a topic expand or a search.
+- **With a `topic` (L1 expand)**: every active memory in that exact topic, weighted first, with the same markers.
+- **With a `query` (L2 lookup)**, a sentence or a name: at most eight memories in full. An exact memory name lookup
+  also returns `cues`, `etag`, and strictly **1-hop** `related` targets and `referenced_by` backlinks (with `[已停用]`
+  flags on retired or expired neighbors, never recursing on cycles).
 
 **An assistant finds out that it should look** from three places, none of which rests on its own memory:
 
@@ -60,17 +65,38 @@ to its reader each time.
 | A known name | The next revision, with the fields that were given |
 | Nothing different | No revision; the memory counts as confirmed now |
 | Another summary | It was said today and in other words, so the old day and quote go unless new ones are given |
-| `retired` | No reader is handed it any more; it stays on the page and comes back with a click |
+| `retired` | No reader is handed it any more; it stays on the page and comes back with a click. With `merged_into`, incoming links atomically repoint to the surviving target (including chained `merged_into`) |
+| `related` | Up to 20 existing `memory_id`s (no self-link or dangling targets). Omitting keeps current links; passing `[]` clears them via `cleared_lists` |
 
 Each revision says who wrote it: the owner, or the assistant by the name its connection has. The page shows the
 history, brings back any revision, and alone deletes for good. The last 100 revisions of a memory are kept.
 
-## Keeping it tidy
+## Keeping it tidy (Memory Dream)
 
-Once a week the start of the first scheduled run also carries what to tidy (`worker/src/list.ts`): pairs that are close to
-each other, what is under way and unconfirmed for a month, and what is without the owner's words and unconfirmed for three. The program
-finds them by rules; the assistant decides, and asks the owner only what nothing else can tell. It is also asked to
-compare its own built-in memory with the list, so that what the owner told it elsewhere arrives here.
+`RecallMemories` with `include_tidy: true` (or once a week on a scheduled run) surfaces rule-computed tidy clues
+(`worker/src/list.ts`): close pairs, stale ongoing items (>30 days), unquoted old items (>90 days), entries past
+`last_day` not yet retired, active links pointing to retired/expired targets, and unlinked hyphenated ID mentions in
+`detail`. Previously asked `(memory_id, revision)` combinations recorded in `dream_asks` are suppressed until one of
+their memories is edited.
+
+Weekly Memory Dream commits safe auto-consolidations in one atomic transaction via `ApplyMemoryDream` (`worker/src/dream.ts`),
+enforcing server invariants in code:
+
+- **Idempotency & 0-write no-op**: keyed by UUID4 `dream_id` + canonical SHA-256 request hash (`replayed` on match,
+  `DREAM_ID_CONFLICT` on mismatch); empty/no-op batches write zero rows.
+- **Per-item `expected_etag`**: any owner edit made while Dream ran aborts the whole batch (`ETAG_MISMATCH`).
+- **Quote & meaning protection**: `DreamOperation` has no `summary`/`detail`/`quote`/date inputs. `ENRICH` changes only
+  `cues`/`related`; `RETIRE_EXPIRED` requires `last_day < today`; `MERGE` preserves both quotes byte-for-byte (rejecting
+  `>500`-char overflow or permanent-vs-expiring mixes), never invents quotes for unquoted entries, rejects Chinese/English
+  polarity contradictions (`DREAM_INVARIANT_VIOLATION`), retires the duplicate with `merged_into`, and records all
+  redirected neighbors under the same `merge_group`.
+- **Full & single-item rollback (`RollbackMemoryDream`)**: restores content, `related`, `retired`, and `merged_into` as
+  new revisions (expanding single-item merge undo to the full `merge_group`), never overwrites post-Dream owner edits or
+  deletions (returning them in `conflicts`), and skips permanently deleted link targets with `warnings`.
+
+The three Dream MCP tools (`memory_dream`, `memory_dream_list`, `memory_dream_rollback`) are declared `upfront = false`
+so daily chat carries zero extra upfront tool tokens; the owner can inspect and undo any Dream run on
+`memory.ziyixi.science`.
 
 ## Search
 
@@ -84,8 +110,12 @@ One SQLite-backed Durable Object, `MemoryState` ("memory-v1"):
 
 | Table | Holds | In the backup |
 | --- | --- | --- |
-| `memories` | Each memory as it is now | yes |
-| `revisions` | Each state it had, who made it and when | yes |
+| `memories` | Each memory as it is now (including `related` and `merged_into`) | yes |
+| `revisions` | Each state it had, who made it and when (including `related` and `merged_into`) | yes |
+| `memory_links` | Indexed `(source_id, target_id)` association edges, synced in the same transaction as `memories` | yes |
+| `dream_runs` | Weekly Memory Dream audit runs, `request_hash`, and rollback status (latest 52 kept) | yes |
+| `dream_changes` | Per-item before/after JSON snapshots and `merge_group` links for full or single-item rollback | yes |
+| `dream_asks` | Canonical `(memory_id, revision)` keys for owner questions already asked, suppressing weekly re-asks | yes |
 | `uses` | For each day and reader, how often it listed, searched and saved; no query | yes |
 | `meta` | The schema's version, the week last tidied, the backup's times | its version stays out |
 
@@ -113,6 +143,8 @@ Personal MCP do not offer the tools either.
 | Topics | 24 |
 | Summary, detail, quote | 200, 4,000 and 500 characters |
 | Cues | 12 of 40 characters |
+| Related links / backlinks returned | 20 outgoing per memory / 24 incoming on exact lookup |
+| Dream batch / asks / retained runs | 50 operations / 30 asks per call / latest 52 runs kept |
 | The list | 12,000 characters |
 | A search | 8 memories |
 

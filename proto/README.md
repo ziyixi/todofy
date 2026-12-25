@@ -99,7 +99,7 @@ exception described [below](#internal-model-router-changes); other APIs retain n
    allowed value, and a retired enum value absent with **both its number and its name reserved**
    (`reserved 1; reserved "NAME";`, so neither is ever reused: a stored row may still hold the old name), and so is
    a retired field (`fields`, by full name and number). A retired rpc (`methods`, by service and name) is absent
-   from its service, and a service whose every rpc is retired goes with them. A retired top-level message (`messages`) is absent from the head, and no kept field or rpc of the
+   from its service, and a service whose every rpc is retired goes with them. A retired top-level message or enum (`messages`) is absent from the head, and no kept field or rpc of the
    base uses it (`RETIRED_MESSAGE_REFERENCED`): a message is retired together with everything that uses it. A kept
    file may import a retired package or file only for retired fields; the base drops that import with them. It then
    removes exactly the listed elements from the base, so their deletion is the base's state and every other difference

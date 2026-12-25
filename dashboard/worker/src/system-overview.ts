@@ -12,7 +12,9 @@ import type {
   SystemOverview,
   Throughput,
 } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
+import { LEVEL_OF_LOSS } from './api-types.ts';
 import type { StatusDoc } from './docs.ts';
+import type { Loss } from './signal-cards.ts';
 import { LEVEL_LETTERS, NO_SLOT, SLOT_MS, SLOTS_PER_DAY, type EntryDay, type StatusDay } from './status-days.ts';
 import type { MapReading, MapStopDef, SystemMap } from './system-map.ts';
 import { DAY_MS, HOUR_MS, iso, startOfUtcDay, utcDay } from './time.ts';
@@ -34,7 +36,8 @@ const SPEND = /^([a-z][a-z0-9_]{0,31})_estimated_month_usd$/;
 export interface ItemRow {
   readonly app: string;
   readonly code: string;
-  readonly severity: 'info' | 'warning' | 'critical';
+  /** What the owner missed by it, as its card says today. */
+  readonly loss: Loss;
   readonly active: number;
   readonly opened_at: number;
   readonly last_seen: number;
@@ -74,17 +77,18 @@ function stored(id: string, days: ReadonlyMap<string, StatusDay['entries']>, now
 
 /**
  * `letters` with the half hours before the ticks recorded anything (this went live on 2026-12-22; two weeks later there
- * are none): the inbox says when a warning or a critical condition stood, and every other half hour was ok.
+ * are none): the inbox says when an error stood that the owner missed something by, and every other half hour was ok.
  */
 function filled(letters: string, items: readonly ItemRow[], begun: number, start: number): string {
   let before = LEVEL_LETTERS.ok.repeat(begun);
-  // The critical ones last, over the warnings.
-  for (const severity of ['warning', 'critical'] as const) {
+  // What was missed at once last, over the rest.
+  for (const loss of ['later', 'now'] as const) {
     for (const item of items) {
-      if (item.severity !== severity) continue;
+      if (item.loss !== loss) continue;
       const from = Math.max(0, Math.floor((item.opened_at - start) / SLOT_MS));
       const to = Math.min(begun, Math.floor((item.last_seen - start) / SLOT_MS) + 1);
-      if (from < to) before = before.slice(0, from) + LEVEL_LETTERS[severity].repeat(to - from) + before.slice(to);
+      if (from < to)
+        before = before.slice(0, from) + LEVEL_LETTERS[LEVEL_OF_LOSS[loss]].repeat(to - from) + before.slice(to);
     }
   }
   return before + letters.slice(begun);
@@ -92,7 +96,7 @@ function filled(letters: string, items: readonly ItemRow[], begun: number, start
 
 const episode = (item: ItemRow): Episode => ({
   code: item.code,
-  critical: item.severity === 'critical',
+  critical: item.loss === 'now',
   opened_at: iso(item.opened_at),
   last_at: item.active === 1 ? null : iso(item.last_seen),
 });
@@ -111,7 +115,7 @@ function histories(input: OverviewInput): EntryHistory[] {
     id,
     levels: filled(letters, items, begun, overviewStart(input.now)),
     episodes: items
-      .filter((item) => item.severity !== 'info')
+      .filter((item) => item.loss !== 'nothing')
       .slice(0, EPISODES_MAX)
       .map(episode),
   }));

@@ -144,3 +144,27 @@ it('says once a week what is double, stale or without the owner’s words, and n
   expect(text).not.toContain('fine');
   expect(tidyText([row('fine')], NOW).split('\n\n')).toHaveLength(1);
 });
+
+it('surfaces expired, retired-link, and unlinked detail mentions, and suppresses asked revision keys', () => {
+  const same = { summary: '每周二晚上下单买菜，周四取', cues: '["买菜"]' };
+  const rows = [
+    row('groceries', same),
+    row('groceries-again', same),
+    row('move', { kind: Kind.ONGOING, confirmed_at: NOW - 40 * DAY }),
+    row('expired-trip', { last_day: '2026-12-10' }),
+    row('old-ref', { retired: 1 }),
+    row('hub-item', { related: '["old-ref"]', detail: 'Related to other-item in notes.' }),
+    row('other-item'),
+  ];
+  const full = tidyText(rows, NOW);
+  expect(full).toContain('- groceries / groceries-again');
+  expect(full).toContain('- move: Invented move');
+  expect(full).toContain('- expired-trip: Invented expired-trip（到 2026-12-10）');
+  expect(full).toContain('- hub-item -> old-ref ([已停用])');
+  expect(full).toContain('- hub-item mentions other-item');
+
+  const suppressed = tidyText(rows, NOW, new Set(['groceries@r1+groceries-again@r1', 'move@r1']));
+  expect(suppressed).not.toContain('groceries / groceries-again');
+  expect(suppressed).not.toContain('move: Invented move');
+  expect(suppressed).toContain('expired-trip');
+});

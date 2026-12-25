@@ -294,8 +294,8 @@ describe('a restore', () => {
     const target = await restored(homeStore(), bucket);
     const next = target.database
       .prepare(
-        `INSERT INTO ops_items (app, code, object, severity, state, etag, signature, active, first_seen, opened_at,
-      last_seen, state_at, attempts, evidence) VALUES ('watch', 'backup_stale', '', 'critical', 'new', 'i1', '[]', 1, 0, 0, 0, 0, '[]', '{}') RETURNING number`,
+        `INSERT INTO ops_items (app, code, object, state, etag, signature, active, first_seen, opened_at,
+      last_seen, state_at, evidence) VALUES ('watch', 'backup_stale', '', 'new', 'i1', '[]', 1, 0, 0, 0, 0, '{}') RETURNING number`,
       )
       .get();
     expect(next).toEqual({ number: ITEM_NUMBER_GAP + 1 });

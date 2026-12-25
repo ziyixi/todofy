@@ -197,6 +197,30 @@ it('leaves out a table an older backup holds that this release excludes from its
   expect(rows(target.db, 'SELECT * FROM op_runs')).toEqual([{ id: 'run-1', outcome: 'succeeded' }]);
 });
 
+it('leaves out a column an older backup holds that this release dropped', async () => {
+  // Backed up while op_runs still had its outcome and items its data; this release dropped both.
+  const { bucket } = await backedUp(rowidConfig, SOURCE);
+  const TODAY = ROWID.replace(', data BLOB', '').replace(', outcome TEXT', '');
+  const { noDataRows: _, ...later } = rowidConfig;
+  // Without naming them retired, a manifest that lists a column this release lacks is refused.
+  const strict = sqlRestore(sqlBackup(later));
+  expect(await strict.startRestore(objectStorage(TODAY).storage, bucket.bucket, PREFIX, NOW)).toEqual({
+    ok: false,
+    code: 'backup_unsupported',
+    table: 'items',
+  });
+  const restore = sqlRestore(sqlBackup(later), { retiredColumns: { items: ['data'], op_runs: ['outcome'] } });
+  const target = objectStorage(TODAY);
+  expect(await restore.startRestore(target.storage, bucket.bucket, PREFIX, NOW)).toMatchObject({ ok: true });
+  await restoreAll(restore, target.storage, bucket);
+  expect(restore.restoreState(target.storage)).toMatchObject({ phase: 'done', error_code: '' });
+  expect(rows(target.db, 'SELECT * FROM items ORDER BY id')).toEqual([
+    { id: 1, name: 'a' },
+    { id: 2, name: 'b' },
+  ]);
+  expect(rows(target.db, 'SELECT * FROM op_runs')).toEqual([{ id: 'run-1' }]);
+});
+
 it('refuses what it cannot restore, and resumes or refuses an unfinished restore', async () => {
   const { bucket } = await backedUp(rowidConfig, SOURCE);
   const restore = sqlRestore(sqlBackup(rowidConfig));

@@ -91,7 +91,7 @@ describe('levels', () => {
 describe("entry health (the tile: the entry's own health, Q2)", () => {
   it('places configuration failures in Newsletter details without failing its business flow', () => {
     const base = input();
-    const doc = status('newsletter', { health: 'ok', signals: [signal('newsletter_config_failed', 'warning')] });
+    const doc = status('newsletter', { health: 'ok', signals: [signal('newsletter_config_failed')] });
     const statuses = { ...base.statuses, newsletter: doc };
     expect(cardOf(REGISTRY.signals, 'newsletter', 'newsletter_config_failed')?.stage).toBeUndefined();
     expect(state('newsletter', { statuses })).toMatchObject({ level: 'warning', reason: 'newsletter_config_failed' });
@@ -168,31 +168,29 @@ describe("entry health (the tile: the entry's own health, Q2)", () => {
   });
 
   it('takes the worst signal, shows holds as 已暂停 and keeps maintenance critical', () => {
-    const gemini = withSignals('todofy', [
-      signal('gemini_budget_80', 'warning', { percent: 82 }, '2026-09-29T11:20:00Z'),
-    ]);
+    const gemini = withSignals('todofy', [signal('gemini_budget_80', { percent: 82 }, '2026-09-29T11:20:00Z')]);
     expect(state('todofy', { statuses: { todofy: gemini } })).toMatchObject({
-      level: 'warning',
+      level: 'critical',
       reason: 'gemini_budget_80',
-      top_signals: [{ code: 'gemini_budget_80', severity: 'warning', since: '2026-09-29T11:20:00Z' }],
+      top_signals: [{ code: 'gemini_budget_80', since: '2026-09-29T11:20:00Z' }],
     });
-    const paused = withSignals('todofy', [signal('processing_paused', 'warning')]);
+    const paused = withSignals('todofy', [signal('processing_paused')]);
     expect(state('todofy', { statuses: { todofy: paused } })).toMatchObject({
       level: 'held',
       reason: 'processing_paused',
     });
-    const both = withSignals('todofy', [signal('processing_paused', 'warning'), signal('todoist_blocked', 'critical')]);
+    const both = withSignals('todofy', [signal('processing_paused'), signal('todoist_blocked')]);
     expect(state('todofy', { statuses: { todofy: both } })).toMatchObject({
-      level: 'critical',
+      level: 'warning',
       reason: 'todoist_blocked',
     });
-    const maintenance = withSignals('mail-hero', [signal('maintenance_mode', 'critical')]);
+    const maintenance = withSignals('mail-hero', [signal('maintenance_mode')]);
     expect(state('mail-hero', { statuses: { 'mail-hero': maintenance } })).toMatchObject({
       level: 'critical',
       reason: 'maintenance_mode',
     });
     // Info signals are not shown as problems, except holds.
-    const info = withSignals('mail-hero', [signal('backup_active', 'info'), signal('forwarding_off', 'info')], 'ok');
+    const info = withSignals('mail-hero', [signal('backup_active'), signal('forwarding_off')], 'ok');
     const tile = state('mail-hero', { statuses: { 'mail-hero': info } });
     expect(tile).toMatchObject({ level: 'held', reason: 'forwarding_off' });
     expect(tile.top_signals.map((s) => s.code)).toEqual(['forwarding_off']);
@@ -307,11 +305,11 @@ describe("entry health (the tile: the entry's own health, Q2)", () => {
       metric: { kind: 'counter', name: 'backup_age_hours', value: 30 },
     });
     expect(
-      judged(read({ health: 'degraded', signals: [signal('backup_stale', 'warning', {}, '2026-09-29T10:00:00Z')] })),
+      judged(read({ health: 'degraded', signals: [signal('backup_stale', {}, '2026-09-29T10:00:00Z')] })),
     ).toMatchObject({
       level: 'warning',
       reason: 'backup_stale',
-      top_signals: [{ code: 'backup_stale', severity: 'warning', since: '2026-09-29T10:00:00Z' }],
+      top_signals: [{ code: 'backup_stale', since: '2026-09-29T10:00:00Z' }],
     });
     expect(judged(read({ health: 'degraded', signals: [] }))).toMatchObject({
       level: 'warning',
@@ -327,13 +325,10 @@ describe("entry health (the tile: the entry's own health, Q2)", () => {
     expect(state('links', { statuses: {} })).toMatchObject({ level: 'unknown', reason: 'never_checked', metric: null });
     const stale = status('links', {
       health: 'degraded',
-      signals: [
-        signal('backup_stale', 'critical', { age_seconds: 345_600, has_backup: 1 }),
-        signal('backup_failed', 'warning'),
-      ],
+      signals: [signal('backup_stale', { age_seconds: 345_600, has_backup: 1 }), signal('backup_failed')],
     });
     expect(state('links', { statuses: { links: stale } })).toMatchObject({
-      level: 'critical',
+      level: 'warning',
       reason: 'backup_stale',
       metric: null,
     });
@@ -346,13 +341,13 @@ describe("entry health (the tile: the entry's own health, Q2)", () => {
       consecutive_failures: 1,
       top_signals: [],
     });
-    const failed = status('links', { health: 'degraded', signals: [signal('backup_failed', 'warning')] });
+    const failed = status('links', { health: 'degraded', signals: [signal('backup_failed')] });
     const twice = probe({ ok: false, http_status: 522, error: 'http_status', consecutive_failures: 2 });
     expect(state('links', { statuses: { links: failed }, probes: { links: twice } })).toMatchObject({
       level: 'critical',
       reason: 'http_status',
       consecutive_failures: 2,
-      top_signals: [{ code: 'backup_failed', severity: 'warning' }],
+      top_signals: [{ code: 'backup_failed' }],
     });
     // A tie keeps the app's own reason; an app the dashboard cannot reach stays unreachable whatever the probe says.
     expect(state('links', { statuses: { links: failed }, probes: { links: unrouted } })).toMatchObject({
@@ -418,14 +413,14 @@ describe("entry health (the tile: the entry's own health, Q2)", () => {
       level: 'unknown',
       reason: 'stale',
     });
-    const stale = status('notion-publish', { health: 'degraded', signals: [signal('website_sync_stale', 'warning')] });
+    const stale = status('notion-publish', { health: 'degraded', signals: [signal('website_sync_stale')] });
     expect(state('notion-publish', { statuses: { ...input().statuses, 'notion-publish': stale } })).toMatchObject({
       level: 'warning',
       reason: 'website_sync_stale',
     });
     // The relay is down while it cannot read GitHub: what it watches is unknown, not down.
     for (const code of ['website_sync_provider_unavailable', 'website_sync_unobserved']) {
-      const unread = status('notion-publish', { health: 'down', signals: [signal(code, 'warning')] });
+      const unread = status('notion-publish', { health: 'down', signals: [signal(code)] });
       expect(state('notion-publish', { statuses: { ...input().statuses, 'notion-publish': unread } })).toMatchObject({
         level: 'unknown',
         reason: code,
@@ -434,7 +429,7 @@ describe("entry health (the tile: the entry's own health, Q2)", () => {
     // With GitHub read, only the website was not seen to serve the last release: a warning like any other.
     const website = status('notion-publish', {
       health: 'degraded',
-      signals: [signal('website_sync_unobserved', 'warning')],
+      signals: [signal('website_sync_unobserved')],
     });
     expect(state('notion-publish', { statuses: { ...input().statuses, 'notion-publish': website } })).toMatchObject({
       level: 'warning',
@@ -449,16 +444,14 @@ describe("entry health (the tile: the entry's own health, Q2)", () => {
 });
 
 describe('flows (stage chains)', () => {
-  it('shows the mockup: one warning stage in 邮件 → 任务, the canary verifying delivery and the digest only', () => {
-    const todofy = withSignals('todofy', [
-      signal('gemini_budget_80', 'warning', { percent: 82 }, '2026-09-29T11:20:00Z'),
-    ]);
+  it('shows the mockup: one stage in trouble in 邮件 → 任务, the canary verifying delivery and the digest only', () => {
+    const todofy = withSignals('todofy', [signal('gemini_budget_80', { percent: 82 }, '2026-09-29T11:20:00Z')]);
     const mail = flow('mail-to-task', {
       statuses: { 'mail-hero': status('mail-hero'), todofy, watch: status('watch') },
       canaryRecent: fortnight(run('2026-09-29', 'ok', null, null, 9)),
     });
     expect(mail).toMatchObject({
-      level: 'warning',
+      level: 'critical',
       partial: false,
       coverage: { monitored: 5, total: 6 },
       first_issue: { stage: 'consume', code: 'gemini_budget_80' },
@@ -468,7 +461,7 @@ describe('flows (stage chains)', () => {
       ['ingest', 'ok', null],
       ['parse', 'ok', null],
       ['deliver', 'ok', 'verified'],
-      ['consume', 'warning', 'verified'],
+      ['consume', 'critical', 'verified'],
       ['tasks', 'ok', null],
     ]);
     expect(stage(mail, 'ingest').counters).toEqual([
@@ -478,9 +471,7 @@ describe('flows (stage chains)', () => {
     expect(stage(mail, 'ingest').analytics).toMatchObject({ requests: 268, errors: 0, error_percent: 0 });
     expect(stage(mail, 'consume')).toMatchObject({
       reason: 'gemini_budget_80',
-      signals: [
-        { code: 'gemini_budget_80', severity: 'warning', since: '2026-09-29T11:20:00Z', metrics: { percent: 82 } },
-      ],
+      signals: [{ code: 'gemini_budget_80', since: '2026-09-29T11:20:00Z', metrics: { percent: 82 } }],
       analytics: { requests: 310, errors: 2 },
     });
     expect(mail.freshness).toEqual({ kind: 'canary', at: '2026-09-29T09:06:00.000Z', ok_runs: 13, runs: 14 });
@@ -535,14 +526,14 @@ describe('flows (stage chains)', () => {
     expect(stage(gtd, 'reflect').counters.map((c) => c.name)).toEqual(['review_age_days', 'completed_7d']);
     expect(stage(gtd, 'engage').level).toBe('unmonitored'); // done in Tasks, outside the dashboard
     const statuses = { 'mail-hero': status('mail-hero'), todofy: status('todofy') };
-    const stale = withSignals('tasks', [signal('gtd_stale', 'warning')]);
+    const stale = withSignals('tasks', [signal('gtd_stale')]);
     const late = stage(flow('gtd', { statuses: { ...statuses, tasks: stale } }), 'reflect');
-    expect(late).toMatchObject({ level: 'warning', reason: 'gtd_stale' });
+    expect(late).toMatchObject({ level: 'critical', reason: 'gtd_stale' });
     expect(late.signals.map((s) => s.code)).toEqual(['gtd_stale']);
   });
 
   it('shows a hold as 已暂停 on its stage, never as a fault', () => {
-    const paused = withSignals('mail-hero', [signal('force_send_paused', 'warning')]);
+    const paused = withSignals('mail-hero', [signal('force_send_paused')]);
     const mail = flow('mail-to-task', {
       statuses: { ...healthyStatuses(), 'mail-hero': paused },
     });
@@ -550,7 +541,7 @@ describe('flows (stage chains)', () => {
     expect(stage(mail, 'ingest')).toMatchObject({ level: 'ok', held: false });
     expect(mail.level).toBe('held');
     // Maintenance is claimed by the first stage of the app and stays critical.
-    const maintenance = withSignals('mail-hero', [signal('maintenance_mode', 'critical')], 'down');
+    const maintenance = withSignals('mail-hero', [signal('maintenance_mode')], 'down');
     const down = flow('mail-to-task', {
       statuses: { ...healthyStatuses(), 'mail-hero': maintenance },
     });
@@ -563,7 +554,7 @@ describe('flows (stage chains)', () => {
     const reasonOf = (...codes: string[]) => {
       const mail = withSignals(
         'mail-hero',
-        codes.map((code) => signal(code, 'critical')),
+        codes.map((code) => signal(code)),
         'down',
       );
       return stage(flow('mail-to-task', { statuses: { ...healthyStatuses(), 'mail-hero': mail } }), 'parse').reason;
@@ -606,24 +597,21 @@ describe('flows (stage chains)', () => {
   });
 
   it('lists a signal code no stage places as 未归类的信号 once, on the first flow of its app', () => {
-    const future = withSignals('todofy', [signal('future_signal', 'warning')]);
+    const future = withSignals('todofy', [signal('future_signal')]);
     const flows = flowStates(
       input({ statuses: { 'mail-hero': status('mail-hero'), todofy: future, watch: status('watch') } }),
     );
     expect(flows.find((f) => f.id === 'mail-to-task')?.unclassified).toEqual([
-      { entry: 'todofy', code: 'future_signal', severity: 'warning' },
+      { entry: 'todofy', code: 'future_signal' },
     ]);
     for (const other of flows.filter((f) => f.id !== 'mail-to-task')) expect(other.unclassified).toEqual([]);
     // A code another flow places is not unclassified anywhere.
-    const attention = withSignals('todofy', [signal('attention', 'warning')]);
+    const attention = withSignals('todofy', [signal('attention')]);
     expect(flowStates(input({ statuses: { todofy: attention } })).flatMap((f) => f.unclassified)).toEqual([]);
   });
 
   it('names the worst stage as the first issue, not an earlier lesser one', () => {
-    const mailHero = withSignals('mail-hero', [
-      signal('capacity_70', 'warning', { percent: 72 }),
-      signal('endpoint_blocked', 'critical'),
-    ]);
+    const mailHero = withSignals('mail-hero', [signal('capacity_70', { percent: 72 }), signal('endpoint_blocked')]);
     const mail = flow('mail-to-task', {
       statuses: { ...healthyStatuses(), 'mail-hero': mailHero },
     });
@@ -659,10 +647,9 @@ describe('the attention strip', () => {
     statuses: { 'mail-hero': status('mail-hero'), todofy: status('todofy'), watch: status('watch') },
     ...patch,
   });
-  const item = (source: string, code: string, severity: OpsReportItem['severity'] = 'warning'): OpsReportItem => ({
+  const item = (source: string, code: string): OpsReportItem => ({
     source,
     code,
-    severity,
     since: '2026-09-29T11:20:00.000Z',
     metrics: {},
   });
@@ -701,22 +688,21 @@ describe('the attention strip', () => {
       stage: 'consume',
     });
     expect(targetOf('dashboard', 'canary_skipped')).toEqual({ view: 'flows', flow: 'mail-to-task' });
-    expect(targetOf('dashboard', 'guard_shed')).toEqual({ view: 'ops' });
   });
 
   it('keeps the item set, counts badges per view, and is unknown before anything ran', () => {
     const items = [
       item('todofy', 'gemini_budget_80'),
-      item('cloudflare', 'd1_rows_read_high', 'critical'),
+      item('cloudflare', 'd1_rows_read_high'),
       item('dashboard', 'tick_stale'),
     ];
     const { attention, badges } = attentionView(base({ items }));
     expect(attention.level).toBe('critical');
-    // Worst first (stable within a level).
+    // What is missed now first (stable within a level): the read quota is not used up yet.
     expect(attention.items.map((i) => [i.code, i.loss])).toEqual([
-      ['d1_rows_read_high', 'later'],
       ['gemini_budget_80', 'now'],
       ['tick_stale', 'now'],
+      ['d1_rows_read_high', 'later'],
     ]);
     // tick_stale (Home's own ticks) counts on 应用 (the ops view): no flow stage claims it.
     expect(badges).toEqual({ home: 0, flows: 1, cloudflare: 1, ops: 1 });
@@ -731,18 +717,15 @@ describe('the attention strip', () => {
   });
 
   it('shows switches that hold work as 已暂停, outside the level and the badges; maintenance stays an alarm', () => {
-    const paused = withSignals('todofy', [
-      signal('processing_paused', 'warning'),
-      signal('maintenance_mode', 'critical'),
-    ]);
+    const paused = withSignals('todofy', [signal('processing_paused'), signal('maintenance_mode')]);
     const { attention, badges } = attentionView(
       base({
         statuses: {
-          'mail-hero': withSignals('mail-hero', [signal('forwarding_off', 'info')], 'ok'),
+          'mail-hero': withSignals('mail-hero', [signal('forwarding_off')], 'ok'),
           todofy: paused,
           watch: status('watch'),
         },
-        items: [item('todofy', 'processing_paused'), item('todofy', 'maintenance_mode', 'critical')],
+        items: [item('todofy', 'processing_paused'), item('todofy', 'maintenance_mode')],
       }),
     );
     expect(attention.items.map((i) => i.code)).toEqual(['maintenance_mode']);
@@ -772,7 +755,6 @@ describe('the attention strip', () => {
       {
         source: 'website',
         code: 'http_status',
-        severity: 'warning',
         since: null,
         metrics: { http_status: 503 },
         target: { view: 'home', entry: 'website' },
@@ -811,7 +793,6 @@ describe('the attention strip', () => {
       {
         source: 'links',
         code: 'http_status',
-        severity: 'critical',
         since: null,
         metrics: { http_status: 302 },
         target: { view: 'home', entry: 'links' },
@@ -849,15 +830,15 @@ describe('the attention strip', () => {
     const { attention, badges } = attentionView(base({ items: [gemini], statuses: evaluation.statuses, evaluation }));
     expect(attention.level).toBe('unknown');
     // Worst first: the unknown tile, then the digest warning. Todofy's stages (same cause) are not repeated.
-    expect(attention.items.map((i) => [i.source, i.code, i.observed ?? i.severity])).toEqual([
+    expect(attention.items.map((i) => [i.source, i.code, i.observed ?? i.loss])).toEqual([
       ['todofy', 'unreachable', 'unknown'],
-      ['mail-hero', 'backup_stale', 'warning'],
+      ['mail-hero', 'backup_stale', 'later'],
     ]);
     expect(attention.items[0]?.target).toEqual({ view: 'home', entry: 'todofy' });
     expect(badges).toEqual({ home: 1, flows: 0, cloudflare: 0, ops: 1 });
     // Two failures: the digest's app_unreachable explains it; no observed duplicate.
     const twice = input({ statuses: { ...healthyStatuses(), todofy: failedStatus(status('todofy'), 2) } });
-    const digest = item('todofy', 'app_unreachable', 'critical');
+    const digest = item('todofy', 'app_unreachable');
     const critical = attentionView(base({ items: [digest], statuses: twice.statuses, evaluation: twice })).attention;
     expect(critical.level).toBe('critical');
     expect(critical.items.map((i) => i.code)).toEqual(['app_unreachable']);
@@ -881,23 +862,19 @@ describe('the attention strip', () => {
     expect(badges.cloudflare).toBe(1);
   });
 
-  it("shows the owner's forced shed as a hold, an automatic shed as an alarm, and the canary switch as info", () => {
-    const shed = [item('dashboard', 'guard_shed')];
-    const owner = attentionView(
-      base({ items: shed, desired: { level: 'shed', reason: 'owner_shed', until: NOW + DAY, source: 'owner' } }),
-    ).attention;
+  it("shows the owner's forced shed as a hold, no automatic one, and the canary switch as info", () => {
+    const shed = (reason: AttentionInput['desired']['reason'], source: 'owner' | 'auto') =>
+      attentionView(base({ desired: { level: 'shed', reason, until: NOW + DAY, source } })).attention;
+    const owner = shed('owner_shed', 'owner');
     expect(owner.items).toEqual([]);
     expect(owner.held).toEqual([{ entry: 'home', code: 'owner_shed', target: { view: 'ops' } }]);
-    const auto = attentionView(
-      base({ items: shed, desired: { level: 'shed', reason: 'quota_d1_rows_read', until: NOW + DAY, source: 'auto' } }),
-    ).attention;
-    expect(auto.items.map((i) => i.code)).toEqual(['guard_shed']);
+    // The guard's own shed costs the owner nothing: the quota that caused it is the item.
+    expect(shed('quota_d1_rows_read', 'auto')).toMatchObject({ level: 'ok', items: [], held: [] });
     const off = attentionView(base({ canaryEnabled: false })).attention;
     expect(off.info).toEqual([
       {
         source: 'dashboard',
         code: 'canary_disabled',
-        severity: 'info',
         since: null,
         metrics: {},
         target: { view: 'flows', flow: 'mail-to-task' },

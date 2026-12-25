@@ -11,8 +11,8 @@ import { parseOpsPolicy, type PolicyState } from './ops-policy.ts';
 import { withPrivateSignals } from './private-signals.ts';
 import type { RegistryDef } from './registry-types.ts';
 
-/** How long a read may take before a call that needs the value; without it the last one stands. */
-const SETTINGS_WAIT_MS = 5000;
+/** How long a read or round stamp may take on D1; without it the last value stands and the round still ends. */
+export const SETTINGS_WAIT_MS = 5000;
 /** How long HomeState uses what it read. */
 export const SETTINGS_TTL_MS = 60_000;
 /** HomeState's own copies of the last versions it accepted, which a backup leaves out. */
@@ -97,7 +97,6 @@ export function refusedConditions(policy: PolicySetting, ...others: readonly Sig
     {
       source: 'dashboard',
       code: SETTING_REFUSED_CODE,
-      severity: 'warning',
       metrics: { count: refused.length },
       since: new Date(Math.min(...refused.map(({ version }) => version.publishedMs))).toISOString(),
       ids: Object.assign({}, ...refused.map((one) => refusalIds(one.id, one.reason, one.version.revision))) as Record<

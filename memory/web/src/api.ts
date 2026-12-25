@@ -3,10 +3,12 @@ import { askingAlways } from '@ziyixi/offline-shell/quick';
 import { sameOriginSend, withApiErrors, withRetry } from '@ziyixi/owner-client';
 import { createHttpClient } from '@ziyixi/proto/http-client';
 import type { MessageInitShape } from '@ziyixi/proto/protobuf';
+import type { MemoryDream } from '@ziyixi/proto/memory/ui/v1/dream_pb';
 import type { Memory } from '@ziyixi/proto/memory/ui/v1/memory_pb';
 import {
   MemoryUiService,
   type MemoryUse,
+  type RollbackMemoryDreamResponse,
   type SaveMemoryRequestSchema,
   type SaveMemoryResponse,
 } from '@ziyixi/proto/memory/ui/v1/memory_ui_service_pb';
@@ -44,6 +46,21 @@ export const listChanges = (): Promise<Memory[]> =>
 
 export const listUses = async (startDay: string, endDay: string): Promise<MemoryUse[]> =>
   (await api.queryMemoryUse({ startDay, endDay })).uses;
+
+export async function listDreams(): Promise<MemoryDream[]> {
+  const all: MemoryDream[] = [];
+  let pageToken = '';
+  for (let count = 0; count < PAGES_MAX; count += 1) {
+    const page = await api.listMemoryDreams({ pageToken });
+    all.push(...page.memoryDreams);
+    pageToken = page.nextPageToken;
+    if (pageToken === '') break;
+  }
+  return all;
+}
+
+export const rollbackDream = (name: string, memoryId = ''): Promise<RollbackMemoryDreamResponse> =>
+  api.rollbackMemoryDream({ name, memoryId, requestId: crypto.randomUUID() });
 
 export type Save = MessageInitShape<typeof SaveMemoryRequestSchema>;
 

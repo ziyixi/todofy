@@ -5,8 +5,10 @@
  */
 import { Memory_Kind as Kind } from '@ziyixi/proto/memory/ui/v1/memory_pb';
 import { ownerDay } from './days.ts';
+import { askKey } from './dream-helpers.ts';
 import { UNQUOTED_OLD_MS, LIST_MAX_CHARS, ONGOING_OLD_MS, TIDY_MAX } from './limits.ts';
-import { worded } from './memories.ts';
+import { holds, RETIRED_FLAG } from './links.ts';
+import { listOf, worded } from './memories.ts';
 import type { MemoryRow } from './store.ts';
 import { closePairs } from './words.ts';
 
@@ -108,8 +110,37 @@ export function topicListText(
   return [heading, ...shown, ...(left === 0 ? [] : [topicOverflowLine(left)])].join('\n');
 }
 
-/** What a scheduled run tidies once a week, in the words it needs to do so. */
-export function tidyText(rows: readonly MemoryRow[], now: number): string {
+function retiredLinkClues(active: readonly MemoryRow[], byId: ReadonlyMap<string, MemoryRow>, today: string): string[] {
+  const out: string[] = [];
+  for (const row of active) {
+    for (const targetId of listOf(row.related)) {
+      const target = byId.get(targetId);
+      if (target !== undefined && !holds(target, today)) out.push(`${row.id} -> ${targetId} (${RETIRED_FLAG})`);
+    }
+  }
+  return out;
+}
+
+function detailMentionClues(active: readonly MemoryRow[]): string[] {
+  const hyphenated = active.map((row) => row.id).filter((id) => id.includes('-'));
+  if (hyphenated.length === 0) return [];
+  const out: string[] = [];
+  for (const row of active) {
+    if (row.detail === '') continue;
+    const linked = new Set(listOf(row.related));
+    for (const other of hyphenated) {
+      if (other === row.id || linked.has(other)) continue;
+      if (new RegExp(`(?<![a-z0-9-])${other}(?![a-z0-9-])`).test(row.detail)) out.push(`${row.id} mentions ${other}`);
+    }
+  }
+  return out;
+}
+
+/** What a scheduled run or Memory Dream tidies: close pairs, stale/unquoted, expired, retired links, unlinked mentions. */
+export function tidyText(allRows: readonly MemoryRow[], now: number, asked: ReadonlySet<string> = EMPTY_SET): string {
+  const today = ownerDay(now);
+  const active = allRows.filter((row) => holds(row, today));
+  const byId = new Map(allRows.map((row) => [row.id, row]));
   const part = (title: string, lines: readonly string[]): string[] =>
     lines.length === 0
       ? []
@@ -121,21 +152,49 @@ export function tidyText(rows: readonly MemoryRow[], now: number): string {
         ];
   const oldest = (found: readonly MemoryRow[]): string[] =>
     [...found].sort((a, b) => a.confirmed_at - b.confirmed_at).map((row) => `${row.id}: ${row.summary}`);
+  const pairClues = closePairs(active.map(worded), TIDY_MAX * 2)
+    .filter(
+      ([one, other]) =>
+        !asked.has(
+          askKey([
+            [one.id, one.row.revision],
+            [other.id, other.row.revision],
+          ]),
+        ),
+    )
+    .map(([one, other]) => `${one.id} / ${other.id}`);
+  const expired = allRows
+    .filter((row) => row.retired === 0 && row.last_day !== '' && row.last_day < today)
+    .sort((a, b) => a.last_day.localeCompare(b.last_day))
+    .map((row) => `${row.id}: ${row.summary}（到 ${row.last_day}）`);
   return [
     'Once a week. Compare what you yourself remember about the owner with this list: save what is missing here and ' +
       'correct what differs. Then tidy what follows with memory_save; say in one line what you changed, and ask the ' +
       'owner only what nothing else can tell you.',
-    ...part(
-      'Close to each other. If they say the same, put it into one and retire the other:',
-      closePairs(rows.map(worded), TIDY_MAX).map(([one, other]) => `${one.id} / ${other.id}`),
-    ),
+    ...part('Close to each other. If they say the same, put it into one and retire the other:', pairClues),
     ...part(
       'Under way, and not confirmed for a month. Save it unchanged if it still is, else correct or retire it:',
-      oldest(rows.filter((row) => old(row, now))),
+      oldest(active.filter((row) => old(row, now) && !asked.has(askKey([[row.id, row.revision]])))),
     ),
     ...part(
       'Without the owner’s own words, and not confirmed for three months. Ask when it fits, or retire it:',
-      oldest(rows.filter((row) => row.quote === '' && now - row.confirmed_at > UNQUOTED_OLD_MS)),
+      oldest(
+        active.filter(
+          (row) =>
+            row.quote === '' &&
+            now - row.confirmed_at > UNQUOTED_OLD_MS &&
+            !asked.has(askKey([[row.id, row.revision]])),
+        ),
+      ),
+    ),
+    ...part('Past last_day and not yet retired. Auto-retire with memory_dream (ACTION_RETIRE_EXPIRED):', expired),
+    ...part(
+      'Links pointing to retired or expired memories. Clean or repoint with memory_dream (ACTION_ENRICH):',
+      retiredLinkClues(active, byId, today),
+    ),
+    ...part(
+      'Detail mentions another memory name without a structured link. Consider linking via related:',
+      detailMentionClues(active),
     ),
   ].join('\n\n');
 }

@@ -47,13 +47,15 @@ def context(*tasks, agreements=(), day=TODAY):
     }
 
 
-def chosen(mails=(), tasks=(), agreements=(), maximum=5):
-    read = reminders.from_context(context(*tasks, agreements=agreements), TODAY)
+def chosen(mails=(), tasks=(), agreements=(), maximum=5, missing=()):
+    answer = context(*tasks, agreements=agreements) | {"missing": list(missing)}
+    read = reminders.from_context(answer, TODAY)
     return reminders.select(
         [*read.tasks, *reminders.from_report(list(mails))],
         read.mutes,
         TODAY,
         maximum,
+        read.missing,
     )
 
 
@@ -303,6 +305,43 @@ def test_unusable_entries_are_skipped():
         TODAY,
     )
     assert [entry.title for entry in read.tasks] == ["可以用"]
+
+
+def test_what_is_missing_comes_first_and_takes_no_place():
+    selection = chosen(
+        [mail("示例平台新令牌", "account", label="示例平台 新令牌")],
+        [task("交示例表格"), task("示例例会", time="09:30")],
+        maximum=1,
+        missing=[
+            {"text": "邮件没有归档", "day": "2031-03-11", "time": "22:05"},
+            {"text": "今天的示例没有更新", "day": "2031-03-12", "time": ""},
+        ],
+    )
+    assert [(item["rank"], item["title"]) for item in selection.items] == [
+        (1, "现在就少｜邮件没有归档"),
+        (2, "现在就少｜今天的示例没有更新"),
+        (3, "09:30｜示例例会"),
+        (4, "账号｜●示例平台 新令牌"),
+    ]
+    assert [item["detail"] for item in selection.items[:2]] == [
+        "从 3/11 22:05 起",
+        "从 3/12 起",
+    ]
+    assert selection.omitted == 1
+
+
+def test_missing_entries_are_bounded_and_unusable_ones_skipped():
+    good = {"text": "示例", "day": "2031-03-11", "time": "25:00"}
+    entries = ["text", {}, good | {"text": " "}, good | {"day": "x"}]
+    read = reminders.from_context(
+        context() | {"missing": entries + [good] * 9}, TODAY
+    )
+    assert read.missing == (
+        reminders.Missing("示例", datetime.date(2031, 3, 11)),
+    ) * (reminders.MAX_MISSING)
+    # An assistant of an older release says nothing about it.
+    for value in (context(), context() | {"missing": None}):
+        assert reminders.from_context(value, TODAY).missing == ()
 
 
 def test_the_mail_puts_dated_rows_on_their_own_list():

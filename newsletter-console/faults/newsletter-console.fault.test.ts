@@ -131,7 +131,7 @@ serviceTest('reads nothing for anyone but the owner, and takes nothing from the 
 serviceTest('tells Home what stops its pages: the login, the pages or the address of Newsletter', async (context) => {
   const { service } = await signedIn(context, { env: { NEWSLETTER_ORIGIN: 'http://runtime.example.com' } });
   const status = () => service.call({ entrypoint: 'Ops' }, 'status');
-  const signals = (...codes: string[]) => codes.map((code) => expect.objectContaining({ code, severity: 'critical' }));
+  const signals = (...codes: string[]) => codes.map((code) => expect.objectContaining({ code }));
   expect(await status()).toMatchObject({ health: 'degraded', signals: signals('upstream_not_configured') });
   await service.restart({ env: { DEV_AUTH_BYPASS: 'false', ACCESS_AUDIENCE: '', PUBLIC_HOST: '' } });
   expect(await status()).toMatchObject({ signals: signals('access_not_configured', 'ui_unavailable') });
