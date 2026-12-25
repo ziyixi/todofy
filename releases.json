@@ -184,25 +184,25 @@
           "action": "released",
           "desired": "ff71caa50bf680d48375f0561afcf4dd67f6f477",
           "reason": "changed",
-          "run_id": "51703421564",
+          "run_id": "51705632468",
           "source": "ff71caa50bf680d48375f0561afcf4dd67f6f477",
-          "verified_at": "2026-12-25T01:44:24Z"
+          "verified_at": "2026-12-25T02:07:57Z"
         },
         "c034e5e1c379cbd6": {
           "action": "released",
           "desired": "ff71caa50bf680d48375f0561afcf4dd67f6f477",
           "reason": "changed",
-          "run_id": "51703421564",
+          "run_id": "51705632468",
           "source": "ff71caa50bf680d48375f0561afcf4dd67f6f477",
-          "verified_at": "2026-12-25T01:44:24Z"
+          "verified_at": "2026-12-25T02:07:57Z"
         },
         "c27a5a9b5d99f1e1": {
           "action": "released",
           "desired": "ff71caa50bf680d48375f0561afcf4dd67f6f477",
           "reason": "changed",
-          "run_id": "51703421564",
+          "run_id": "51705632468",
           "source": "ff71caa50bf680d48375f0561afcf4dd67f6f477",
-          "verified_at": "2026-12-25T01:44:24Z"
+          "verified_at": "2026-12-25T02:07:57Z"
         }
       },
       "private_workflows": {
@@ -211,16 +211,16 @@
           "conclusion": "success"
         }
       },
-      "released_source": "a22bc5a585b7cba6e96608b6c25e19bc529de897",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51703421564",
-      "source": "a22bc5a585b7cba6e96608b6c25e19bc529de897",
+      "released_source": "6974de88350176191282858ab1bcbf0563161710",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51705632468",
+      "source": "6974de88350176191282858ab1bcbf0563161710",
       "unverified": {
-        "created_at": "2026-12-25T01:58:08Z",
-        "run_id": 51705632468,
-        "source": "6974de88350176191282858ab1bcbf0563161710",
+        "created_at": "2026-12-25T02:11:35Z",
+        "run_id": 51707359783,
+        "source": "7630f746d0d3c84106121ceb0474383237e45db7",
         "state": "in_progress"
       },
-      "verified_at": "2026-12-25T02:03:46Z"
+      "verified_at": "2026-12-25T02:21:32Z"
     },
     "recall": {
       "kind": "worker",
