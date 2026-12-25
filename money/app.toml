@@ -136,3 +136,14 @@ repair = "claude"
 caused_by = [{ code = "maintenance_mode" }]
 note = "超过 50 小时没有收下当天的账。指标里 cause_ 开头的是最近一次拒收的错误码；没有它，就是助理每天交账的任务没有跑到这里。"
 test = "money/faults/money.fault.test.ts"
+
+[[signals]]
+code = "account_balance_stale"
+name = "有账户余额长时间没有变动"
+loss = "later"
+loss_text = "有活跃账户的余额停在旧数字，净资产和流向估算会失真"
+repair = "owner"
+owner_step = "打开「钱的流向」看是哪几个账户停着没动，再去 Copilot 重新连接它们"
+caused_by = [{ code = "maintenance_mode" }, { code = "ledger_stale" }]
+note = "非零且平时每隔几天就变动的账户，余额连续 20 天以上一分没动。指标只有受影响账户数和最长停更天数，不含账户名和金额；具体账户只在「钱的流向」页面显示。"
+test = "money/faults/stale-account.fault.test.ts"

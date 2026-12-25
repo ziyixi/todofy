@@ -22,9 +22,12 @@ import { stepAlarm } from '@ziyixi/worker-jobs';
 import { objectApi, ownerApi } from '@ziyixi/worker-kit/owner-service';
 import { backupHandlers, handlers, type ApiState } from './api.ts';
 import { moneyBackup } from './backup.ts';
+import { addDays } from './days.ts';
 import type { Env } from './env.ts';
 import { replaceAccountBalances, replaceLedgerDays, replaceNetWorthDays, type FeedAnswer } from './feed.ts';
+import { STALE_ACCOUNT_LOOKBACK_DAYS } from './limits.ts';
 import { API, moneyError } from './reasons.ts';
+import { detectStaleAccounts, type StaleAccountSummary } from './stale-accounts.ts';
 import { Store } from './store.ts';
 
 const answer = objectApi<ApiState>(
@@ -37,17 +40,23 @@ const answer = objectApi<ApiState>(
   }),
 );
 
-/** What the Ops status reads (ops-status.ts). */
+/** What the Ops status reads (ops-status.ts): aggregate counts/days only, never account names or amounts. */
 export interface StateReport extends StoreReport {
   readonly feedTime: number | null;
   /** Why the newest hand-over that was refused was; null when none was since the last accepted one. */
   readonly refusal: string | null;
+  /** How many historically active non-zero accounts have had unchanged balances for >= 20 days. */
+  readonly staleAccounts: number;
+  /** Longest unchanged streak (in calendar days) among stale accounts; 0 when none are stale. */
+  readonly oldestStaleDays: number;
 }
 
 export class MoneyState extends DurableObject<Env> {
   private readonly api: ApiState;
   /** Its one Alarm. */
   private readonly steps: ReturnType<typeof stepAlarm>;
+  /** In-memory cache of detected stale accounts, invalidated on balance writes and alarm/restore steps. */
+  private staleCache: { readonly day: string | null; readonly items: readonly StaleAccountSummary[] } | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -60,6 +69,10 @@ export class MoneyState extends DurableObject<Env> {
       transact: (fn) => storage.transactionSync(fn),
       backup,
       arm: this.steps.arm,
+      staleAccounts: () => this.staleAccounts(),
+      onBalancesChanged: () => {
+        this.staleCache = null;
+      },
     };
     void ctx.blockConcurrencyWhile(async () => {
       store.migrate();
@@ -67,8 +80,26 @@ export class MoneyState extends DurableObject<Env> {
     });
   }
 
-  override alarm(): Promise<void> {
-    return this.steps.run();
+  private staleAccounts(): readonly StaleAccountSummary[] {
+    const latestDay = this.api.store.latestBalanceDay();
+    if (this.staleCache !== null && this.staleCache.day === latestDay) return this.staleCache.items;
+    const items =
+      latestDay === null
+        ? []
+        : detectStaleAccounts(
+            this.api.store.recentAccountBalances(addDays(latestDay, -STALE_ACCOUNT_LOOKBACK_DAYS)),
+            latestDay,
+          );
+    this.staleCache = { day: latestDay, items };
+    return items;
+  }
+
+  override async alarm(): Promise<void> {
+    try {
+      await this.steps.run();
+    } finally {
+      this.staleCache = null;
+    }
   }
 
   private handOver<T>(
@@ -89,12 +120,22 @@ export class MoneyState extends DurableObject<Env> {
   }
 
   replaceAccountBalances(input: unknown): FeedAnswer<wire.ReplaceAccountBalancesResponse> {
-    return this.handOver(replaceAccountBalances, input);
+    const answer = this.handOver(replaceAccountBalances, input);
+    if ('ok' in answer) this.staleCache = null;
+    return answer;
   }
 
   report(): StateReport {
     const { store, backup } = this.api;
-    return { feedTime: store.feedTime(), refusal: store.refusal()?.code ?? null, ...backup.report(Date.now()) };
+    const report = backup.report(Date.now());
+    const stale = report.restoring ? [] : this.staleAccounts();
+    return {
+      feedTime: store.feedTime(),
+      refusal: store.refusal()?.code ?? null,
+      staleAccounts: stale.length,
+      oldestStaleDays: stale[0]?.unchangedDays ?? 0,
+      ...report,
+    };
   }
 
   override fetch(request: Request): Promise<Response> {
