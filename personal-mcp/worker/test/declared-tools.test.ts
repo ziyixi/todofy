@@ -117,3 +117,83 @@ it("gives the app's own reason for a refusal, and names the app that does not an
     structuredContent: { error: { code: 'WATCH_UNAVAILABLE' } },
   });
 });
+
+it('declares Mail Hero archive tools as on-demand read-only calls over ASSISTANT_MAIL_HERO', async () => {
+  const listed = await listTools('synthetic-declared', (server) => {
+    registerDeclaredTools(server, {});
+  });
+  for (const name of ['mail_archive_search', 'mail_archive_read']) {
+    const tool = listed.find((item) => item.name === name);
+    expect(tool?.annotations).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    });
+    expect(tool).not.toHaveProperty('_meta');
+  }
+  const calls: Call[] = [];
+  const callWith = (reply: () => Response) =>
+    createToolCaller('synthetic-declared', (server) => {
+      registerDeclaredTools(server, {
+        ASSISTANT_MAIL_HERO: {
+          fetch(request: Request) {
+            const { pathname, search } = new URL(request.url);
+            calls.push({ line: `${request.method} ${pathname}${decodeURIComponent(search)}`, body: null });
+            return Promise.resolve(reply());
+          },
+        } as unknown as Fetcher,
+      });
+    });
+
+  const ok = callWith(() =>
+    Response.json({ name: 'messages/00000000-0000-4000-8000-000000000001', text: 'Synthetic' }),
+  );
+  await ok('mail_archive_search', { filter: '"receipt"', page_size: 20 });
+  const excerpt = await ok('mail_archive_read', {
+    name: 'messages/00000000-0000-4000-8000-000000000001',
+    max_chars: 4000,
+  });
+  expect(calls).toEqual([
+    { line: 'GET /api/v2/messages?filter="receipt"&page_size=20', body: null },
+    { line: 'GET /api/v2/messages/00000000-0000-4000-8000-000000000001:excerpt?max_chars=4000', body: null },
+  ]);
+  expect(excerpt.result?.structuredContent).toEqual({
+    name: 'messages/00000000-0000-4000-8000-000000000001',
+    text: 'Synthetic',
+  });
+
+  const deleted = callWith(() =>
+    Response.json(
+      {
+        error: {
+          code: 400,
+          status: 'FAILED_PRECONDITION',
+          message: 'the content was deleted',
+          details: [
+            {
+              '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
+              reason: 'CONTENT_DELETED',
+              domain: 'mail-hero.ziyixi.science',
+            },
+          ],
+        },
+      },
+      { status: 400 },
+    ),
+  );
+  expect(
+    (await deleted('mail_archive_read', { name: 'messages/00000000-0000-4000-8000-000000000001' })).result,
+  ).toMatchObject({
+    isError: true,
+    structuredContent: { error: { code: 'CONTENT_DELETED' } },
+  });
+
+  const broken = callWith(() => {
+    throw new Error('Synthetic mail-hero outage');
+  });
+  expect((await broken('mail_archive_search', {})).result).toMatchObject({
+    isError: true,
+    structuredContent: { error: { code: 'MAIL_HERO_UNAVAILABLE' } },
+  });
+});

@@ -1448,6 +1448,11 @@
           "source": "config"
         },
         {
+          "name": "ASSISTANT_MAIL_HERO",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "ASSISTANT_MEMORY",
           "type": "service",
           "source": "config"

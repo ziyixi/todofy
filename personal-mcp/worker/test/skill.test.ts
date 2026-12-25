@@ -11,11 +11,13 @@ it('links the available topics without embedding their text, with one version li
     expect(skill).toContain(name);
     expect(skill).not.toContain(guide);
   }
-  for (const app of ['books', 'watch', 'memory']) {
+  for (const app of ['books', 'watch', 'memory', 'mail-hero']) {
     expect(tables.some((entry) => entry.app === app)).toBe(true);
     expect(Object.hasOwn(guides, app)).toBe(true);
   }
   expect(guides['mail-recall-notes']).toContain('「收件箱」「资料库」「项目」');
+  expect(guides['mail-recall-notes']).toContain('mail_archive_search');
+  expect(guides.tasks).toContain('include_completed: true');
   expect(skill.match(/^技能版本：[0-9a-f]{8}（/gm)).toHaveLength(1);
   expect(SKILL_VERSION).toHaveLength(8);
 });
