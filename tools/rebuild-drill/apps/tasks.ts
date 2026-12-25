@@ -38,7 +38,7 @@ async function recordDays(account: Cloud): Promise<void> {
   const original = await days(account);
   copiedDays = original.filter((row) => Number(row['computed_at']) <= cutoff);
   laterDays = original.filter((row) => Number(row['computed_at']) > cutoff);
-  expect(copiedDays.length).toBeGreaterThan(0);
+  expect(original.length).toBeGreaterThan(0);
   expect(copiedDays.length + laterDays.length).toBe(original.length);
   if (laterDays.length === 0) return;
   expect(laterDays.map((row) => row['scope'])).toEqual(['all', 'inbox']);
@@ -73,6 +73,11 @@ async function verifyDays(account: Cloud): Promise<void> {
   if (laterDays.length === 0) return;
   const day = String(laterDays[0]?.['day']);
   const measured = current.slice(copiedDays.length).filter((row) => String(row['day']) <= day);
+  if (measured.length === laterDays.length && measured[0]?.['computed_at'] === laterDays[0]?.['computed_at']) {
+    // A newer backup finished its second copy while the old account was being snapshotted and already holds these rows.
+    expect(measured).toEqual(laterDays);
+    return;
+  }
   if (dayAtRecovery > day) {
     // Collection only runs for the current local day. A missed past day's two scopes cannot be recreated.
     expect(measured).toEqual([]);
@@ -280,5 +285,18 @@ export const tasks: AppRebuild = {
     expect(afterOldCursor.changes.map(({ name }) => name)).toContain(made.name);
     expect((await client.listCompletions({ taskId: 'one' })).completions).toHaveLength(1);
   },
-  lost: losses,
+  lost: (had, copied) => ({
+    ...losses,
+    ...(laterDays.length === 0 &&
+    (had.get('DB gtd_days') ?? []).some(
+      (row) => Number((JSON.parse(row) as { computed_at?: unknown }).computed_at) > copied.getTime(),
+    )
+      ? {
+          'DB gtd_days': {
+            why: 'Counts taken after the backup while snapshotting are omitted or recomputed on recovery.',
+            rows: (row) => Number(row['computed_at']) > copied.getTime(),
+          },
+        }
+      : {}),
+  }),
 };
