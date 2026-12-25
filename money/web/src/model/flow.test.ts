@@ -1,5 +1,5 @@
 import { SAMPLE_BOOK as book } from '../test/sample.ts';
-import { income, inRange, spending, type Row } from './book.ts';
+import { EQUITY_INCOME_NAME, income, inRange, spending, type Row } from './book.ts';
 import { brief, flowGraph, OTHER_ACCOUNTS, REST, shownGroup, shownGroups, type Graph } from './flow.ts';
 import { monthOf } from './months.ts';
 import { moves } from './savings.ts';
@@ -164,6 +164,28 @@ describe('more sources than there is room for', () => {
     const other = graph.stops.find(({ name }) => name === '其他收入');
     expect(sum(graph, 'from', other?.id ?? '')).toBe(1_000 * (4 + 3));
     expect(graph.targets.get(other?.id ?? '')).toEqual({ view: 'source', name: '其他收入', of: ['六', '七'] });
+  });
+
+  it('always keeps stock income as its own left-side branch and marks estimated stops', () => {
+    const rows = [
+      ...['一', '二', '三', '四', '五', '六'].map((name, at) =>
+        row({ kind: 'income', group: name, category: name, cents: -10_000 * (8 - at) }),
+      ),
+      row({
+        kind: 'income',
+        group: EQUITY_INCOME_NAME,
+        category: EQUITY_INCOME_NAME,
+        cents: -5_000,
+        estimated: true,
+        sourceKind: 'equity',
+      }),
+    ];
+    const estimatedMove = { row: rows[6] as Row, place: '养老401k', cents: 5_000, estimated: true };
+    const graph = flowGraph({ ...book, rows }, { range: august, moves: [estimatedMove], by: 'category' });
+    expect(graph.stops.some((stop) => stop.name === EQUITY_INCOME_NAME)).toBe(true);
+    expect(graph.stops.some((stop) => stop.name === '养老401k（估算）')).toBe(true);
+    expect(graph.estimatedStops.has(`source:${EQUITY_INCOME_NAME}`)).toBe(true);
+    expect(graph.estimatedStops.has('place:养老401k')).toBe(true);
   });
 });
 

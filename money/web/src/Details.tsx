@@ -1,11 +1,11 @@
 /** The detail windows: one at a time, each with its own chart first; picking inside goes deeper, 返回 comes back. */
 import { ring, type Share } from '@ziyixi/ui-charts';
 import { Chart, Detail, Facts } from '@ziyixi/ui-charts/react';
-import { LinkButton } from '@ziyixi/ui-kit';
+import { LinkButton, Tag } from '@ziyixi/ui-kit';
 import { useMemo } from 'react';
 import { halves } from './charts/halves.ts';
 import { payments } from './charts/payments.ts';
-import { change, longDay, moreOrLess, usd } from './format.ts';
+import { change, exact, longDay, moreOrLess, usd } from './format.ts';
 import {
   colourOf,
   income,
@@ -22,7 +22,7 @@ import {
 import { halvesOf, LARGE } from './model/compare.ts';
 import { REST, shownGroup, shownGroups } from './model/flow.ts';
 import { monthName, monthOf, monthsIn, rangeName, within, yearOf } from './model/months.ts';
-import { placed } from './model/savings.ts';
+import { estimatedPlaces, placed } from './model/savings.ts';
 import type { Open, View } from './model/views.ts';
 import { chosenName, monthsOf, perMonth, type Page } from './page.ts';
 import {
@@ -192,22 +192,30 @@ function MerchantDetail({ page, view: { name } }: Props<'merchant'>) {
 function SourceDetail({ page, view: { name, of } }: Props<'source'>) {
   const { book, chosen } = page;
   const rows = useMemo(() => book.rows.filter((row) => row.kind === 'income' && of.includes(row.group)), [book, of]);
+  const picked = inRange(rows, chosen);
+  const estimated = picked.some((row) => row.estimated === true);
   const values = useMemo(() => perMonth(page, rows, income), [page, rows]);
   return (
     <>
       <Facts
         items={[
-          { name: chosenName(page), value: usd(income(inRange(rows, chosen))) },
-          { name: '笔数', value: String(inRange(rows, chosen).length) },
+          { name: chosenName(page), value: usd(income(picked)) },
+          { name: '笔数', value: String(picked.length) },
         ]}
       />
+      {estimated ? (
+        <p className="detail-tags">
+          <Tag tone="info">估算</Tag>
+          <span className="quiet">按账户每日余额跳升估算，混有股价波动，并非精确交易流水。</span>
+        </p>
+      ) : null}
       <Section title="每个月进来多少">
         <Months page={page} label={`${name}每个月进来多少`} name="进来" colour={PLAIN} values={values} />
       </Section>
       <Section title="最近几笔">
         <Entries rows={latest(rows, 6)} />
       </Section>
-      <p className="quiet">这是到手的数。工资单里先扣掉的税和养老金不经过银行，账上看不到。</p>
+      <p className="quiet">这是到手的数。工资单里先扣掉的税和未同步的养老金不经过银行，账上看不到。</p>
     </>
   );
 }
@@ -241,20 +249,25 @@ function SavedDetail({ page, open }: Props<'saved'>) {
   const rows = inRange(book.rows, chosen);
   const saved = income(rows) - spending(rows);
   const parts = useMemo(() => {
-    const places = placed(moves.filter(({ row }) => within(row.month, chosen)));
+    const pickedMoves = moves.filter(({ row }) => within(row.month, chosen));
+    const places = placed(pickedMoves);
+    const estimated = estimatedPlaces(pickedMoves);
     const stayed = saved - places.reduce((sum, [, cents]) => sum + cents, 0);
     const all: [string, number, boolean][] = [
       ...places.map(([name, cents]): [string, number, boolean] => [name, cents, true]),
       ['留在活期', stayed, false],
     ];
-    return all.map(([name, cents, known]): Share => ({
-      name,
-      value: Math.abs(cents),
-      text: usd(cents),
-      ...(cents < 0 ? { sub: '取出来用了' } : {}),
-      colour: SAVED,
-      ...(known ? { pick: () => open({ view: 'place', name }) } : {}),
-    }));
+    return all.map(([name, cents, known]): Share => {
+      const label = estimated.has(name) && !name.includes('估算') ? `${name}（估算）` : name;
+      return {
+        name: label,
+        value: Math.abs(cents),
+        text: usd(cents),
+        ...(cents < 0 ? { sub: '取出来用了' } : estimated.has(name) ? { sub: '含余额估算' } : {}),
+        colour: SAVED,
+        ...(known ? { pick: () => open({ view: 'place', name }) } : {}),
+      };
+    });
   }, [moves, chosen, saved, open]);
   return (
     <>
@@ -283,9 +296,16 @@ function PlaceDetail({ page, view: { name } }: Props<'place'>) {
     [own, window],
   );
   const picked = own.filter(({ row }) => within(row.month, chosen)).reduce((sum, { cents }) => sum + cents, 0);
+  const hasEstimated = own.some((move) => within(move.row.month, chosen) && move.estimated === true);
   return (
     <>
       <Facts items={[{ name: chosenName(page), value: usd(picked) }]} />
+      {hasEstimated ? (
+        <p className="detail-tags">
+          <Tag tone="info">估算</Tag>
+          <span className="quiet">包含根据账户每日余额变化估算的存入，绝不计入花销。</span>
+        </p>
+      ) : null}
       <Section title="每个月存进多少，掉到 0 以下就是从里面取了钱">
         <Months page={page} label={`每个月存进${name}多少`} name="存进" colour={SAVED} values={values} />
       </Section>
@@ -294,9 +314,17 @@ function PlaceDetail({ page, view: { name } }: Props<'place'>) {
           {[...own]
             .reverse()
             .slice(0, 6)
-            .map(({ row, cents }, index) => (
+            .map(({ row, cents, estimated }, index) => (
               <li key={`${row.day}-${cents}-${index}`}>
-                <span>{row.merchant}</span>
+                <span>
+                  {row.merchant}
+                  {estimated === true ? (
+                    <>
+                      {' '}
+                      <Tag tone="info">估算</Tag>
+                    </>
+                  ) : null}
+                </span>
                 <span>
                   {longDay(row.day)} · {row.account}
                 </span>
@@ -457,12 +485,51 @@ function ChangeDetail({ page, view: { group }, open }: Props<'change'>) {
   );
 }
 
+function ReviewDetail({ page }: Props<'review'>) {
+  const { book, chosen } = page;
+  const inChosen = book.review.filter((item) => within(item.month, chosen));
+  const items = inChosen.length > 0 ? inChosen : book.review;
+  const totalAbs = items.reduce((sum, item) => sum + Math.abs(item.cents), 0);
+  return (
+    <>
+      <Facts
+        items={[
+          { name: inChosen.length > 0 ? `${chosenName(page)}待查` : '全部待查', value: `${items.length} 条` },
+          { name: '涉及金额', value: usd(totalAbs) },
+        ]}
+      />
+      <Section title="未自动归类的项目（不计入收入和花销）">
+        {items.length === 0 ? (
+          <p className="quiet">没有待查条目。</p>
+        ) : (
+          <ul className="pc-detail-rows review-list">
+            {items.map((item) => (
+              <li key={item.id}>
+                <span>
+                  <Tag tone="warn">{item.source === 'balance_jump' ? '余额跳动' : '未识别'}</Tag> {item.title}
+                </span>
+                <span>
+                  {longDay(item.day)} · {item.account} · {item.reason}
+                </span>
+                <span>{exact(item.cents)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+      <p className="quiet">这些条目既不算收入也不算花销。查清来源后补一条分类规则，全部历史会自动重算。</p>
+    </>
+  );
+}
+
 function titleOf(page: Page, view: View): string {
   switch (view.view) {
     case 'all':
       return '花掉的钱';
     case 'saved':
       return '存下来的钱';
+    case 'review':
+      return '待查条目';
     case 'place':
       return `存到${view.name}`;
     case 'spent':
@@ -503,6 +570,8 @@ function Body({ page, view, open }: { page: Page; view: View; open: Open }) {
       return <WorthDetail page={page} view={view} open={open} />;
     case 'change':
       return <ChangeDetail page={page} view={view} open={open} />;
+    case 'review':
+      return <ReviewDetail page={page} view={view} open={open} />;
   }
 }
 

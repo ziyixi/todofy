@@ -38,6 +38,10 @@ service LedgerFeedService {
   // Makes the net worth of the days start_day to end_day exactly `net_worth_days`, the same way. The days need not be
   // every day of the range: a month's end is enough for the months long past.
   rpc ReplaceNetWorthDays(ReplaceNetWorthDaysRequest) returns (ReplaceNetWorthDaysResponse);
+
+  // Makes the daily account balances of the days start_day to end_day exactly `balances`, the same way. Missing days
+  // may be omitted.
+  rpc ReplaceAccountBalances(ReplaceAccountBalancesRequest) returns (ReplaceAccountBalancesResponse);
 }
 
 // Every transaction of a range of days, with the source's own totals over the same days.
@@ -176,6 +180,53 @@ message ReplaceNetWorthDaysResponse {
   optional int32 changed_day_count = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
+// Daily account balances over a range of days; missing days may be omitted.
+message ReplaceAccountBalancesRequest {
+  // The first day of the range.
+  string start_day = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // The last day of the range, included; not after tomorrow (UTC).
+  string end_day = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // The account balances available within the range, in any order; at least one.
+  repeated AccountBalanceDay balances = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 2000
+  ];
+}
+
+// One account's balance on one day.
+message AccountBalanceDay {
+  // The day, within the call's range.
+  string day = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // The account's name, 1 to 80 UTF-16 code units. Last digits at its end are taken off it.
+  string account = 2 [(google.api.field_behavior) = REQUIRED];
+  // The account's last digits as the source shows them, at most 8 letters or digits; empty when the source shows none.
+  string account_ending = 3 [(google.api.field_behavior) = OPTIONAL];
+  // What kind of account this is.
+  AccountKind kind = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // The account's balance on that day, in US cents.
+  int32 balance_cents = 5 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The stored account balances for the range.
+message ReplaceAccountBalancesResponse {
+  // How many account balance entries the range holds now.
+  int32 balance_count = 1 [(google.api.field_behavior) = REQUIRED];
+  // How many of them held another balance or kind before this call.
+  int32 changed_count = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
 // A range of days, both ends included.
 message DayRange {
   // The first day.
@@ -188,6 +239,32 @@ message DayRange {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Day"
   ];
+}
+
+// What kind of account holds a daily balance.
+enum AccountKind {
+  // Not set: refused.
+  ACCOUNT_KIND_UNSPECIFIED = 0;
+  // Everyday checking or cash account.
+  ACCOUNT_KIND_CHECKING = 1;
+  // Savings or reserve cash account.
+  ACCOUNT_KIND_SAVINGS = 2;
+  // Credit card or revolving credit line.
+  ACCOUNT_KIND_CREDIT = 3;
+  // Certificate of deposit.
+  ACCOUNT_KIND_CD = 4;
+  // Taxable brokerage or general investment account.
+  ACCOUNT_KIND_INVESTMENT = 5;
+  // Health savings account.
+  ACCOUNT_KIND_HSA = 6;
+  // Employer equity or stock-plan account.
+  ACCOUNT_KIND_STOCK_PLAN = 7;
+  // Employer-sponsored 401(k) retirement account.
+  ACCOUNT_KIND_RETIREMENT_401K = 8;
+  // Roth IRA retirement account.
+  ACCOUNT_KIND_ROTH_IRA = 9;
+  // Any other account kind not listed above.
+  ACCOUNT_KIND_OTHER = 10;
 }
 
 // Why a call was refused: the thrown Error's message is the value's wire name (`spending_differs`).
