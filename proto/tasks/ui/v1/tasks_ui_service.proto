@@ -10,11 +10,11 @@
 // service binding gives generic access with the same protobuf messages, without exposing a machine-auth route: a
 // `read` binding may only read, and a `read-write` binding may also write. A caller that only creates tasks binds the
 // create-only TaskInbox instead (tasks.inbox.v1). Bodies are bounded to 64 KiB.
-// Every mutation but UpdateWeeklyBet, UpdateMailCategories, UpdateReminderSettings, UpdateMacApp and the push device
-// methods requires a UUIDv4 or UUIDv5 request_id. Exact replays return the original response; reusing it for different
-// input is rejected. Updates require the current etag and an explicit update_mask. UpdateWeeklyBet,
-// UpdateMailCategories and UpdateReminderSettings are value writes: sending the saved value again answers it as saved;
-// UpdateMacApp is a report, whose repeats only add the time between them. A push device is named by its endpoint, so
+// Every mutation but UpdateWeeklyBet, UpdateMailCategories, UpdateReminderSettings, CheckFocusStep, UpdateMacApp and the
+// push device methods requires a UUIDv4 or UUIDv5 request_id. Exact replays return the original response; reusing it for
+// different input is rejected. Updates require the current etag and an explicit update_mask. UpdateWeeklyBet,
+// UpdateMailCategories, UpdateReminderSettings and CheckFocusStep are value writes: sending the saved value again
+// answers it as saved; UpdateMacApp is a report, whose repeats only add the time between them. A push device is named by its endpoint, so
 // saving the same subscription again updates the same device.
 syntax = "proto3";
 
@@ -301,6 +301,21 @@ service TasksUiService {
     };
     option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
+  // Sets one step of a day's queue done or not done, for a client that holds no etag of the task: a phone's widget, the
+  // owner's assistant. Whether it is done is what the day says (FocusDay.done_task_ids), so a second tap never completes
+  // the next occurrence of a repeating step. Done completes the task as CompleteTask does and also settles this day's
+  // row when the timer counts on another day; not done reopens it as ReopenTask does. A repeating step's completion is
+  // undone in Tasks only (FAILED_PRECONDITION), as is a step that is neither in the day's queue nor timed on it.
+  // (-- api-linter: core::0136::http-uri-suffix=disabled
+  //     aip.dev/not-precedent: named like focusDays:moveStep, which acts on the same step. --)
+  rpc CheckFocusStep(CheckFocusStepRequest) returns (CheckFocusStepResponse) {
+    option (google.api.http) = {
+      post: "/api/tasks/v1/focusDays:checkStep"
+      body: "*"
+    };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option idempotency_level = IDEMPOTENT;
+  }
   // The one Focus timer.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
@@ -308,7 +323,7 @@ service TasksUiService {
     option (google.api.http) = {get: "/api/tasks/v1/{name=focusTimer}"};
     option (google.api.method_signature) = "name";
   }
-  // Starts, pauses, resumes, stops or finishes the timer's session. Stop and Finish save a session of at least a
+  // Starts, pauses, resumes, keeps, stops or finishes the timer's session. Stop and Finish save a session of at least a
   // minute as one record, in whole minutes.
   rpc CommandFocusTimer(CommandFocusTimerRequest) returns (CommandFocusTimerResponse) {
     option (google.api.http) = {
@@ -1106,6 +1121,25 @@ message MoveFocusStepResponse {
   // The source and the destination day, once each.
   repeated FocusDay days = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
+// One step of a day's queue, and how it should stand.
+message CheckFocusStepRequest {
+  // The step's task.
+  string task_id = 1 [(google.api.field_behavior) = REQUIRED];
+  // The day whose queue holds the step, YYYY-MM-DD; for a step only the timer names, the day its session counts on.
+  string day = 2 [(google.api.field_behavior) = REQUIRED];
+  // true: done; false: open again.
+  optional bool done = 3 [(google.api.field_behavior) = REQUIRED];
+  // With done, when this step's session is running or paused: how long to save it with, as STOP's recorded_seconds.
+  // Ignored when the step has no session, so a repeated request changes no saved record.
+  optional int32 recorded_seconds = 4 [(google.api.field_behavior) = OPTIONAL];
+}
+// The step's day and the timer, as the check left them.
+message CheckFocusStepResponse {
+  // The request's day, as ListFocusDays answers it.
+  ListFocusDaysResponse focus_days = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The timer now.
+  FocusTimer timer = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
 // Read the timer.
 message GetFocusTimerRequest {
   // Always focusTimer.
@@ -1126,10 +1160,14 @@ message CommandFocusTimerRequest {
     ACTION_PAUSE = 2;
     // Paused to running.
     ACTION_RESUME = 3;
-    // End the session and save its time.
+    // End the session and save its time: recorded_seconds, else what it counted, else, once ask_after_seconds have
+    // passed, its suggested_seconds.
     ACTION_STOP = 4;
     // End a pomodoro that reached its target and save its time, at most the target.
     ACTION_FINISH = 5;
+    // Still at it: the time counted so far becomes suggested_seconds, to the nearest 5 minutes, and ask_after_seconds
+    // moves on by the task's estimate, at least 30 minutes. Refused for a pomodoro and after 4 counted hours.
+    ACTION_KEEP = 6;
   }
   // Always focusTimer.
   string name = 1 [
@@ -1153,6 +1191,11 @@ message CommandFocusTimerRequest {
   // outside that range is moved to its nearer end. Away detection pauses at the moment the owner left; keeping
   // that time resumes at pause_time, as if the session never paused.
   google.protobuf.Timestamp effective_time = 8 [(google.api.field_behavior) = OPTIONAL];
+  // STOP only: how long the session really was, in whole minutes as seconds; more than it counted saves what it counted.
+  // The record then keeps both (FocusEntry.clock_seconds).
+  optional int32 recorded_seconds = 9 [(google.api.field_behavior) = OPTIONAL];
+  // START only: started away from a computer, so no computer pauses it for being idle.
+  bool off_computer = 10 [(google.api.field_behavior) = OPTIONAL];
 }
 // The timer after a command, and the record it saved.
 message CommandFocusTimerResponse {

@@ -40,7 +40,7 @@ async function liveEntry(db: D1Database, id: string, etag: string): Promise<Entr
   const row = await storage(() =>
     db
       .prepare(
-        'SELECT id,task_id,day,seconds,started_at,source,area,revision FROM focus_entries WHERE id=? AND deleted_at IS NULL',
+        'SELECT id,task_id,day,seconds,started_at,source,area,clock_seconds,revision FROM focus_entries WHERE id=? AND deleted_at IS NULL',
       )
       .bind(id)
       .first<EntryRow>(),
@@ -67,6 +67,7 @@ export async function createFocusEntry(db: D1Database, input: CreateFocusEntryRe
     started_at: null,
     source: 'manual',
     area: checkedArea(entry.area),
+    clock_seconds: null,
     revision: 1,
   };
   return entryResult(

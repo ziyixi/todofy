@@ -85,7 +85,7 @@ export const BACKUP_TABLES: readonly D1Table[] = [
     name: 'focus_entries',
     columns: [
       'id', 'task_id', 'day', 'seconds', 'started_at', 'source', 'area', 'revision', 'created_at', 'updated_at',
-      'deleted_at',
+      'deleted_at', 'clock_seconds',
     ],
     key: ['id'],
   },
@@ -94,6 +94,7 @@ export const BACKUP_TABLES: readonly D1Table[] = [
     columns: [
       'id', 'state', 'task_id', 'day', 'area', 'target_seconds', 'started_at', 'segment_start', 'saved_seconds',
       'finished_task_id', 'finished_seconds', 'revision', 'created_at', 'updated_at', 'deleted_at', 'paused_at',
+      'ask_after_seconds', 'suggested_seconds', 'off_computer',
     ],
     key: ['id'],
   },

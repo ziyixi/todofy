@@ -13,6 +13,7 @@ import { createTask, updateTask, deleteTask, undeleteTask, completeTask, reopenT
 import { duplicateTask } from './task-copy.ts';
 import { reorderTasks } from './task-order.ts';
 import { listFocusDays, moveFocusStep } from './focus.ts';
+import { checkFocusStep } from './focus-check.ts';
 import { commandFocusTimer, getFocusTimer } from './focus-timer.ts';
 import { getPlan, updateWeeklyBet } from './plan.ts';
 import { createFocusEntry, deleteFocusEntry, updateFocusEntry } from './focus-entries.ts';
@@ -70,6 +71,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof TasksUiService>, ApiContex
   updateWeeklyBet: (input, { env, now }) => updateWeeklyBet(env.DB, input, accountZone(env), now),
   listFocusDays: (input, { env, now }) => listFocusDays(env.DB, input, accountZone(env), now),
   moveFocusStep: (input, { env, now }) => moveFocusStep(env.DB, input, now),
+  checkFocusStep: (input, { env, now }) => checkFocusStep(env.DB, input, now, accountZone(env)),
   getFocusTimer: (input, { env }) => getFocusTimer(env.DB, input),
   commandFocusTimer: (input, { env, now }) => commandFocusTimer(env.DB, input, now, accountZone(env)),
   createFocusEntry: (input, { env, now }) => createFocusEntry(env.DB, input, now, accountZone(env)),

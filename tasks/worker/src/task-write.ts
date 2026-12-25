@@ -28,7 +28,7 @@ import { getTask } from './task-read.ts';
 import { taskValues, validateTask } from './task-validation.ts';
 import { LAST_PLACE, leftPlace, moveTaskDescendants, siblingList, unnamedPlace } from './task-moves.ts';
 import { checkedDay, commitChecked, type Check } from './focus.ts';
-import { COUNT_UP_SECONDS } from './focus-timer.ts';
+import { COUNT_UP_SECONDS } from './focus-ask.ts';
 import { plannedRow } from './planning.ts';
 import { dependencyUpdate, restorableDependencies, restoreDependencies } from './task-dependencies.ts';
 import { selectableKeyResult } from './goal-validation.ts';
@@ -89,32 +89,48 @@ function recordCommitment(db: D1Database, row: TaskRow, now: number): D1Prepared
   ];
 }
 
+/** What CheckFocusStep adds to a completion (focus-check.ts). */
+export interface Settlement {
+  /** How long the related session really was, in whole minutes; at most what it counted. */
+  recordedSeconds?: number | undefined;
+  /** A day whose queue rows are done too, whatever day the related session counts on. */
+  alsoDay?: string;
+}
 /**
  * A completion settles Focus in its own batch, with no extra read: a related session is saved as a record (when it
- * reaches a minute) and stops, and the subtree's steps queued on that session's day, else on `day`, are done.
+ * reaches a minute) and stops, and the subtree's steps queued on that session's day, else on `day`, are done. The
+ * record holds what the session counted, or less by focus-ask.ts's savedSeconds, whose rule this SQL repeats.
  */
-function settleFocus(db: D1Database, id: string, day: string, now: number): D1PreparedStatement[] {
+function settleFocus(
+  db: D1Database,
+  id: string,
+  day: string,
+  now: number,
+  { recordedSeconds, alsoDay = '' }: Settlement,
+): D1PreparedStatement[] {
   return [
     db
       .prepare(
-        `${subtree} INSERT INTO focus_entries(id,task_id,day,seconds,started_at,source,area,created_at,updated_at)
-        SELECT ?,task_id,day,seconds,started_at,'timer',area,?,? FROM (SELECT task_id,day,started_at,area,
-          CAST(MIN(saved_seconds+CASE WHEN state='running' THEN MAX(0,CAST((?-segment_start)/1000 AS INTEGER)) ELSE 0 END,
-            COALESCE(target_seconds,${String(COUNT_UP_SECONDS)}))/60 AS INTEGER)*60 AS seconds
-          FROM ${relatedTimer}) WHERE seconds>=60`,
+        `${subtree} INSERT INTO focus_entries(id,task_id,day,seconds,clock_seconds,started_at,source,area,created_at,updated_at)
+        SELECT ?,task_id,day,seconds,CASE WHEN seconds<>counted THEN counted END,started_at,'timer',area,?,? FROM (
+          SELECT *,MIN(counted,COALESCE(?,CASE WHEN counted>=ask_after_seconds THEN suggested_seconds END,counted)) AS seconds
+          FROM (SELECT task_id,day,started_at,area,ask_after_seconds,suggested_seconds,
+            CAST(MIN(saved_seconds+CASE WHEN state='running' THEN MAX(0,CAST((?-segment_start)/1000 AS INTEGER)) ELSE 0 END,
+              COALESCE(target_seconds,${String(COUNT_UP_SECONDS)}))/60 AS INTEGER)*60 AS counted
+            FROM ${relatedTimer})) WHERE seconds>=60`,
       )
-      .bind(id, crypto.randomUUID(), now, now, now),
+      .bind(id, crypto.randomUUID(), now, now, recordedSeconds ?? null, now),
     db
       .prepare(
         `${subtree} UPDATE day_steps SET done_at=?,updated_at=? WHERE task_id IN (SELECT id FROM descendants)
-        AND done_at IS NULL AND deleted_at IS NULL AND day=COALESCE((SELECT day FROM ${relatedTimer}),?)`,
+        AND done_at IS NULL AND deleted_at IS NULL AND day IN (COALESCE((SELECT day FROM ${relatedTimer}),?),?)`,
       )
-      .bind(id, now, now, day),
+      .bind(id, now, now, day, alsoDay),
     db
       .prepare(
         `${subtree} UPDATE focus_timer SET state='idle',task_id='',day='',area='',target_seconds=NULL,started_at=NULL,
-        segment_start=NULL,saved_seconds=0,paused_at=NULL,revision=revision+1,updated_at=? WHERE id='timer'
-        AND state<>'idle' AND task_id IN (SELECT id FROM descendants)`,
+        segment_start=NULL,saved_seconds=0,paused_at=NULL,ask_after_seconds=NULL,suggested_seconds=NULL,off_computer=0,
+        revision=revision+1,updated_at=? WHERE id='timer' AND state<>'idle' AND task_id IN (SELECT id FROM descendants)`,
       )
       .bind(id, now),
   ];
@@ -502,7 +518,13 @@ export async function undeleteTask(db: D1Database, input: UndeleteTaskRequest, n
   }
   return taskMessage(await getTask(db, id), localDate(now, zone));
 }
-export async function completeTask(db: D1Database, input: CompleteTaskRequest, now: number, zone: string) {
+export async function completeTask(
+  db: D1Database,
+  input: CompleteTaskRequest,
+  now: number,
+  zone: string,
+  settlement: Settlement = {},
+) {
   const hash = await fingerprint('completeTask', input);
   const previous = await replay(db, input.requestId, hash);
   if (previous !== null) return result(previous);
@@ -592,7 +614,7 @@ export async function completeTask(db: D1Database, input: CompleteTaskRequest, n
         revision=revision+1,updated_at=? WHERE id=?`,
       )
       .bind(row.completed, now, row.due_date, row.due_datetime, row.deadline, row.recurrence, now, id),
-    ...settleFocus(db, id, focusDay, now),
+    ...settleFocus(db, id, focusDay, now, settlement),
   );
   return result(
     await commit(
