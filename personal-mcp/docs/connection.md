@@ -54,21 +54,25 @@ same version, and a client that is refused says only that it cannot connect. Eac
 alone, without a session, and its answer is JSON; several messages in one are refused. The two operations connections and
 automation callers must speak 2026-07-28.
 
-An older client names itself only in `initialize`. `assistant_check` lists it then, with the protocol after its version.
-Its tool calls are those of a [client without a name](assistant-switch.md#what-stops-a-double-run): never held back as
-another assistant's. A task it adds is the task of the assistant in charge; it can set no one-time reminder while one is
-in charge, and it should not take over the tasks (`assistant_take_over`), which would put a nameless assistant in charge.
+An older client names itself only in `initialize`. `assistant_check` lists it then, with the protocol after its version,
+until a 2026-07-28 request comes under the same name. Its tool calls are those of a
+[client without a name](assistant-switch.md#what-stops-a-double-run): never held back as another assistant's. A task it
+adds is the task of the assistant in charge, or while nobody is in charge a nameless one's, which no other assistant
+runs. It can set no one-time reminder while one is in charge, and it should not take over the tasks
+(`assistant_take_over`), which would put a nameless assistant in charge.
 
 `cloud_status` with app `personal-mcp` shows in `connection.status`:
 
 - `last_older_protocol_at`: when an older client last got an answer.
-- `last_refused_request`: the newest `POST` of a caller the connection knows that was refused as a whole: time,
+- `last_refused_request`: the newest `POST` of a caller Access and the Worker let in that was refused as a whole: time,
   connection, HTTP status, error code, method, protocol version, the client's own name and the host of the page it ran
-  in, never an argument or a URL. An older client that may not connect is refused with HTTP 200.
+  in, never an argument or a URL. An older client that may not connect is refused with HTTP 200. Of a page of another
+  host (403) only that host is kept: any page can make the owner's browser send a request, and an assistant reads this.
 
 When a client reports an error and neither of them nor `last_tool_at` moved, one of these holds: the request was never
-sent, or Access or the Worker's own check of the login turned it away (401, 503), or the client only listed the tools and
-failed by itself, or it speaks the transport of 2024, which begins with a `GET` (405).
+sent, or Access or the Worker's own check of the login turned it away (401, 503), or the client asked for a method that
+is not there or only listed the tools and failed by itself, or it speaks the transport of 2024, which begins with a
+`GET` (405).
 
 Reference: [Claude connector authentication](https://claude.com/docs/connectors/building/authentication).
 

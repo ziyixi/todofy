@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { expect, it } from 'vitest';
-import { type Asked, askedOf, isOlder, refusalOf, serveOlder } from '../src/requests.ts';
+import { type Asked, askedByPage, askedOf, isOlder, refusalOf, serveOlder } from '../src/requests.ts';
 
 const NOW = Date.parse('2026-12-25T18:00:00Z');
 const SECRET = 'synthetic-private-value';
@@ -61,6 +61,12 @@ it('takes nothing that is no method, version or JSON, and of a page only its hos
     [SECRET, 'opaque'],
   ] as const)
     expect((await askedOf(post('', { origin }))).origin).toBe(host);
+  // Of a page of another host nothing else is read.
+  const params = { clientInfo: { name: SECRET } };
+  expect(askedByPage(post(message('initialize', params), { origin: 'https://page.example.org' }))).toEqual({
+    ...NOTHING,
+    origin: 'page.example.org',
+  });
 });
 
 it('serves an older client one request at a time, and leaves every other request to the strict handler', async () => {
@@ -141,7 +147,10 @@ it('takes no answer for a refusal', async () => {
   expect(await refusalOf(NOTHING, 'main', new Response(null, { status: 202 }), NOW)).toBeNull();
   // A tool that says no was called.
   expect(await refusalOf(call, 'main', Response.json({ error: { code: -32602 } }), NOW)).toBeNull();
-  // Clients try a method to learn whether a server has it.
-  const absent = Response.json({ error: { code: -32601 } }, { status: 404 });
-  expect(await refusalOf(call, 'main', absent, NOW)).toBeNull();
+  // A connecting message that wants no answer gets none.
+  expect(await refusalOf(connect, 'main', new Response(null, { status: 202 }), NOW)).toBeNull();
+  // Clients try a method to learn whether a server has it. One that cannot even connect was refused.
+  const absent = () => Response.json({ error: { code: -32601 } }, { status: 404 });
+  expect(await refusalOf(call, 'main', absent(), NOW)).toBeNull();
+  expect(await refusalOf(connect, 'main', absent(), NOW)).toMatchObject({ http_status: 404, rpc_code: -32601 });
 });

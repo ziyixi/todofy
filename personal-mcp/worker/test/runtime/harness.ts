@@ -243,7 +243,8 @@ export async function olderMcp(
     }),
   );
   const text = await response.text();
-  return { status: response.status, reply: text === '' ? null : (JSON.parse(text) as unknown) };
+  const json = response.headers.get('content-type')?.includes('application/json') === true;
+  return { status: response.status, reply: json ? (JSON.parse(text) as unknown) : text || null };
 }
 
 /** The result of an MCP request that must succeed. */

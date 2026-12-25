@@ -43,7 +43,7 @@ import { RunReportStore } from './run-reports.ts';
 import { AgentInboxStore } from './agent-inbox.ts';
 import { ScheduleStore } from './schedules.ts';
 import { AssistantStore } from './assistants.ts';
-import { type Asked, askedOf, isOlder, refusalOf, type Refusal, serveOlder } from './requests.ts';
+import { type Asked, askedByPage, askedOf, isOlder, refusalOf, type Refusal, serveOlder } from './requests.ts';
 import { BUSY_TIMES_RETRY_MS, publishBusyTimes } from './busy-times.ts';
 import { TaskTextStore } from './task-texts.ts';
 import { TrialStore } from './trials.ts';
@@ -231,11 +231,14 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     return automation ? this.serveAutomation(request) : this.serveMcp(request, asked);
   }
 
-  /** A page of another host is refused whoever asks; only when it is a caller the connection knows is that kept. */
+  /**
+   * A page of another host is refused whoever asks. That is kept only when the browser it runs in is let in by Access, and
+   * without a word from the request's body: any page could send one, and an assistant reads the record.
+   */
   private async refuseOrigin(request: Request, role: ConnectionRole): Promise<Response> {
     const response = new Response('Forbidden origin', { status: 403 });
-    const auth = await authenticate(request, this.env, role);
-    if (auth.ok && !this.waitsForBackup()) await this.noteRefusal(await askedOf(request), role, response);
+    const known = request.method === 'POST' && (await authenticate(request, this.env, role)).ok;
+    if (known && !this.waitsForBackup()) await this.noteRefusal(askedByPage(request), role, response);
     return response;
   }
 

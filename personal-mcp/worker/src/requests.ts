@@ -42,10 +42,16 @@ const record = (value: unknown): Record<string, unknown> =>
 const matching = (value: unknown, pattern: RegExp): string | null =>
   typeof value === 'string' && pattern.test(value) ? value : null;
 
+/** The host of an Origin header. */
 function hostOf(origin: string | null): string | null {
   if (origin === null) return null;
   const host = URL.canParse(origin) ? new URL(origin).hostname : '';
   return host === '' ? 'opaque' : host.slice(0, 80);
+}
+
+/** What is kept of a request from a page of another host: its host, and none of the words such a page may choose. */
+export function askedByPage(request: { readonly headers: Pick<Headers, 'get'> }): Asked {
+  return { client: null, method: null, protocol: null, origin: hostOf(request.headers.get('origin')), single: false };
 }
 
 /**
@@ -58,8 +64,7 @@ export async function askedOf(request: {
   readonly headers: Pick<Headers, 'get'>;
   json(): Promise<unknown>;
 }): Promise<Asked> {
-  const origin = hostOf(request.headers.get('origin'));
-  const nothing: Asked = { client: null, method: null, protocol: null, origin, single: false };
+  const nothing = askedByPage(request);
   if (request.method !== 'POST') return nothing;
   let body: Record<string, unknown>;
   try {
@@ -82,7 +87,7 @@ export async function askedOf(request: {
       (older && { ...older, version: `${older.version} (MCP ${protocol ?? 'unknown'})`.trimStart() }),
     method: matching(body.method, /^[a-z][a-z/_]{0,39}$/i),
     protocol,
-    origin,
+    origin: nothing.origin,
     single: typeof body.method === 'string' && body.id !== undefined,
   };
 }
@@ -116,15 +121,16 @@ export async function refusalOf(
   response: Response,
   now: number,
 ): Promise<Refusal | null> {
-  // An older client learns with HTTP 200 that it cannot connect.
-  if (response.status < 400 && asked.method !== 'initialize') return null;
+  const connecting = asked.method === 'initialize';
+  if (response.status < 400 && !connecting) return null;
   let code: unknown;
   try {
     code = record(record(await response.clone().json()).error).code;
   } catch {
     code = null;
   }
-  if (code === METHOD_NOT_FOUND || (response.status < 400 && code === undefined)) return null;
+  // An older client learns with HTTP 200 that it cannot connect.
+  if (response.status < 400 ? typeof code !== 'number' : code === METHOD_NOT_FOUND && !connecting) return null;
   return {
     at: now,
     connection,
