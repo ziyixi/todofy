@@ -271,8 +271,8 @@ message AccountHoldingDay {
   string account_ending = 3 [(google.api.field_behavior) = OPTIONAL];
   // Ticker symbol, CUSIP or security identifier, 1 to 40 UTF-16 code units.
   string security = 4 [(google.api.field_behavior) = REQUIRED];
-  // Exact share/unit quantity scaled by 1,000,000 (e.g. 12.5 shares -> "12500000"), non-negative.
-  string quantity_micros = 5 [
+  // Exact share/unit count scaled by 1,000,000 (e.g. 12.5 shares -> "12500000"), non-negative.
+  string units_micros = 5 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Micros"
   ];

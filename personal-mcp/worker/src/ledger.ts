@@ -364,7 +364,7 @@ function registerReplaceHoldingsTool(server: McpServer, env: LedgerToolEnv): voi
                 account: balanceAccountOf(entry.account),
                 account_ending: entry.account_mask,
                 security: balanceAccountOf(entry.security).toUpperCase(),
-                quantity_micros: decimalToMicros(entry.quantity) ?? '0',
+                units_micros: decimalToMicros(entry.quantity) ?? '0',
                 price_micros: decimalToMicros(entry.price) ?? '0',
               })),
             }),

@@ -822,7 +822,7 @@ describe('classification rules in the UI', () => {
             account: '示例股票计划',
             accountEnding: '0001',
             security: 'EXMP',
-            quantityMicros: '100000000',
+            unitsMicros: '100000000',
             priceMicros: '100000000',
           },
           {
@@ -830,7 +830,7 @@ describe('classification rules in the UI', () => {
             account: '示例股票计划',
             accountEnding: '0001',
             security: 'EXMP',
-            quantityMicros: '150000000',
+            unitsMicros: '150000000',
             priceMicros: '100000000',
           },
           {
@@ -838,7 +838,7 @@ describe('classification rules in the UI', () => {
             account: '示例养老401k',
             accountEnding: '0002',
             security: 'FUNDX',
-            quantityMicros: '400000000',
+            unitsMicros: '400000000',
             priceMicros: '100000000',
           },
           {
@@ -846,7 +846,7 @@ describe('classification rules in the UI', () => {
             account: '示例养老401k',
             accountEnding: '0002',
             security: 'FUNDX',
-            quantityMicros: '412000000',
+            unitsMicros: '412000000',
             priceMicros: '100000000',
           },
         ],

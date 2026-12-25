@@ -114,7 +114,7 @@ export const money: AppRebuild = {
           account: 'Example Retirement',
           account_ending: '0099',
           security: 'EXIDX',
-          quantity_micros: '45000000',
+          units_micros: '45000000',
           price_micros: '200000000',
         },
       ],

@@ -104,16 +104,15 @@ function isHundredXRatio(ratio: number): boolean {
 }
 
 function isStockSplitOrRescale(prev: HoldingPoint, curr: HoldingPoint): boolean {
-  if (prev.quantityMicros <= 0 || curr.quantityMicros <= 0 || prev.priceMicros <= 0 || curr.priceMicros <= 0)
-    return false;
-  const qtyRatio = curr.quantityMicros / prev.quantityMicros;
+  if (prev.unitsMicros <= 0 || curr.unitsMicros <= 0 || prev.priceMicros <= 0 || curr.priceMicros <= 0) return false;
+  const qtyRatio = curr.unitsMicros / prev.unitsMicros;
   const priceRatio = curr.priceMicros / prev.priceMicros;
   const inverseMove =
     (qtyRatio >= SPLIT_RATIO_MIN && priceRatio <= 1 / SPLIT_RATIO_MIN) ||
     (qtyRatio <= 1 / SPLIT_RATIO_MIN && priceRatio >= SPLIT_RATIO_MIN);
   if (!inverseMove) return false;
-  const prevVal = holdingValueCents(prev.quantityMicros, prev.priceMicros);
-  const currVal = holdingValueCents(curr.quantityMicros, curr.priceMicros);
+  const prevVal = holdingValueCents(prev.unitsMicros, prev.priceMicros);
+  const currVal = holdingValueCents(curr.unitsMicros, curr.priceMicros);
   if (prevVal <= 0) return false;
   return Math.abs(currVal - prevVal) <= Math.max(10_000, Math.round(prevVal * SPLIT_VALUE_TOLERANCE));
 }
@@ -134,7 +133,7 @@ function groupHoldings(
     const acctKey = accountKey(point.account, point.accountEnding);
     const bal = balanceMap.get(`${point.day}\0${acctKey}`);
     if (bal !== undefined && bal >= ANOMALY_BALANCE_FLOOR) {
-      const value = holdingValueCents(point.quantityMicros, point.priceMicros);
+      const value = holdingValueCents(point.unitsMicros, point.priceMicros);
       if (value >= bal * ANOMALY_BALANCE_MULTIPLE) {
         anomalyCount += 1;
         continue;
@@ -177,11 +176,11 @@ function collectHoldingDeltas(
       if (prev === undefined || curr === undefined) continue;
       const gap = daysBetween(prev.day, curr.day);
       if (gap <= 0 || gap > MAX_HOLDING_GAP_DAYS) continue;
-      const deltaQty = curr.quantityMicros - prev.quantityMicros;
+      const deltaQty = curr.unitsMicros - prev.unitsMicros;
       if (deltaQty === 0) continue;
-      if (prev.quantityMicros > 0 && curr.quantityMicros > 0) {
+      if (prev.unitsMicros > 0 && curr.unitsMicros > 0) {
         if (isStockSplitOrRescale(prev, curr)) continue;
-        if (isHundredXRatio(curr.quantityMicros / prev.quantityMicros)) {
+        if (isHundredXRatio(curr.unitsMicros / prev.unitsMicros)) {
           jumpAnomalies += 1;
           continue;
         }

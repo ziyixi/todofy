@@ -42,7 +42,7 @@ export interface AccountHolding {
   readonly account: string;
   readonly accountEnding: string;
   readonly security: string;
-  readonly quantityMicros: number;
+  readonly unitsMicros: number;
   readonly priceMicros: number;
 }
 
@@ -151,9 +151,9 @@ export function normalizeHolding<
   return { ...withAcct, security: normalizeSecurity(entry.security) };
 }
 
-/** Exact USD cents = round(quantityMicros * priceMicros / 10^10), using BigInt to avoid float drift. */
-export function holdingValueCents(quantityMicros: number, priceMicros: number): number {
-  const product = BigInt(quantityMicros) * BigInt(priceMicros);
+/** Exact USD cents = round(unitsMicros * priceMicros / 10^10), using BigInt to avoid float drift. */
+export function holdingValueCents(unitsMicros: number, priceMicros: number): number {
+  const product = BigInt(unitsMicros) * BigInt(priceMicros);
   return Number((product + 5_000_000_000n) / 10_000_000_000n);
 }
 
@@ -164,9 +164,9 @@ export function holdingProblem(holding: AccountHolding, range: DayRange): 'inval
     holding.account.length > LABEL_MAX ||
     !ENDING.test(holding.accountEnding) ||
     !filled(holding.security, SECURITY_MAX) ||
-    !Number.isSafeInteger(holding.quantityMicros) ||
-    holding.quantityMicros < 0 ||
-    holding.quantityMicros > MAX_MICROS ||
+    !Number.isSafeInteger(holding.unitsMicros) ||
+    holding.unitsMicros < 0 ||
+    holding.unitsMicros > MAX_MICROS ||
     !Number.isSafeInteger(holding.priceMicros) ||
     holding.priceMicros < 0 ||
     holding.priceMicros > MAX_MICROS
@@ -187,20 +187,20 @@ export interface HoldingAnomalyInput {
   readonly account: string;
   readonly account_ending: string;
   readonly security: string;
-  readonly quantity_micros: number;
+  readonly units_micros: number;
   readonly price_micros: number;
 }
 
 function is100xJump(prev: HoldingAnomalyInput, curr: HoldingAnomalyInput): boolean {
-  if (prev.quantity_micros <= 0 || curr.quantity_micros <= 0) return false;
+  if (prev.units_micros <= 0 || curr.units_micros <= 0) return false;
   if (dayCount({ start: prev.day, end: curr.day }) > ANOMALY_MAX_GAP_DAYS) return false;
-  const qtyRatio = curr.quantity_micros / prev.quantity_micros;
+  const qtyRatio = curr.units_micros / prev.units_micros;
   const hundredX =
     (qtyRatio >= ANOMALY_QTY_MIN && qtyRatio <= ANOMALY_QTY_MAX) ||
     (qtyRatio >= 1 / ANOMALY_QTY_MAX && qtyRatio <= 1 / ANOMALY_QTY_MIN);
   if (!hundredX) return false;
-  const prevVal = holdingValueCents(prev.quantity_micros, prev.price_micros);
-  const currVal = holdingValueCents(curr.quantity_micros, curr.price_micros);
+  const prevVal = holdingValueCents(prev.units_micros, prev.price_micros);
+  const currVal = holdingValueCents(curr.units_micros, curr.price_micros);
   if (prevVal <= 0 || currVal <= 0) return false;
   const valRatio = currVal / prevVal;
   return valRatio >= ANOMALY_VALUE_MULTIPLE || valRatio <= 1 / ANOMALY_VALUE_MULTIPLE;
@@ -221,7 +221,7 @@ export function holdingAnomalyProblem(
   for (const row of sorted) {
     const acctBal = positiveBalanceByDayAndAccount.get(`${row.day}\0${row.account}\0${row.account_ending}`);
     if (acctBal !== undefined && acctBal >= ANOMALY_BALANCE_FLOOR_CENTS) {
-      const valueCents = holdingValueCents(row.quantity_micros, row.price_micros);
+      const valueCents = holdingValueCents(row.units_micros, row.price_micros);
       if (valueCents >= acctBal * ANOMALY_BALANCE_MULTIPLE) return 'quantity_anomaly';
     }
     const secKey = `${row.account}\0${row.account_ending}\0${row.security}`;

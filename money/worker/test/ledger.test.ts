@@ -176,7 +176,7 @@ describe('an account balance', () => {
       account: 'Example Brokerage',
       accountEnding: '0042',
       security: 'EXMP',
-      quantityMicros: 12_345_678,
+      unitsMicros: 12_345_678,
       priceMicros: 185_420_000,
       ...more,
     });
@@ -188,10 +188,10 @@ describe('an account balance', () => {
     expect(holdingValueCents(10_000_000, 185_420_000)).toBe(185_420);
     expect(holdingValueCents(12_345_678, 100_000_000)).toBe(123_457);
     expect(holdingProblem(holding(), RANGE)).toBeNull();
-    expect(holdingProblem(holding({ account: '', accountEnding: '', quantityMicros: 0 }), RANGE)).toBeNull();
+    expect(holdingProblem(holding({ account: '', accountEnding: '', unitsMicros: 0 }), RANGE)).toBeNull();
     expect(holdingProblem(holding({ day: '2026-11-30' }), RANGE)).toBe('outside');
     expect(holdingProblem(holding({ security: '   ' }), RANGE)).toBe('invalid');
-    expect(holdingProblem(holding({ quantityMicros: -1 }), RANGE)).toBe('invalid');
+    expect(holdingProblem(holding({ unitsMicros: -1 }), RANGE)).toBe('invalid');
     expect(
       normalizeHolding(holding({ account: 'Example\u00A0Plan (0042)', accountEnding: '', security: ' exmp ' })),
     ).toMatchObject({
@@ -209,7 +209,7 @@ describe('an account balance', () => {
       account: 'Example Treasury',
       account_ending: '0077',
       security: 'EXBILL',
-      quantity_micros: 10_000_000_000, // 10,000 units
+      units_micros: 10_000_000_000, // 10,000 units
       price_micros: 99_500_000, // $99.50
     };
     expect(
@@ -217,8 +217,8 @@ describe('an account balance', () => {
     ).toBe('quantity_anomaly');
 
     // Guard #1: 100x day-over-day jump with 100x value explosion
-    const day1 = { ...tbillRow, day: '2026-12-04', quantity_micros: 100_000_000 }; // 100 units -> $9,950
-    const day2 = { ...tbillRow, day: '2026-12-05', quantity_micros: 10_000_000_000 }; // 10,000 units -> $995,000
+    const day1 = { ...tbillRow, day: '2026-12-04', units_micros: 100_000_000 }; // 100 units -> $9,950
+    const day2 = { ...tbillRow, day: '2026-12-05', units_micros: 10_000_000_000 }; // 10,000 units -> $995,000
     expect(holdingAnomalyProblem([day1, day2], new Map(), new Map())).toBe('quantity_anomaly');
 
     // Legitimate 100x split/rescale where price divides by 100 (value unchanged) is NOT rejected

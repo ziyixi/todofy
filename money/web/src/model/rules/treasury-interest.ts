@@ -31,7 +31,7 @@ const LEG_DEDUP_DAYS = 5;
 function treasuryHoldingAccounts(holdings: readonly HoldingPoint[]): Set<string> {
   const byAccount = new Map<string, { total: number; treasury: number }>();
   for (const point of holdings) {
-    if (point.quantityMicros <= 0) continue;
+    if (point.unitsMicros <= 0) continue;
     const key = accountKey(point.account, point.accountEnding);
     const counts = byAccount.get(key) ?? { total: 0, treasury: 0 };
     counts.total += 1;

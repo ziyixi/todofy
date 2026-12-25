@@ -126,7 +126,7 @@ describe('Rule 9: Treasury / bond account interest estimation', () => {
         account: 'Example Cash Reserve',
         accountEnding: '',
         security: 'SGOV',
-        quantityMicros: 500_000_000,
+        unitsMicros: 500_000_000,
         priceMicros: 100_000_000,
       },
     ];

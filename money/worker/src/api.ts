@@ -303,7 +303,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, Call> = {
           account: row.account,
           accountEnding: row.account_ending,
           security: row.security,
-          quantityMicros: String(row.quantity_micros),
+          unitsMicros: String(row.units_micros),
           priceMicros: String(row.price_micros),
         })),
         nextPageToken:

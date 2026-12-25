@@ -202,15 +202,15 @@ export function replaceAccountHoldings(
   const rows: AccountHoldingRow[] = [];
   const keys = new Set<string>();
   for (const raw of request.holdings) {
-    const quantityMicros = parseMicros(raw.quantityMicros);
+    const unitsMicros = parseMicros(raw.unitsMicros);
     const priceMicros = parseMicros(raw.priceMicros);
-    if (quantityMicros === null || priceMicros === null) return refuse(store, 'holdings', now, 'invalid_input');
+    if (unitsMicros === null || priceMicros === null) return refuse(store, 'holdings', now, 'invalid_input');
     const normalized = normalizeHolding({
       day: raw.day,
       account: raw.account,
       accountEnding: raw.accountEnding,
       security: raw.security,
-      quantityMicros,
+      unitsMicros,
       priceMicros,
     });
     const problem = holdingProblem(normalized, range);
@@ -224,7 +224,7 @@ export function replaceAccountHoldings(
       account: normalized.account,
       account_ending: normalized.accountEnding,
       security: normalized.security,
-      quantity_micros: normalized.quantityMicros,
+      units_micros: normalized.unitsMicros,
       price_micros: normalized.priceMicros,
     });
   }
@@ -250,8 +250,7 @@ export function replaceAccountHoldings(
   const changed = rows.filter((row) => {
     const before = held.get(holdingKey(row.day, row.account, row.account_ending, row.security));
     return (
-      before !== undefined &&
-      (before.quantity_micros !== row.quantity_micros || before.price_micros !== row.price_micros)
+      before !== undefined && (before.units_micros !== row.units_micros || before.price_micros !== row.price_micros)
     );
   });
   store.replaceAccountHoldings(range, rows);

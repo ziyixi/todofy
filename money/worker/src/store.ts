@@ -92,7 +92,7 @@ const SCHEMA_V5 = `CREATE TABLE IF NOT EXISTS account_holdings (
   account TEXT NOT NULL,
   account_ending TEXT NOT NULL,
   security TEXT NOT NULL,
-  quantity_micros INTEGER NOT NULL,
+  units_micros INTEGER NOT NULL,
   price_micros INTEGER NOT NULL,
   PRIMARY KEY (day, account, account_ending, security)
 ) WITHOUT ROWID`;
@@ -134,7 +134,7 @@ export interface AccountHoldingRow extends Record<string, SqlStorageValue> {
   account: string;
   account_ending: string;
   security: string;
-  quantity_micros: number;
+  units_micros: number;
   price_micros: number;
 }
 
@@ -359,13 +359,13 @@ export class Store extends MeteredStore {
     this.run(`DELETE FROM account_holdings WHERE day BETWEEN ? AND ?`, range.start, range.end);
     for (const row of rows)
       this.run(
-        `INSERT INTO account_holdings (day, account, account_ending, security, quantity_micros, price_micros)
+        `INSERT INTO account_holdings (day, account, account_ending, security, units_micros, price_micros)
          VALUES (?, ?, ?, ?, ?, ?)`,
         row.day,
         row.account,
         row.account_ending,
         row.security,
-        row.quantity_micros,
+        row.units_micros,
         row.price_micros,
       );
   }

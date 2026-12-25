@@ -49,7 +49,7 @@ export interface HoldingPoint {
   readonly account: string;
   readonly accountEnding: string;
   readonly security: string;
-  readonly quantityMicros: number;
+  readonly unitsMicros: number;
   readonly priceMicros: number;
 }
 
@@ -159,21 +159,21 @@ export function toBalancePoint(
 }
 
 export function toHoldingPoint(
-  row: Pick<AccountHoldingDay, 'day' | 'account' | 'accountEnding' | 'security' | 'quantityMicros' | 'priceMicros'>,
+  row: Pick<AccountHoldingDay, 'day' | 'account' | 'accountEnding' | 'security' | 'unitsMicros' | 'priceMicros'>,
 ): HoldingPoint {
   return {
     day: row.day,
     account: row.account,
     accountEnding: row.accountEnding,
     security: row.security,
-    quantityMicros: Number(row.quantityMicros),
+    unitsMicros: Number(row.unitsMicros),
     priceMicros: Number(row.priceMicros),
   };
 }
 
-/** Exact USD cents = round(quantityMicros * priceMicros / 10^10) using BigInt to avoid float drift. */
-export function holdingValueCents(quantityMicros: number, priceMicros: number): number {
-  const product = BigInt(quantityMicros) * BigInt(priceMicros);
+/** Exact USD cents = round(unitsMicros * priceMicros / 10^10) using BigInt to avoid float drift. */
+export function holdingValueCents(unitsMicros: number, priceMicros: number): number {
+  const product = BigInt(unitsMicros) * BigInt(priceMicros);
   const scale = 10_000_000_000n;
   const half = 5_000_000_000n;
   return Number(product >= 0n ? (product + half) / scale : (product - half) / scale);
