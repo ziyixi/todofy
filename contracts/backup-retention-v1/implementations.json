@@ -53,26 +53,6 @@
       "test": "storage/worker/test/retention-contract.test.ts"
     },
     {
-      "id": "storage-kv-copy",
-      "place": "copy",
-      "apps": ["kv-store"],
-      "source": "storage/worker/src/kv-copy.ts",
-      "function": "kvCopyRetention",
-      "keep": 7,
-      "pins_proven": true,
-      "test": "storage/worker/test/retention-contract.test.ts"
-    },
-    {
-      "id": "kv-store-dropbox",
-      "place": "copy",
-      "apps": ["kv-store"],
-      "source": "kv-store/go/sync/retention.go",
-      "function": "PlanKvRetention",
-      "keep": 7,
-      "pins_proven": true,
-      "test": "kv-store/go/sync/retention_contract_test.go"
-    },
-    {
       "id": "storage-copy",
       "place": "copy",
       "apps": [

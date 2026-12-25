@@ -2305,8 +2305,8 @@
           },
           {
             "failure_time": "2026-09-24T18:46:00Z",
-            "client": "clients/kv-backup",
-            "namespace": "kv-copies",
+            "client": "clients/vps-backup",
+            "namespace": "vps-copies",
             "operation": "batch_create",
             "reason": "UNAVAILABLE",
             "http_status": 503
@@ -2404,7 +2404,7 @@
               ]
             },
             {
-              "namespace": "kv-copies",
+              "namespace": "flows-copies",
               "object_count": 310,
               "total_bytes": 300000000,
               "recent_object_count": 12,
@@ -2940,7 +2940,7 @@
             { "name": "namespaces/home-copies", "tier": "a", "used_bytes": 620000000, "cleanup_enabled": true },
             { "name": "namespaces/vps-copies", "tier": "a", "used_bytes": 510000000, "cleanup_enabled": true },
             { "name": "namespaces/watch-copies", "tier": "a", "used_bytes": 400000000, "cleanup_enabled": true },
-            { "name": "namespaces/kv-copies", "tier": "a", "used_bytes": 300000000, "cleanup_enabled": true },
+            { "name": "namespaces/flows-copies", "tier": "a", "used_bytes": 300000000, "cleanup_enabled": true },
             { "name": "namespaces/mailsort-copies", "tier": "a", "used_bytes": 210000000, "cleanup_enabled": true },
             { "name": "namespaces/todofy-copies", "tier": "a", "used_bytes": 160000000, "cleanup_enabled": true },
             { "name": "namespaces/personal-mcp-copies", "tier": "a", "used_bytes": 60000000, "cleanup_enabled": false },
@@ -3474,7 +3474,7 @@
             "create_time": "2026-09-19T19:06:00Z"
           },
           {
-            "namespace": "kv-copies",
+            "namespace": "flows-copies",
             "manifest_id": "retention-2026-09-17",
             "state": "failed",
             "entry_count": 6,
@@ -3504,7 +3504,7 @@
             "last_write_time": "2026-09-06T05:28:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-06",
+            "name": "namespaces/flows-copies/days/2026-09-06",
             "object_count": 10,
             "written_bytes": 2839436,
             "last_write_time": "2026-09-06T05:04:00Z"
@@ -3576,7 +3576,7 @@
             "last_write_time": "2026-09-07T05:54:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-07",
+            "name": "namespaces/flows-copies/days/2026-09-07",
             "object_count": 35,
             "written_bytes": 3014019,
             "last_write_time": "2026-09-07T05:57:00Z"
@@ -3648,7 +3648,7 @@
             "last_write_time": "2026-09-08T05:48:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-08",
+            "name": "namespaces/flows-copies/days/2026-09-08",
             "object_count": 12,
             "written_bytes": 4252667,
             "last_write_time": "2026-09-08T05:41:00Z"
@@ -3720,7 +3720,7 @@
             "last_write_time": "2026-09-09T05:55:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-09",
+            "name": "namespaces/flows-copies/days/2026-09-09",
             "object_count": 18,
             "written_bytes": 2755842,
             "last_write_time": "2026-09-09T05:50:00Z"
@@ -3792,7 +3792,7 @@
             "last_write_time": "2026-09-10T05:18:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-10",
+            "name": "namespaces/flows-copies/days/2026-09-10",
             "object_count": 13,
             "written_bytes": 3268782,
             "last_write_time": "2026-09-10T05:32:00Z"
@@ -3864,7 +3864,7 @@
             "last_write_time": "2026-09-11T05:07:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-11",
+            "name": "namespaces/flows-copies/days/2026-09-11",
             "object_count": 8,
             "written_bytes": 3937552,
             "last_write_time": "2026-09-11T05:16:00Z"
@@ -3936,7 +3936,7 @@
             "last_write_time": "2026-09-12T05:31:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-12",
+            "name": "namespaces/flows-copies/days/2026-09-12",
             "object_count": 7,
             "written_bytes": 2365268,
             "last_write_time": "2026-09-12T05:04:00Z"
@@ -4008,7 +4008,7 @@
             "last_write_time": "2026-09-13T05:34:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-13",
+            "name": "namespaces/flows-copies/days/2026-09-13",
             "object_count": 16,
             "written_bytes": 3767147,
             "last_write_time": "2026-09-13T05:39:00Z"
@@ -4080,7 +4080,7 @@
             "last_write_time": "2026-09-14T05:04:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-14",
+            "name": "namespaces/flows-copies/days/2026-09-14",
             "object_count": 9,
             "written_bytes": 2503883,
             "last_write_time": "2026-09-14T05:23:00Z"
@@ -4152,7 +4152,7 @@
             "last_write_time": "2026-09-15T05:48:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-15",
+            "name": "namespaces/flows-copies/days/2026-09-15",
             "object_count": 12,
             "written_bytes": 3177774,
             "last_write_time": "2026-09-15T05:28:00Z"
@@ -4248,7 +4248,7 @@
             "last_write_time": "2026-09-16T05:30:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-16",
+            "name": "namespaces/flows-copies/days/2026-09-16",
             "object_count": 14,
             "written_bytes": 3175594,
             "last_write_time": "2026-09-16T05:03:00Z"
@@ -4344,7 +4344,7 @@
             "last_write_time": "2026-09-17T05:03:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-17",
+            "name": "namespaces/flows-copies/days/2026-09-17",
             "object_count": 20,
             "written_bytes": 3126651,
             "last_write_time": "2026-09-17T05:12:00Z"
@@ -4440,7 +4440,7 @@
             "last_write_time": "2026-09-18T05:43:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-18",
+            "name": "namespaces/flows-copies/days/2026-09-18",
             "object_count": 35,
             "written_bytes": 3158497,
             "last_write_time": "2026-09-18T05:38:00Z"
@@ -4538,7 +4538,7 @@
             "last_write_time": "2026-09-19T05:48:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-19",
+            "name": "namespaces/flows-copies/days/2026-09-19",
             "start_bytes": 271168638,
             "object_count": 26,
             "written_bytes": 3742577,
@@ -4650,7 +4650,7 @@
             "last_write_time": "2026-09-20T05:18:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-20",
+            "name": "namespaces/flows-copies/days/2026-09-20",
             "start_bytes": 273489036,
             "object_count": 35,
             "written_bytes": 2443234,
@@ -4762,7 +4762,7 @@
             "last_write_time": "2026-09-21T05:56:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-21",
+            "name": "namespaces/flows-copies/days/2026-09-21",
             "start_bytes": 275003841,
             "object_count": 16,
             "written_bytes": 3690091,
@@ -4868,7 +4868,7 @@
             "last_write_time": "2026-09-22T05:19:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-22",
+            "name": "namespaces/flows-copies/days/2026-09-22",
             "start_bytes": 277291697,
             "object_count": 7,
             "written_bytes": 2215560,
@@ -4980,7 +4980,7 @@
             "last_write_time": "2026-09-23T05:56:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-23",
+            "name": "namespaces/flows-copies/days/2026-09-23",
             "start_bytes": 278665344,
             "object_count": 23,
             "written_bytes": 4160650,
@@ -5092,7 +5092,7 @@
             "last_write_time": "2026-09-24T05:44:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-24",
+            "name": "namespaces/flows-copies/days/2026-09-24",
             "start_bytes": 281244947,
             "object_count": 6,
             "written_bytes": 2869734,
@@ -5204,7 +5204,7 @@
             "last_write_time": "2026-09-25T05:39:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-25",
+            "name": "namespaces/flows-copies/days/2026-09-25",
             "start_bytes": 283024182,
             "object_count": 31,
             "written_bytes": 3660879,
@@ -5317,7 +5317,7 @@
             "last_write_time": "2026-09-26T05:37:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-26",
+            "name": "namespaces/flows-copies/days/2026-09-26",
             "start_bytes": 285293927,
             "object_count": 7,
             "written_bytes": 2715772,
@@ -5423,7 +5423,7 @@
             "last_write_time": "2026-09-27T05:18:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-27",
+            "name": "namespaces/flows-copies/days/2026-09-27",
             "start_bytes": 286977706,
             "object_count": 14,
             "written_bytes": 3346622,
@@ -5529,7 +5529,7 @@
             "last_write_time": "2026-09-28T05:30:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-28",
+            "name": "namespaces/flows-copies/days/2026-09-28",
             "start_bytes": 289052611,
             "object_count": 8,
             "written_bytes": 3439150,
@@ -5641,7 +5641,7 @@
             "last_write_time": "2026-09-29T05:12:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-29",
+            "name": "namespaces/flows-copies/days/2026-09-29",
             "start_bytes": 291184884,
             "object_count": 23,
             "written_bytes": 2559274,
@@ -5753,7 +5753,7 @@
             "last_write_time": "2026-09-30T05:19:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-09-30",
+            "name": "namespaces/flows-copies/days/2026-09-30",
             "start_bytes": 292771634,
             "object_count": 19,
             "written_bytes": 2849156,
@@ -5865,7 +5865,7 @@
             "last_write_time": "2026-10-01T05:41:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-10-01",
+            "name": "namespaces/flows-copies/days/2026-10-01",
             "start_bytes": 294538111,
             "object_count": 8,
             "written_bytes": 2602390,
@@ -5977,7 +5977,7 @@
             "last_write_time": "2026-10-02T05:04:00Z"
           },
           {
-            "name": "namespaces/kv-copies/days/2026-10-02",
+            "name": "namespaces/flows-copies/days/2026-10-02",
             "start_bytes": 296151593,
             "object_count": 26,
             "written_bytes": 3891460,
@@ -6088,7 +6088,7 @@
             "written_bytes": 4754580,
             "last_write_time": "2026-10-03T05:26:00Z"
           },
-          { "name": "namespaces/kv-copies/days/2026-10-03", "start_bytes": 298564299 },
+          { "name": "namespaces/flows-copies/days/2026-10-03", "start_bytes": 298564299 },
           {
             "name": "namespaces/links-copies/days/2026-10-03",
             "start_bytes": 19860276,
@@ -6203,8 +6203,8 @@
             "row_count": 5200
           },
           {
-            "app": "kv",
-            "namespace": "kv-copies",
+            "app": "flows",
+            "namespace": "flows-copies",
             "drill_state": "passed",
             "drill_time": "2026-09-24T18:52:00Z",
             "last_pass_time": "2026-09-24T18:52:00Z",

@@ -172,12 +172,11 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         selected lets it go ahead."""
         values = {
             "needs.record.outputs.codex_gateway_deploy": "true",
-            "needs.record.outputs.kv_store_deploy": "true",
             "needs.record.outputs.fleet_deploy": "true",
             "needs.observer-access.result": "success",
             "needs.services-tunnel-secret.result": "success",
         }
-        waiting = ("platform-deploy", "codex-gateway-deploy", "kv-store-deploy")
+        waiting = ("platform-deploy", "codex-gateway-deploy")
         for result, expected in (("success", True), ("failure", False), ("cancelled", False), ("skipped", False)):
             for job in waiting:
                 with self.subTest(fleet=result, job=job):
@@ -1364,7 +1363,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         # The break-glass restart names a workload from a fixed list; the private code refuses any other.
         self.assertEqual(
             workflow["on"]["workflow_dispatch"]["inputs"]["workload"]["options"],
-            ["newsletter", "codex-gateway", "kv-store"],
+            ["newsletter", "codex-gateway"],
         )
         self.assertEqual(workflow["permissions"], {})
         self.assertNotEqual(workflow["concurrency"]["group"], "private-production")

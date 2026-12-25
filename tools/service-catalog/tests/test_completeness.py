@@ -651,8 +651,8 @@ metadata:
 
     def test_a_vps_backup_copied_by_storage(self):
         """by = "storage": Storage copies a VPS backup job's backups into its R2 bucket; it says so by reporting the
-        copy's stale signal (vps_copy_stale for the platform backup, kv_copy_stale for the KV store's), and only the
-        backups of a job Storage keeps a fixed client for are copied."""
+        copy's stale signal (vps_copy_stale for the platform backup), and only the backups of a job Storage keeps a
+        fixed client for are copied."""
         fixture = Fixture(self)
         fixture.rebuild("vps-copies")
         fixture.write("platform/k3s/demo.yaml", workload("CronJob", "platform-backup", "demo"))
@@ -683,16 +683,6 @@ metadata:
             catalog.second_copy_callers_region(loaded),
             'BACKUP_OBJECT_CALLERS = \'{"private-backup":"private-backup-copies"}\'',
         )
-        # The KV store's job: its copy reports kv_copy_stale, not the platform backup's signal.
-        fixture.rebuild("kv-copies")
-        fixture.write("platform/k3s/demo.yaml", workload("CronJob", "kv-store-backup", "demo"))
-        fixture.demo(platform=platform.replace('job = "platform-backup"', 'job = "kv-store-backup"'), bindings="")
-        self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "second_copy")])
-        fixture.storage(
-            callers={"private-backup": "private-backup-copies"},
-            signals=DRILL_CARDS + card("kv_copy_stale"),
-        )
-        self.assertEqual(fixture.findings(), [])
         # A job Storage keeps no client for is not copied.
         fixture.write("platform/k3s/demo.yaml", workload("CronJob", "other-backup", "demo"))
         fixture.demo(platform=platform.replace('job = "platform-backup"', 'job = "other-backup"'), bindings="")

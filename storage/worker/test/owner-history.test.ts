@@ -125,7 +125,7 @@ describe("the overview's history", () => {
     const { store, context } = fixture();
     const usage = new Usage();
     usage.succeeded('vps-backup', 'batch_create', { objects: 2, uploadBytes: 64 }, NOW);
-    usage.failed('kv-backup', 'batch_create', new Error('synthetic'), NOW);
+    usage.failed('code-backup', 'batch_create', new Error('synthetic'), NOW);
     usage.succeeded('no-longer-known', 'put', { objects: 1, uploadBytes: 1 }, NOW);
     usage.flush(store, (write) => {
       write();
@@ -135,11 +135,11 @@ describe("the overview's history", () => {
       (await handlers.getOverview({ name: 'overview' } as never, context)) as Overview,
     ) as { usage: unknown[]; recent_failures: unknown[] };
     expect(overview.usage).toEqual([
-      expect.objectContaining({ client: 'clients/kv-backup', namespace: 'kv-copies', outcome: 'failed' }),
+      expect.objectContaining({ client: 'clients/code-backup', namespace: 'code-copies', outcome: 'failed' }),
       expect.objectContaining({ client: 'clients/vps-backup', namespace: 'vps-copies', object_count: 2 }),
     ]);
     expect(overview.recent_failures).toEqual([
-      expect.objectContaining({ client: 'clients/kv-backup', namespace: 'kv-copies', reason: 'INTERNAL' }),
+      expect.objectContaining({ client: 'clients/code-backup', namespace: 'code-copies', reason: 'INTERNAL' }),
     ]);
   });
 });

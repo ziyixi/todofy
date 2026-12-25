@@ -49,7 +49,7 @@ def go_service_library(name, proto, importpath, **kwargs):
 
     Args:
       name: the go_library.
-      proto: the package's directory label, such as "//proto/kvstore/v1".
+      proto: the package's directory label, such as "//proto/platform/runtime/v1".
       importpath: the import path; its last part is the Go package's name.
       **kwargs: passed to go_library.
     """

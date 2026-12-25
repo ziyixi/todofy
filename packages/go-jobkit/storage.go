@@ -22,8 +22,6 @@ const (
 	BatchHeaderHardLimit = 8192
 	ListPageSize         = 100
 	MaxListPages         = 2000
-
-	CleanupManifestFormat = "storage-cleanup-v1"
 )
 
 var storageOriginPattern = regexp.MustCompile(`\A(?:https://[a-z0-9.-]+|http://127\.0\.0\.1:\d+)\z`)
@@ -37,31 +35,6 @@ func ContentHash(data []byte) string {
 		outer.Write(blockSum[:])
 	}
 	return hex.EncodeToString(outer.Sum(nil))
-}
-
-// ObjectMeta holds one object's metadata as returned by /api/storage/v1/list.
-type ObjectMeta struct {
-	Key         string `json:"key"`
-	Revision    string `json:"revision"`
-	SizeBytes   int64  `json:"size_bytes"`
-	ContentHash string `json:"content_hash"`
-}
-
-// CleanupRoot names one active retention root preserved in a storage-cleanup-v1 manifest.
-type CleanupRoot struct {
-	Namespace string `json:"namespace"`
-	Key       string `json:"key"`
-	Revision  string `json:"revision"`
-}
-
-// CleanupManifest is the payload published to `.storage-cleanup/<manifest_id>.json`.
-type CleanupManifest struct {
-	Format     string        `json:"format"`
-	ManifestID string        `json:"manifest_id"`
-	Namespace  string        `json:"namespace"`
-	CreatedAt  string        `json:"created_at"`
-	Roots      []CleanupRoot `json:"roots"`
-	Entries    []ObjectMeta  `json:"entries"`
 }
 
 // StorageOptions configures a StorageObjects client.
@@ -87,19 +60,18 @@ type queuedObject struct {
 
 // StorageObjects talks to one Storage namespace through its machine routes (contracts/storage-objects-v1).
 type StorageObjects struct {
-	Origin       string
-	Key          string
-	Timeout      time.Duration
-	Attempts     int
-	Deadline     time.Duration
-	Sleep        func(time.Duration)
-	Transport    Transport
-	ProvenBackup string
-	Objects      int
-	Bytes        int64
-	Batches      int
-	Reads        int
-	ReadBytes    int64
+	Origin    string
+	Key       string
+	Timeout   time.Duration
+	Attempts  int
+	Deadline  time.Duration
+	Sleep     func(time.Duration)
+	Transport Transport
+	Objects   int
+	Bytes     int64
+	Batches   int
+	Reads     int
+	ReadBytes int64
 
 	pending []queuedObject
 }
@@ -283,30 +255,9 @@ func (s *StorageObjects) Flush() error {
 	return nil
 }
 
-// SubmitCleanupManifest serializes a storage-cleanup-v1 manifest and uploads it alone at `.storage-cleanup/<id>.json`.
-func (s *StorageObjects) SubmitCleanupManifest(manifest CleanupManifest) (string, error) {
-	if manifest.ManifestID == "" || manifest.Namespace == "" || len(manifest.Entries) == 0 {
-		return "", NewJobError("cleanup_invalid")
-	}
-	if manifest.Format == "" {
-		manifest.Format = CleanupManifestFormat
-	}
-	var out bytes.Buffer
-	enc := json.NewEncoder(&out)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(manifest); err != nil {
-		return "", NewJobError("cleanup_invalid")
-	}
-	payload := bytes.TrimSuffix(out.Bytes(), []byte("\n"))
-	key := ".storage-cleanup/" + manifest.ManifestID + ".json"
-	if err := s.PutAlone(key, payload); err != nil {
-		return "", err
-	}
-	return key, nil
-}
-
-func (s *StorageObjects) listPages(prefix string) ([]map[string]any, error) {
-	var found []map[string]any
+// Keys returns every object key under prefix across all pages.
+func (s *StorageObjects) Keys(prefix string) ([]string, error) {
+	keys := []string{}
 	cursor := ""
 	for range MaxListPages {
 		reqBody, _ := json.Marshal(map[string]any{
@@ -327,87 +278,36 @@ func (s *StorageObjects) listPages(prefix string) ([]map[string]any, error) {
 			}
 			return nil, NewJobError("storage_unreachable")
 		}
-		if proven := answer.Headers["x-storage-proven-backup"]; proven != "" {
-			s.ProvenBackup = proven
-		}
-		pageItems, nextCursor, err := parseListPage(answer.Body)
+		page, nextCursor, err := parseListPage(answer.Body)
 		if err != nil {
 			return nil, err
 		}
-		found = append(found, pageItems...)
+		keys = append(keys, page...)
 		if nextCursor == "" {
-			return found, nil
+			return keys, nil
 		}
 		cursor = nextCursor
 	}
 	return nil, NewJobError("list_too_long")
 }
 
-func parseListPage(raw []byte) ([]map[string]any, string, error) {
-	var doc map[string]any
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	if err := dec.Decode(&doc); err != nil {
+func parseListPage(raw []byte) (keys []string, nextCursor string, err error) {
+	var page struct {
+		Objects *[]struct {
+			Key *string `json:"key"`
+		} `json:"objects"`
+		NextCursor *string `json:"next_cursor"`
+	}
+	if json.Unmarshal(raw, &page) != nil || page.Objects == nil || page.NextCursor == nil {
 		return nil, "", NewJobError("list_invalid")
 	}
-	rawObjs, ok1 := doc["objects"].([]any)
-	nextCursor, ok2 := doc["next_cursor"].(string)
-	if !ok1 || !ok2 {
-		return nil, "", NewJobError("list_invalid")
-	}
-	items := make([]map[string]any, 0, len(rawObjs))
-	for _, entry := range rawObjs {
-		m, ok := entry.(map[string]any)
-		if !ok {
+	for _, object := range *page.Objects {
+		if object.Key == nil {
 			return nil, "", NewJobError("list_invalid")
 		}
-		if _, ok := m["key"].(string); !ok {
-			return nil, "", NewJobError("list_invalid")
-		}
-		items = append(items, m)
+		keys = append(keys, *object.Key)
 	}
-	return items, nextCursor, nil
-}
-
-// Keys returns every object key under prefix across all pages.
-func (s *StorageObjects) Keys(prefix string) ([]string, error) {
-	items, err := s.listPages(prefix)
-	if err != nil {
-		return nil, err
-	}
-	keys := make([]string, len(items))
-	for i, item := range items {
-		keys[i] = item["key"].(string)
-	}
-	return keys, nil
-}
-
-// ListObjects returns every object's validated metadata (key, revision, size_bytes, content_hash) under prefix.
-func (s *StorageObjects) ListObjects(prefix string) ([]ObjectMeta, error) {
-	items, err := s.listPages(prefix)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]ObjectMeta, 0, len(items))
-	for _, item := range items {
-		rev, ok1 := item["revision"].(string)
-		hash, ok2 := item["content_hash"].(string)
-		sizeNum, ok3 := item["size_bytes"].(json.Number)
-		if !ok1 || !ok2 || !ok3 {
-			return nil, NewJobError("list_invalid")
-		}
-		size, err := sizeNum.Int64()
-		if err != nil || size < 0 {
-			return nil, NewJobError("list_invalid")
-		}
-		out = append(out, ObjectMeta{
-			Key:         item["key"].(string),
-			Revision:    rev,
-			SizeBytes:   size,
-			ContentHash: hash,
-		})
-	}
-	return out, nil
+	return keys, *page.NextCursor, nil
 }
 
 // Read fetches one object's bytes up to limit bytes (larger objects fail with object_too_large).

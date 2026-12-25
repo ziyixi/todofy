@@ -67,7 +67,6 @@ async function heldDigests(env: Env, maxAge: number): Promise<ReadonlySet<string
 const DERIVED = [
   ['VPS_BACKUP_KEY', 'VPS_BACKUP_KEY_PREVIOUS'],
   ['CODE_BACKUP_KEY', 'CODE_BACKUP_KEY_PREVIOUS'],
-  ['KV_BACKUP_KEY', 'KV_BACKUP_KEY_PREVIOUS'],
 ] as const;
 
 /**

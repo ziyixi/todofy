@@ -43,7 +43,6 @@ on:
       # Every VPS service: its image runs in the drill's cluster.
       - books-convert/**
       - codex-gateway/**
-      - kv-store/**
       - newsletter/**
       - '!newsletter/docs/**'
       # Read at run time from the published branch, never part of the bundle.

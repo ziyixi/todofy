@@ -3,8 +3,8 @@
  * namespace BACKUP_ROLLING_RETENTION lists whose copies are `backups/<job start>/` folders, complete once their
  * `manifest.json` is there (the apps that copy with @ziyixi/backup-copy, Todofy's copy and the VPS's backups). The code
  * backup's runs, whose manifests share bundles across folders, have their own planner (code-retention.ts) on the same
- * schedule. Mail Hero retires its own snapshots and the KV store its own bases; neither is planned here. Once a day per
- * namespace, in an Alarm invocation with no cleanup batch running and no object scan, a plan:
+ * schedule. Mail Hero retires its own snapshots, which are not planned here. Once a day per namespace, in an Alarm
+ * invocation with no cleanup batch running and no object scan, a plan:
  *
  *   1. lists every file under `backups/`, and under `evidence/` (Watch's evidence copies, which many manifests name);
  *   2. keeps the newest KEEP complete backups and the newest one a restore drill proved (drill.ts `provenBackup`);

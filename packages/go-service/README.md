@@ -1,7 +1,7 @@
 # go-service
 
 The Go half of the [service kit](../../docs/service-kit.md): what every service on the VPS does the same way. The
-[KV store](../../kv-store/README.md) and the [platform runtime](../../platform/README.md) use it.
+[platform runtime](../../platform/README.md) uses it, and so does each service `tools/new_app.py` writes for the VPS.
 
 - `Mux` and `Unary` answer a proto method over HTTP: no query, body limit, wire JSON, error answers. `Get` answers a
   method whose proto binds it to GET, from its path and query. `Raw` is for a route that carries bytes; `Health`
@@ -16,4 +16,4 @@ The Go half of the [service kit](../../docs/service-kit.md): what every service 
   service read itself, and `OpenObjects` gives a backup its Storage client ([go-jobkit](../go-jobkit/README.md)).
 - `SERVICE_TIME_SCALE`, which only tests set, shortens those limits beyond their first second.
 
-`bazel test //packages/go-service:check` runs its tests; `//kv-store/faults:check` runs the same code in the real program.
+`bazel test //packages/go-service:check` runs its tests; `//platform/faults:check` runs the same code in the real program.

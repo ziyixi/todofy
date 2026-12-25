@@ -57,6 +57,7 @@ RETIRED_BINDINGS: dict[str, set[str]] = {}
 # (RETIRED_SECRETS_GONE); remove those here.
 RETIRED_SECRETS: dict[str, tuple[str, ...]] = {
     "model-router": ("ANTHROPIC_ADMIN_KEY",),
+    "storage": ("KV_BACKUP_KEY", "KV_BACKUP_KEY_PREVIOUS"),
 }
 
 

@@ -39,7 +39,7 @@ class Removals(unittest.TestCase):
         for name, text in (("running", running), ("next", following)):
             (self.directory / name).write_text(text)
         output = io.StringIO()
-        arguments = ["--unit", "kv-store", "--directory", str(self.directory)]
+        arguments = ["--unit", "books-convert", "--directory", str(self.directory)]
         arguments += ["--running", str(self.directory / "running"), "--next", str(self.directory / "next")]
         with contextlib.redirect_stdout(output):
             code = removals.main(arguments)
@@ -58,11 +58,11 @@ class Removals(unittest.TestCase):
 
     def test_a_missing_object_stops_the_release_until_it_is_named(self):
         both = f"{SERVICE}---\n{BINDING}"
-        self.assertEqual(self.run_main(SERVICE, both), (0, ["FLUX_REMOVALS_CHECKED kv-store removed=0"]))
+        self.assertEqual(self.run_main(SERVICE, both), (0, ["FLUX_REMOVALS_CHECKED books-convert removed=0"]))
         refused = ["FLUX_REMOVAL_UNDECLARED RoleBinding/two", "FLUX_RELEASE_ERROR REMOVALS_NOT_DECLARED"]
         self.assertEqual(self.run_main(both, SERVICE), (2, refused))
         self.declare('"RoleBinding/two" = "nothing reads it any more"\n')
-        self.assertEqual(self.run_main(both, SERVICE), (0, ["FLUX_REMOVALS_CHECKED kv-store removed=1"]))
+        self.assertEqual(self.run_main(both, SERVICE), (0, ["FLUX_REMOVALS_CHECKED books-convert removed=1"]))
         # An empty rendering is a mistake, never a service without objects.
         self.assertEqual(self.run_main(both, ""), (2, ["FLUX_RELEASE_ERROR RENDERED_MANIFEST_EMPTY"]))
 
@@ -70,7 +70,7 @@ class Removals(unittest.TestCase):
         def settings(name: str, kind: str = "ConfigMap") -> str:
             return f"{SERVICE}---\napiVersion: v1\nkind: {kind}\nmetadata:\n  name: {name}\n"
 
-        running, checked = settings("settings-78hf74htfd"), (0, ["FLUX_REMOVALS_CHECKED kv-store removed=0"])
+        running, checked = settings("settings-78hf74htfd"), (0, ["FLUX_REMOVALS_CHECKED books-convert removed=0"])
         self.assertEqual(self.run_main(running, settings("settings-b2k9m5c7g4")), checked)
         self.assertEqual(self.run_main(settings("a-78hf74htfd", "Secret"), settings("a-b2k9m5c7g4", "Secret")), checked)
         refused = ["FLUX_REMOVAL_UNDECLARED ConfigMap/settings-78hf74htfd", "FLUX_RELEASE_ERROR REMOVALS_NOT_DECLARED"]

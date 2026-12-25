@@ -57,7 +57,7 @@ on:
       # keeps it only for the operation that needs it, and a caller that never runs that operation passes none.
       PRIVATE_RECOVERY_SECRETS:
         required: false
-      # Optional root key for single-namespace KV store Bearer token derivation; only the operation that uses it keeps it.
+      # Optional root key from which a private service's own keys are derived; only the operation that uses it keeps it.
       FLEET_REPORT_HMAC_KEY:
         required: false
 

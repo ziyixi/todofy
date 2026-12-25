@@ -146,6 +146,8 @@ class BootstrapBoundaries(unittest.TestCase):
             "newsletter-auth": "newsletter/auth",
             "newsletter-config": "newsletter/config",
         }
+        # The claim of a service that is gone stays until its data is proven elsewhere; an apply of the releases then
+        # deletes it (../../flux/README.md).
         self.assertEqual(set(claims), set(expected) | {"kv-store-data"})
         self.assertEqual(len(volumes), 5)
         for name, directory in expected.items():
@@ -180,7 +182,6 @@ class BootstrapBoundaries(unittest.TestCase):
                     pod = resource["spec"]["jobTemplate"]["spec"]["template"]["spec"]
                 else:
                     continue
-                volumes = {item["name"]: item for item in pod.get("volumes", [])}
                 for container in [*pod.get("initContainers", []), *pod.get("containers", [])]:
                     # One small server: a container without a bound could starve the others.
                     self.assertEqual(set(container["resources"]["limits"]), {"cpu", "memory"}, container["name"])
@@ -199,10 +200,3 @@ class BootstrapBoundaries(unittest.TestCase):
                         container["name"] != "platform-runtime",
                         f"{manifest.name}:{resource['metadata']['name']}:{container['name']}: writable {writable}",
                     )
-                    if resource["metadata"]["name"].startswith("kv-store"):
-                        self.assertIn("/tmp", writable)
-                        tmp_vol = volumes[writable["/tmp"]["name"]]
-                        self.assertEqual(tmp_vol["emptyDir"], {"sizeLimit": "64Mi"})
-                        envs = {item["name"]: item.get("value") for item in container.get("env", [])}
-                        self.assertEqual(envs.get("TMPDIR"), "/tmp")
-                        self.assertEqual(envs.get("SQLITE_TMPDIR"), "/tmp")

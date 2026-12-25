@@ -47,8 +47,8 @@ from stores import configured_stores
 DATA_CAPABILITIES = ("backup", "second_copy", "restore_drill")
 SWITCHER_PROFILES = {"owner-app": "required", "service": "optional", "site": "optional"}
 # Storage's monthly drill restores every second-copy caller's newest backup except the private apps' shared namespace
-# and the other callers its DRILL_EXCLUDED names (storage/worker/src/drill.ts), and the copies the VPS backup jobs write
-# (vps-backup.ts, kv-backup.ts).
+# and the other callers its DRILL_EXCLUDED names (storage/worker/src/drill.ts), and the copies the VPS backup job writes
+# (vps-backup.ts).
 PRIVATE_CALLER_PREFIX = "private-"
 DRILL_SOURCE = "storage/worker/src/drill.ts"
 DRILL_EXCLUDED_LINE = re.compile(r"DRILL_EXCLUDED: ReadonlySet<string> = new Set\(\[([^\]]*)\]\)")

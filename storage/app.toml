@@ -275,10 +275,10 @@ note = "指标是连续三次算不出清理计划的副本数。cause_ 开头�
 test = "storage/faults/status.fault.test.ts"
 
 [[signals]]
-codes = { vps_backup_stale = "服务器", kv_backup_stale = "KV 存储" }
-name = "{}备份过旧"
+code = "vps_backup_stale"
+name = "服务器备份过旧"
 loss = "later"
-loss_text = "{}上一天多的新数据还没有备份"
+loss_text = "服务器上一天多的新数据还没有备份"
 repair = "claude"
 caused_by = [
   { source = "fleet", code = "workload_job_failed" },
@@ -292,10 +292,10 @@ note = "36 小时没有交来一份备份；has_backup 为 0 是从来没有过�
 test = "storage/faults/status.fault.test.ts"
 
 [[signals]]
-codes = { vps_copy_stale = "服务器", kv_copy_stale = "KV 存储" }
-name = "{}备份副本过旧"
+code = "vps_copy_stale"
+name = "服务器备份副本过旧"
 loss = "later"
-loss_text = "{}的备份只剩 Dropbox 里的一份"
+loss_text = "服务器的备份只剩 Dropbox 里的一份"
 repair = "claude"
 caused_by = [
   { code = "maintenance_mode" },

@@ -96,7 +96,6 @@ API_PACKAGES = {
     "flows/ui/v1": _api(files = ["errors", "flow", "flows_ui_service", "run"], imports = ["common/effect/v1"]),
     "graph/query/v1": _api(files = ["graph_query_service"], imports = ["common/wire/v1"], wire = True),
     "graph/review/v1": _api(files = ["graph_review_service"], imports = ["common/wire/v1"], wire = True),
-    "kvstore/v1": _api(files = ["kvstore"], imports = ["common/wire/v1"], wire = True, python = True, go = True),
     "links/ui/v1": _api(files = ["errors", "link", "links_ui_service"], imports = ["common/effect/v1"]),
     "mailhero/intake/v1": _api(files = ["intake"], wire = True),
     "mailhero/ui/v2": _api(

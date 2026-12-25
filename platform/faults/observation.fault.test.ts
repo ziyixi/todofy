@@ -84,7 +84,7 @@ function server(mockRoute: MockRoute) {
   );
   onCall(engine).willByDefault(answer(ENGINE));
   onCall(pages).willByDefault(
-    answer({ status: 'ok', service: 'kv-store', source_sha: SHA, release_request_id: REQUEST }),
+    answer({ status: 'ok', service: 'books-convert', source_sha: SHA, release_request_id: REQUEST }),
   );
   return { releases, deployments, running, engine, pages, traces: fakeTraces(mockRoute) };
 }
@@ -98,7 +98,7 @@ serviceTest('says a workload runs what was released', async ({ mockRoute, start 
   server(mockRoute);
   const service = await start();
   expect(await workload(service, 'newsletter')).toEqual(['running', 'healthy', 'ready']);
-  expect(await workload(service, 'kv-store')).toEqual(['running', 'healthy', 'ready']);
+  expect(await workload(service, 'books-convert')).toEqual(['running', 'healthy', 'ready']);
   // The page names another service, so it says nothing about this one.
   expect(await workload(service, 'codex-gateway')).toEqual(['running', 'unknown', 'unknown']);
 });
@@ -106,7 +106,7 @@ serviceTest('says a workload runs what was released', async ({ mockRoute, start 
 serviceTest('says so without a disk of its own', async ({ mockRoute, start }) => {
   server(mockRoute);
   const service = await start();
-  expect(await workload(service, 'kv-store')).toEqual(['running', 'healthy', 'ready']);
+  expect(await workload(service, 'newsletter')).toEqual(['running', 'healthy', 'ready']);
   expect(await readdir(service.dataDir)).toEqual([]);
 });
 
@@ -135,7 +135,7 @@ for (const [what, action] of [
     const body = await (await service.fetch('/api/v1/workloads/newsletter')).text();
     expect(JSON.parse(body)).toMatchObject({ process_state: 'unknown', release: { state: 'unknown' } });
     expect(body + service.output).not.toContain('private words');
-    expect(await workload(service, 'kv-store')).toEqual(['running', 'healthy', 'ready']);
+    expect(await workload(service, 'books-convert')).toEqual(['running', 'healthy', 'ready']);
   });
 
 serviceTest('a silent Newsletter costs only what it alone can say', async ({ mockRoute, start }) => {
@@ -143,7 +143,7 @@ serviceTest('a silent Newsletter costs only what it alone can say', async ({ moc
   expectCall(engine).willRepeatedly(blackhole());
   const service = await start({ timeScale: 0.05 });
   expect(await workload(service, 'newsletter')).toEqual(['running', 'unknown', 'unknown']);
-  expect(await workload(service, 'kv-store')).toEqual(['running', 'healthy', 'ready']);
+  expect(await workload(service, 'books-convert')).toEqual(['running', 'healthy', 'ready']);
 });
 
 /** What the observer reads, all of it empty, and the Fleet it reports to. */
@@ -239,7 +239,7 @@ serviceTest('a report is one trace: what it read, the daemon beside it and Fleet
   const { receipts, traces } = fleet(mockRoute);
   const { service } = await observer(start);
   const traceparent = `00-${TRACE}-b7ad6b7169203331-01`;
-  await service.fetch('/api/v1/workloads/kv-store', { headers: { traceparent } });
+  await service.fetch('/api/v1/workloads/books-convert', { headers: { traceparent } });
   // As Deploy asks, every few seconds and without a trace: nothing of it is recorded.
   expect((await service.fetch('/api/v1/nodeStatus')).status).toBe(200);
   succeeded(await service.run(['observer']));
@@ -265,7 +265,7 @@ serviceTest('a silent trace store costs neither a report nor an answer', async (
   const { traces } = fleet(mockRoute);
   expectCall(traces.exports).willRepeatedly(blackhole());
   const { service } = await observer(start);
-  expect(await workload(service, 'kv-store')).toEqual(['running', 'healthy', 'ready']);
+  expect(await workload(service, 'books-convert')).toEqual(['running', 'healthy', 'ready']);
   const at = performance.now();
   succeeded(await service.run(['observer']));
   expect((await service.stop()).code).toBe(0);

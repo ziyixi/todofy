@@ -17,7 +17,7 @@ export const derivedKey = (reportKey: string, info: string): Buffer =>
 
 /** The keys Storage is released with, as storage/deploy/deploy-vars.mjs derives them. */
 export function storageKeys(reportKey: string): Record<string, string> {
-  const keys = { VPS_BACKUP_KEY: 'vps-backup', KV_BACKUP_KEY: 'kv-backup', CODE_BACKUP_KEY: 'code-backup' };
+  const keys = { VPS_BACKUP_KEY: 'vps-backup', CODE_BACKUP_KEY: 'code-backup' };
   return Object.fromEntries(
     Object.entries(keys).map(([variable, job]) => [
       variable,

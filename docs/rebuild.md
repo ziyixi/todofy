@@ -127,13 +127,13 @@ Home 要等私有应用的固定版本发布后才发布，由 Private lane 或�
 
 网站或外部凭据错误在对应 job 处理，无需重建数据库。
 
-全新仓库首次创建的四个 GHCR 镜像默认私有。在 GitHub 的 **Packages** 分别打开
-`<仓库名>-newsletter`、`<仓库名>-platform`、`<仓库名>-codex-gateway` 和 `<仓库名>-kv-store`，进入 **Package settings → Change visibility → Public**。
+全新仓库首次创建的三个 GHCR 镜像默认私有。在 GitHub 的 **Packages** 分别打开
+`<仓库名>-newsletter`、`<仓库名>-platform` 和 `<仓库名>-codex-gateway`，进入 **Package settings → Change visibility → Public**。
 其余 VPS 服务的镜像放在 platform 的包里（[原因](service-kit.md#releasing-to-the-vps)），不用再开。
 这一步每个包只做一次；已有公开包跳过。安装器和 k3s 使用匿名拉取，不配置 registry 密钥。
 公开前确认镜像只包含代码与依赖；私有文件由第 3 步单独传给 VPS。
 [GitHub 的默认可见性说明](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images)。
-如安装时镜像拉取报 `unauthorized`，先检查这四个包的可见性。
+如安装时镜像拉取报 `unauthorized`，先检查这三个包的可见性。
 
 ## 5. 一次性安装 VPS
 
@@ -168,8 +168,8 @@ gh workflow run deploy.yml --ref main -R "$cloud_repo"
 
 成功结果：这次 Deploy 运行用第 4 步的镜像发布每个 VPS 服务，Flux 在几分钟内应用它们，各服务的 job 等到集群运行这个版本才变绿，
 Fleet 收到新鲜观测，Home 显示相同状态。
-安装包只带 Newsletter 与平台；Codex gateway、KV store 和书籍转换（`books-convert`）由这次 Deploy 第一次发布，在此之前在 Fleet 与 Home 上
-显示缺失，Model Router 的发布也等 Codex gateway。KV store 的卷随安装包建好，它第一次启动时从 Storage 里自己的备份恢复。
+安装包只带 Newsletter 与平台；Codex gateway 和书籍转换（`books-convert`）由这次 Deploy 第一次发布，在此之前在 Fleet 与 Home 上
+显示缺失，Model Router 的发布也等 Codex gateway。
 
 安装器随 foundation 应用平台命名空间的[工作负载准入策略](../platform/k3s/admission/README.md#delivery)和 Flux；已经在运行的主机由
 Private administration 的 `k3s-apply` 依次应用 `platform/flux/controllers` 与 `platform/flux/releases`，主机上没有任何步骤。
@@ -252,7 +252,7 @@ Infra apply 的 expect 只绑定动作计数和地址/动作指纹，不比较�
 - **主机没有响应：** 先在 VPS 商的控制台重启；K3s 随系统启动，服务从自己的 PVC 继续。
 - **磁盘丢失或系统损坏：** 换一台全新的 Ubuntu，重做[第 5 步](#5-一次性安装-vps)。先用第 3 步的 `bootstrap.py secrets` 把 `vps.json`
   写到一个新路径：安装器只认当前的字段，旧文件会以 `CREDENTIAL_FIELDS_INVALID` 被拒绝，写回旧路径会以 `VPS_PRIVATE_OUTPUT_MISMATCH`
-  停下。安装器在任何服务启动前从 Storage 里最新的每日备份恢复 Newsletter 数据库，KV store 启动时恢复自己的；Codex 登录要重新做。
+  停下。安装器在任何服务启动前从 Storage 里最新的每日备份恢复 Newsletter 数据库；Codex 登录要重新做。
   新集群有新的证书：Private administration 与私有应用的发布要先按私有仓库的步骤重新建立一次信任。
 
 安装包随 Actions artifact 保留 30 天，过期时按[固定 bundle 生成命令](../tools/vps-bootstrap/README.md#build-the-public-bundle)重新生成。
@@ -299,7 +299,6 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | `dashboard` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `home-copies` | Storage 每月 |
 | `books-convert` | VPS | 无 | — | — | — |
 | `codex-gateway` | VPS | 无：只存 Codex 登录，丢了重新登录即可；卷 `newsletter-auth` | — | — | — |
-| `kv-store` | VPS | 有；卷 `kv-store-data` | VPS 作业 `kv-store-backup` | Storage 的 R2 桶（`kv-copies/`） | Storage 每月 |
 | `newsletter` | VPS | 有；卷 `newsletter-config`、`newsletter-data` | VPS 作业 `platform-backup` | Storage 的 R2 桶（`vps-copies/`） | Storage 每月 |
 | `platform` | VPS | 无：只存每日备份的进度和观测上报的序号，丢了下次运行即重建；卷 `observer-state`、`platform-state` | — | — | — |
 
@@ -325,7 +324,6 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 | Links | [每日完整 D1 备份 / Time Travel](../links/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；空库在完成恢复前拒绝认证写入（`RESTORE_RUNNING`），拉回第二副本后自动恢复。JSONL 导出不含完整恢复状态 |
 | Model Router | [每日数据库与请求正文备份](../model-router/docs/backup.md)，最近 7 份定时备份和最新 1 份手动备份；逐行核对后切换，不备份供应商凭据或恢复在途模型调用 |
 | Newsletter | [每日 VPS 备份](../storage/docs/vps-backup.md)：SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）。新 VPS 安装时等待 Storage 就绪后自动把最新一份恢复成 Newsletter 数据库（已有数据库则不动） |
-| KV store | [每日整库与每小时增量备份](../kv-store/README.md)，写进 Storage 的 `kv-copies` 命名空间（Dropbox）；空盘启动时先恢复最新一份整库和其后的增量，再开始服务 |
 | Todofy | [每日 D1 备份 / Time Travel](../todofy/docs/cloudflare-setup.md#7-backups-and-restore)，最近 42 份完整备份（六周）；空库在完成恢复前拒绝早到投递，拉回第二副本后自动恢复；不含供应商 key 和 DO 运行状态 |
 | 书架、练琴 | [每日 DO 备份](../books/docs/backup.md)（[练琴](../piano/docs/backup.md)），最近 30 份，清单写明 owner 的每个原文件，第二副本也有；空对象自动拉回并恢复。书的正文由转换器从原文件重新转出，传到一半的文件要重传 |
 | 钱的流向 | [每日 DO 备份](../money/docs/backup.md)，最近 30 份；空对象自动拉回并恢复，之后的每日交账补上备份以后的几天 |

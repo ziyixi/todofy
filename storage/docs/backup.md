@@ -14,7 +14,7 @@ part of this backup.
 StorageState's Alarm runs the backup (`worker/src/backup.ts`) daily at 06:13 UTC (its `[[jobs]]` row in
 `app.toml`; [docs/jobs.md](../../docs/jobs.md)), and at once in an object that never ran it and after a restore. The
 same Alarm runs every other job of `worker/src/schedule.ts`: a restore, the object scan, the retention plans and a
-manifest cleanup's steps, the second copies of the VPS's and the KV store's backups, and the monthly
+manifest cleanup's steps, the second copies of the VPS's backups, and the monthly
 [restore drills](restore-drill.md). Every invocation runs only the job due first and arms the Alarm for the next, so a
 backup step never adds its R2 calls to a scan run's subrequests and none starves another. A lost Alarm comes back with
 the object's next request, and one set later than a job already due is moved up. There is no cron, no secret and no
@@ -53,8 +53,7 @@ binding to another app; "Infra apply" creates the bucket (`infra/storage.tf`).
   overview carries the same status as `backup`, and the console shows the job beside the Dropbox connection.
 
 These backups hold key hashes, labels, namespaces, counts and times: no file content, no provider token. The bucket also
-holds the [second copies](vps-backup.md#the-second-copy) of the VPS's and the KV store's backups (`vps-copies/`,
-`kv-copies/`), which are private data. Keep it private and keep downloads outside the repository.
+holds the [second copies](vps-backup.md#the-second-copy) of the VPS's backups (`vps-copies/`), which are private data. Keep it private and keep downloads outside the repository.
 
 ## Automatic recovery from the second copy
 
