@@ -254,7 +254,7 @@ function applyMatchedPair(
     });
   }
   if (outIdx < 0 && inIdx < 0 && !neitherSavings) {
-    next.push(syntheticTransfer(drop, rise, amount, destKind));
+    next.push(...syntheticTransfers(drop, rise, amount, destKind));
   }
 }
 
@@ -278,28 +278,62 @@ export function inferBalanceTransfers(
   return { entries: next, matches, explainedDeltas };
 }
 
-function syntheticTransfer(
+function syntheticTransfers(
   drop: BalanceDelta,
   rise: BalanceDelta,
   amount: number,
   destKind: 'investment' | 'retirement' | 'savings' | undefined,
-): ClassifiedEntry {
+): ClassifiedEntry[] {
+  const fromSavings = SAVINGS_KINDS.has(drop.kind);
   const intoSavings = SAVINGS_KINDS.has(rise.kind);
-  return {
-    day: drop.toDay,
-    merchant: `转到${rise.displayName}`,
-    amountCents: intoSavings ? amount : -amount,
-    kind: TRANSFER,
-    category: '',
-    parentCategory: '',
-    account: intoSavings ? drop.account : rise.account,
-    accountEnding: intoSavings ? drop.accountEnding : rise.accountEnding,
-    excluded: false,
-    synthetic: true,
-    place: intoSavings ? rise.displayName : drop.displayName,
-    ...(destKind === undefined ? {} : { savingsKind: destKind }),
-    rule: 'balance-transfers',
-  };
+  if (fromSavings && intoSavings) {
+    return [
+      {
+        day: drop.toDay,
+        merchant: `转到${rise.displayName}`,
+        amountCents: amount,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: drop.account,
+        accountEnding: drop.accountEnding,
+        excluded: false,
+        synthetic: true,
+        rule: 'balance-transfers',
+      },
+      {
+        day: drop.toDay,
+        merchant: `转自${drop.displayName}`,
+        amountCents: -amount,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: rise.account,
+        accountEnding: rise.accountEnding,
+        excluded: false,
+        synthetic: true,
+        ...(destKind === undefined ? {} : { savingsKind: destKind }),
+        rule: 'balance-transfers',
+      },
+    ];
+  }
+  return [
+    {
+      day: drop.toDay,
+      merchant: `转到${rise.displayName}`,
+      amountCents: intoSavings ? amount : -amount,
+      kind: TRANSFER,
+      category: '',
+      parentCategory: '',
+      account: intoSavings ? drop.account : rise.account,
+      accountEnding: intoSavings ? drop.accountEnding : rise.accountEnding,
+      excluded: false,
+      synthetic: true,
+      place: intoSavings ? rise.displayName : drop.displayName,
+      ...(destKind === undefined ? {} : { savingsKind: destKind }),
+      rule: 'balance-transfers',
+    },
+  ];
 }
 
 function matchOneSidedRows(

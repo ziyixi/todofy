@@ -156,4 +156,125 @@ describe('buildThreePartSummary', () => {
     expect(summary.transfers.totalCents).toBe(260_000);
     expect(summary.transfers.routes.some((route) => route.place === 'Example Brokerage')).toBe(true);
   });
+
+  it('deduplicates savings->checking inferred transfers with date/amount drift and avoids A -> A or double counting on savings->savings and lonely withdrawals', () => {
+    const raw: RawEntry[] = [
+      // Checking leg arriving 2 days after balance transfer match and 0.5% off ($995 vs $1,000)
+      {
+        day: '2026-02-07',
+        merchant: 'Transfer from Example Reserve',
+        amountCents: -99_500,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+      // Two-sided savings -> savings transfer ($500): must appear ONCE as Alpha -> Beta, never Alpha -> Alpha
+      {
+        day: '2026-02-10',
+        merchant: 'Transfer to Savings Beta',
+        amountCents: 50_000,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: 'Savings Alpha',
+        accountEnding: '0011',
+        excluded: false,
+      },
+      {
+        day: '2026-02-10',
+        merchant: 'Transfer from Savings Alpha',
+        amountCents: -50_000,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: 'Savings Beta',
+        accountEnding: '0012',
+        excluded: false,
+      },
+      // Lonely withdrawal on a savings account: must NEVER render `Savings Gamma -> Savings Gamma`
+      {
+        day: '2026-02-15',
+        merchant: 'ACH Transfer',
+        amountCents: 30_000,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: 'Savings Gamma',
+        accountEnding: '0013',
+        excluded: false,
+      },
+    ];
+    const balances: BalancePoint[] = [
+      {
+        day: '2026-02-04',
+        account: 'Example Reserve',
+        accountEnding: '0010',
+        kind: 'savings',
+        balanceCents: 500_000,
+      },
+      {
+        day: '2026-02-05',
+        account: 'Example Reserve',
+        accountEnding: '0010',
+        kind: 'savings',
+        balanceCents: 400_000,
+      },
+      {
+        day: '2026-02-04',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        kind: 'checking',
+        balanceCents: 200_000,
+      },
+      {
+        day: '2026-02-06',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        kind: 'checking',
+        balanceCents: 300_000,
+      },
+      {
+        day: '2026-02-01',
+        account: 'Savings Alpha',
+        accountEnding: '0011',
+        kind: 'savings',
+        balanceCents: 300_000,
+      },
+      {
+        day: '2026-02-01',
+        account: 'Savings Beta',
+        accountEnding: '0012',
+        kind: 'savings',
+        balanceCents: 300_000,
+      },
+      {
+        day: '2026-02-01',
+        account: 'Savings Gamma',
+        accountEnding: '0013',
+        kind: 'savings',
+        balanceCents: 300_000,
+      },
+    ];
+
+    const book = makeBook(raw, { start: '2026-02-01', end: '2026-02-28', missing: [], balances });
+    const feb = { from: monthOf('2026-02-01'), to: monthOf('2026-02-01') };
+    const bookMoves = moves(book.rows, book.accountKinds);
+    const summary = buildThreePartSummary(book, bookMoves, [], feb);
+
+    // $1,000 (Reserve -> Checking, deduped!) + $500 (Alpha -> Beta, deduped!) + $300 (Gamma withdrawal) = $1,800
+    expect(summary.transfers.count).toBe(3);
+    expect(summary.transfers.totalCents).toBe(180_000);
+    expect(summary.transfers.routes.map((route) => [route.label, route.cents])).toEqual([
+      ['Example Reserve → Example Checking', 100_000],
+      ['Savings Alpha → Savings Beta', 50_000],
+      ['Savings Gamma → 其他账户', 30_000],
+    ]);
+    for (const route of summary.transfers.routes) {
+      const [from, to] = route.label.split(' → ');
+      expect(from).not.toBe(to);
+    }
+  });
 });

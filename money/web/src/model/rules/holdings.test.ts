@@ -1,4 +1,8 @@
 /** Synthetic unit tests for holdings-driven equity vesting, retirement contributions, 100x anomaly guard, and security transfers. */
+import { makeBook } from '../book.ts';
+import { buildThreePartSummary } from '../income-summary.ts';
+import { monthOf } from '../months.ts';
+import { moves, placed } from '../savings.ts';
 import { classifyLedger } from './index.ts';
 import {
   EXACT_EQUITY_INCOME_NAME,
@@ -7,6 +11,7 @@ import {
   TRANSFER,
   type BalancePoint,
   type HoldingPoint,
+  type RawEntry,
 } from './types.ts';
 
 describe('Holdings-driven equity vesting, retirement contributions, and guards', () => {
@@ -321,14 +326,159 @@ describe('Holdings-driven equity vesting, retirement contributions, and guards',
     ];
     const classified = classifyLedger([], balances, holdings);
     expect(classified.entries.filter((row) => row.kind === INCOME)).toEqual([]);
-    expect(
-      classified.balanceTransfers.some(
-        (match) =>
-          match.fromDisplay === 'Example Stock Plan' &&
-          match.toDisplay === 'Example Brokerage' &&
-          match.cents === 1_000_000,
-      ),
-    ).toBe(true);
+    // Exactly ONE transfer match (never double-counted with inferBalanceTransfers).
+    expect(classified.balanceTransfers).toEqual([
+      expect.objectContaining({
+        fromDisplay: 'Example Stock Plan',
+        toDisplay: 'Example Brokerage',
+        cents: 1_000_000,
+      }),
+    ]);
     expect(classified.review).toEqual([]);
+
+    // Paired synthetic out/in legs produce exact net $0 savings (-$10k Stock Plan, +$10k Brokerage) and $10k transfer total.
+    const book = makeBook([], { start: '2026-05-01', end: '2026-05-31', missing: [], balances, holdings });
+    const bookMoves = moves(book.rows, book.accountKinds);
+    expect(bookMoves.reduce((sum, item) => sum + item.cents, 0)).toBe(0);
+    expect(placed(bookMoves)).toEqual([
+      ['Example Brokerage', 1_000_000],
+      ['Example Stock Plan', -1_000_000],
+    ]);
+    const may = { from: monthOf('2026-05-01'), to: monthOf('2026-05-01') };
+    const summary = buildThreePartSummary(book, bookMoves, [], may);
+    expect(summary.transfers.count).toBe(1);
+    expect(summary.transfers.totalCents).toBe(1_000_000);
+    expect(summary.transfers.routes).toEqual([
+      {
+        label: 'Example Stock Plan → Example Brokerage',
+        place: 'Example Brokerage',
+        cents: 1_000_000,
+        estimated: false,
+      },
+    ]);
+  });
+
+  it('cancels stock-plan sales into settlement funds (zero false equity income) and does not double-count Roth IRA deposits already in transfers', () => {
+    const raw: RawEntry[] = [
+      {
+        day: '2026-06-01',
+        merchant: 'Transfer to Example Roth IRA',
+        amountCents: 70_000,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+    ];
+    const balances: BalancePoint[] = [
+      {
+        day: '2026-06-01',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        kind: 'checking',
+        balanceCents: 500_000,
+      },
+      {
+        day: '2026-06-02',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        kind: 'checking',
+        balanceCents: 430_000,
+      },
+      {
+        day: '2026-06-01',
+        account: 'Example Roth IRA',
+        accountEnding: '0098',
+        kind: 'roth_ira',
+        balanceCents: 2_000_000,
+      },
+      {
+        day: '2026-06-02',
+        account: 'Example Roth IRA',
+        accountEnding: '0098',
+        kind: 'roth_ira',
+        balanceCents: 2_070_000,
+      },
+      // Stock Plan balance unchanged while selling 50 shares EXMP ($10,000) into settlement fund SPAXX ($10,000)
+      {
+        day: '2026-06-01',
+        account: 'Example Stock Plan',
+        accountEnding: '0042',
+        kind: 'stock_plan',
+        balanceCents: 3_000_000,
+      },
+      {
+        day: '2026-06-02',
+        account: 'Example Stock Plan',
+        accountEnding: '0042',
+        kind: 'stock_plan',
+        balanceCents: 3_000_000,
+      },
+    ];
+    const holdings: HoldingPoint[] = [
+      // Sale of 50 EXMP @ $200 (-$10,000) into 10,000 SPAXX @ $1 (+$10,000) on same day -> net $0 equity income!
+      {
+        day: '2026-06-01',
+        account: 'Example Stock Plan',
+        accountEnding: '0042',
+        security: 'EXMP',
+        quantityMicros: 150_000_000,
+        priceMicros: 200_000_000,
+      },
+      {
+        day: '2026-06-02',
+        account: 'Example Stock Plan',
+        accountEnding: '0042',
+        security: 'EXMP',
+        quantityMicros: 100_000_000,
+        priceMicros: 200_000_000,
+      },
+      {
+        day: '2026-06-01',
+        account: 'Example Stock Plan',
+        accountEnding: '0042',
+        security: 'SPAXX',
+        quantityMicros: 0,
+        priceMicros: 1_000_000,
+      },
+      {
+        day: '2026-06-02',
+        account: 'Example Stock Plan',
+        accountEnding: '0042',
+        security: 'SPAXX',
+        quantityMicros: 10_000_000_000,
+        priceMicros: 1_000_000,
+      },
+      // Roth IRA unit purchase matching the $700 Checking -> Roth IRA transfer
+      {
+        day: '2026-06-01',
+        account: 'Example Roth IRA',
+        accountEnding: '0098',
+        security: 'EXIDX',
+        quantityMicros: 100_000_000,
+        priceMicros: 200_000_000,
+      },
+      {
+        day: '2026-06-02',
+        account: 'Example Roth IRA',
+        accountEnding: '0098',
+        security: 'EXIDX',
+        quantityMicros: 103_500_000,
+        priceMicros: 200_000_000,
+      },
+    ];
+    const book = makeBook(raw, { start: '2026-06-01', end: '2026-06-30', missing: [], balances, holdings });
+    const bookMoves = moves(book.rows, book.accountKinds);
+    const jun = { from: monthOf('2026-06-01'), to: monthOf('2026-06-01') };
+    const summary = buildThreePartSummary(book, bookMoves, [], jun);
+
+    // Zero false equity income from stock sale into settlement fund
+    expect(summary.earned.equity.cents).toBe(0);
+    // Roth IRA contribution counted ONCE ($700), never doubled to $1,400
+    expect(summary.earned.retirement.transferCents).toBe(70_000);
+    expect(summary.earned.retirement.totalCents).toBe(70_000);
+    expect(placed(bookMoves)).toEqual([['Example Roth IRA', 70_000]]);
   });
 });

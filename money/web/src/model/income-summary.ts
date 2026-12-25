@@ -13,11 +13,13 @@ import {
   income,
   inRange,
   RETIREMENT_INCOME_NAME,
+  type BalanceTransferMatch,
   type Book,
   type Row,
 } from './book.ts';
-import { monthOf, within, type MonthRange } from './months.ts';
-import type { Move } from './savings.ts';
+import { addDays, monthOf, within, type MonthRange } from './months.ts';
+import { daysBetween } from './rules/types.ts';
+import { placeName, UNNAMED, type Move } from './savings.ts';
 import { worthSum, type WorthMonth } from './worth.ts';
 
 const SALARY_WORDS = /\b(?:payroll|salary|paycheck|direct\s*dep(?:osit)?|employer|wages?)\b|工资|薪资|薪水|发薪/i;
@@ -25,6 +27,10 @@ const INTEREST_WORDS =
   /\b(?:interest|dividend|yield|coupon|distribution|treasury|cd\s*matur)\b|利息|分红|派息|国债|定存/i;
 const RETIREMENT_NAMES = new Set<string>([RETIREMENT_INCOME_NAME, EXACT_RETIREMENT_INCOME_NAME]);
 const EQUITY_NAMES = new Set<string>([EQUITY_INCOME_NAME, EXACT_EQUITY_INCOME_NAME]);
+const TRANSFER_DEDUP_DAYS = 5;
+const TRANSFER_DEDUP_RATIO = 0.03;
+const TRANSFER_DEDUP_FLOOR_CENTS = 100;
+const FALLBACK_COUNTERPARTY = '其他账户';
 
 export interface IncomeBucket {
   readonly id: 'salary' | 'equity' | 'interest' | 'other' | 'retirement';
@@ -104,30 +110,100 @@ function buildBucket(id: IncomeBucket['id'], label: string, rows: readonly Row[]
   };
 }
 
+/** Finds the paired counterparty account for each two-sided transfer row (same 5-day rule as savings.ts). */
+function transferPeers(rows: readonly Row[]): Map<Row, string> {
+  const transfers = rows.filter((row) => row.kind === 'transfer');
+  const arriving = new Map<number, Row[]>();
+  for (const row of transfers) {
+    if (row.cents < 0) arriving.set(-row.cents, [...(arriving.get(-row.cents) ?? []), row]);
+  }
+  const peers = new Map<Row, string>();
+  for (const row of transfers) {
+    if (row.cents <= 0) continue;
+    const waiting = arriving.get(row.cents) ?? [];
+    const near = waiting.findIndex(
+      (other) =>
+        other.account !== row.account &&
+        other.day >= addDays(row.day, -TRANSFER_DEDUP_DAYS) &&
+        other.day <= addDays(row.day, TRANSFER_DEDUP_DAYS),
+    );
+    const other = near < 0 ? undefined : waiting.splice(near, 1)[0];
+    if (other !== undefined) {
+      peers.set(row, other.account);
+      peers.set(other, row.account);
+    }
+  }
+  return peers;
+}
+
+function resolveMoveEndpoints(
+  move: Move,
+  peers: ReadonlyMap<Row, string>,
+): { readonly from: string; readonly to: string } {
+  if (move.place !== move.row.account) {
+    return move.cents > 0 ? { from: move.row.account, to: move.place } : { from: move.place, to: move.row.account };
+  }
+  const peer = peers.get(move.row);
+  const derived = placeName(move.row.merchant);
+  const other =
+    peer !== undefined && peer !== move.row.account
+      ? peer
+      : derived !== move.row.account && derived !== UNNAMED
+        ? derived
+        : FALLBACK_COUNTERPARTY;
+  return move.cents < 0 ? { from: move.row.account, to: other } : { from: other, to: move.row.account };
+}
+
+function matchesBalanceTransfer(move: Move, from: string, to: string, match: BalanceTransferMatch): boolean {
+  if (Math.abs(daysBetween(move.row.day, match.day)) > TRANSFER_DEDUP_DAYS) return false;
+  const absCents = Math.abs(move.cents);
+  const limit = Math.max(
+    TRANSFER_DEDUP_FLOOR_CENTS,
+    Math.round(Math.max(absCents, match.cents) * TRANSFER_DEDUP_RATIO),
+  );
+  if (Math.abs(absCents - match.cents) > limit) return false;
+  if (from === match.fromDisplay && to === match.toDisplay) return true;
+  if (move.cents > 0 && move.place === match.toDisplay) return true;
+  if (move.cents < 0 && move.place === match.fromDisplay) return true;
+  return false;
+}
+
 function summarizeTransfers(book: Book, allMoves: readonly Move[], chosen: MonthRange): ThreePartSummary['transfers'] {
   const byRoute = new Map<string, { label: string; place: string; cents: number; estimated: boolean }>();
   let totalCents = 0;
   let count = 0;
 
-  // Include explicit cross-account transfers inferred from balances or holdings.
-  const seenKeys = new Set<string>();
-  for (const match of book.balanceTransfers) {
-    if (!within(monthOf(match.day), chosen) || match.cents <= 0) continue;
+  const inRangeMatches = book.balanceTransfers.filter((match) => within(monthOf(match.day), chosen) && match.cents > 0);
+  for (const match of inRangeMatches) {
     const label = `${match.fromDisplay} → ${match.toDisplay}`;
     const current = byRoute.get(label) ?? { label, place: match.toDisplay, cents: 0, estimated: false };
     current.cents += match.cents;
     byRoute.set(label, current);
     totalCents += match.cents;
     count += 1;
-    seenKeys.add(`${match.day}\0${match.toDisplay}\0${String(match.cents)}`);
   }
 
-  // Include transaction-based internal transfers into/out of savings/investment accounts (not already in balanceTransfers).
+  // Two-sided savings->savings transfers produce two Move entries for the same row: (place=from, -X) and (place=to, +X).
+  // Skip the outgoing self-move twin so we never double-count or render an `A -> A` route.
+  const rowsWithDestination = new Set<Row>(
+    allMoves.filter((move) => move.row.kind === 'transfer' && move.place !== move.row.account).map((move) => move.row),
+  );
+  const peers = transferPeers(book.rows);
+  const consumedMatches = new Set<number>();
+
   for (const move of allMoves) {
     if (!within(move.row.month, chosen) || move.row.kind !== 'transfer' || move.cents === 0) continue;
+    if (move.place === move.row.account && rowsWithDestination.has(move.row)) continue;
+    const { from, to } = resolveMoveEndpoints(move, peers);
+    const matchedIdx = inRangeMatches.findIndex(
+      (match, idx) => !consumedMatches.has(idx) && matchesBalanceTransfer(move, from, to, match),
+    );
+    if (matchedIdx >= 0) {
+      consumedMatches.add(matchedIdx);
+      continue;
+    }
     const absCents = Math.abs(move.cents);
-    if (seenKeys.has(`${move.row.day}\0${move.place}\0${String(absCents)}`)) continue;
-    const label = move.cents > 0 ? `${move.row.account} → ${move.place}` : `${move.place} → ${move.row.account}`;
+    const label = `${from} → ${to}`;
     const current = byRoute.get(label) ?? { label, place: move.place, cents: 0, estimated: false };
     current.cents += absCents;
     if (move.estimated === true) current.estimated = true;

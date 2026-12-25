@@ -7,7 +7,7 @@ import { inferBalanceTransfers } from './balance-transfers.ts';
 import { deduplicateCardReplacement } from './card-replacement.ts';
 import { splitCdMaturity } from './cd-maturity.ts';
 import { estimateEquityIncome } from './equity-income.ts';
-import { analyzeHoldings } from './holdings.ts';
+import { emitHoldingIncome, inferSecurityTransfers } from './holdings.ts';
 import { applyInvestmentRules } from './investments.ts';
 import { mergeRentBundles } from './rent-bundle.ts';
 import { estimateRetirementContributions } from './retirement.ts';
@@ -48,18 +48,24 @@ export function classifyLedger(
   const afterInvestments = applyInvestmentRules(afterRent, { accountKinds: rawKinds, displayName });
   // Rule 2: split CD maturity payout into principal transfer + interest income (anchored on arrival date).
   const cdResult = splitCdMaturity(afterInvestments, accountBalances, displayName);
-  // Rule 5: infer cross-account transfers from matching outsized balance drops and rises.
-  const transferResult = inferBalanceTransfers(
-    cdResult.entries,
-    accountBalances,
-    displayName,
-    cdResult.explainedDeltas,
-  );
-  // Holdings pass: exact equity vesting, retirement contributions, 100x anomaly guard, and security transfers.
-  const holdingsResult = analyzeHoldings(transferResult.entries, {
+  // Holdings Step 1: guard 100x anomalies & pair same-security cross-brokerage transfers BEFORE balance-transfer pairing.
+  const securityResult = inferSecurityTransfers(cdResult.entries, {
     balances: accountBalances,
     holdings: accountHoldings,
     accountKinds: rawKinds,
+    displayName,
+    alreadyExplained: cdResult.explainedDeltas,
+  });
+  // Rule 5: infer cross-account transfers from remaining unexplained outsized balance drops and rises.
+  const transferResult = inferBalanceTransfers(
+    securityResult.entries,
+    accountBalances,
+    displayName,
+    securityResult.explainedDeltas,
+  );
+  // Holdings Step 2: exact equity vesting & retirement contributions (deduping Roth IRA against inferred/raw transfers).
+  const holdingsResult = emitHoldingIncome(transferResult.entries, securityResult.prepared, {
+    balances: accountBalances,
     displayName,
     alreadyExplained: transferResult.explainedDeltas,
   });
@@ -102,6 +108,6 @@ export function classifyLedger(
     entries: sortedEntries,
     review: finalResult.review,
     accountKinds: accountKindsByDisplay,
-    balanceTransfers: [...transferResult.matches, ...holdingsResult.matches],
+    balanceTransfers: [...securityResult.matches, ...transferResult.matches],
   };
 }

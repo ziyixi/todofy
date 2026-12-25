@@ -1,11 +1,11 @@
 /**
  * Holdings-driven equity vesting, retirement contributions, 100x anomaly guard, and cross-brokerage security transfer
  * detection. When daily holdings data is present for an account's date span, replaces balance-jump estimation with
- * exact `(new_qty - prev_qty) * same_day_price` calculations while strictly excluding:
- * - 100x quantity anomalies (e.g. short-term Treasury bills quoted at face value vs 100-unit price),
- * - stock splits / price rescales (qty * price unchanged),
- * - same-security transfers between brokerage accounts (qty decrease in A matches qty increase in B), and
- * - intra-account retirement fund rebalances (net value change across securities on the same day cancels out).
+ * exact `(new_units - prev_units) * same_day_price` calculations while strictly excluding:
+ * - 100x unit-count anomalies (e.g. short-term Treasury bills quoted at face value vs 100-unit price),
+ * - stock splits / price rescales (units * price unchanged),
+ * - same-security transfers between brokerage accounts (decrease in A matches increase in B), and
+ * - intra-account rebalances or stock sales into settlement money-market funds (net value change cancels out).
  */
 import {
   accountKey,
@@ -37,6 +37,10 @@ const SPLIT_RATIO_MIN = 1.8;
 const SPLIT_VALUE_TOLERANCE = 0.08;
 const TRANSFER_QTY_TOLERANCE = 0.01;
 const TRANSFER_QTY_FLOOR_MICROS = 1_000;
+const ROTH_TX_MATCH_DAYS = 5;
+const ROTH_TX_TOLERANCE = 0.1;
+const ROTH_TX_FLOOR_CENTS = 2_000;
+const ROTH_NAME_PATTERN = /\broth\b|\bira\b/i;
 
 export interface HoldingSpan {
   readonly start: string;
@@ -49,7 +53,7 @@ export interface HoldingsResult {
   readonly explainedDeltas: ReadonlySet<string>;
   /** Accounts whose equity/retirement inflows are covered by holdings over `[start, end]`. */
   readonly coveredSpans: ReadonlyMap<string, HoldingSpan>;
-  /** Count of holding rows or transitions skipped due to 100x quantity anomalies. */
+  /** Count of holding rows or transitions skipped due to 100x unit-count anomalies. */
   readonly anomalyCount: number;
 }
 
@@ -65,6 +69,21 @@ interface HoldingDelta {
   readonly toDay: string;
   readonly deltaQtyMicros: number;
   readonly priceMicros: number;
+}
+
+/** Intermediate holdings state carried from pre-transfer security pairing to post-transfer income emission. */
+export interface PreparedHoldings {
+  readonly deltas: readonly HoldingDelta[];
+  readonly transferredIds: ReadonlySet<string>;
+  readonly coveredSpans: ReadonlyMap<string, HoldingSpan>;
+  readonly anomalyCount: number;
+}
+
+export interface SecurityTransferResult {
+  readonly entries: readonly ClassifiedEntry[];
+  readonly matches: readonly BalanceTransferMatch[];
+  readonly explainedDeltas: ReadonlySet<string>;
+  readonly prepared: PreparedHoldings;
 }
 
 function positiveBalancesByDay(balances: readonly BalancePoint[]): Map<string, number> {
@@ -222,6 +241,24 @@ function pairSecurityTransfers(deltas: readonly HoldingDelta[]): {
   return { pairs, usedIds };
 }
 
+function matchingBalanceDeltaIds(
+  balances: readonly BalancePoint[],
+  acctKey: string,
+  day: string,
+  displayName: (account: string, ending: string) => string,
+): string[] {
+  const ids: string[] = [];
+  for (const points of groupBalances(balances).values()) {
+    const latest = points.at(-1);
+    if (latest === undefined || accountKey(latest.account, latest.accountEnding) !== acctKey) continue;
+    const name = displayName(latest.account, latest.accountEnding);
+    for (const delta of deltasOf(points, name, MAX_HOLDING_GAP_DAYS)) {
+      if (Math.abs(daysBetween(delta.toDay, day)) <= 1) ids.push(deltaId(delta));
+    }
+  }
+  return ids;
+}
+
 function markMatchingBalanceDeltas(
   balances: readonly BalancePoint[],
   acctKey: string,
@@ -229,14 +266,7 @@ function markMatchingBalanceDeltas(
   displayName: (account: string, ending: string) => string,
   explained: Set<string>,
 ): void {
-  for (const points of groupBalances(balances).values()) {
-    const latest = points.at(-1);
-    if (latest === undefined || accountKey(latest.account, latest.accountEnding) !== acctKey) continue;
-    const name = displayName(latest.account, latest.accountEnding);
-    for (const delta of deltasOf(points, name, MAX_HOLDING_GAP_DAYS)) {
-      if (Math.abs(daysBetween(delta.toDay, day)) <= 1) explained.add(deltaId(delta));
-    }
-  }
+  for (const id of matchingBalanceDeltaIds(balances, acctKey, day, displayName)) explained.add(id);
 }
 
 function savingsKindFor(kind: BalanceKind | undefined): 'investment' | 'retirement' | 'savings' {
@@ -245,29 +275,100 @@ function savingsKindFor(kind: BalanceKind | undefined): 'investment' | 'retireme
   return 'investment';
 }
 
-function emitRetirementFromHoldings(
+function netByAccountAndDay(
   deltas: readonly HoldingDelta[],
   transferredIds: ReadonlySet<string>,
-  balances: readonly BalancePoint[],
-  displayName: (account: string, ending: string) => string,
-  explainedDeltas: Set<string>,
-): ClassifiedEntry[] {
+  acceptKind: (kind: BalanceKind | undefined) => boolean,
+): Map<string, { readonly sample: HoldingDelta; netCents: number }> {
   const byAccountAndDay = new Map<string, { readonly sample: HoldingDelta; netCents: number }>();
   for (const delta of deltas) {
-    if (transferredIds.has(delta.id)) continue;
-    if (delta.kind !== 'retirement_401k' && delta.kind !== 'roth_ira') continue;
-    if (delta.priceMicros <= 0) continue;
+    if (transferredIds.has(delta.id) || !acceptKind(delta.kind) || delta.priceMicros <= 0) continue;
     const key = `${delta.acctKey}\0${delta.toDay}`;
     const value = holdingValueCents(delta.deltaQtyMicros, delta.priceMicros);
     const current = byAccountAndDay.get(key) ?? { sample: delta, netCents: 0 };
     current.netCents += value;
     byAccountAndDay.set(key, current);
   }
+  return byAccountAndDay;
+}
+
+function isRothTransferMatch(entry: ClassifiedEntry, sample: HoldingDelta, netCents: number): boolean {
+  if (entry.excluded || entry.kind !== TRANSFER || entry.amountCents === 0) return false;
+  if (Math.abs(daysBetween(entry.day, sample.toDay)) > ROTH_TX_MATCH_DAYS) return false;
+  const amount = Math.abs(entry.amountCents);
+  const limit = Math.max(ROTH_TX_FLOOR_CENTS, Math.round(Math.max(amount, netCents) * ROTH_TX_TOLERANCE));
+  if (Math.abs(amount - netCents) > limit) return false;
+  if (accountKey(entry.account, entry.accountEnding) === sample.acctKey) return entry.amountCents < 0;
+  if (entry.amountCents <= 0) return false;
+  if (entry.place === sample.displayName || entry.savingsKind === 'retirement') return true;
+  const merchantLower = entry.merchant.toLowerCase();
+  const acctLower = sample.account.toLowerCase();
+  return (acctLower !== '' && merchantLower.includes(acctLower)) || ROTH_NAME_PATTERN.test(entry.merchant);
+}
+
+function emitEquityFromHoldings(
+  deltas: readonly HoldingDelta[],
+  transferredIds: ReadonlySet<string>,
+  balances: readonly BalancePoint[],
+  displayName: (account: string, ending: string) => string,
+  explainedDeltas: Set<string>,
+): ClassifiedEntry[] {
+  // Net across all securities per (stock_plan account, day) so selling stock into a settlement money-market fund cancels out.
+  const byAccountAndDay = netByAccountAndDay(deltas, transferredIds, (kind) => kind === 'stock_plan');
   const out: ClassifiedEntry[] = [];
   for (const { sample, netCents } of byAccountAndDay.values()) {
     if (netCents < MIN_HOLDING_INCOME_CENTS) continue;
     markMatchingBalanceDeltas(balances, sample.acctKey, sample.toDay, displayName, explainedDeltas);
+    out.push({
+      day: sample.toDay,
+      merchant: EXACT_EQUITY_INCOME_NAME,
+      amountCents: -netCents,
+      kind: INCOME,
+      category: EXACT_EQUITY_INCOME_NAME,
+      parentCategory: EXACT_EQUITY_INCOME_NAME,
+      account: sample.account,
+      accountEnding: sample.accountEnding,
+      excluded: false,
+      estimated: false,
+      synthetic: true,
+      sourceKind: 'equity',
+      savingsKind: 'investment',
+      place: sample.displayName,
+      rule: 'equity-income',
+    });
+  }
+  return out;
+}
+
+interface RetirementEmitContext {
+  readonly entries: readonly ClassifiedEntry[];
+  readonly balances: readonly BalancePoint[];
+  readonly displayName: (account: string, ending: string) => string;
+  readonly alreadyExplained: ReadonlySet<string>;
+  readonly explainedDeltas: Set<string>;
+}
+
+function emitRetirementFromHoldings(
+  deltas: readonly HoldingDelta[],
+  transferredIds: ReadonlySet<string>,
+  ctx: RetirementEmitContext,
+): ClassifiedEntry[] {
+  const byAccountAndDay = netByAccountAndDay(
+    deltas,
+    transferredIds,
+    (kind) => kind === 'retirement_401k' || kind === 'roth_ira',
+  );
+  const out: ClassifiedEntry[] = [];
+  for (const { sample, netCents } of byAccountAndDay.values()) {
+    if (netCents < MIN_HOLDING_INCOME_CENTS) continue;
+    const balanceIds = matchingBalanceDeltaIds(ctx.balances, sample.acctKey, sample.toDay, ctx.displayName);
+    for (const id of balanceIds) ctx.explainedDeltas.add(id);
     const payrollDirect = sample.kind === 'retirement_401k';
+    if (!payrollDirect) {
+      const explainedBefore = balanceIds.some((id) => ctx.alreadyExplained.has(id));
+      const hasTransferRow = ctx.entries.some((entry) => isRothTransferMatch(entry, sample, netCents));
+      if (explainedBefore || hasTransferRow) continue;
+    }
     out.push({
       day: sample.toDay,
       merchant: `${sample.displayName}存入`,
@@ -297,12 +398,24 @@ export interface HoldingsContext {
   readonly alreadyExplained: ReadonlySet<string>;
 }
 
-/** Derives exact equity vesting, retirement contributions, and cross-brokerage security transfers from daily holdings. */
-export function analyzeHoldings(entries: readonly ClassifiedEntry[], ctx: HoldingsContext): HoldingsResult {
+/**
+ * Step 1 (before `inferBalanceTransfers`): filters 100x unit-count anomalies and pairs same-security cross-brokerage
+ * transfers into paired out/in TRANSFER rows while marking both accounts' balance deltas explained so balance transfer
+ * inference never double-counts them.
+ */
+export function inferSecurityTransfers(
+  entries: readonly ClassifiedEntry[],
+  ctx: HoldingsContext,
+): SecurityTransferResult {
   const { balances, holdings, accountKinds, displayName, alreadyExplained } = ctx;
   const explainedDeltas = new Set<string>(alreadyExplained);
   if (holdings.length === 0) {
-    return { entries: [...entries], matches: [], explainedDeltas, coveredSpans: new Map(), anomalyCount: 0 };
+    return {
+      entries: [...entries],
+      matches: [],
+      explainedDeltas,
+      prepared: { deltas: [], transferredIds: new Set(), coveredSpans: new Map(), anomalyCount: 0 },
+    };
   }
 
   const balanceMap = positiveBalancesByDay(balances);
@@ -312,7 +425,7 @@ export function analyzeHoldings(entries: readonly ClassifiedEntry[], ctx: Holdin
   const added: ClassifiedEntry[] = [];
   const matches: BalanceTransferMatch[] = [];
 
-  // Critical Guard #2: Same-security cross-account transfers are internal transfers, NEVER income.
+  // Critical Guard #2: Same-security cross-account transfers are paired internal transfers, NEVER income.
   for (const [drop, rise] of pairs) {
     const qty = Math.round((-drop.deltaQtyMicros + rise.deltaQtyMicros) / 2);
     const price = rise.priceMicros > 0 ? rise.priceMicros : drop.priceMicros;
@@ -328,57 +441,94 @@ export function analyzeHoldings(entries: readonly ClassifiedEntry[], ctx: Holdin
       day: drop.toDay,
       cents,
     });
-    added.push({
-      day: drop.toDay,
-      merchant: `转仓到${rise.displayName}（${drop.security}）`,
-      amountCents: cents,
-      kind: TRANSFER,
-      category: '',
-      parentCategory: '',
-      account: drop.account,
-      accountEnding: drop.accountEnding,
-      excluded: false,
-      synthetic: true,
-      place: rise.displayName,
-      savingsKind: savingsKindFor(rise.kind),
-      rule: 'holdings',
-    });
+    // Emit paired out (+cents on drop) and in (-cents on rise) rows on the same day so savings.ts pairs them cleanly
+    // (-cents on drop, +cents on rise, net $0 savings).
+    added.push(
+      {
+        day: drop.toDay,
+        merchant: `转仓到${rise.displayName}（${drop.security}）`,
+        amountCents: cents,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: drop.account,
+        accountEnding: drop.accountEnding,
+        excluded: false,
+        synthetic: true,
+        rule: 'holdings',
+      },
+      {
+        day: drop.toDay,
+        merchant: `转仓自${drop.displayName}（${drop.security}）`,
+        amountCents: -cents,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: rise.account,
+        accountEnding: rise.accountEnding,
+        excluded: false,
+        synthetic: true,
+        savingsKind: savingsKindFor(rise.kind),
+        rule: 'holdings',
+      },
+    );
   }
-
-  // Exact equity vesting: (new_qty - prev_qty) * same_day_price on stock_plan accounts.
-  for (const delta of deltas) {
-    if (transferredIds.has(delta.id) || delta.deltaQtyMicros <= 0 || delta.kind !== 'stock_plan') continue;
-    if (delta.priceMicros <= 0) continue;
-    const vestCents = holdingValueCents(delta.deltaQtyMicros, delta.priceMicros);
-    if (vestCents < MIN_HOLDING_INCOME_CENTS) continue;
-    markMatchingBalanceDeltas(balances, delta.acctKey, delta.toDay, displayName, explainedDeltas);
-    added.push({
-      day: delta.toDay,
-      merchant: EXACT_EQUITY_INCOME_NAME,
-      amountCents: -vestCents,
-      kind: INCOME,
-      category: EXACT_EQUITY_INCOME_NAME,
-      parentCategory: EXACT_EQUITY_INCOME_NAME,
-      account: delta.account,
-      accountEnding: delta.accountEnding,
-      excluded: false,
-      estimated: false,
-      synthetic: true,
-      sourceKind: 'equity',
-      savingsKind: 'investment',
-      place: delta.displayName,
-      rule: 'equity-income',
-    });
-  }
-
-  // Exact retirement contributions: net (new_units - prev_units) * unit_price across securities per day.
-  added.push(...emitRetirementFromHoldings(deltas, transferredIds, balances, displayName, explainedDeltas));
 
   return {
     entries: [...entries, ...added],
     matches,
     explainedDeltas,
-    coveredSpans,
-    anomalyCount: rowAnomalies + jumpAnomalies,
+    prepared: { deltas, transferredIds, coveredSpans, anomalyCount: rowAnomalies + jumpAnomalies },
   };
+}
+
+/**
+ * Step 2 (after `inferBalanceTransfers`): emits exact equity vesting and retirement contributions from prepared
+ * holdings, skipping Roth IRA deposits already covered by an existing or balance-inferred transfer.
+ */
+export function emitHoldingIncome(
+  entries: readonly ClassifiedEntry[],
+  prepared: PreparedHoldings,
+  ctx: Pick<HoldingsContext, 'balances' | 'displayName' | 'alreadyExplained'>,
+): Omit<HoldingsResult, 'matches'> {
+  const explainedDeltas = new Set<string>(ctx.alreadyExplained);
+  if (prepared.deltas.length === 0) {
+    return {
+      entries: [...entries],
+      explainedDeltas,
+      coveredSpans: prepared.coveredSpans,
+      anomalyCount: prepared.anomalyCount,
+    };
+  }
+  const equityRows = emitEquityFromHoldings(
+    prepared.deltas,
+    prepared.transferredIds,
+    ctx.balances,
+    ctx.displayName,
+    explainedDeltas,
+  );
+  const retirementRows = emitRetirementFromHoldings(prepared.deltas, prepared.transferredIds, {
+    entries,
+    balances: ctx.balances,
+    displayName: ctx.displayName,
+    alreadyExplained: ctx.alreadyExplained,
+    explainedDeltas,
+  });
+  return {
+    entries: [...entries, ...equityRows, ...retirementRows],
+    explainedDeltas,
+    coveredSpans: prepared.coveredSpans,
+    anomalyCount: prepared.anomalyCount,
+  };
+}
+
+/** Convenience wrapper running both security-transfer pairing and holding income emission in one call. */
+export function analyzeHoldings(entries: readonly ClassifiedEntry[], ctx: HoldingsContext): HoldingsResult {
+  const transfers = inferSecurityTransfers(entries, ctx);
+  const income = emitHoldingIncome(transfers.entries, transfers.prepared, {
+    balances: ctx.balances,
+    displayName: ctx.displayName,
+    alreadyExplained: transfers.explainedDeltas,
+  });
+  return { ...income, matches: transfers.matches };
 }
