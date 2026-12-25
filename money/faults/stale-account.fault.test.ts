@@ -52,8 +52,9 @@ function buildWindow(specs: readonly AccountSpec[], totalDays: number): feed.Acc
   for (const spec of specs) {
     let cents = spec.startCents;
     for (let offset = totalDays; offset >= 0; offset -= 1) {
-      if (offset >= spec.flatDays) {
-        if (totalDays - offset > 0 && (totalDays - offset) % spec.stepDays === 0) cents += 1_350;
+      if (offset >= spec.flatDays && spec.flatDays < totalDays) {
+        const elapsed = totalDays - offset;
+        if ((elapsed > 0 && elapsed % spec.stepDays === 0) || offset === spec.flatDays) cents += 1_350;
       }
       const value = spec.closedZero === true && offset <= spec.flatDays ? 0 : cents;
       balances.push({

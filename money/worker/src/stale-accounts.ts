@@ -46,6 +46,35 @@ function median(values: readonly number[]): number {
   return sorted[Math.floor(sorted.length / 2)] ?? Infinity;
 }
 
+function priorChangeDays(rows: readonly AccountBalanceRow[], tailStart: number): string[] {
+  const days: string[] = [];
+  for (let index = 1; index <= tailStart; index += 1) {
+    const prev = rows[index - 1];
+    const curr = rows[index];
+    if (prev !== undefined && curr !== undefined && curr.balance_cents !== prev.balance_cents) {
+      days.push(curr.day);
+    }
+  }
+  return days;
+}
+
+function isHistoricallyActive(rows: readonly AccountBalanceRow[], tailStart: number, lastChangedDay: string): boolean {
+  const firstDay = rows[0]?.day;
+  if (firstDay === undefined) return false;
+  const changeDays = priorChangeDays(rows, tailStart);
+  if (changeDays.length < STALE_ACCOUNT_MIN_CHANGES) return false;
+  const priorSpanDays = dayDiff(firstDay, lastChangedDay);
+  if (priorSpanDays < STALE_ACCOUNT_MIN_PRIOR_DAYS) return false;
+  if (priorSpanDays / changeDays.length > STALE_ACCOUNT_MAX_AVG_GAP_DAYS) return false;
+  const gaps: number[] = [];
+  for (let index = 1; index < changeDays.length; index += 1) {
+    const prevDay = changeDays[index - 1];
+    const currDay = changeDays[index];
+    if (prevDay !== undefined && currDay !== undefined) gaps.push(dayDiff(prevDay, currDay));
+  }
+  return gaps.length > 0 && median(gaps) <= STALE_ACCOUNT_MAX_MEDIAN_GAP_DAYS;
+}
+
 /** Evaluates one account's chronologically sorted balance history within the lookback window. */
 function evaluateAccount(rows: readonly AccountBalanceRow[], referenceDay: string): StaleAccountSummary | null {
   const last = rows.at(-1);
@@ -58,33 +87,11 @@ function evaluateAccount(rows: readonly AccountBalanceRow[], referenceDay: strin
   if (tailStart === 0) return null;
 
   const lastChangedDay = rows[tailStart]?.day;
-  const firstDay = rows[0]?.day;
-  if (lastChangedDay === undefined || firstDay === undefined) return null;
+  if (lastChangedDay === undefined) return null;
 
   const unchangedDays = dayDiff(lastChangedDay, referenceDay);
   if (unchangedDays < STALE_ACCOUNT_MIN_DAYS) return null;
-
-  const changeDays: string[] = [];
-  for (let index = 1; index <= tailStart; index += 1) {
-    const prev = rows[index - 1];
-    const curr = rows[index];
-    if (prev !== undefined && curr !== undefined && curr.balance_cents !== prev.balance_cents) {
-      changeDays.push(curr.day);
-    }
-  }
-  if (changeDays.length < STALE_ACCOUNT_MIN_CHANGES) return null;
-
-  const priorSpanDays = dayDiff(firstDay, lastChangedDay);
-  if (priorSpanDays < STALE_ACCOUNT_MIN_PRIOR_DAYS) return null;
-  if (priorSpanDays / changeDays.length > STALE_ACCOUNT_MAX_AVG_GAP_DAYS) return null;
-
-  const gaps: number[] = [];
-  for (let index = 1; index < changeDays.length; index += 1) {
-    const prevDay = changeDays[index - 1];
-    const currDay = changeDays[index];
-    if (prevDay !== undefined && currDay !== undefined) gaps.push(dayDiff(prevDay, currDay));
-  }
-  if (gaps.length === 0 || median(gaps) > STALE_ACCOUNT_MAX_MEDIAN_GAP_DAYS) return null;
+  if (!isHistoricallyActive(rows, tailStart, lastChangedDay)) return null;
 
   return {
     account: last.account,
