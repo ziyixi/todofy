@@ -43,7 +43,9 @@
       "date": "2026-10-18",
       "expect": { "frequency": "yearly", "months": [1, 4, 7, 10], "monthDays": [15], "endMode": "count", "count": 8, "preserved": false }
     },
-    { "rule": "RRULE:FREQ=YEARLY;BYWEEKNO=1", "date": "2028-02-05", "expect": { "preserved": true } }
+    { "rule": "RRULE:FREQ=YEARLY;BYWEEKNO=1", "date": "2028-02-05", "expect": { "preserved": true } },
+    { "rule": "RRULE:FREQ=YEARLY;BYDAY=1MO", "date": "2026-06-10", "expect": { "preserved": true } },
+    { "rule": "RRULE:FREQ=YEARLY;BYMONTHDAY=15", "date": "2026-06-10", "expect": { "preserved": true } }
   ],
   "write": [
     {

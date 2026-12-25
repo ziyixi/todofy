@@ -13,6 +13,7 @@ import {
   previewDate,
   readRepeat,
   recurrenceAnchor,
+  withoutRepeatEnd,
   recurrenceRule,
   repeatLabel,
   supportsAfterCompletion,
@@ -217,6 +218,50 @@ test('month-end interval rules keep the last day instead of skipping short month
   expect(occurrences('quarterly', '2026-11-30', 1)).toEqual(['2027-02-28']);
   expect(occurrences('every year', '2028-02-29', 4)).toEqual(['2029-02-28', '2030-02-28', '2031-02-28', '2032-02-29']);
   expect(occurrences('yearly', '2028-02-29', 1)).toEqual(['2029-02-28']);
+});
+
+test('a month-end interval rule with an end, or written as a bare RRULE, returns to its day too', () => {
+  const months = ['2026-02-28', '2026-03-31', '2026-04-30'];
+  const years = ['2029-02-28', '2030-02-28', '2031-02-28', '2032-02-29'];
+  for (const rule of [
+    'every month for 5 times',
+    'monthly until 2026-12-31',
+    'RRULE:FREQ=MONTHLY',
+    'RRULE:FREQ=MONTHLY;COUNT=5',
+    'rrule:freq=monthly;until=20261231',
+  ])
+    expect(occurrences(rule, '2026-01-31', 3), rule).toEqual(months);
+  for (const rule of ['every year for 6 times', 'RRULE:FREQ=YEARLY', 'RRULE:FREQ=YEARLY;BYMONTH=2;COUNT=6'])
+    expect(occurrences(rule, '2028-02-29', 4), rule).toEqual(years);
+  expect(occurrences('every 3 months for 4 times', '2026-11-30', 2)).toEqual(['2027-02-28', '2027-05-30']);
+  expect(clampMonthEnd('every month for 5 times', '2026-01-31')).toBe(
+    'RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=31,-1;BYSETPOS=1;COUNT=5',
+  );
+  expect(clampMonthEnd('every month for 5 times', '2026-01-28')).toBe('every month for 5 times');
+  expect(clampMonthEnd('every! month for 5 times', '2026-01-31')).toBe('every! month for 5 times');
+});
+
+test('a yearly rule without a month counts its days through the whole year (RFC 5545)', () => {
+  const next = (recurrence: string) =>
+    nextOccurrence(
+      { dueDate: '2026-06-10', dueDatetime: '', dueTimezone: '', recurrence },
+      Date.parse('2026-06-10T12:00:00Z'),
+      'UTC',
+    ).dueDate;
+  expect(next('RRULE:FREQ=YEARLY;BYDAY=1MO')).toBe('2027-01-04');
+  expect(next('RRULE:FREQ=YEARLY;BYDAY=-1FR')).toBe('2026-12-25');
+  expect(next('RRULE:FREQ=YEARLY;BYMONTHDAY=15')).toBe('2026-06-15');
+  expect(next('RRULE:FREQ=YEARLY;BYMONTH=9;BYDAY=1MO')).toBe('2026-09-07');
+});
+
+test('rules that differ only in their end are the same without it', () => {
+  expect(withoutRepeatEnd('RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=FR;COUNT=5')).toBe(
+    'RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=FR',
+  );
+  expect(withoutRepeatEnd('RRULE:FREQ=MONTHLY;UNTIL=20271231;BYMONTHDAY=1')).toBe('RRULE:FREQ=MONTHLY;BYMONTHDAY=1');
+  expect(withoutRepeatEnd('every 2 weeks Tue for 1 time')).toBe('every 2 weeks Tue');
+  expect(withoutRepeatEnd('every 2 weeks Tue until 2027-01-31')).toBe('every 2 weeks Tue');
+  expect(withoutRepeatEnd('every 2 weeks Tue')).toBe('every 2 weeks Tue');
 });
 
 test('a completion-based month or year takes the last day of a shorter month instead of skipping it', () => {

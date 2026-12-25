@@ -269,6 +269,9 @@ function parseMonthlyOrYearlyRule(
     const rawMonths = fields.BYMONTH.split(',').map((t) => (/^\d{1,2}$/.test(t) ? Number(t) : NaN));
     if (rawMonths.some((m) => Number.isNaN(m) || m < 1 || m > 12)) return undefined;
     months = sortMonths(rawMonths);
+  } else if (fields.BYDAY !== undefined || fields.BYMONTHDAY !== undefined) {
+    // Without BYMONTH these count through the whole year (RFC 5545), which RepeatOptions cannot say.
+    return undefined;
   }
   if (fields.BYDAY !== undefined && fields.BYMONTHDAY !== undefined) return undefined;
   if (fields.BYDAY !== undefined) {

@@ -19,6 +19,7 @@ import {
   localDate,
   previewDate,
   recurrenceAnchor,
+  withoutRepeatEnd,
   type TaskDate,
 } from '@ziyixi/task-dates';
 import { checkedId, prerequisiteDone, resourceId, taskColumns, taskMessage, type TaskRow } from './model.ts';
@@ -235,9 +236,12 @@ async function maskedUpdate(db: D1Database, old: TaskRow, task: Task, paths: rea
   return updated;
 }
 
-/** The date a repeating task's interval counts from after an update (recurrenceAnchor); a new rule starts afresh. */
+/**
+ * The date a repeating task's interval counts from after an update (recurrenceAnchor). A new rule starts afresh; the
+ * same rule with another end, such as the count that Undo of a completion gives back, does not.
+ */
 function keptAnchor(old: TaskRow, row: TaskRow): string {
-  if (row.recurrence !== old.recurrence) return '';
+  if (withoutRepeatEnd(row.recurrence) !== withoutRepeatEnd(old.recurrence)) return '';
   if (row.due_date === old.due_date) return old.recurrence_anchor ?? '';
   return recurrenceAnchor(row.recurrence, old.recurrence_anchor || old.due_date, row.due_date);
 }

@@ -168,10 +168,14 @@ async function readTask(task: WireTask): Promise<WireTask> {
   expect(response.status, await response.clone().text()).toBe(200);
   return response.json() as Promise<WireTask>;
 }
-async function complete(task: WireTask, action: 'complete' | 'reopen' = 'complete'): Promise<WireTask> {
+async function complete(
+  task: WireTask,
+  action: 'complete' | 'reopen' = 'complete',
+  request = randomUUID(),
+): Promise<WireTask> {
   const response = await harness.mutate('POST', `/api/tasks/v1/${task.name}:${action}`, {
     etag: task.etag,
-    request_id: randomUUID(),
+    request_id: request,
   });
   expect(response.status, await response.clone().text()).toBe(200);
   return response.json() as Promise<WireTask>;
@@ -311,10 +315,10 @@ test('a recurring Undo withdraws only the requested occurrence, and restores the
   expect(await readTask(next)).toMatchObject({ completed_count: 1, due_date: first.due_date });
 });
 
-async function patchTask(task: WireTask, fields: Record<string, unknown>): Promise<WireTask> {
+async function patchTask(task: WireTask, fields: Record<string, unknown>, query = ''): Promise<WireTask> {
   const response = await harness.mutate(
     'PATCH',
-    `/api/tasks/v1/${task.name}?request_id=${randomUUID()}&update_mask=${Object.keys(fields).join(',')}&etag=${task.etag}`,
+    `/api/tasks/v1/${task.name}?request_id=${randomUUID()}&update_mask=${Object.keys(fields).join(',')}&etag=${task.etag}${query}`,
     fields,
   );
   expect(response.status, await response.clone().text()).toBe(200);
@@ -323,8 +327,12 @@ async function patchTask(task: WireTask, fields: Record<string, unknown>): Promi
 /** The date a client moves (row menu, drag, batch), and the Undo of a recurring completion. */
 const moveDate = (task: WireTask, date: string) =>
   patchTask(task, { due_date: date, due_datetime: '', due_timezone: '' });
-const undoCompletion = (task: WireTask, date: string) =>
-  patchTask(task, { due_date: date, due_datetime: '', due_timezone: '', deadline: '', lead_days: 0 });
+const undoCompletion = (task: WireTask, date: string, completion = '') =>
+  patchTask(
+    task,
+    { due_date: date, due_datetime: '', due_timezone: '', deadline: '', lead_days: 0 },
+    completion && `&undo_completion_id=${completion}`,
+  );
 
 test('a repeating task moved off its day keeps its rhythm, also in a copy and after an Undo', async () => {
   const task = await createTask('Synthetic fortnightly routine', {
@@ -345,6 +353,20 @@ test('a repeating task moved off its day keeps its rhythm, also in a copy and af
   // The occurrence after it counts from its own date; a move to a day the rule names starts the two weeks there.
   expect((await complete(again)).due_date).toBe('2030-11-19');
   expect((await complete(await moveDate(await readTask(task), '2030-11-26'))).due_date).toBe('2030-12-10');
+});
+
+test('a repeating task that ends after some times keeps its rhythm after an Undo', async () => {
+  const recurrence = 'RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;COUNT=5';
+  const moved = await moveDate(
+    await createTask('Synthetic counted routine', { due_date: '2030-10-22', recurrence }),
+    '2030-10-24',
+  );
+  const completion = randomUUID();
+  const next = await complete(moved, 'complete', completion);
+  expect(next).toMatchObject({ due_date: '2030-11-05', recurrence: recurrence.replace('=5', '=4') });
+  const undone = await undoCompletion(next, '2030-10-24', completion);
+  expect(undone.recurrence).toBe(recurrence);
+  expect((await complete(undone)).due_date).toBe('2030-11-05');
 });
 
 test('a moved date leaves the repeat rule, so moving it back leaves the day of the month as it was', async () => {
