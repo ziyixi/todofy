@@ -156,7 +156,7 @@ Personal Cloud 保持 `EVENTS_FROZEN = "true"`，不启用 Webhook 事件推送�
 Newsletter 用 `newsletter_today`，服务用 `cloud_status`。一次会话按需读取，不要为“看看有没有新东西”反复轮询；owner 设定的
 定时轮询任务（晨报、日间轻读、运维的完整汇报和轻读）是唯一的例外。
 
-涉及个人情况先读 `memory_look`，确认主人说的长期信息再用 `memory_save`。按频道闹钟的 prompt 用 `schedule_next({channel})`，每次续调沿用原参数，细节见 `guide({topic: "schedule"})`。
+涉及个人情况先读 `memory_look`（带 `↔` 的条目按需用精确名称查 1 跳关联），确认主人说的长期信息再用 `memory_save`。按频道闹钟的 prompt 用 `schedule_next({channel})`，每次续调沿用原参数，细节见 `guide({topic: "schedule"})`。
 
 ## inbox
 
@@ -238,6 +238,7 @@ Newsletter 标题、关系图审阅报告（`graph_review`）、定时维护任�
   原来的两条。用 `schedule_sync` 报任务时不要带上它们。
 - owner 要你重设闹钟时，读 `assistant_setup({})`，只做第 5 步，别的步骤都不做。
 - owner 问哪个任务跑了没有，用 `schedule_list({})` 回答，不要凭任务列表的状态下结论。
+- 每周记忆整理（`memory-dream`）同样登记在既有定时表，只读 `memory_look`、写 `memory_dream`；无需主人做决定时保持静默（变更留在 memory.ziyixi.science 可查可撤），细节见 `guide({topic: "memory"})`。
 
 未报完成的任务在仍可补跑时会再次启动。recorded 为 false 时检查 use，按提示换连接交回执再回原频道，否则不用重复交回执。
 

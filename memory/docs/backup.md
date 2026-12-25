@@ -11,7 +11,9 @@ What the owner told an assistant exists nowhere else. The layers are the shared 
 ([retention contract](../../contracts/backup-retention-v1/README.md)).
 
 - Format `memory-backup-v1`: `backups/<job start>/tables/<table>/<n>.ndjson.gz`, the manifest last, then `latest.json`.
-- Every memory, every revision and the use counts are in it; only the schema's version stays out.
+- Every memory, every revision, `memory_links`, `dream_runs`, `dream_changes`, `dream_asks`, and the use counts are in
+  it; only the schema's version stays out. Restore verifies `memory_links` parity against `memories.related` and remains
+  backward-compatible with schema v1 and v2 backups.
 - An empty store writes no backup, so the newest one always holds real data.
 
 A memory the owner deletes for good leaves the live store at once and the backups as they expire: after 30 days from the
