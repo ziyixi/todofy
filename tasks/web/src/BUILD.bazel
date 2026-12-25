@@ -24,5 +24,6 @@ web_sources(
         "//:node_modules/@dnd-kit/state",
         "//tasks/shared:build",
         "//tasks/shared:colors",
+        "//tasks/web:task_dates_bundle_link",
     ],
 )

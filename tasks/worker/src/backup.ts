@@ -67,6 +67,7 @@ export const BACKUP_TABLES: readonly D1Table[] = [
     name: 'completions',
     columns: [
       'sequence', 'id', 'task_id', 'title', 'completed_at', 'due_date', 'project_id', 'task_created_at', 'imported',
+      'recurrence',
     ],
     key: ['sequence'],
   },

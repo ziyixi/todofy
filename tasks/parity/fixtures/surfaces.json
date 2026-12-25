@@ -90,7 +90,7 @@
       "scene": {
         "about": "The task's Date: today, every 3 months, no time (a task done in steps has none).",
         "width": 296,
-        "height": 669,
+        "height": 741,
         "fields": [
           ["text", "tomorrow, fri, jan 5"],
           ["item", "Today"],
@@ -101,10 +101,12 @@
           ["select", "Repeat"],
           ["segmented", "Repeat presets"],
           ["number", "Repeat interval"],
+          ["segmented", "Repeat by"],
           ["select", "Day of month"],
-          ["switch", "Count from completion"]
+          ["switch", "Count from completion"],
+          ["select", "Ends"]
         ],
-        "buttons": {"icon": 2}
+        "buttons": {"icon": 2, "link": 1}
       }
     },
     {

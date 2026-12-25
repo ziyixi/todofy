@@ -11,7 +11,15 @@ import type {
   UndeleteTaskRequest,
 } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
-import { addDays, clampMonthEnd, daysBetween, localDate, nextOccurrence, recurrenceAnchor } from '@ziyixi/task-dates';
+import {
+  addDays,
+  advanceOccurrence,
+  clampMonthEnd,
+  daysBetween,
+  localDate,
+  recurrenceAnchor,
+  type TaskDate,
+} from '@ziyixi/task-dates';
 import { checkedId, prerequisiteDone, resourceId, taskColumns, taskMessage, type TaskRow } from './model.ts';
 import { conflict, invalid, missing, precondition, storage } from './errors.ts';
 import { commit, fingerprint, replay, type RequestHash } from './receipts.ts';
@@ -203,20 +211,21 @@ async function withdrawal(db: D1Database, old: TaskRow, requestId: string, dueDa
   const recorded = await storage(() =>
     db
       .prepare(
-        `SELECT h.due_date, (SELECT completed_at FROM completions WHERE task_id=h.task_id AND sequence<h.sequence
+        `SELECT h.due_date, h.recurrence, (SELECT completed_at FROM completions WHERE task_id=h.task_id AND sequence<h.sequence
           ORDER BY sequence DESC LIMIT 1) AS earlier
        FROM completions h JOIN requests r ON r.id=?
        WHERE h.id=r.id || ':' || ? AND h.task_id=? AND h.imported=0 AND h.completed_at=?
        AND json_extract(r.response,'$.name')=? AND json_extract(r.response,'$.etag')=?`,
       )
       .bind(requestId, old.id, old.id, old.completed_at, `tasks/${old.id}`, String(old.revision))
-      .first<{ due_date: string; earlier: number | null }>(),
+      .first<{ due_date: string; recurrence: string; earlier: number | null }>(),
   );
   if (!recorded || (dueDate !== undefined && recorded.due_date !== dueDate))
     precondition('The completion no longer matches this task');
   // The half-open range covers precisely this UUID and its colon, using the unique index on id.
   return {
     earlier: recorded.earlier,
+    recurrence: recorded.recurrence,
     remaining: (old.completed_count ?? 1) - 1,
     remove: db
       .prepare('DELETE FROM completions WHERE id>=? AND id<? AND imported=0 AND completed_at=?')
@@ -256,6 +265,22 @@ function undoOccurrence(db: D1Database, old: TaskRow, row: TaskRow, paths: reado
   ];
 }
 
+async function applyUndoWithdrawal(
+  db: D1Database,
+  old: TaskRow,
+  row: TaskRow,
+  undo: D1PreparedStatement[],
+  undoCompletionId: string | undefined,
+): Promise<void> {
+  if (undoCompletionId === undefined) return;
+  if (!undo.length) precondition('Only the dates of a recurring completion can be restored');
+  const withdrawn = await withdrawal(db, old, undoCompletionId, row.due_date);
+  row.completed_at = withdrawn.earlier;
+  row.completed_count = withdrawn.remaining;
+  if (withdrawn.recurrence) row.recurrence = withdrawn.recurrence;
+  undo.push(withdrawn.remove);
+}
+
 export async function updateTask(db: D1Database, input: UpdateTaskRequest, now: number, zone: string) {
   const hash = await fingerprint('updateTask', input);
   const previous = await replay(db, input.requestId, hash);
@@ -281,13 +306,7 @@ export async function updateTask(db: D1Database, input: UpdateTaskRequest, now: 
   row.project_archived = 0;
   const place = paths.includes('sort_order') ? null : unnamedPlace(old, row);
   const undo = undoOccurrence(db, old, row, paths, now);
-  if (input.undoCompletionId !== undefined) {
-    if (!undo.length) precondition('Only the dates of a recurring completion can be restored');
-    const withdrawn = await withdrawal(db, old, input.undoCompletionId, row.due_date);
-    row.completed_at = withdrawn.earlier;
-    row.completed_count = withdrawn.remaining;
-    undo.push(withdrawn.remove);
-  }
+  await applyUndoWithdrawal(db, old, row, undo, input.undoCompletionId);
   const writes = [
     db
       .prepare(
@@ -484,34 +503,38 @@ export async function completeTask(db: D1Database, input: CompleteTaskRequest, n
     updated_at: now,
   };
   let writes: D1PreparedStatement[];
+  let nextDates: TaskDate | null = null;
   if (old.recurrence) {
     // An imported month-end rule heals here, so this and every later occurrence keep the month's last day.
     const recurrence = clampMonthEnd(old.recurrence, old.due_date);
-    let dates = {
+    const dates = {
       dueDate: old.due_date,
       dueDatetime: old.due_datetime,
       dueTimezone: old.due_timezone,
       recurrence,
     };
     try {
-      dates = nextOccurrence(dates, now, zone, old.recurrence_anchor || old.due_date);
+      nextDates = advanceOccurrence(dates, now, zone, old.recurrence_anchor || old.due_date);
     } catch {
       precondition('Recurring date needs an explicit supported rule or a valid next time');
     }
+    row.recurrence = recurrence;
+  }
+  if (nextDates !== null) {
     row = {
       ...row,
       completed: 0,
-      recurrence,
-      due_date: dates.dueDate,
-      due_datetime: dates.dueDatetime,
-      deadline: old.deadline && addDays(old.deadline, daysBetween(old.due_date, dates.dueDate)),
+      recurrence: nextDates.recurrence,
+      due_date: nextDates.dueDate,
+      due_datetime: nextDates.dueDatetime,
+      deadline: old.deadline && addDays(old.deadline, daysBetween(old.due_date, nextDates.dueDate)),
       completed_child_count: 0,
     };
-    // One occurrence is recorded for the task alone; its subtasks and Steps reopen for the next cycle.
+    // One occurrence is recorded with its pre-completion rule so Undo restores prior COUNT; children reopen.
     writes = [
       db
         .prepare(
-          `INSERT INTO completions(id,task_id,title,completed_at,due_date,project_id,task_created_at) SELECT ? || ':' || id,id,title,?,due_date,project_id,created_at FROM tasks WHERE id=?`,
+          `INSERT INTO completions(id,task_id,title,completed_at,due_date,project_id,task_created_at,recurrence) SELECT ? || ':' || id,id,title,?,due_date,project_id,created_at,recurrence FROM tasks WHERE id=?`,
         )
         .bind(input.requestId, now, id),
       db
@@ -521,11 +544,11 @@ export async function completeTask(db: D1Database, input: CompleteTaskRequest, n
         .bind(id, now, id),
     ];
   } else {
-    // Every open descendant completes too. A recurring one ends its repetition with its parent.
+    // Non-recurring task, or final occurrence of a COUNT/UNTIL series: complete permanently along with open children.
     writes = [
       db
         .prepare(
-          `${subtree} INSERT INTO completions(id,task_id,title,completed_at,due_date,project_id,task_created_at) SELECT ? || ':' || id,id,title,?,due_date,project_id,created_at FROM tasks WHERE id IN (SELECT id FROM descendants) AND completed=0`,
+          `${subtree} INSERT INTO completions(id,task_id,title,completed_at,due_date,project_id,task_created_at,recurrence) SELECT ? || ':' || id,id,title,?,due_date,project_id,created_at,recurrence FROM tasks WHERE id IN (SELECT id FROM descendants) AND completed=0`,
         )
         .bind(id, input.requestId, now),
       db
@@ -533,7 +556,7 @@ export async function completeTask(db: D1Database, input: CompleteTaskRequest, n
           `${subtree} UPDATE tasks SET completed=1,completed_at=?,revision=revision+1,updated_at=? WHERE id IN (SELECT id FROM descendants) AND id<>? AND completed=0`,
         )
         .bind(id, now, now, id),
-      // The completed tasks wait for nothing any more; a recurring one keeps its dependencies.
+      // The completed tasks wait for nothing any more; an ongoing recurring one keeps its dependencies.
       db
         .prepare(
           `${subtree} UPDATE task_dependencies SET deleted_at=?,updated_at=? WHERE task_id IN (SELECT id FROM descendants)
@@ -584,6 +607,7 @@ export async function reopenTask(db: D1Database, input: ReopenTaskRequest, now: 
     completed: 0,
     completed_at: null,
     ...(withdrawn === null ? {} : { completed_count: withdrawn.remaining }),
+    ...(withdrawn?.recurrence ? { recurrence: withdrawn.recurrence } : {}),
     revision: old.revision + 1,
     updated_at: now,
   };
@@ -637,8 +661,10 @@ export async function reopenTask(db: D1Database, input: ReopenTaskRequest, now: 
       )
       .bind(id, now, id),
     db
-      .prepare('UPDATE tasks SET completed=0,completed_at=NULL,revision=revision+1,updated_at=? WHERE id=?')
-      .bind(now, id),
+      .prepare(
+        'UPDATE tasks SET completed=0,completed_at=NULL,recurrence=?,revision=revision+1,updated_at=? WHERE id=?',
+      )
+      .bind(row.recurrence, now, id),
     // A reopened child is active again, so its completed ancestors reopen with it.
     db
       .prepare(

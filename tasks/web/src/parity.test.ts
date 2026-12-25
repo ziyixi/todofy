@@ -26,7 +26,15 @@ import {
   type ExecutionMode,
   type PlanningDraft,
 } from './task-planning';
-import { firstOccurrence, readRepeat, repeatLabel, writeRepeat, type RepeatOptions } from './recurrence-controls';
+import {
+  firstOccurrence,
+  localSchedulePreview,
+  readRepeat,
+  repeatLabel,
+  writeRepeat,
+  type LocalSchedulePreview,
+  type RepeatOptions,
+} from './recurrence-controls';
 import {
   START_AHEAD_MAX_DAYS,
   openStartAhead,
@@ -57,9 +65,10 @@ interface Recurrence {
   write: { rule: string; date: string; interval?: number; expect: string }[];
   label: { rule: string; expect: string }[];
   firstDate: { rule: string; from: string; expect: string }[];
+  preview: { text: string; from: string; expect: LocalSchedulePreview | null }[];
 }
 
-it('reads, writes and names repeat rules as the fixtures say', () => {
+it('reads, writes, previews and names repeat rules as the fixtures say', () => {
   const cases = fixture<Recurrence>('recurrence');
   for (const { rule, date, expect: want } of cases.read) {
     const value = readRepeat(rule, date);
@@ -74,6 +83,8 @@ it('reads, writes and names repeat rules as the fixtures say', () => {
   for (const { rule, expect: want } of cases.label) expect(repeatLabel(rule), rule).toBe(want);
   for (const { rule, from, expect: want } of cases.firstDate)
     expect(firstOccurrence(rule, from), `${rule} from ${from}`).toBe(want);
+  for (const { text, from, expect: want } of cases.preview)
+    expect(localSchedulePreview(text, from) ?? null, `${text} from ${from}`).toEqual(want);
 });
 
 it("lays a kept form's milestones over the goal's as the fixtures say", () => {

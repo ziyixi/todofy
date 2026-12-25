@@ -214,7 +214,7 @@ struct DatePanel: View {
                         autoDate = false
                     }
                     onChange(value, false)
-                }), date: value.date.isEmpty ? today : value.date)
+                }), date: value.date.isEmpty ? today : value.date, today: today)
             }
             KitMenuDivider()
             monthHeader(shown)
@@ -229,8 +229,13 @@ struct DatePanel: View {
         .frame(width: 296)
     }
 
-    /// What came of the typed text when it was not simply taken.
+    /// What came of the typed text when it was not simply taken, plus 0ms local recurrence preview while typing.
     @ViewBuilder private var answer: some View {
+        if !deadline, showsRepeat, let local = Recurrence.preview(text, from: model.today) {
+            Text(local.label).font(.system(size: 11.5)).foregroundStyle(Palette.accentFg)
+                .padding(.horizontal, 10).padding(.bottom, 4)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         if !error.isEmpty {
             Text(error).font(.system(size: 11.5)).foregroundStyle(Palette.danger).padding(.horizontal, 8).padding(.bottom, 4)
                 .fixedSize(horizontal: false, vertical: true)
@@ -379,6 +384,25 @@ struct DatePanel: View {
     private func parse() {
         let typed = text.trimmingCharacters(in: .whitespaces)
         guard !typed.isEmpty, !parsing else { return }
+        if !deadline, showsRepeat, let local = Recurrence.preview(typed, from: model.today) {
+            error = ""
+            dropped = nil
+            autoDate = false
+            text = ""
+            value.date = local.dueDate
+            value.time = ""
+            value.rule = local.rule
+            month = String(local.dueDate.prefix(7)) + "-01"
+            onChange(value, onParsed == nil)
+            if let onParsed {
+                onParsed(.with {
+                    $0.dueDate = local.dueDate
+                    $0.recurrence = local.rule
+                })
+                dismiss()
+            }
+            return
+        }
         parsing = true
         error = ""
         dropped = nil
@@ -510,13 +534,35 @@ private struct DayCell: View {
 
 // ui: date.panel/repeat
 /// The repeat rule (RecurrencePicker) over Recurrence.read/write, the model the web uses: a frequency select, quick
-/// one-click presets, the interval, weekdays, month and day, and counting from completion.
+/// one-click presets, the interval, weekdays/months/day-or-weekday patterns, compatible completion anchor, collapsible
+/// Ends (Never / On date / After), and live next-occurrence preview.
 struct RepeatEditor: View {
     @Binding var rule: String
     let date: String
+    let today: String
+    @State private var multiOpen = false
+    @State private var untilDraft: String?
 
     private static let presets: [(RepeatFrequency, String)] = [
         (.daily, "Daily"), (.weekdays, "Weekdays"), (.weekly, "Weekly"), (.monthly, "Monthly"),
+    ]
+    private static let allOrdinals: [KitOption<Int>] = [
+        KitOption(value: 1, title: "1st"), KitOption(value: 2, title: "2nd"), KitOption(value: 3, title: "3rd"),
+        KitOption(value: 4, title: "4th"), KitOption(value: -1, title: "Last"),
+    ]
+    private static let edgeOrdinals: [KitOption<Int>] = [
+        KitOption(value: 1, title: "1st"), KitOption(value: -1, title: "Last"),
+    ]
+    private static let weekdayTargets: [KitOption<String>] = [
+        KitOption(value: "MO", title: "Monday"), KitOption(value: "TU", title: "Tuesday"),
+        KitOption(value: "WE", title: "Wednesday"), KitOption(value: "TH", title: "Thursday"),
+        KitOption(value: "FR", title: "Friday"), KitOption(value: "SA", title: "Saturday"),
+        KitOption(value: "SU", title: "Sunday"), KitOption(value: "weekday", title: "Weekday"),
+        KitOption(value: "weekend", title: "Weekend day"),
+    ]
+    private static let endModes: [KitOption<String>] = [
+        KitOption(value: "never", title: "Never"), KitOption(value: "until", title: "On date"),
+        KitOption(value: "count", title: "After"),
     ]
 
     var body: some View {
@@ -524,9 +570,11 @@ struct RepeatEditor: View {
         let custom = options.preserved != nil
         let weekdays = Recurrence.isWeekdays(options)
         let shownFrequency: RepeatFrequency = weekdays ? .weekdays : options.frequency
+        let singleDayMonthly = options.frequency == .monthly && options.monthlyMode == .day && options.monthDays.count == 1
         let activePreset: RepeatFrequency? = custom ? nil
             : weekdays ? .weekdays
-            : (options.interval == 1 && !options.afterCompletion && [.daily, .weekly, .monthly].contains(options.frequency)
+            : (options.interval == 1 && !options.afterCompletion && options.endMode == .never
+                && (options.frequency == .daily || options.frequency == .weekly || singleDayMonthly)
                 ? options.frequency : nil)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -552,6 +600,7 @@ struct RepeatEditor: View {
                         next.frequency = frequency
                         next.interval = 1
                         next.afterCompletion = false
+                        next.endMode = .never
                         next.preserved = nil
                         rule = Recurrence.write(next)
                     }
@@ -597,9 +646,19 @@ struct RepeatEditor: View {
         return list
     }
 
+    private func defaultUntil(_ base: String) -> String {
+        let safe = Recurrence.validCalendarDay(base) ? base : "2026-01-01"
+        let parts = safe.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return "2027-01-01" }
+        let y = parts[0] + 1
+        let d = min(parts[2], Recurrence.daysInMonth(year: y, month: parts[1]))
+        return String(format: "%04d-%02d-%02d", y, parts[1], d)
+    }
+
     @ViewBuilder
     private func details(_ options: RepeatOptions) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let preview = Recurrence.nextPreview(rule, anchorDate: date, today: today)
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text("Every").font(.system(size: 12.5)).foregroundStyle(Palette.muted)
                 KitNumberField(value: Binding(get: { options.interval }, set: { value in
@@ -611,53 +670,272 @@ struct RepeatEditor: View {
                 .auditLabel("Repeat interval")
             }
             if !options.afterCompletion, options.frequency == .weekly {
+                weeklyDays(options)
+            }
+            if !options.afterCompletion, options.frequency == .yearly {
+                yearlyMonths(options)
+            }
+            if !options.afterCompletion, options.frequency == .monthly || options.frequency == .yearly {
+                patternEditor(options)
+            }
+            if Recurrence.supportsAfterCompletion(options) {
+                KitSwitch(isOn: Binding(get: { options.afterCompletion }, set: { value in
+                    var next = options
+                    next.afterCompletion = value
+                    rule = Recurrence.write(next)
+                }), label: "Count from completion")
+            }
+            endsEditor(options)
+            if !preview.isEmpty {
+                Text(preview).font(.system(size: 11.5)).foregroundStyle(Palette.subtle)
+            }
+        }
+        .padding(.leading, 24)
+    }
+
+    @ViewBuilder
+    private func weeklyDays(_ options: RepeatOptions) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                ForEach(Array(Recurrence.days.enumerated()), id: \.offset) { index, day in
+                    let on = options.days.contains(day)
+                    Button {
+                        var next = options
+                        next.days = on ? next.days.filter { $0 != day } : Recurrence.days.filter { next.days.contains($0) || $0 == day }
+                        if next.days.isEmpty { return }
+                        rule = Recurrence.write(next)
+                    } label: {
+                        Text(["M", "T", "W", "T", "F", "S", "S"][index])
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(on ? Palette.onAccent : Palette.muted)
+                            .frame(width: 26, height: 26)
+                            .background(Circle().fill(on ? Palette.accent : Palette.line))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.kitBare)
+                    .accessibilityLabel(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][index])
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            HStack(spacing: 10) {
+                Button("Weekdays") {
+                    var next = options
+                    next.days = Recurrence.weekdayCodes
+                    rule = Recurrence.write(next)
+                }
+                .buttonStyle(.kitLink)
+                Button("Weekends") {
+                    var next = options
+                    next.days = Recurrence.weekendCodes
+                    rule = Recurrence.write(next)
+                }
+                .buttonStyle(.kitLink)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func yearlyMonths(_ options: RepeatOptions) -> some View {
+        let selected = options.months.isEmpty ? [options.month] : options.months
+        let rows = [Array(1...6), Array(7...12)]
+        VStack(spacing: 4) {
+            ForEach(rows, id: \.self) { row in
                 HStack(spacing: 4) {
-                    ForEach(Array(Recurrence.days.enumerated()), id: \.offset) { index, day in
-                        let on = options.days.contains(day)
+                    ForEach(row, id: \.self) { m in
+                        let on = selected.contains(m)
                         Button {
                             var next = options
-                            next.days = on ? next.days.filter { $0 != day } : Recurrence.days.filter { next.days.contains($0) || $0 == day }
-                            if next.days.isEmpty { return }
+                            let updated = on ? selected.filter { $0 != m } : Recurrence.sortMonths(selected + [m])
+                            if updated.isEmpty { return }
+                            next.months = updated
+                            next.month = updated[0]
+                            let maxDay = updated.count == 1 ? Recurrence.daysInMonth(year: 2000, month: updated[0]) : 31
+                            let clamped = Recurrence.sortMonthDays((options.monthDays.isEmpty ? [options.monthDay] : options.monthDays).map {
+                                $0 == -1 ? -1 : min($0, maxDay)
+                            })
+                            next.monthDays = clamped
+                            next.monthDay = clamped[0]
+                            if updated.count > 1 { next.afterCompletion = false }
                             rule = Recurrence.write(next)
                         } label: {
-                            Text(["M", "T", "W", "T", "F", "S", "S"][index])
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(on ? Palette.onAccent : Palette.muted)
-                                .frame(width: 26, height: 26)
-                                .background(Circle().fill(on ? Palette.accent : Palette.line))
-                                .contentShape(Circle())
+                            Text(Recurrence.monthShort[m - 1])
+                                .font(.system(size: 11, weight: on ? .semibold : .regular))
+                                .foregroundStyle(on ? Palette.accentFg : Palette.muted)
+                                .frame(maxWidth: .infinity, minHeight: 22)
+                                .background(RoundedRectangle(cornerRadius: 5).fill(on ? Palette.accentBg : .clear))
+                                .overlay { if !on { RoundedRectangle(cornerRadius: 5).strokeBorder(Palette.border) } }
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.kitBare)
-                        .accessibilityLabel(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][index])
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
             }
-            if !options.afterCompletion, options.frequency == .yearly {
-                KitSelect(selection: Binding(get: { options.month }, set: { value in
-                    var next = options
-                    next.month = value
-                    rule = Recurrence.write(next)
-                }), options: (1...12).map { KitOption(value: $0, title: TaskDates.calendar().monthSymbols[$0 - 1]) }, width: 180)
-                    .frame(width: 160)
-                    .auditLabel("Month")
+        }
+    }
+
+    @ViewBuilder
+    private func patternEditor(_ options: RepeatOptions) -> some View {
+        let currentDays = Recurrence.sortMonthDays(options.monthDays.isEmpty ? [options.monthDay] : options.monthDays)
+        let maxDay = (options.frequency == .yearly && (options.months.isEmpty ? [options.month] : options.months).count == 1)
+            ? Recurrence.daysInMonth(year: 2000, month: options.months.first ?? options.month) : 31
+        let edgeTarget = options.weekdayTarget == "weekday" || options.weekdayTarget == "weekend"
+        HStack(spacing: 5) {
+            repeatChip("On day", on: options.monthlyMode == .day) {
+                var next = options
+                next.monthlyMode = .day
+                rule = Recurrence.write(next)
             }
-            if !options.afterCompletion, options.frequency == .monthly || options.frequency == .yearly {
-                KitSelect(selection: Binding(get: { options.monthDay }, set: { value in
+            repeatChip("On weekday", on: options.monthlyMode == .weekday) {
+                var next = options
+                let prefill = Recurrence.ordinalWeekday(of: date)
+                next.monthlyMode = .weekday
+                next.weekdayOrdinal = prefill.ordinal
+                next.weekdayTarget = prefill.target
+                next.afterCompletion = false
+                rule = Recurrence.write(next)
+            }
+        }
+        .auditControl("segmented", label: "Repeat by")
+        if options.monthlyMode == .day {
+            HStack(spacing: 8) {
+                KitSelect(selection: Binding(get: { currentDays.count > 1 ? 0 : (currentDays.first ?? 1) }, set: { value in
+                    if value == 0 { return }
+                    multiOpen = false
                     var next = options
                     next.monthDay = value
+                    next.monthDays = [value]
+                    if value == -1 { next.afterCompletion = false }
                     rule = Recurrence.write(next)
-                }), options: (1...31).map { KitOption(value: $0, title: "Day \($0)") }
-                    + (options.frequency == .monthly ? [KitOption(value: -1, title: "Last day")] : []), width: 180)
-                    .frame(width: 160)
-                    .auditLabel("Day of month")
+                }), options: (currentDays.count > 1
+                    ? [KitOption(value: 0, title: currentDays.map { $0 == -1 ? "Last" : "\($0)" }.joined(separator: ", "))] : [])
+                    + (1...maxDay).map { KitOption(value: $0, title: "Day \($0)") }
+                    + [KitOption(value: -1, title: "Last day")], width: 150)
+                .frame(maxWidth: 145)
+                .auditLabel("Day of month")
+                Button(multiOpen ? "Done" : (currentDays.count > 1 ? "Edit days" : "Multiple days")) {
+                    multiOpen.toggle()
+                }
+                .buttonStyle(.kitLink)
+                .lineLimit(1)
+                .fixedSize()
             }
-            KitSwitch(isOn: Binding(get: { options.afterCompletion }, set: { value in
-                var next = options
-                next.afterCompletion = value
-                rule = Recurrence.write(next)
-            }), label: "Count from completion")
+            if multiOpen {
+                dayGrid(options, currentDays: currentDays, maxDay: maxDay)
+            }
+        } else {
+            HStack(spacing: 6) {
+                KitSelect(selection: Binding(
+                    get: { edgeTarget && options.weekdayOrdinal != -1 ? 1 : options.weekdayOrdinal },
+                    set: { value in
+                        var next = options
+                        next.weekdayOrdinal = value
+                        next.afterCompletion = false
+                        rule = Recurrence.write(next)
+                    }
+                ), options: edgeTarget ? Self.edgeOrdinals : Self.allOrdinals, width: 78)
+                .frame(width: 74)
+                .auditLabel("Weekday position")
+                KitSelect(selection: Binding(
+                    get: { options.weekdayTarget },
+                    set: { value in
+                        var next = options
+                        next.weekdayTarget = value
+                        if (value == "weekday" || value == "weekend") && next.weekdayOrdinal != -1 {
+                            next.weekdayOrdinal = 1
+                        }
+                        next.afterCompletion = false
+                        rule = Recurrence.write(next)
+                    }
+                ), options: Self.weekdayTargets, width: 140)
+                .auditLabel("Weekday")
+            }
         }
-        .padding(.leading, 24)
+    }
+
+    @ViewBuilder
+    private func dayGrid(_ options: RepeatOptions, currentDays: [Int], maxDay: Int) -> some View {
+        let cells: [Int] = Array(1...maxDay) + [-1]
+        let rows = stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<min($0 + 7, cells.count)]) }
+        VStack(spacing: 3) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(spacing: 3) {
+                    ForEach(row, id: \.self) { day in
+                        let on = currentDays.contains(day)
+                        Button {
+                            let nextDays = on ? currentDays.filter { $0 != day } : Recurrence.sortMonthDays(currentDays + [day])
+                            if nextDays.isEmpty { return }
+                            var next = options
+                            next.monthDays = nextDays
+                            next.monthDay = nextDays[0]
+                            if nextDays.count > 1 || nextDays[0] == -1 { next.afterCompletion = false }
+                            rule = Recurrence.write(next)
+                        } label: {
+                            Text(day == -1 ? "Last" : "\(day)")
+                                .font(.system(size: 11, weight: on ? .semibold : .regular))
+                                .monospacedDigit()
+                                .foregroundStyle(on ? Palette.accentFg : Palette.fg)
+                                .frame(maxWidth: .infinity, minHeight: 22)
+                                .background(RoundedRectangle(cornerRadius: 5).fill(on ? Palette.accentBg : .clear))
+                                .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(on ? Palette.accent : Palette.border) }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.kitBare)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func endsEditor(_ options: RepeatOptions) -> some View {
+        HStack(spacing: 8) {
+            Text("Ends").font(.system(size: 12)).foregroundStyle(Palette.muted)
+            Spacer(minLength: 4)
+            KitSelect(selection: Binding(
+                get: { options.endMode.rawValue },
+                set: { raw in
+                    guard let mode = RepeatEndMode(rawValue: raw) else { return }
+                    untilDraft = nil
+                    var next = options
+                    next.endMode = mode
+                    if mode == .until {
+                        next.until = options.until.isEmpty ? defaultUntil(date) : options.until
+                    } else if mode == .count {
+                        next.count = max(1, min(999, options.count))
+                    } else {
+                        next.until = ""
+                    }
+                    rule = Recurrence.write(next)
+                }
+            ), options: Self.endModes, plain: true, width: 120, valueColor: Palette.accentFg)
+            .auditLabel("Ends")
+        }
+        if options.endMode == .until {
+            KitTextField(prompt: "YYYY-MM-DD", text: Binding(
+                get: { untilDraft ?? options.until },
+                set: { raw in
+                    untilDraft = raw
+                    guard Recurrence.validCalendarDay(raw) else { return }
+                    var next = options
+                    next.endMode = .until
+                    next.until = raw
+                    rule = Recurrence.write(next)
+                    untilDraft = nil
+                }
+            ), height: 26)
+            .frame(width: 130)
+        } else if options.endMode == .count {
+            KitNumberField(value: Binding(
+                get: { options.count },
+                set: { value in
+                    var next = options
+                    next.endMode = .count
+                    next.count = max(1, min(999, value))
+                    rule = Recurrence.write(next)
+                }
+            ), width: 52, range: 1...999, suffix: options.count == 1 ? "time" : "times")
+            .auditLabel("Repeat count")
+        }
     }
 }

@@ -27,8 +27,16 @@ final class ParityFixtureTests: XCTestCase {
             }
             if let interval = expect["interval"] as? Int { XCTAssertEqual(value.interval, interval, rule) }
             if let days = expect["days"] as? [String] { XCTAssertEqual(value.days, days, rule) }
+            if let mode = expect["monthlyMode"] as? String { XCTAssertEqual(value.monthlyMode.rawValue, mode, rule) }
             if let month = expect["month"] as? Int { XCTAssertEqual(value.month, month, rule) }
+            if let months = expect["months"] as? [Int] { XCTAssertEqual(value.months, months, rule) }
             if let day = expect["monthDay"] as? Int { XCTAssertEqual(value.monthDay, day, rule) }
+            if let monthDays = expect["monthDays"] as? [Int] { XCTAssertEqual(value.monthDays, monthDays, rule) }
+            if let ord = expect["weekdayOrdinal"] as? Int { XCTAssertEqual(value.weekdayOrdinal, ord, rule) }
+            if let target = expect["weekdayTarget"] as? String { XCTAssertEqual(value.weekdayTarget, target, rule) }
+            if let endMode = expect["endMode"] as? String { XCTAssertEqual(value.endMode.rawValue, endMode, rule) }
+            if let until = expect["until"] as? String { XCTAssertEqual(value.until, until, rule) }
+            if let count = expect["count"] as? Int { XCTAssertEqual(value.count, count, rule) }
             if let after = expect["afterCompletion"] as? Bool { XCTAssertEqual(value.afterCompletion, after, rule) }
             if let preserved = expect["preserved"] as? Bool {
                 XCTAssertEqual(!(value.preserved ?? "").isEmpty, preserved, rule)
@@ -61,6 +69,24 @@ final class ParityFixtureTests: XCTestCase {
             let rule = try XCTUnwrap(item["rule"] as? String)
             let from = try XCTUnwrap(item["from"] as? String)
             XCTAssertEqual(Recurrence.firstDate(rule, from: from), try XCTUnwrap(item["expect"] as? String), "\(rule) from \(from)")
+        }
+    }
+
+    func testRecurrencePreview() throws {
+        let cases = try XCTUnwrap(fixture("recurrence")["preview"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for item in cases {
+            let text = try XCTUnwrap(item["text"] as? String)
+            let from = try XCTUnwrap(item["from"] as? String)
+            let actual = Recurrence.preview(text, from: from)
+            if item["expect"] is NSNull {
+                XCTAssertNil(actual, text)
+            } else {
+                let want = try XCTUnwrap(item["expect"] as? [String: Any])
+                XCTAssertEqual(actual?.dueDate, want["dueDate"] as? String, text)
+                XCTAssertEqual(actual?.rule, want["recurrence"] as? String, text)
+                XCTAssertEqual(actual?.label, want["label"] as? String, text)
+            }
         }
     }
 

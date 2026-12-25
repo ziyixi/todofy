@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Date previews and completion-based recurrence for Tasks; no network or storage.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./recurrence": "./src/recurrence.ts"
   },
   "dependencies": {
     "chrono-node": "catalog:",

@@ -1,4 +1,6 @@
 import { api, type TaskDraft } from './api';
+import { todayDate } from './dates';
+import { localSchedulePreview } from './recurrence-controls';
 import { scheduledTime } from './task-schedule';
 
 type Clock = Pick<TaskDraft, 'dueDatetime' | 'dueTimezone'>;
@@ -24,6 +26,10 @@ export interface TypedTime {
 
 /** Reads the text; `keeps` says whether the task keeps a time (isSchedulable). Nothing is written. */
 export async function typedSchedule(text: string, timeZone: string, keeps: boolean): Promise<TypedSchedule> {
+  const local = localSchedulePreview(text, todayDate(new Date(), timeZone || undefined));
+  if (local) {
+    return { values: { dueDate: local.dueDate, dueDatetime: '', dueTimezone: '', recurrence: local.recurrence } };
+  }
   const { dueDate, dueDatetime, dueTimezone, recurrence } = await api.previewDate({ text, timeZone });
   if (keeps || !dueDatetime) return { values: { dueDate, dueDatetime, dueTimezone, recurrence } };
   return {

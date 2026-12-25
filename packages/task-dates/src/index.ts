@@ -1,6 +1,17 @@
 import { en, type ParsedComponents } from 'chrono-node';
 import * as recurrenceLibrary from 'rrule';
 import type { Options, RRule as RecurrenceRule } from 'rrule';
+import {
+  decrementRuleCount,
+  firstOccurrence,
+  nextRuleDate,
+  readRepeat,
+  writeRepeat,
+  type RepeatOptions,
+} from './recurrence.ts';
+
+export * from './recurrence.ts';
+
 // rrule publishes ESM for Worker bundlers and a CommonJS default for Node import tools.
 const recurrenceModule = recurrenceLibrary as unknown as {
   RRule?: typeof RecurrenceRule;
@@ -20,15 +31,6 @@ export interface TaskDate {
   recurrence: string;
 }
 const DAY = 86_400_000;
-const weekdays = {
-  mon: RRule.MO,
-  tue: RRule.TU,
-  wed: RRule.WE,
-  thu: RRule.TH,
-  fri: RRule.FR,
-  sat: RRule.SA,
-  sun: RRule.SU,
-} as const;
 const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 /** UTC midnight of a YYYY-MM-DD calendar day in milliseconds, parsed once; NaN when it is not a real day. */
@@ -85,121 +87,133 @@ export function daysBetween(from: string, to: string): number {
   if (Number.isNaN(start) || Number.isNaN(end)) throw new TaskDateError('Invalid date');
   return Math.round((end - start) / DAY);
 }
-/** A capture group the pattern always fills (not an optional one). */
-function group(match: RegExpExecArray, index: number): string {
-  const value = match[index];
-  if (value === undefined) throw new TaskDateError('Unsupported recurrence');
-  return value;
-}
 
 function calendar(date: string): Date {
   return new Date(`${date}T00:00:00Z`);
 }
 
-interface RuleParts {
-  options: Partial<Options>;
-  /** The rule's first date: the start date, or the next named weekday for a weekday rule. */
-  ruleStart: Date;
+function validateEndParts(text: string): { stripped: string; until: string; count: number | null } {
+  const parts = text.slice(6).toUpperCase().split(';');
+  const kept: string[] = [];
+  let until = '';
+  let count: number | null = null;
+  for (const part of parts) {
+    const eq = part.indexOf('=');
+    const key = eq > 0 ? part.slice(0, eq) : '';
+    const val = eq > 0 ? part.slice(eq + 1) : '';
+    if (key === 'UNTIL') {
+      if (until || !/^\d{8}$/.test(val)) throw new TaskDateError('Unsupported recurrence rule');
+      const iso = `${val.slice(0, 4)}-${val.slice(4, 6)}-${val.slice(6, 8)}`;
+      if (!validDate(iso)) throw new TaskDateError('Unsupported recurrence rule');
+      until = iso;
+      continue;
+    }
+    if (key === 'COUNT') {
+      if (count !== null || !/^\d{1,3}$/.test(val)) throw new TaskDateError('Unsupported recurrence rule');
+      const n = Number(val);
+      if (!Number.isInteger(n) || n < 1 || n > 999) throw new TaskDateError('Unsupported recurrence rule');
+      count = n;
+      continue;
+    }
+    kept.push(part);
+  }
+  if (until && count !== null) throw new TaskDateError('Unsupported recurrence rule');
+  return { stripped: `RRULE:${kept.join(';')}`, until, count };
 }
 
-/** An RFC 5545 RRULE line, without the parts that would end or time the series. */
+/** An RFC 5545 RRULE line, supporting date-only UNTIL and COUNT (1..999) and refusing sub-day time parts. */
 function rruleOptions(text: string): Partial<Options> {
   if (
     !/^RRULE:FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;[A-Z]+=[A-Z0-9,+-]+)*$/i.test(text) ||
-    /;(COUNT|UNTIL|BYHOUR|BYMINUTE|BYSECOND)=/i.test(text)
+    /;(BYHOUR|BYMINUTE|BYSECOND)=/i.test(text)
   )
     throw new TaskDateError('Unsupported recurrence rule');
-  return RRule.parseString(text.toUpperCase());
+  const { stripped } = validateEndParts(text);
+  // If structured syntax looks invalid (e.g. bad BYDAY/BYMONTHDAY values), parseRruleText rejects or RRule throws.
+  const parsed = RRule.parseString(stripped);
+  if ((parsed.interval ?? 1) < 1 || (parsed.interval ?? 1) > 365)
+    throw new TaskDateError('Recurrence interval out of range');
+  return parsed;
 }
 
-/** `every N days`, `every week`, `every 3 months` and the like. */
-function intervalOptions(interval: RegExpExecArray): Partial<Options> {
-  const frequencies = {
-    day: RRule.DAILY,
-    week: RRule.WEEKLY,
-    month: RRule.MONTHLY,
-    year: RRule.YEARLY,
-  };
-  const unit = group(interval, 2).replace(/s$/, '') as keyof typeof frequencies;
-  return { freq: frequencies[unit], interval: Number(interval[1] ?? 1) };
-}
-
-/** `every monday` or `every 2 weeks friday`. */
-function weekdayParts(weekday: RegExpExecArray, afterCompletion: boolean, start: Date): RuleParts {
-  if (afterCompletion) throw new TaskDateError('Completion-based weekday rules are not supported');
-  const byweekday = weekdays[group(weekday, 2).slice(0, 3) as keyof typeof weekdays];
-  // A newly entered biweekly rule starts on the next named weekday, then repeats every N weeks.
-  const first = new RRule({ freq: RRule.WEEKLY, byweekday: [byweekday], dtstart: start }, true).after(start, true);
-  if (!first) throw new TaskDateError('Recurrence has no next occurrence');
-  return {
-    options: { freq: RRule.WEEKLY, interval: Number(weekday[1] ?? 1), byweekday: [byweekday] },
-    ruleStart: first,
-  };
-}
-
-/** `every 14th march`: that day of that month each year. */
-function annualOptions(annual: RegExpExecArray): Partial<Options> {
-  const month = months.indexOf(group(annual, 2).slice(0, 3)) + 1;
-  const day = Number(annual[1]);
-  if (!validDate(`2000-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`))
-    throw new TaskDateError('Invalid annual calendar date');
-  return { freq: RRule.YEARLY, bymonth: month, bymonthday: day };
-}
-
-/** The rule for one of the supported English phrases (already lower case, `every!` written as `every`). */
-function phraseParts(plain: string, afterCompletion: boolean, start: Date): RuleParts {
-  if (/^every (weekday|workday)$/.test(plain)) {
-    return {
-      options: { freq: RRule.WEEKLY, byweekday: [RRule.MO, RRule.TU, RRule.WE, RRule.TH, RRule.FR] },
-      ruleStart: start,
-    };
+/** Gives specific errors for common invalid English phrases before general rejection. */
+function diagnosePhraseError(plain: string, afterCompletion: boolean): never {
+  const interval = /^every (\d+) (day|days|week|weeks|month|months|year|years)$/.exec(plain);
+  if (interval) {
+    const n = Number(interval[1]);
+    if (n < 1 || n > 365) throw new TaskDateError('Recurrence interval out of range');
   }
-  const interval = /^every (?:(\d{1,3}) )?(day|days|week|weeks|month|months|year|years)$/.exec(plain);
-  if (interval) return { options: intervalOptions(interval), ruleStart: start };
-  const weekday =
-    /^every (?:(\d{1,3}) weeks? )?(mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)$/.exec(
-      plain,
-    );
-  if (weekday) return weekdayParts(weekday, afterCompletion, start);
-  if (plain === 'every 30th') {
-    if (afterCompletion) throw new TaskDateError('Completion-based calendar dates are not supported');
-    // Owner's monthly rule: the 30th, or February's last day, without changing the next month's target.
-    return { options: { freq: RRule.MONTHLY, bymonthday: [30, -1], bysetpos: 1 }, ruleStart: start };
-  }
-  const annual =
-    /^every (\d{1,2})(?:st|nd|rd|th) (jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/.exec(
-      plain,
-    );
+  const annual = /^every (\d{1,2})(?:st|nd|rd|th) ([a-z]+)$/.exec(plain);
   if (annual) {
-    if (afterCompletion) throw new TaskDateError('Completion-based calendar dates are not supported');
-    return { options: annualOptions(annual), ruleStart: start };
+    const month = months.indexOf((annual[2] ?? '').slice(0, 3)) + 1;
+    if (month >= 1) {
+      if (afterCompletion) throw new TaskDateError('Completion-based calendar dates are not supported');
+      throw new TaskDateError('Invalid annual calendar date');
+    }
+  }
+  if (afterCompletion) {
+    if (/^every (?:(\d{1,3}) weeks? )?(mon|tue|wed|thu|fri|sat|sun)/.test(plain))
+      throw new TaskDateError('Completion-based weekday rules are not supported');
+    throw new TaskDateError('Completion-based calendar dates are not supported');
   }
   throw new TaskDateError('Unsupported recurrence; choose an explicit supported rule');
+}
+
+function phraseRrule(
+  parsed: RepeatOptions,
+  rawPlain: string,
+  start: string,
+): { options: Partial<Options>; ruleStart: Date } {
+  // Plain interval phrases ("every 2 weeks", "every month", "every year") do not name specific days.
+  const plainInterval =
+    /^every (?:(\d{1,3}) )?(day|week|month|year)s?(?:\s+until\s+\S+|\s+(?:for\s+)?\d+\s+(?:times?|occurrences?))?$/i.exec(
+      rawPlain,
+    );
+  if (plainInterval) {
+    const freqMap = { day: RRule.DAILY, week: RRule.WEEKLY, month: RRule.MONTHLY, year: RRule.YEARLY };
+    const unit = (plainInterval[2] ?? 'day').toLowerCase() as keyof typeof freqMap;
+    return {
+      options: { freq: freqMap[unit], interval: parsed.interval },
+      ruleStart: calendar(start),
+    };
+  }
+  const canonical = writeRepeat({ ...parsed, afterCompletion: false, endMode: 'never', until: '', count: 5 });
+  const options = rruleOptions(canonical);
+  const first = firstOccurrence(canonical, start) || start;
+  return { options, ruleStart: calendar(first) };
 }
 
 /** Keep the supported grammar explicit: an expression it does not know is refused. */
 export function recurrenceRule(text: string, start: string): { rule: RecurrenceRule; afterCompletion: boolean } {
   if (!validDate(start) || text.length > 200) throw new TaskDateError('Invalid recurrence');
+  const trimmed = text.trim();
+  if (/^rrule:/i.test(trimmed)) {
+    const options = rruleOptions(trimmed);
+    return { rule: new RRule({ ...options, dtstart: calendar(start) }, true), afterCompletion: false };
+  }
   const aliases: Record<string, string> = {
     daily: 'every day',
     everyday: 'every day',
     weekly: 'every week',
     monthly: 'every month',
     yearly: 'every year',
+    annually: 'every year',
     quarterly: 'every 3 months',
+    weekdays: 'every weekday',
+    weekends: 'every weekend',
   };
-  const raw = text.trim().toLowerCase();
+  const raw = trimmed.toLowerCase();
   const normalized = aliases[raw] ?? raw;
   const afterCompletion = normalized.startsWith('every!') || normalized === 'every day' || normalized === 'every week';
-  const plain = normalized.replace(/^every!/, 'every');
-  const { options, ruleStart } = /^rrule:/i.test(text)
-    ? { options: rruleOptions(text), ruleStart: calendar(start) }
-    : phraseParts(plain, afterCompletion, calendar(start));
+  const plain = normalized.replace(/^every!\s*/, 'every ');
+  const parsed = readRepeat(trimmed, start);
+  if (parsed.preserved || parsed.frequency === 'none') diagnosePhraseError(plain, afterCompletion);
+  const { options, ruleStart } = phraseRrule(parsed, plain, start);
   if ((options.interval ?? 1) < 1 || (options.interval ?? 1) > 365)
     throw new TaskDateError('Recurrence interval out of range');
   return {
     rule: new RRule({ ...options, dtstart: ruleStart }, true),
-    afterCompletion,
+    afterCompletion: parsed.afterCompletion,
   };
 }
 
@@ -210,7 +224,12 @@ export function recurrenceRule(text: string, start: string): { rule: RecurrenceR
  */
 export function clampMonthEnd(recurrence: string, dueDate: string): string {
   if (!validDate(dueDate) || Number(dueDate.slice(8)) <= 28) return recurrence;
-  const aliases: Record<string, string> = { monthly: 'every month', quarterly: 'every 3 months', yearly: 'every year' };
+  const aliases: Record<string, string> = {
+    monthly: 'every month',
+    quarterly: 'every 3 months',
+    yearly: 'every year',
+    annually: 'every year',
+  };
   const text = recurrence.trim().toLowerCase();
   const interval = /^every (?:(\d{1,3}) )?(month|year)s?$/.exec(aliases[text] ?? text);
   if (!interval) return recurrence;
@@ -236,6 +255,10 @@ export function recurrenceAnchor(recurrence: string, from: string, dueDate: stri
   if (!recurrence || !from || !dueDate) return '';
   const { rule, afterCompletion } = recurrenceRule(recurrence, dueDate);
   if (afterCompletion || (rule.origOptions.interval ?? 1) === 1 || !namesDays(rule)) return '';
+  const parsed = readRepeat(recurrence, dueDate);
+  if (!parsed.preserved && parsed.frequency !== 'none') {
+    return firstOccurrence(recurrence, dueDate) === dueDate ? '' : from;
+  }
   return rule.after(calendar(dueDate), true)?.getTime() === dayTime(dueDate) ? '' : from;
 }
 
@@ -268,6 +291,32 @@ function parseDate(text: string, instant: Date): ParsedComponents {
   return only.start;
 }
 
+const RECURRENCE_PREFIX =
+  /^(?:every!?\s|rrule:|(?:daily|everyday|weekly|monthly|yearly|annually|quarterly|weekdays|weekends)(?:\s|$))/i;
+
+function previewRecurrence(trimmed: string, referenceDate: string): TaskDate {
+  const { rule } = recurrenceRule(trimmed, referenceDate);
+  const parsed = readRepeat(trimmed, referenceDate);
+  let firstDay: string;
+  if (!parsed.preserved && parsed.frequency !== 'none') {
+    firstDay = firstOccurrence(trimmed, referenceDate);
+  } else {
+    const first = rule.after(calendar(referenceDate), true);
+    firstDay = first ? first.toISOString().slice(0, 10) : '';
+    if (firstDay && /^rrule:/i.test(trimmed)) {
+      const { until } = validateEndParts(trimmed);
+      if (until && firstDay > until) firstDay = '';
+    }
+  }
+  if (!firstDay) throw new TaskDateError('Recurrence has no next occurrence');
+  return {
+    dueDate: firstDay,
+    dueDatetime: '',
+    dueTimezone: '',
+    recurrence: trimmed,
+  };
+}
+
 /**
  * The date `text` names on `referenceDate`. Text that counts from this moment ("in 2 hours", "now") needs `now`, on
  * the reference day in `zone`; any other text reads the same at every hour of that day.
@@ -275,20 +324,8 @@ function parseDate(text: string, instant: Date): ParsedComponents {
 export function previewDate(text: string, referenceDate: string, zone: string, now?: number): TaskDate {
   if (!validDate(referenceDate) || !validTimezone(zone) || !text.trim() || text.length > 200)
     throw new TaskDateError('Invalid date input');
-  if (
-    /^(every!?\s|rrule:)/i.test(text.trim()) ||
-    /^(daily|everyday|weekly|monthly|yearly|quarterly)$/i.test(text.trim())
-  ) {
-    const { rule } = recurrenceRule(text, referenceDate);
-    const first = rule.after(calendar(referenceDate), true);
-    if (!first) throw new TaskDateError('Recurrence has no next occurrence');
-    return {
-      dueDate: first.toISOString().slice(0, 10),
-      dueDatetime: '',
-      dueTimezone: '',
-      recurrence: text.trim(),
-    };
-  }
+  const trimmed = text.trim();
+  if (RECURRENCE_PREFIX.test(trimmed)) return previewRecurrence(trimmed, referenceDate);
   let parsed = parseDate(text, calendar(referenceDate));
   const tags = parsed.tags();
   if (tags.has('result/relativeDateAndTime') || tags.has('casualReference/now')) {
@@ -308,6 +345,63 @@ export function previewDate(text: string, referenceDate: string, zone: string, n
   };
 }
 
+function nextFallbackDate(
+  current: TaskDate,
+  anchored: { rule: RecurrenceRule; afterCompletion: boolean },
+  today: string,
+): string {
+  const rule = anchored.afterCompletion
+    ? recurrenceRule(clampMonthEnd(current.recurrence.replace('!', ''), today), today).rule
+    : anchored.rule;
+  const reference = anchored.afterCompletion ? today : current.dueDate > today ? current.dueDate : today;
+  const next = rule.after(calendar(reference), false);
+  const dueDate = next ? next.toISOString().slice(0, 10) : '';
+  if (dueDate && /^rrule:/i.test(current.recurrence)) {
+    const { until } = validateEndParts(current.recurrence);
+    if (until && dueDate > until) return '';
+  }
+  return dueDate;
+}
+
+/**
+ * Advances a recurring task after completion, decrementing `COUNT` when > 1, or returns `null` when the series has
+ * ended (`COUNT === 1` or next occurrence passes `UNTIL`). Invalid or unsupported rules throw `TaskDateError`.
+ */
+export function advanceOccurrence(
+  current: TaskDate,
+  completedAt: number,
+  accountZone: string,
+  anchor = current.dueDate,
+): TaskDate | null {
+  if (!current.recurrence) throw new TaskDateError('Task is not recurring');
+  const today = localDate(completedAt, current.dueTimezone || accountZone);
+  const anchored = recurrenceRule(current.recurrence, anchor);
+  const { nextRule, hadCount } = decrementRuleCount(current.recurrence);
+  if (hadCount && nextRule === null) return null;
+
+  const parsed = readRepeat(current.recurrence, anchor);
+  let dueDate: string;
+  if (!parsed.preserved && parsed.frequency !== 'none') {
+    const base = anchored.afterCompletion ? today : anchor;
+    const after = anchored.afterCompletion ? today : current.dueDate > today ? current.dueDate : today;
+    dueDate = nextRuleDate({ ...parsed, afterCompletion: anchored.afterCompletion }, base, after);
+  } else {
+    dueDate = nextFallbackDate(current, anchored, today);
+  }
+  if (!dueDate) {
+    const hasEnd =
+      parsed.endMode === 'until' || (/^rrule:/i.test(current.recurrence) && /;UNTIL=/i.test(current.recurrence));
+    if (hasEnd) return null;
+    throw new TaskDateError('Recurrence has no next occurrence');
+  }
+  let dueDatetime = '';
+  if (current.dueDatetime) {
+    const clock = wallParts(new Date(current.dueDatetime), current.dueTimezone).slice(11);
+    dueDatetime = zonedInstant(`${dueDate}T${clock}`, current.dueTimezone);
+  }
+  return { ...current, recurrence: nextRule ?? current.recurrence, dueDate, dueDatetime };
+}
+
 /** `anchor` is the date the rule's interval counts from: recurrenceAnchor's, or the due date when it gave none. */
 export function nextOccurrence(
   current: TaskDate,
@@ -315,21 +409,7 @@ export function nextOccurrence(
   accountZone: string,
   anchor = current.dueDate,
 ): TaskDate {
-  if (!current.recurrence) throw new TaskDateError('Task is not recurring');
-  const today = localDate(completedAt, current.dueTimezone || accountZone);
-  const anchored = recurrenceRule(current.recurrence, anchor);
-  // From the 29th on, a rule that counts from completion takes a short month's last day too (clampMonthEnd).
-  const rule = anchored.afterCompletion
-    ? recurrenceRule(clampMonthEnd(current.recurrence.replace('!', ''), today), today).rule
-    : anchored.rule;
-  const reference = anchored.afterCompletion ? today : current.dueDate > today ? current.dueDate : today;
-  const next = rule.after(calendar(reference), false);
+  const next = advanceOccurrence(current, completedAt, accountZone, anchor);
   if (!next) throw new TaskDateError('Recurrence has no next occurrence');
-  const dueDate = next.toISOString().slice(0, 10);
-  let dueDatetime = '';
-  if (current.dueDatetime) {
-    const clock = wallParts(new Date(current.dueDatetime), current.dueTimezone).slice(11);
-    dueDatetime = zonedInstant(`${dueDate}T${clock}`, current.dueTimezone);
-  }
-  return { ...current, dueDate, dueDatetime };
+  return next;
 }

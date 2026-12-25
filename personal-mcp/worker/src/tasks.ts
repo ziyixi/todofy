@@ -200,7 +200,7 @@ function registerTaskAdds(server: McpServer, { tasks, writes, saved }: TaskTools
     {
       title: 'Create Inbox task',
       description:
-        'Create an Inbox task, only when the owner asks for it. Set dates and labels only as the owner chose.',
+        'Create an Inbox task, only when the owner asks for it. Set dates, recurrence and labels only as the owner chose. Supports RFC 5545 RRULEs (monthly nth/last weekday, business/weekend day, multi-day, yearly multi-month, UNTIL=YYYYMMDD, COUNT=N) and English phrases (e.g. "every 2 months on the 1st saturday", "every 1st and 15th until 2027-12-31", "every saturday for 6 times"); setting recurrence without due_date fills the first matching date.',
       inputSchema: z.strictObject({
         request_id: requestId,
         title: z.string().min(1).max(500),
@@ -209,12 +209,19 @@ function registerTaskAdds(server: McpServer, { tasks, writes, saved }: TaskTools
         priority: z.number().int().min(1).max(4).default(4),
         due_date: optionalDay,
         deadline: optionalDay,
+        recurrence: z.string().max(1000).default(''),
       }),
       annotations: write,
     },
     (input) =>
-      answer(async () =>
-        saved(
+      answer(async () => {
+        let dueDate = input.due_date ?? '';
+        const recurrence = input.recurrence.trim();
+        if (recurrence && !dueDate) {
+          const preview = await tasks.previewDate({ text: recurrence });
+          dueDate = preview.dueDate;
+        }
+        return saved(
           await tasks.createTask({
             taskId: input.request_id,
             requestId: input.request_id,
@@ -223,12 +230,13 @@ function registerTaskAdds(server: McpServer, { tasks, writes, saved }: TaskTools
               description: input.description,
               labelIds: input.label_ids,
               priority: input.priority,
-              dueDate: input.due_date ?? '',
+              dueDate,
               deadline: input.deadline ?? '',
+              recurrence,
             },
           }),
-        ),
-      ),
+        );
+      }),
   );
 
   server.registerTool(
@@ -281,7 +289,7 @@ function registerTaskChanges(server: McpServer, { tasks, saved }: TaskTools): vo
     {
       title: 'Update task',
       description:
-        'Change only the fields the owner asked to change. What is left out stays. Empty text or an empty list clears. Setting recurrence makes a task an automatic Routine with stage none.',
+        'Change only the fields the owner asked to change. What is left out stays. Empty text or an empty list clears. Setting recurrence (RFC 5545 RRULE or English phrase, incl. monthly nth/last weekday, business/weekend day, multi-day, yearly multi-month, UNTIL, COUNT) makes a task an automatic Routine with stage none.',
       inputSchema: z.strictObject({ request_id: requestId, task_id: id, etag, changes: changesSchema }),
       annotations: write,
     },
