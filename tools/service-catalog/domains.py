@@ -53,6 +53,7 @@ PLATFORM = "platform"
 # The proto service each entrypoint class speaks, by the class's name (unique across the apps). An entrypoint missing
 # here has no contract but its TypeScript signature.
 INTERFACES = {
+    "AssistantApi": "tasks.ui.v1.TasksUiService",
     "AssistantRecords": "assistant.records.v1.AssistantRecordsService",
     "BooksApi": "books.ui.v1.BooksUiService",
     "FlowsApi": "flows.ui.v1.FlowsUiService",

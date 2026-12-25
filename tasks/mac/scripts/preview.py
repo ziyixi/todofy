@@ -509,6 +509,18 @@ def focus_days() -> dict[str, Any]:
                 "area": "work",
                 "etag": "1",
             },
+            # A count-up nobody stopped, saved as 45 minutes: its clock ran 3 hours 12.
+            {
+                "name": "focusEntries/e3",
+                "task_id": "slides",
+                "day": TODAY,
+                "seconds": 2700,
+                "clock_seconds": 11520,
+                "start_time": "2026-12-11T18:05:00Z",
+                "source": "timer",
+                "area": "work",
+                "etag": "1",
+            },
         ],
         "tasks": [
             {

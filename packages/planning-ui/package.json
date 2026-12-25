@@ -22,6 +22,7 @@
     "./BetText": "./src/BetText.tsx",
     "./weekly-review": "./src/weekly-review.ts",
     "./idle-pause": "./src/idle-pause.ts",
+    "./timer-ask": "./src/timer-ask.ts",
     "./WeeklyReview": "./src/WeeklyReview.tsx",
     "./drag-announcements": "./src/drag-announcements.ts",
     "./api": "./src/api.ts",

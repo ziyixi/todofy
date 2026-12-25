@@ -317,6 +317,18 @@ tasks_browser_test(
     spec = ":browser/sidebar-resize.spec.ts",
 )
 
+tasks_browser_test(
+    name = "browser_still_going_test",
+    config = "//tasks/web:browser_test_config",
+    data = [
+        ":browser/planning-stub.ts",
+        "//:node_modules/@axe-core/playwright",
+        "//tasks/web:package_json",
+    ] + _BROWSER_RUNTIME_DATA,
+    project = "tasks/web",
+    spec = ":browser/still-going.spec.ts",
+)
+
 # Each pictured dialog, popup and menu against the shared surface spec (tasks/parity/fixtures/surfaces.json); the
 # Mac's reports are compared with the same spec in the Tasks Mac app workflow.
 tasks_browser_test(

@@ -12,7 +12,7 @@ components; Mail has its own taskless inbox. Reminders are Web Push notification
 | --- | --- | --- |
 | Tasks web | Navigation, draft forms, selection and rendered views | Generated `TasksUiService` client, same-origin owner requests |
 | Tasks for Mac | The same views drawn natively, a menu bar window and a widget | The same owner API with its own service token |
-| Tasks Worker and D1 | Task/Subtask and Step content, effort, catalog, dates, completion history, planning facts, dependencies, Goals, Plan's weekly goals and lane orders, Focus's day queues, timer and time records, the Mail categories, the GTD days and the weekly reviews | Root `proto/tasks/ui/v1`, named `TasksApi`, create-only `TaskInbox` (`tasks.inbox.v1`), `Ops` (the ops-v1 status, and ops.catalog.v1's operations `backup_now` and `backup_verify`); the `TaskJobs` Durable Object for its scheduled jobs, the reminders, its daily backup into the private R2 bucket `tasks-backups` and the operation runs |
+| Tasks Worker and D1 | Task/Subtask and Step content, effort, catalog, dates, completion history, planning facts, dependencies, Goals, Plan's weekly goals and lane orders, Focus's day queues, timer and time records, the Mail categories, the GTD days and the weekly reviews | Root `proto/tasks/ui/v1`, named `TasksApi`, `AssistantApi` (the assistant's two Focus tools, `assistant/tools.toml`), create-only `TaskInbox` (`tasks.inbox.v1`), `Ops` (the ops-v1 status, and ops.catalog.v1's operations `backup_now` and `backup_verify`); the `TaskJobs` Durable Object for its scheduled jobs, the reminders, its daily backup into the private R2 bucket `tasks-backups` and the operation runs |
 | Todofy | Mail: the ledger, the summaries and the mail awaiting a decision | Its private Mail entry (`todofy.mail.v1`), which Tasks binds as `MAIL` (read-write) |
 | Shared planning UI | Plan, Focus and the optional Mail shortcut editor | Caller-supplied typed transport and navigation callbacks |
 
@@ -25,6 +25,8 @@ tools use (`worker/src/binding-access.ts`, kept equal to those calls by a CI tes
 An app creates tasks through `TaskInbox` (自动化 today): it binds it under its
 own Worker's name, or `private-app` for a private application. Tasks lists no callers, so a new one changes nothing
 here; `.github/scripts/ops_bindings.py` holds every config to its own name.
+The tools that Tasks declares for the assistant ([assistant/tools.toml](../assistant/tools.toml)) reach the Worker
+through `AssistantApi`, which admits their two methods, `CheckFocusStep` and `CommandFocusTimer`, and nothing else.
 Todofy does not bind Tasks.
 
 Nothing Tasks calls can hold it (`worker/src/dependencies.ts`; other services' limits are in `app.toml`): D1 has 15
@@ -395,6 +397,37 @@ while paused leaves it out of the record.
 The time is part of the request's receipt, so a replay with another time is refused. The server stores what it is
 sent to the second, as every pause does.
 
+### A timer nobody stopped
+
+A count-up left running used to be saved with every hour it ran. Now Tasks says when a session has gone on suspiciously
+long, and its clients ask "Still going?" (`worker/src/focus-ask.ts`, migration `0018_timer_ask.sql`):
+
+- `ask_after_seconds`: twice the step's estimate and at least 30 minutes over it, 45 minutes standing in for a missing
+  one, at most the four hours a session counts. Both are counted seconds, so a pause moves neither. A pomodoro ends by
+  itself and never asks.
+- `suggested_seconds`: what the session is saved with unless somebody says otherwise: the estimate, or the time at which
+  the owner last said they were still at it.
+- From then on the clock is not shown growing. The timer bar, the session's card, the mini timer and the Mac's menu bar
+  show the question, the times to choose from (the suggestion, 15 and 30 minutes more, All) and Done, Stop and Still
+  going. Stop sends the choice as `recorded_seconds`; Done does that and completes the step. Still going (`ACTION_KEEP`)
+  moves the question on by the estimate, at least 30 minutes, and suggests the time so far; at four hours the clock has
+  ended, so it is no longer offered. The day's logged totals count the suggestion while the question waits.
+- An unanswered session stays as it is, also over midnight, on the day it began. Ending it elsewhere (a completion from any
+  list, a Stop without a length) saves the suggestion. No schedule, message or request is added: both clients work the
+  question out from the timer they already have, by one set of cases (`parity/fixtures/timer-ask.json`).
+- A record that is shorter than its clock keeps the clock's time (`FocusEntry.clock_seconds`). Its row says how long the
+  clock ran and sets the record to that with one click, so a wrong guess costs nothing.
+
+### The phone's widget
+
+The owner's iPhone widget shows today's queue and the timer, and acts through the assistant's connection with the tools
+`focus_get`, `focus_check` and `focus_timer`. Its copy of the day can be half an hour old, so its check names a state, not
+an etag: `CheckFocusStep` makes the step of that day done or open again and answers what stands when it already is, so
+two taps for one day complete one occurrence of a recurring task. A step still open on two days is two occurrences, as in
+Focus. A check of an earlier day leaves today's session of a recurring step running, and a completion of another day is
+not undone (it refuses, and Tasks' own pages undo it). Starting from there sends `off_computer`, which only says that an
+idle computer means nothing for this session (Pause when away, below).
+
 ## Mail, GTD and the weekly review
 
 Mail is Todofy's inbox, displayed in Tasks without first creating task records: the page lists, reads and deletes
@@ -508,22 +541,24 @@ of this device that PlanningPage keeps in localStorage (`tasks.idle-pause` = `on
 state. Its click asks for the `idle-detection` permission (`IdleDetector.requestPermission()` needs that click's
 activation); refused, it stays off with a muted note. It shows checked only while the permission is granted.
 
-Only a count-up pauses. While one runs and the setting is on, one `IdleDetector` (threshold 10 minutes, the API's
-minimum is one) and a 15-second heartbeat watch the main window. They live in the planning App, so on another page
-after a reload or relaunch, or for a session started on another device, `App` reads the timer once on load and on
-each return to the window (with the setting on only) and, when a session exists, mounts PlanningPage behind the
-page, which then watches and follows the session itself. The owner left at the moment the screen locked,
-ten minutes before Chrome reported no input, or at the last heartbeat when the next event comes ten minutes later
-(the machine slept or the page was frozen); the earliest wins. The state seen when watching begins is only a
-baseline, so a session started from the phone while the Mac sits idle is not paused. The timer is paused in Tasks
-at once, at that moment (`effective_time`, above), so other windows and devices see it paused, and time away is
+Only a count-up pauses, and not one started away from a computer (`FocusTimer.off_computer`, the phone's widget): a
+Mac nobody touches says nothing about work done elsewhere. While one runs and the setting is on, one `IdleDetector`
+(threshold 10 minutes, the API's minimum is one) and a 15-second heartbeat watch the main window. They live in the
+planning App, so on another page after a reload or relaunch, or for a session started on another device, `App` reads
+the timer once on load and on each return to the window (with the setting on only) and, when a session exists, mounts
+PlanningPage behind the page, which then watches and follows the session itself. The owner left at the moment the
+screen locked, ten minutes before Chrome reported no input, or at the last heartbeat when the next event comes ten
+minutes later (the machine slept or the page was frozen); the earliest wins. The state seen when watching begins is
+only a baseline, so a session started from the phone while the Mac sits idle is not paused. The timer is paused in
+Tasks at once, at that moment (`effective_time`, above), so other windows and devices see it paused, and time away is
 not counted if the owner never returns to this window. On return, the question "Away for N min — count it?" takes a
-line of its own above the timer bar's row (shown on other pages too; only the title gives way in a narrow window),
-its answers take Pause/Resume's place there and on the session's card, and it fills the mini timer: Keep resumes
-at `pause_time`, Discard resumes now; Stop and Complete end the paused session without the time away. Any other change
-of the timer drops the question, and so does a reload: the timer stays paused. A failed pause shows the usual error
-once, then each heartbeat sends it again, quietly and with the same request ID, while the session still counts up.
-With two Tasks windows, a Web Lock (`tasks.idle-pause`) lets one watch; the other takes over when it closes.
+line of its own above the timer bar's row (shown on other pages too; only the title gives way in a narrow window), its
+answers take Pause/Resume's place there and on the session's card, and it fills the mini timer: Keep resumes at
+`pause_time`, Discard resumes now; Stop and Complete end the paused session without the time away. Any other change of
+the timer drops the question, and so does a reload: the timer stays paused. When "Still going?" is due too, this
+question comes first. A failed pause shows the usual error once, then each heartbeat sends it again, quietly and with
+the same request ID, while the session still counts up. With two Tasks windows, a Web Lock (`tasks.idle-pause`) lets
+one watch; the other takes over when it closes.
 
 Records stay exact to what Tasks is sent, to the second. What remains: Chrome reports idle and lock on its own
 schedule, so the moment can trail the true one by that delay (counted as work); a sleep is bounded by one
@@ -602,9 +637,9 @@ D1 stores the owner's preferences in `reminder_settings`. Masked updates change 
 Its Alarm runs reminders after the jobs. With no devices, delivery reads nothing. A due wake reads the settings,
 then one D1 batch (three statements), and pushes to at most 20
 endpoints; a wake that pushed leaves the backup's steps to the next wake a second later. A task write through the owner
-API or TasksApi clears the cached next time and wakes the object when a device listens, so an edited time is read
-again, also when the write comes while a wake is pushing or backing up. A timed reminder more than 30 minutes late and a
-summary more than three hours late are skipped. A push service
+API, TasksApi or AssistantApi clears the cached next time and wakes the object when a device listens, so an edited time
+is read again, also when the write comes while a wake is pushing or backing up. A timed reminder more than 30 minutes
+late and a summary more than three hours late are skipped. A push service
 that answers 404 or 410 deletes the device; another failure is kept as the device's last error. Task titles travel
 only inside the encrypted push; logs carry none.
 

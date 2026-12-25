@@ -5,8 +5,9 @@ import { FocusLogged, recordArea, type RecordWrite } from './FocusEntries';
 import { words } from './i18n';
 import type { FocusEntry, FocusState, FocusTaskInfo, Language, PlanState, PlanningTask, PlusActions } from './model';
 import { areaColor, outcomeForTask } from './planning-outcomes';
-import { PendingMark } from './StatusMarks';
+import { PendingMark, useTick } from './StatusMarks';
 import type { IdlePause } from './useIdlePause';
+import { askedTime, type TimerAsk } from './useTimerAsk';
 
 /** A Focus card's title: Plan's, else Tasks' Focus read's, else that it is unavailable. */
 export function focusTitle(
@@ -46,6 +47,8 @@ export interface FocusBlockProps {
   onTimer: (action: 'start' | 'pause' | 'resume' | 'stop', taskId: string) => void;
   /** The away question while it waits: on the session's card, Keep and Discard take Resume's place. */
   away?: IdlePause['question'];
+  /** "Still going?" while the session asks: its card names the shared choice; the away question goes first. */
+  ask?: TimerAsk;
   editTask: (task: PlanningTask) => void;
   complete: (task: PlanningTask) => void;
   onOpenTask?: (id: string) => void;
@@ -233,12 +236,60 @@ function CardFooter({
   );
 }
 
+// feature: focus.still-going
+/** While the session asks: Still going, and Stop and Done with the time they save, chosen on the bar or the session card. */
+function CardAskControls({ ask, ...props }: CardProps & { ask: TimerAsk }) {
+  const { taskId, task, title, focus, language, busy, settling = false, onTimer, complete } = props;
+  const text = words(language);
+  // All goes on counting while the session runs, on this card alone.
+  useTick(focus.timer?.status === 'running');
+  const time = askedTime(ask, focus);
+  const waiting = busy || settling;
+  return (
+    <div className="plus-focus-timer-controls">
+      {ask.keep && (
+        <button
+          className="plus-focus-timer-action is-primary"
+          aria-label={`${text.keepGoing}: ${title}`}
+          disabled={waiting}
+          onClick={ask.keep}
+        >
+          {text.keepGoing}
+        </button>
+      )}
+      <button
+        className="plus-focus-timer-action"
+        aria-label={`${text.stopSaving(time)}: ${title}`}
+        title={text.stopSaving(time)}
+        disabled={waiting}
+        onClick={() => onTimer('stop', taskId)}
+      >
+        <Square size={13} />
+        {time}
+      </button>
+      {task && (
+        <button
+          className="plus-focus-timer-action"
+          aria-label={`${text.doneSaving(time)}: ${title}`}
+          title={text.doneSaving(time)}
+          disabled={waiting}
+          onClick={() => complete(task)}
+        >
+          <Check size={15} />
+          {time}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Start, Pause or Resume and Stop; while the away question waits, Keep and Discard take Resume's place. */
 function CardTimerControls(props: CardProps) {
-  const { taskId, title, focus, timer, away, language, busy, settling = false, onTimer } = props;
+  const { taskId, title, focus, timer, away, ask, language, busy, settling = false, onTimer } = props;
   const text = words(language);
   const { timerAction } = cardStatus(props);
   const waiting = busy || settling;
+  if (timer && ask && !away) return <CardAskControls {...props} ask={ask} />;
   return (
     <div className="plus-focus-timer-controls">
       {timer && away ? (

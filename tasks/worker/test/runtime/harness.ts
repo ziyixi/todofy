@@ -138,6 +138,16 @@ export async function startHarness(
           script: `export default {fetch(request,env){return env.TASKS.fetch(request);}}`,
           serviceBindings: { TASKS: { name: 'tasks', entrypoint: 'TasksApi', props: { access } } },
         })),
+        // Personal MCP's calls of the tools that Tasks declares, with the binding the service catalog writes.
+        {
+          name: 'tasks-assistant',
+          modules: true,
+          compatibilityDate: COMPATIBILITY_DATE,
+          script: `export default {fetch(request,env){return env.TASKS.fetch(request);}}`,
+          serviceBindings: {
+            TASKS: { name: 'tasks', entrypoint: 'AssistantApi', props: { access: 'read-write' } },
+          },
+        },
         // The jobs object's status(), as Home's tick reaches it through Ops.
         {
           name: 'tasks-jobs',

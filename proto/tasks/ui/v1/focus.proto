@@ -59,6 +59,9 @@ message FocusEntry {
   string area = 7 [(google.api.field_behavior) = IMMUTABLE];
   // Current etag.
   string etag = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The whole minutes the timer counted, as seconds, when the record holds another time: the owner said how long it
+  // really was, or the session ended with FocusTimer.ask_after_seconds passed and nobody asked. Unset otherwise.
+  optional int32 clock_seconds = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // What Focus shows for a task a queue or record names, including ones Plan does not list.
@@ -75,6 +78,10 @@ message FocusTask {
   int32 duration_minutes = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Whether the task itself is completed.
   bool completed = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its due time as an RFC 3339 instant (Task.due_datetime), or empty.
+  // (-- api-linter: core::0142::time-field-names=disabled
+  //     aip.dev/not-precedent: the same text under the same name as Task.due_datetime. --)
+  string due_datetime = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // The one Focus timer.
@@ -124,4 +131,15 @@ message FocusTimer {
   string etag = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When a paused session paused; unset unless paused.
   google.protobuf.Timestamp pause_time = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Once the session has counted this long, its clients ask whether the owner is still at it. Twice the task's estimate
+  // (45 minutes without one) and at least 30 minutes over it, at most the 4 hours a session counts; ACTION_KEEP moves
+  // it. Unset for a pomodoro, which ends by itself, and while idle.
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: "after" is the rule itself: the question comes once this long has been counted. --)
+  optional int32 ask_after_seconds = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What the session is saved with when it ends after ask_after_seconds and the command does not say how long it was:
+  // the estimate, or the time when the owner last said they were still at it. Set with ask_after_seconds.
+  optional int32 suggested_seconds = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The session was started away from a computer (a phone's widget), so no computer pauses it for being idle.
+  bool off_computer = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
 }

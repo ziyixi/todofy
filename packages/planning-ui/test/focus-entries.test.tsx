@@ -9,8 +9,9 @@ import { settle } from './setup';
 
 afterEach(cleanup);
 
-/** Today's Focus with two records on "copy": a 25-minute session at 16:40 and 15 minutes added. */
-async function setup(unlisted?: FocusTaskInfo) {
+/** Today's Focus with two records on "copy": a 25-minute session at 16:40, whose clock may have run longer, and 15
+ *  minutes added. */
+async function setup(unlisted?: FocusTaskInfo, clockSeconds?: number) {
   const actions = createPrototype();
   const { plan, focus } = await actions.load();
   plan.timezone = 'UTC';
@@ -24,6 +25,7 @@ async function setup(unlisted?: FocusTaskInfo) {
       source: 'timer',
       area: 'work',
       etag: '1',
+      ...(clockSeconds !== undefined && { clockSeconds }),
     },
     {
       id: 'added',
@@ -210,4 +212,25 @@ it("counts added time in the task's area, else its latest record's, else its lis
   expect(recordArea('done', plan, info('desk'), [])).toBe('personal');
   expect(recordArea('done', plan, info('elsewhere'), [])).toBe('unassigned');
   expect(recordArea('done', plan, undefined, [])).toBe('unassigned');
+});
+
+it('a record shorter than its clock says what the clock ran, and one press logs its whole minutes', async () => {
+  const { entries, changes, writes } = await setup(undefined, 192 * 60 + 10);
+  const records = open('40m logged (Write the introduction)');
+  // One line, under the session's minutes; the record added by hand has no clock.
+  const line = within(records).getByText('The clock ran 3h 12m.');
+  expect(line.closest('li')).toBe(within(records).getByRole('spinbutton', { name: 'Minutes, 16:40' }).closest('li'));
+  const all = within(records).getAllByRole('button', { name: /^Log it all/u });
+  expect(all.map((button) => button.textContent)).toEqual(['Log it all']);
+  await settle(() => fireEvent.click(all[0]!));
+  expect(writes.update).toHaveBeenCalledExactlyOnceWith(entries[0], 192 * 60);
+  expect(changes.at(-1)).toEqual({ pending: [pendingEntry('session')] });
+  expect(within(records).getByRole('status').textContent).toBe('Saved');
+  // The line may leave with the change, so focus waits in the popover, which stays open.
+  expect(document.activeElement).toBe(records);
+});
+
+it('a record as long as its clock ran says nothing of it', async () => {
+  await setup(undefined, 25 * 60 + 40);
+  expect(within(open('40m logged (Write the introduction)')).queryByText(/The clock ran/u)).toBeNull();
 });

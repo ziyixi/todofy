@@ -139,6 +139,7 @@ enum PreviewSnapshots {
             await pause(2)
             await open("focus.entries", picture: prefix + "focus-entries", in: directory, prefix: prefix)
             Overlays.shared.close()
+            await stillGoing(model, in: directory, prefix: prefix)
             model.route = Route(page: .today)
             await pause(1)
             model.addTask()
@@ -200,6 +201,54 @@ enum PreviewSnapshots {
         NSApp.terminate(nil)
     }
 
+    // feature: focus.still-going
+    /// A count-up on the stand-in's session step that nobody stopped for 3 hours 12 minutes: it asks "Still going?".
+    private static var forgotten: TasksApi.FocusTimer {
+        .with {
+            $0.name = "focusTimer"
+            $0.state = .running
+            $0.taskId = "s2"
+            $0.day = PlanningModel.shared.today
+            $0.area = "work"
+            $0.startTime = Date().addingTimeInterval(-11_530)
+            $0.segmentStartTime = Date().addingTimeInterval(-11_530)
+            $0.askAfterSeconds = 5400
+            $0.suggestedSeconds = 2700
+            $0.etag = "still-going"
+        }
+    }
+
+    /// Focus with the session card that asks and a record shorter than its clock ran, then the bar that asks on Today,
+    /// at the first choice and at All; the stand-in's own session comes back after.
+    private static func stillGoing(_ model: AppModel, in directory: URL, prefix: String) async {
+        let surfaces = NativeSurfaces.shared
+        let planning = PlanningModel.shared
+        let running = surfaces.timer
+        planning.timer = forgotten
+        surfaces.timer = forgotten
+        await pause(1.5)
+        capture(prefix + "focus-still-going", in: directory)
+        if let root = Overlays.shared.root {
+            Overlays.shared.show("snapshot-records", at: CGRect(x: root.bounds.width * 0.5, y: 360, width: 0, height: 0)) {
+                FocusRecordsPanel(taskId: "slides", day: planning.today)
+            }
+            await pause(1.5)
+            capture(prefix + "focus-record-clock", in: directory)
+            Overlays.shared.close()
+        }
+        model.route = Route(page: .today)
+        await pause(1.5)
+        capture(prefix + "bar-still-going", in: directory)
+        surfaces.choose(TimerAsk.all)
+        await pause(1)
+        capture(prefix + "bar-still-going-all", in: directory)
+        // The choice holds for the etag, which the next size and the menu bar window picture again.
+        surfaces.choose(45)
+        if let running { planning.timer = running }
+        surfaces.timer = running
+        await pause(0.5)
+    }
+
     private static func pause(_ seconds: Double) async {
         try? await Task.sleep(for: .seconds(seconds))
     }
@@ -218,7 +267,8 @@ enum PreviewSnapshots {
     }
 
     /// The menu bar window's content, hosted in a plain window of its own (the status item cannot be opened here):
-    /// with the stand-in's running session, then on a break, then before a session; and the item's icons.
+    /// with the stand-in's running session, then one that asks "Still going?", on a break and before a session; and the
+    /// item's icons.
     private static func menuBar(_ model: AppModel, in directory: URL) async {
         let surfaces = NativeSurfaces.shared
         await surfaces.refreshTimer()
@@ -237,6 +287,12 @@ enum PreviewSnapshots {
         write(view, name: "menu-bar", in: directory)
         statusItem("menu-bar-item-running", in: directory)
         let running = surfaces.timer
+        surfaces.timer = forgotten
+        await pause(1.2)
+        fit()
+        await pause(0.4)
+        write(view, name: "menu-bar-still-going", in: directory)
+        statusItem("menu-bar-item-still-going", in: directory)
         surfaces.timer = TasksApi.FocusTimer.with { $0.name = "focusTimer"; $0.state = .idle; $0.etag = "2" }
         surfaces.startBreak(seconds: 300, after: "Write the outline")
         await pause(1.2)

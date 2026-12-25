@@ -42,6 +42,8 @@ struct CompleteButton: View {
     let task: TaskItem
     var busy = false
     var size: CGFloat = 18
+    /// What completing it also does, instead of "Complete task".
+    var hint = ""
     let action: () -> Void
     @State private var hover = false
 
@@ -72,7 +74,7 @@ struct CompleteButton: View {
         .buttonStyle(.kitBare)
         .onHover { hover = $0 }
         .disabled(busy)
-        .help(task.completed ? "Reopen task" : "Complete task")
+        .help(hint.isEmpty ? (task.completed ? "Reopen task" : "Complete task") : hint)
         .accessibilityLabel(task.completed ? "Reopen \(task.title)" : "Complete \(task.title)")
         .auditControl("button.icon")
     }

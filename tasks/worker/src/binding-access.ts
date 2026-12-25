@@ -25,3 +25,9 @@ export const MCP_METHODS: ReadonlySet<string> = new Set([
   'ConvertMailItem',
   'GetMailCategories',
 ]);
+
+/**
+ * The methods the owner's assistant and the phone's widget may call as declared tools (assistant/tools.toml), which the
+ * AssistantApi entrypoint admits and no other. The same CI test keeps it equal to the table.
+ */
+export const ASSISTANT_METHODS: ReadonlySet<string> = new Set(['CheckFocusStep', 'CommandFocusTimer']);

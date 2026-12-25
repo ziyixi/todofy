@@ -31,6 +31,7 @@ interface WireEntry {
   task_id: string;
   day: string;
   seconds: number;
+  clock_seconds?: number;
   start_time?: string;
   source: string;
   area?: string;
@@ -387,8 +388,9 @@ test('a pomodoro finishes at its target and counting up stops at 4 hours', async
   expect(counted.timer.finished_task_id).toBeUndefined();
   await elapse(24 * 3600);
   expect(await refusal(await command('finish'))).toBe('FAILED_PRECONDITION');
+  // Left running for a day: saved with the 45 minutes of a task without an estimate (focus-ask.test.ts).
   const stopped = await ok<{ entry?: WireEntry }>(await command('stop'));
-  expect(stopped.entry?.seconds).toBe(14_400);
+  expect(stopped.entry).toMatchObject({ seconds: 2700, clock_seconds: 14_400 });
 });
 
 test('records are created, changed and deleted with etags, within their bounds', async () => {

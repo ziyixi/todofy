@@ -48,6 +48,8 @@ export interface EntryRow {
   started_at: number | null;
   source: string;
   area: string;
+  /** What the timer counted; null for time added by hand and for records older than 0018_timer_ask.sql. */
+  clock_seconds: number | null;
   revision: number;
 }
 export interface QueueRow {
@@ -65,6 +67,7 @@ export interface FocusTaskRow {
   parent_title: string;
   duration_minutes: number;
   completed: number;
+  due_datetime: string;
 }
 
 export function checkedDay(value: string, field: string): string {
@@ -85,6 +88,7 @@ export function entryMessage(row: EntryRow): FocusEntry {
     source: row.source === 'timer' ? FocusEntry_Source.TIMER : FocusEntry_Source.MANUAL,
     area: row.area,
     etag: String(row.revision),
+    ...(row.clock_seconds === null || row.clock_seconds === row.seconds ? {} : { clockSeconds: row.clock_seconds }),
   });
 }
 /** A day's open steps and its done ones, in queue order; steps of deleted tasks are on neither list. */
@@ -155,7 +159,7 @@ export async function listFocusDays(db: D1Database, input: ListFocusDaysRequest,
         .bind(...range),
       db
         .prepare(
-          `SELECT id,task_id,day,seconds,started_at,source,area,revision FROM focus_entries
+          `SELECT id,task_id,day,seconds,started_at,source,area,clock_seconds,revision FROM focus_entries
           WHERE day>=? AND day<=? AND deleted_at IS NULL ORDER BY day,COALESCE(started_at,created_at),id
           LIMIT ${String(MAX_ROWS + 1)}`,
         )
@@ -167,7 +171,8 @@ export async function listFocusDays(db: D1Database, input: ListFocusDaysRequest,
             SELECT s.task_id FROM day_steps s CROSS JOIN tasks q ON q.id=s.task_id AND q.deleted_at IS NULL
               WHERE s.day>=? AND s.day<=? AND s.deleted_at IS NULL
             UNION SELECT task_id FROM focus_entries WHERE day>=? AND day<=? AND deleted_at IS NULL)
-          SELECT t.id,t.title,t.parent_id,COALESCE(p.title,'') AS parent_title,t.duration_minutes,t.completed
+          SELECT t.id,t.title,t.parent_id,COALESCE(p.title,'') AS parent_title,t.duration_minutes,t.completed,
+            t.due_datetime
           FROM named n JOIN tasks t ON t.id=n.id LEFT JOIN tasks p ON p.id=t.parent_id LIMIT ${String(MAX_ROWS + 1)}`,
         )
         .bind(...range, ...range),
@@ -204,6 +209,7 @@ export function focusDaysAnswer(
         parentTitle: row.parent_title,
         durationMinutes: row.duration_minutes,
         completed: row.completed === 1,
+        dueDatetime: row.due_datetime,
       }),
     ),
     today,

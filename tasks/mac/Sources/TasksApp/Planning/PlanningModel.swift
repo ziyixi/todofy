@@ -224,9 +224,14 @@ final class PlanningModel {
     // MARK: Timer (CommandFocusTimer)
 
     // feature: focus.timer
-    func timerCommand(_ action: TasksApi.CommandFocusTimerRequest.Action, taskId: String, target: Int = 0) async {
+    // feature: focus.still-going
+    /// Answers whether Tasks took the command. Every Stop is sent here: while the session asks, it says how long the
+    /// session was, the time its surfaces show.
+    @discardableResult
+    func timerCommand(_ action: TasksApi.CommandFocusTimerRequest.Action, taskId: String, target: Int = 0) async -> Bool {
         let area = effectiveArea(taskId)
-        let key = "timer:\(action.rawValue):\(taskId):\(timer.etag):\(target):\(area)"
+        let recorded = action == .stop ? NativeSurfaces.shared.stillGoing(timer, now: Date())?.seconds : nil
+        let key = "timer:\(action.rawValue):\(taskId):\(timer.etag):\(target):\(area):\(recorded ?? 0)"
         let requestId = requests.next(key, whileUnchanged: true).requestId
         busy.insert("timer")
         defer { busy.remove("timer") }
@@ -237,6 +242,7 @@ final class PlanningModel {
                 $0.etag = timer.etag.isEmpty ? "0" : timer.etag
                 $0.action = action
                 $0.taskId = taskId
+                $0.recordedSeconds = recorded
                 if action == .start {
                     if target > 0 { $0.targetSeconds = target }
                     $0.area = area
@@ -247,9 +253,11 @@ final class PlanningModel {
             if let entry = result.entry { upsert(entry) }
             NativeSurfaces.shared.timer = timer
             await NativeSurfaces.shared.refreshTimer()
+            return true
         } catch {
             self.error = describeError(error)
-            if let value = try? await api.getFocusTimer(.with { $0.name = "focusTimer" }) { timer = value }
+            await refreshTimer()
+            return false
         }
     }
 
@@ -299,12 +307,7 @@ final class PlanningModel {
     }
 
     /// Seconds on the timer now (elapsed()).
-    func elapsed(now: Date = Date()) -> Int {
-        guard timer.state == .running || timer.state == .paused else { return 0 }
-        var seconds = timer.savedSeconds
-        if timer.state == .running, let start = timer.segmentStartTime { seconds += max(0, Int(now.timeIntervalSince(start))) }
-        return min(seconds, timer.targetSeconds ?? 4 * 60 * 60)
-    }
+    func elapsed(now: Date = Date()) -> Int { timer.counted(now: now) }
 
     /// A task's own area, else its nearest ancestor's (effectiveArea).
     func effectiveArea(_ id: String) -> String {

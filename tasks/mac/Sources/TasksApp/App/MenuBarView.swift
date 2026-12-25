@@ -4,13 +4,14 @@ import TasksKit
 
 // feature: mac.menu-bar
 /// The menu bar item: a ring that fills as today's Focus steps get done (a check once all are), or while a session
-/// runs the session's ring with the time left (the time so far when counting up); the break counts down.
+/// runs the session's ring with the time left (the time so far when counting up); the break counts down. A session that
+/// nobody stopped says "Still going?" instead of the time.
 struct MenuBarLabel: View {
     @Environment(NativeSurfaces.self) private var surfaces
     @State private var planning = PlanningModel.shared
 
     var body: some View {
-        let (icon, title) = content(now: surfaces.tick)
+        let (icon, title) = content
         // A menu bar item shows a Label's icon alone unless asked for both.
         Label {
             Text(title).monospacedDigit()
@@ -20,17 +21,22 @@ struct MenuBarLabel: View {
         .labelStyle(.titleAndIcon)
     }
 
-    private func content(now: Date) -> (NSImage, String) {
+    /// Reads the tick only where a clock shows, so the item is not drawn again every second while it asks.
+    private var content: (NSImage, String) {
         if let timer = surfaces.timer, timer.state == .running || timer.state == .paused {
-            let elapsed = surfaces.elapsed(now: now)
+            let asked = surfaces.question
+            let elapsed = asked?.seconds ?? surfaces.elapsed(now: surfaces.tick)
             let target = timer.targetSeconds ?? 0
             let icon = MenuBarIcon.image(progress: UiSpec.ringProgress(elapsed: elapsed, target: target,
                                                                        minutes: planning.minutes(timer.taskId)),
                                          center: timer.state == .running ? .running : .pause)
+            // feature: focus.still-going
+            // The away question goes first: until it is answered, the item shows the time to log.
+            if let asked { return (icon, IdleWatcher.shared.question == nil ? "Still going?" : asked.time) }
             return (icon, Clock.duration(target > 0 ? max(0, target - elapsed) : elapsed))
         }
         if surfaces.breakEnd != nil {
-            let left = surfaces.breakLeft(now: now)
+            let left = surfaces.breakLeft(now: surfaces.tick)
             return (MenuBarIcon.image(progress: 0, center: .cup), Clock.duration(left))
         }
         let day = planning.day(planning.today)
@@ -116,7 +122,7 @@ struct MenuBarView: View {
     @State private var idle = IdleWatcher.shared
     @State private var gearAnchor = KitAnchorBox()
     @State private var showDone = false
-    /// Why a step could not be completed; the main window's notice may be out of sight.
+    /// Why a step could not be completed or the timer did not change; the main window's notice may be out of sight.
     @State private var message = ""
 
     private var today: String { planning.today.isEmpty ? TaskDates.today(surfaces.timeZone) : planning.today }
@@ -247,10 +253,12 @@ struct MenuBarView: View {
 
     // feature: focus.mini-timer
     /// The running or paused session: its ring with the time left (or so far), the step and its task, Pause or
-    /// Resume, Done (stop and complete) and Stop. While away, the question takes the buttons' place.
+    /// Resume, Done (stop and complete) and Stop. A question takes the buttons' place: whether to count the time away,
+    /// then "Still going?", while the ring holds the time to log.
     private func sessionCard(_ timer: TasksApi.FocusTimer) -> some View {
         let running = timer.state == .running
-        let elapsed = surfaces.elapsed(now: surfaces.tick)
+        let asked = surfaces.question
+        let elapsed = asked?.seconds ?? surfaces.elapsed(now: surfaces.tick)
         let target = timer.targetSeconds ?? 0
         let parent = planning.parentTitle(timer.taskId)
         return HStack(alignment: .center, spacing: 14) {
@@ -259,9 +267,9 @@ struct MenuBarView: View {
                                                         minutes: planning.minutes(timer.taskId)),
                           running: running, lineWidth: 4.5)
                 VStack(spacing: 0) {
-                    Text(Clock.duration(target > 0 ? max(0, target - elapsed) : elapsed))
+                    Text(asked?.time ?? Clock.duration(target > 0 ? max(0, target - elapsed) : elapsed))
                         .font(.system(size: 13, weight: .bold)).monospacedDigit().foregroundStyle(Palette.fg)
-                    Text(target > 0 ? "left" : "so far").font(.system(size: 9.5)).foregroundStyle(Palette.muted)
+                    Text(asked != nil ? "to log" : (target > 0 ? "left" : "so far")).font(.system(size: 9.5)).foregroundStyle(Palette.muted)
                 }
             }
             .frame(width: 62, height: 62)
@@ -281,6 +289,13 @@ struct MenuBarView: View {
                         Button("Discard") { idle.answer(keep: false) }
                             .buttonStyle(.kit(.quiet, small: true))
                             .disabled(away.answered)
+                    }
+                    .padding(.top, 4)
+                } else if let asked {
+                    StillGoing(question: asked, small: true, busy: planning.busy.contains("timer")) {
+                        finish(timer.taskId)
+                    } command: { action in
+                        command(action, timer.taskId)
                     }
                     .padding(.top, 4)
                 } else {
@@ -463,9 +478,11 @@ struct MenuBarView: View {
     }
 
     private func command(_ action: TasksApi.CommandFocusTimerRequest.Action, _ taskId: String) {
+        message = ""
         Task {
             if let fresh = surfaces.timer { planning.timer = fresh }
-            await planning.timerCommand(action, taskId: taskId)
+            let taken = await planning.timerCommand(action, taskId: taskId)
+            if !taken { message = planning.error }
         }
     }
 
@@ -504,12 +521,15 @@ struct MenuBarView: View {
         }
     }
 
-    /// Done: stop the session (its time is saved) and complete its step.
+    /// Done: stop the session (its time is saved) and complete its step, which a failed Stop leaves open while the
+    /// session asks (PlanningModel.finishSession).
     private func finish(_ id: String) {
+        message = ""
         Task {
             if let fresh = surfaces.timer { planning.timer = fresh }
-            await planning.timerCommand(.stop, taskId: id)
-            complete(id)
+            let asked = surfaces.question != nil
+            let saved = await planning.timerCommand(.stop, taskId: id)
+            if saved || !asked { complete(id) } else { message = planning.error }
         }
     }
 }

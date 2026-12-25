@@ -4,6 +4,7 @@ import { clockTime, effectiveArea, formattedMinutes, taskIndex, validMinutes } f
 import { words } from './i18n';
 import { pendingEntry } from './plan-updates';
 import { LoggedTime, PendingMark } from './StatusMarks';
+import { clockMinutes } from './timer-ask';
 import type {
   Area,
   DeletedEntry,
@@ -211,6 +212,7 @@ function RecordList({
           language={language}
           busy={busy}
           waiting={pending?.has(pendingEntry(entry.id)) ?? false}
+          keepFocus={keepFocus}
           onSave={(seconds) =>
             write(pendingEntry(entry.id), () => actions.updateEntry(entry, seconds)).then((saved) => {
               if (saved) onStatus(text.saved);
@@ -308,6 +310,7 @@ function RecordRow({
   language,
   busy,
   waiting,
+  keepFocus,
   onSave,
   onDelete,
 }: {
@@ -317,10 +320,12 @@ function RecordRow({
   busy: boolean;
   /** Its change or deletion is not yet confirmed. */
   waiting: boolean;
+  keepFocus: () => void;
   onSave: (seconds: number) => Promise<boolean>;
   onDelete: () => void;
 }) {
   const text = words(language);
+  const clock = clockMinutes(entry);
   const saved = String(entry.seconds / 60);
   const [draft, setDraft] = useState(saved);
   // A confirmed change, here or in another view, replaces the field.
@@ -370,7 +375,50 @@ function RecordRow({
       >
         <X size={13} />
       </button>
+      {clock !== undefined && (
+        <ClockLine
+          minutes={clock}
+          language={language}
+          disabled={busy || waiting}
+          onLogAll={() => {
+            // The line leaves with the saved change; focus stays in the popover.
+            keepFocus();
+            void onSave(clock * 60);
+          }}
+        />
+      )}
     </li>
+  );
+}
+
+// feature: focus.still-going
+/** Under a record saved shorter than its clock ran, after "Still going?": what the clock said, and one press to log it. */
+function ClockLine({
+  minutes,
+  language,
+  disabled,
+  onLogAll,
+}: {
+  minutes: number;
+  language: Language;
+  disabled: boolean;
+  onLogAll: () => void;
+}) {
+  const text = words(language);
+  const time = formattedMinutes(minutes);
+  return (
+    <span className="plus-focus-entry-clock">
+      <span>{text.clockRan(time)}</span>
+      <button
+        type="button"
+        className="plus-text-button"
+        aria-label={`${text.logItAll}: ${time}`}
+        disabled={disabled}
+        onClick={onLogAll}
+      >
+        {text.logItAll}
+      </button>
+    </span>
   );
 }
 

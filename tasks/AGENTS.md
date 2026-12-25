@@ -10,7 +10,8 @@ Read the root rules, [README](README.md), [design](docs/design.md) and [verifica
   fetch it. Keep source OKRs and private import inputs out of Git. See [Goals](docs/goals.md).
 - TasksApi grants generic `read` or `read-write` binding access (with the Mail page's part of Todofy's API, as the page
   has it: this is what programs call, `tasks/programs`), or `mcp`: only the methods in
-  `worker/src/binding-access.ts`. TaskInbox grants create-only access to the app its binding names (`source`). Do not
+  `worker/src/binding-access.ts`. AssistantApi is what the assistant's declared tools call (`assistant/tools.toml`):
+  only their methods, and a new one there is a decision, not a habit. TaskInbox grants create-only access to the app its binding names (`source`). Do not
   hardcode caller app names. Mail conversion and the Mail categories are Tasks
   features over Todofy's Mail entry (`MAIL`); Todofy owns mail content and never writes a task.
 - Tasks owns task content, planning facts, dependencies, Plan, Focus and time, the GTD days and the weekly review;

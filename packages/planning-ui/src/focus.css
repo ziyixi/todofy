@@ -308,6 +308,7 @@
 }
 .plus-focus-entries li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 4px 0;
@@ -324,6 +325,17 @@
   margin-left: auto;
   width: 24px;
   height: 24px;
+}
+/* What the clock ran, on a line under the minutes the record holds. */
+.plus-focus-entry-clock {
+  display: flex;
+  flex: 0 0 100%;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  box-sizing: border-box;
+  padding-left: 46px;
+  color: var(--plus-muted);
+  font-variant-numeric: tabular-nums;
 }
 .plus-focus-entries footer {
   display: flex;
@@ -514,6 +526,10 @@
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
+/* The time to log is written out ("3h 45m"), wider than most clocks: one size for every choice. */
+.plus-focus-ring.is-asking > strong {
+  font-size: 26px;
+}
 .plus-focus-ring > small {
   color: var(--plus-muted);
   font-size: 12px;
@@ -583,6 +599,9 @@
   }
   .plus-focus-ring > strong {
     font-size: 27px;
+  }
+  .plus-focus-ring.is-asking > strong {
+    font-size: 21px;
   }
   .plus-focus-hero-title {
     font-size: 18px;

@@ -341,6 +341,11 @@ title = "Focus timer: start, pause, resume, stop"
 rpcs = ["GetFocusTimer", "CommandFocusTimer"]
 
 [[feature]]
+id = "focus.still-going"
+title = "A count-up nobody stopped asks \"Still going?\" and is saved with the time chosen (fixtures/timer-ask.json); a record says what its clock showed"
+rpcs = ["CommandFocusTimer", "UpdateFocusEntry"]
+
+[[feature]]
 id = "focus.due-today"
 title = "An empty today offers the tasks due today"
 
@@ -506,5 +511,5 @@ why = "The web is always the deployed version (app.outdated)."
 # --- API methods no client feature calls --------------------------------------------------------------------------
 
 [unused]
-rpcs = ["ListChanges", "MarkMailConverted", "DismissMailItems", "GetMailInbox", "PollMailReady", "BatchGetMailItems", "CountMailItems"]
-why = "ListChanges is the incremental feed for machine readers; the other six are Todofy's mail API for its own UI, Mail Hero and Home. Tasks converts mail with ConvertMailItem."
+rpcs = ["CheckFocusStep", "ListChanges", "MarkMailConverted", "DismissMailItems", "GetMailInbox", "PollMailReady", "BatchGetMailItems", "CountMailItems"]
+why = "CheckFocusStep is the phone widget's check, through the assistant: its copy of the day may be old, so it names a state instead of an etag. ListChanges is the incremental feed for machine readers; the other six are Todofy's mail API for its own UI, Mail Hero and Home. Tasks converts mail with ConvertMailItem."

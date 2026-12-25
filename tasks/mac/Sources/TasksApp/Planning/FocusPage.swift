@@ -344,7 +344,8 @@ struct FocusSummary: View {
                 if unknown > 0 { Text("\(unknown) not estimated") }
                 if logged > 0 || session {
                     TimelineView(.periodic(from: Clock.tickStart, by: 1)) { context in
-                        let seconds = logged + (session ? model.elapsed(now: context.date) : 0)
+                        // A session that asks "Still going?" adds what it suggests, not its clock.
+                        let seconds = logged + (session ? model.timer.logged(now: context.date) : 0)
                         Text("· \(TaskDates.minutes(seconds / 60)) logged")
                     }
                 }
@@ -397,7 +398,8 @@ struct FocusSection<Content: View>: View {
 // feature: focus.timer
 // ui: focus/hero
 /// The session card: a ring with the clock, the step and its task, and Pause or Resume, Done, Stop. Before a session
-/// starts it offers the first step of the day. Only this card ticks every second.
+/// starts it offers the first step of the day. Only the ring ticks every second; while the session asks "Still going?"
+/// it stands still and holds the time to log.
 struct FocusHero: View {
     @Environment(AppModel.self) private var app
     @Environment(\.compactPage) private var compact
@@ -409,26 +411,19 @@ struct FocusHero: View {
     var idleStart = false
 
     var body: some View {
-        let ring = compact ? 118.0 : 148.0
+        let asked = idleStart ? nil : model.question
         HStack(alignment: .center, spacing: compact ? 22 : 34) {
-            TimelineView(.periodic(from: Clock.tickStart, by: 1)) { context in
-                let elapsed = idleStart ? 0 : model.elapsed(now: context.date)
-                let goal = idleStart ? target : (model.timer.targetSeconds ?? 0)
-                ZStack {
-                    TimerRing(progress: UiSpec.ringProgress(elapsed: elapsed, target: goal, minutes: model.minutes(taskId)),
-                              running: model.timer.state == .running && !idleStart, lineWidth: compact ? 7 : 9)
-                    VStack(spacing: 2) {
-                        Text(Clock.duration(elapsed))
-                            .font(.system(size: compact ? 27 : 34, weight: .bold)).monospacedDigit()
-                            .foregroundStyle(Palette.fg)
-                        Text(caption(goal: goal)).font(.system(size: 12)).foregroundStyle(Palette.muted)
-                    }
+            if let asked {
+                ring(seconds: asked.seconds, goal: 0, time: asked.time, caption: "to log")
+            } else {
+                TimelineView(.periodic(from: Clock.tickStart, by: 1)) { context in
+                    let elapsed = idleStart ? 0 : model.elapsed(now: context.date)
+                    let goal = idleStart ? target : (model.timer.targetSeconds ?? 0)
+                    ring(seconds: elapsed, goal: goal, time: Clock.duration(elapsed), caption: caption(goal: goal))
                 }
-                .frame(width: ring, height: ring)
             }
             VStack(alignment: .leading, spacing: 8) {
-                KitChip(title: idleStart ? "Up first" : (model.timer.state == .running ? "In focus" : "Paused"),
-                        tone: idleStart ? .neutral : (model.timer.state == .running ? .accent : .warn))
+                chip(asks: asked != nil && idle.question == nil)
                 Text(title).font(.system(size: compact ? 18 : 22, weight: .bold)).foregroundStyle(Palette.fg)
                     .lineLimit(2)
                     .contentShape(Rectangle())
@@ -439,7 +434,7 @@ struct FocusHero: View {
                         Text(lineage).font(.system(size: 13)).foregroundStyle(Palette.muted).lineLimit(1)
                     }
                 }
-                actions.padding(.top, 6)
+                actions(asked).padding(.top, 6)
             }
             Spacer(minLength: 0)
         }
@@ -449,6 +444,31 @@ struct FocusHero: View {
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.surface))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line))
         .shadow(color: .black.opacity(0.06), radius: 14, y: 8)
+    }
+
+    /// The ring for `seconds` of the session, with the clock or the time to log inside.
+    private func ring(seconds: Int, goal: Int, time: String, caption: String) -> some View {
+        let size: CGFloat = compact ? 118 : 148
+        return ZStack {
+            TimerRing(progress: UiSpec.ringProgress(elapsed: seconds, target: goal, minutes: model.minutes(taskId)),
+                      running: model.timer.state == .running && !idleStart, lineWidth: compact ? 7 : 9)
+            VStack(spacing: 2) {
+                Text(time)
+                    .font(.system(size: compact ? 27 : 34, weight: .bold)).monospacedDigit()
+                    .foregroundStyle(Palette.fg)
+                    // "3h 12m" is wider than a clock of as many digits.
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(maxWidth: size - 26)
+                Text(caption).font(.system(size: 12)).foregroundStyle(Palette.muted)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+
+    private func chip(asks: Bool) -> KitChip {
+        if idleStart { return KitChip(title: "Up first") }
+        if asks { return KitChip(title: "Still going?", tone: .warn) }
+        return model.timer.state == .running ? KitChip(title: "In focus", tone: .accent) : KitChip(title: "Paused", tone: .warn)
     }
 
     /// The step's title; a session on a task Plan did not load takes the name the menu bar read.
@@ -474,8 +494,9 @@ struct FocusHero: View {
     }
 
     @ViewBuilder
-    private var actions: some View {
+    private func actions(_ asked: TimerAsk.Question?) -> some View {
         let busy = model.busy.contains("timer")
+        let task = model.byId[taskId]
         if idleStart {
             Button {
                 Task { await model.timerCommand(.start, taskId: taskId, target: target) }
@@ -495,6 +516,13 @@ struct FocusHero: View {
                     .buttonStyle(.kit(.secondary, small: true))
                     .disabled(away.answered || busy)
             }
+        } else if let asked {
+            // feature: focus.still-going
+            StillGoing(question: asked, completes: task != nil, busy: busy) {
+                if let task { done(task) }
+            } command: { action in
+                Task { await model.timerCommand(action, taskId: taskId) }
+            }
         } else {
             HStack(spacing: 8) {
                 if model.timer.state == .running {
@@ -512,19 +540,10 @@ struct FocusHero: View {
                     }
                     .buttonStyle(.kit(.primary))
                 }
-                if let task = model.byId[taskId] {
-                    Button {
-                        Task {
-                            // Done = Stop (the time is saved) and Complete, as the two buttons would.
-                            await model.timerCommand(.stop, taskId: taskId)
-                            _ = await app.finishTask(task, requestId: TasksConnection.requestId(), focusDay: day)
-                            await model.load(week: model.week)
-                        }
-                    } label: {
-                        Label("Done", systemImage: "checkmark")
-                    }
-                    .buttonStyle(.kit(.secondary))
-                    .help("Stop the session and complete the step")
+                if let task {
+                    Button { done(task) } label: { Label("Done", systemImage: "checkmark") }
+                        .buttonStyle(.kit(.secondary))
+                        .help("Stop the session and complete the step")
                 }
                 Button {
                     Task { await model.timerCommand(.stop, taskId: taskId) }
@@ -536,6 +555,10 @@ struct FocusHero: View {
             }
             .disabled(busy)
         }
+    }
+
+    private func done(_ task: TaskItem) {
+        Task { await model.finishSession(task, day: day, app: app) }
     }
 }
 
@@ -672,8 +695,12 @@ struct FocusCard: View {
             .opacity(0.72)
             .accessibilityLabel("Completed")
         } else if let task, mode == .today {
-            CompleteButton(task: task, busy: model.busy.contains(id)) {
+            // The session's own step: its check ends the session, so while that asks it saves the time chosen above.
+            let asked = model.timer.taskId == id ? model.question : nil
+            let ending = asked != nil && model.busy.contains("timer")
+            CompleteButton(task: task, busy: model.busy.contains(id) || ending, hint: asked?.doneHelp ?? "") {
                 Task {
+                    if asked != nil { return await model.finishSession(task, day: day, app: app) }
                     // Completing settles Focus' queue in the same write (focus_day).
                     _ = await app.finishTask(task, requestId: TasksConnection.requestId(), focusDay: day)
                     await model.load(week: model.week)
@@ -721,7 +748,8 @@ struct FocusLogged: View {
     let day: String
     /// The first row of the day opens its records for a snapshot scene (SurfaceRequest).
     var first = false
-    /// The card's session runs or is paused: the time ticks as a clock, the saved time plus the session's.
+    /// The card's session runs or is paused: the time ticks as a clock, the saved time plus the session's. Once that
+    /// asks "Still going?" no clock shows: it stands at what the session suggests, in whole minutes.
     var session = false
     @State private var anchor = KitAnchorBox()
 
@@ -730,7 +758,8 @@ struct FocusLogged: View {
         Button { open() } label: {
             if session {
                 TimelineView(.periodic(from: Clock.tickStart, by: 1)) { context in
-                    Text("\(Clock.duration(saved + model.elapsed(now: context.date))) logged")
+                    let total = saved + model.timer.logged(now: context.date)
+                    Text("\(model.question == nil ? Clock.duration(total) : TaskDates.minutes(total / 60)) logged")
                 }
             } else {
                 Text(saved > 0 ? "\(TaskDates.minutes(max(1, saved / 60))) logged" : "Log time")
@@ -815,11 +844,14 @@ struct FocusRecordsPanel: View {
     }
 }
 
-/// One record: its start (a timer's) or —, its minutes, which save on Return or leaving the field, and Delete.
+/// One record: its start (a timer's) or —, its minutes, which save on Return or leaving the field, and Delete. A record
+/// shorter than its clock ran says so under the minutes, with the button that logs all of it.
 private struct RecordRow: View {
     @State private var model = PlanningModel.shared
     let entry: TasksApi.FocusEntry
     @State private var minutes: Int
+    /// Log it all is on its way: a second press would send the record's old etag and be refused.
+    @State private var saving = false
 
     init(entry: TasksApi.FocusEntry) {
         self.entry = entry
@@ -828,20 +860,41 @@ private struct RecordRow: View {
 
     var body: some View {
         let time = entry.source == .timer ? entry.startTime.map { TaskDates.clock($0, model.plan.timeZone) } : nil
-        HStack(spacing: 6) {
-            Text(time ?? "—").font(.system(size: 13)).foregroundStyle(Palette.muted).monospacedDigit()
-                .frame(width: 40, alignment: .leading)
-            KitNumberField(value: $minutes, width: 56, range: 1...1440, suffix: "min") { value in
-                guard value * 60 != entry.seconds else { return }
-                Task { await model.updateEntry(entry, seconds: value * 60) }
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(time ?? "—").font(.system(size: 13)).foregroundStyle(Palette.muted).monospacedDigit()
+                    .frame(width: 40, alignment: .leading)
+                KitNumberField(value: $minutes, width: 56, range: 1...1440, suffix: "min") { value in
+                    guard value * 60 != entry.seconds else { return }
+                    Task { await model.updateEntry(entry, seconds: value * 60) }
+                }
+                .auditLabel(time.map { "Minutes, \($0)" } ?? "Minutes, added")
+                Spacer(minLength: 4)
+                Button { Task { await model.deleteEntry(entry) } } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.kitIcon(size: 24))
+                    .accessibilityLabel("Delete record")
             }
-            .auditLabel(time.map { "Minutes, \($0)" } ?? "Minutes, added")
-            Spacer(minLength: 4)
-            Button { Task { await model.deleteEntry(entry) } } label: { Image(systemName: "xmark") }
-                .buttonStyle(.kitIcon(size: 24))
-                .accessibilityLabel("Delete record")
+            // feature: focus.still-going
+            if let clock = TimerAsk.clockMinutes(seconds: entry.seconds, clockSeconds: entry.clockSeconds) {
+                HStack(spacing: 6) {
+                    Text("The clock ran \(TaskDates.minutes(clock)).").font(.system(size: 12)).foregroundStyle(Palette.muted)
+                    Button("Log it all") {
+                        saving = true
+                        Task {
+                            await model.updateEntry(entry, seconds: clock * 60)
+                            saving = false
+                        }
+                    }
+                    .buttonStyle(.kitLink)
+                    .disabled(saving)
+                }
+                // Under the minutes, past the start's column.
+                .padding(.leading, 46)
+            }
         }
         .padding(.vertical, 4)
+        // Log it all changes the record from outside the field.
+        .onChange(of: entry.seconds) { _, seconds in minutes = max(1, seconds / 60) }
     }
 }
 

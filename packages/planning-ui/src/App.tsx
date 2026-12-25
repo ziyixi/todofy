@@ -16,18 +16,21 @@ import { words } from './i18n';
 import { readableDate, weekLabel } from './PlanningCalendar';
 import { ringProgress, TimerArcs, useTick } from './StatusMarks';
 import { PlanView } from './PlanView';
+import { TimeChoices } from './FocusHero';
 import { FocusView } from './FocusView';
 import { WeeklyGoals } from './WeeklyGoals';
 import { MiniTimer } from './MiniTimer';
 import { useAnnouncement } from './announce';
 import type { IdleCommand } from './idle-pause';
 import { useIdlePause, type IdlePause } from './useIdlePause';
+import { askedSeconds, askedTime, useTimerAsk, type TimerAsk } from './useTimerAsk';
 import { canOpenMiniWindow, openMiniWindow, type MiniWindow } from './picture-in-picture';
 import { outcomeForTask } from './planning-outcomes';
 import { usePlusData, usePomodoroFinish, useReadTriggers, type QueuedRun } from './app-data';
 import type { PlanViewPatch, PlanViewState } from './plan-view-state';
 import type {
   Area,
+  FocusState,
   Language,
   PlanState,
   PlanningTask,
@@ -35,6 +38,8 @@ import type {
   PlusData,
   PlusSnapshot,
   RenderGoalPicker,
+  TimerAction,
+  TimerOptions,
   TimerSnapshot,
   View,
 } from './model';
@@ -109,37 +114,27 @@ export function App(props: PlanningAppProps) {
   useReadTriggers({ ...store, actions, background, refreshRevision: props.refreshRevision, mini });
   const writeFailed = store.writeFailed && Boolean(error);
   usePomodoroFinish({ confirmed, actions, busy, failed: writeFailed, run });
-  const { spoken, away } = useAway(props, store);
+  const { spoken, away, ask, commandTimer, complete } = useSession(props, store, mini);
   const question = away.question;
   const session = confirmed && Boolean(confirmed.focus.timer);
   const { onSession } = props;
   useEffect(() => {
     if (session !== undefined) onSession?.(session);
   }, [session, onSession]);
-  const complete = useCompletion(actions, run, data, store.setCompleting);
-  /** One timer command; Start also sends its pomodoro length (none counts up) and the task's area. */
-  function commandTimer(
-    action: 'start' | 'pause' | 'resume' | 'stop' | 'finish',
-    taskId: string,
-    targetSeconds?: number,
-    area?: Area,
-  ) {
-    if (!data) return;
-    void run(() => actions.timer(action, taskId, data.focus, { targetSeconds, area }));
-  }
   function refresh() {
     store.setError('');
     void store.revalidate();
   }
   const settling = busy || timerSettling;
-  // While the away question waits it takes a line of its own above the bar's row, in place of the status, and its
-  // answers take Pause/Resume's place.
+  // A question, the away one first, takes a line of its own above the bar's row, and its answers take Pause/Resume's
+  // place.
   const timerBar = data?.focus.timer && (
     <TimerBar
       data={data}
       timer={data.focus.timer}
       timerTask={timerTask}
       question={question}
+      ask={ask}
       language={language}
       busy={settling}
       miniOpen={Boolean(mini)}
@@ -149,7 +144,7 @@ export function App(props: PlanningAppProps) {
       onOpenFocus={background || props.view !== 'focus' ? () => props.onViewChange?.('focus') : undefined}
     />
   );
-  const shell = { ...store, props, views, text, refresh, complete, commandTimer, away };
+  const shell = { ...store, props, views, text, refresh, complete, commandTimer, away, ask };
   return (
     // The mini timer keeps its place in the tree, so moving to the background does not remount it.
     <>
@@ -173,6 +168,7 @@ export function App(props: PlanningAppProps) {
           busy={settling}
           failed={writeFailed}
           question={question}
+          ask={ask}
           onTimer={commandTimer}
           onComplete={(task) => void complete(task)}
         />
@@ -219,10 +215,53 @@ function useViewState({ view, background = false, focusDay }: PlanningAppProps) 
 type PlusStore = ReturnType<typeof usePlusData>;
 
 /**
- * Pause when away: its commands run in the one write queue against the latest confirmed timer, read when they
- * run rather than when they were queued. Returns what it reads out, and the toggle and question.
+ * The Focus session's two questions, Pause when away's and "Still going?", its timer commands and the completion of
+ * its step. While the mini timer is open, its window notices that the time to ask has come. Returns what is read out too.
  */
-function useAway(props: PlanningAppProps, store: Pick<PlusStore, 'run' | 'ledgerRef' | 'confirmed'>) {
+function useSession(props: PlanningAppProps, store: PlusStore, mini: MiniWindow | undefined) {
+  const { actions, language } = props;
+  const { data, run } = store;
+  const [spoken, announce] = useAnnouncement();
+  const away = useAway(props, store, announce);
+  const ask = useTimerAsk(data, language, mini?.window ?? window, () => {
+    if (data?.focus.timer) commandTimer('keep', data.focus.timer.taskId);
+  });
+  /** Every command a surface gives is made here, so each Stop saves the time chosen while the session asks. */
+  function command(action: TimerAction, taskId: string, focus: FocusState, options: TimerOptions = {}) {
+    const recorded = action === 'stop' && ask ? { recordedSeconds: askedSeconds(ask, focus) } : {};
+    return () => actions.timer(action, taskId, focus, { ...options, ...recorded });
+  }
+  /** One timer command; Start also sends its pomodoro length (none counts up) and the task's area. */
+  function commandTimer(action: TimerAction, taskId: string, targetSeconds?: number, area?: Area) {
+    if (data) void run(command(action, taskId, data.focus, { targetSeconds, area }));
+  }
+  // Completing the step alone would save Tasks' suggestion, so the chosen time is saved by a Stop first, made when Done
+  // is pressed: the page does not render each second, and All goes on counting.
+  const asked = ask && data?.focus.timer;
+  const complete = useCompletion(
+    actions,
+    run,
+    data,
+    store.setCompleting,
+    asked && { ...asked, stop: () => command('stop', asked.taskId, data.focus) },
+  );
+  // Read out once as it appears: after the away question when both wait.
+  const question = away.question ? undefined : ask?.question;
+  useEffect(() => {
+    if (question) announce(question);
+  }, [announce, question]);
+  return { spoken, away, ask, commandTimer, complete };
+}
+
+/**
+ * Pause when away: its commands run in the one write queue against the latest confirmed timer, read when they
+ * run rather than when they were queued. Returns the toggle and question.
+ */
+function useAway(
+  props: PlanningAppProps,
+  store: Pick<PlusStore, 'run' | 'ledgerRef' | 'confirmed'>,
+  announce: (message: string) => void,
+): IdlePause {
   const { language, idlePause, onIdlePause, actions } = props;
   const { run, ledgerRef, confirmed } = store;
   const text = words(language);
@@ -246,7 +285,6 @@ function useAway(props: PlanningAppProps, store: Pick<PlusStore, 'run' | 'ledger
     },
     [actions, run, ledgerRef],
   );
-  const [spoken, announce] = useAnnouncement();
   const away = useIdlePause({
     enabled: idlePause,
     onEnabled: onIdlePause,
@@ -258,30 +296,39 @@ function useAway(props: PlanningAppProps, store: Pick<PlusStore, 'run' | 'ledger
   useEffect(() => {
     if (askedMinutes) announce(text.away(askedMinutes));
   }, [announce, askedMinutes, text]);
-  return { spoken, away };
+  return away;
 }
 
 /**
  * Completes in Tasks, which marks the task done in `focusDay`'s queue: Focus's day by default, a calendar card's
  * own day, and Tasks' today for an empty one (the weekly review task). A related timer settles on its own day.
  * Each task's completion keeps its first request ID and Focus day until it is confirmed, so a retry, from any
- * view, resends both and a lost answer replays instead of completing again.
+ * view, resends both and a lost answer replays instead of completing again. `asked` is the session while "Still
+ * going?" asks, with the Stop that saves the chosen time: its step is completed only once that is saved, and a retry
+ * does not stop the same session again.
  */
 function useCompletion(
   actions: PlusActions,
   run: QueuedRun,
   data: PlusData | undefined,
   setCompleting: PlusStore['setCompleting'],
+  asked: { taskId: string; etag: string; stop: () => () => Promise<TimerSnapshot> } | undefined,
 ) {
-  const completionIds = useRef(new Map<string, { requestId: string; focusDay: string }>());
+  const completionIds = useRef(new Map<string, { requestId: string; focusDay: string; stopped?: string }>());
   return function complete(task: PlanningTask, focusDay = data?.focus.date ?? '') {
     let completion = completionIds.current.get(task.id);
     if (!completion) {
       completion = { requestId: crypto.randomUUID(), focusDay };
       completionIds.current.set(task.id, completion);
     }
-    const { requestId, focusDay: day } = completion;
+    const kept = completion;
+    const { requestId, focusDay: day } = kept;
+    const stop = asked?.taskId === task.id && kept.stopped !== asked.etag ? asked.stop() : undefined;
     return run(async () => {
+      if (stop) {
+        await stop();
+        kept.stopped = asked?.etag;
+      }
       await actions.completeTask(task, requestId, day);
       // Tasks may advance a recurring task, so only the following re-read shows the result.
       completionIds.current.delete(task.id);
@@ -337,13 +384,9 @@ interface Shell extends PlusStore {
   text: ReturnType<typeof words>;
   refresh: () => void;
   complete: ReturnType<typeof useCompletion>;
-  commandTimer: (
-    action: 'start' | 'pause' | 'resume' | 'stop',
-    taskId: string,
-    targetSeconds?: number,
-    area?: Area,
-  ) => void;
+  commandTimer: (action: TimerAction, taskId: string, targetSeconds?: number, area?: Area) => void;
   away: IdlePause;
+  ask: TimerAsk | undefined;
 }
 
 /**
@@ -482,6 +525,7 @@ function FocusContent({
   complete,
   commandTimer,
   away,
+  ask,
 }: Shell & { data: PlusData }) {
   const { language, onViewChange } = props;
   return (
@@ -516,6 +560,7 @@ function FocusContent({
       onTimerSeconds={props.onTimerSeconds}
       idlePause={away.toggle}
       away={away.question}
+      ask={ask}
     />
   );
 }
@@ -526,6 +571,7 @@ interface SessionProps {
   timer: NonNullable<PlusData['focus']['timer']>;
   timerTask: PlanningTask | undefined;
   question: IdlePause['question'];
+  ask: TimerAsk | undefined;
   language: Language;
   /** A write waits, or the session's step completes: every control is disabled. */
   busy: boolean;
@@ -553,16 +599,20 @@ function sessionMinutes({ data, timer, timerTask }: Pick<SessionProps, 'data' | 
 }
 
 // feature: focus.timer
+// feature: focus.still-going
 // ui: focus/mini-timer
 /**
  * The session's bar under the page, as the Mac's glass pill: a ring, the step over its status and task, the clock
- * counting up, Pause or Resume, Stop, Complete, Open Focus away from Focus, and the mini timer.
+ * counting up, Pause or Resume, Stop, Complete, Open Focus away from Focus, and the mini timer. While the session asks
+ * "Still going?", the question and its times stand above the row, and the time to log in the status's place instead of
+ * the clock.
  */
 function TimerBar({
   data,
   timer,
   timerTask,
   question,
+  ask,
   language,
   busy,
   miniOpen,
@@ -574,33 +624,42 @@ function TimerBar({
   const text = words(language);
   const running = timer.status === 'running';
   useTick(running);
-  const seconds = elapsed(data.focus);
+  const seconds = ask ? askedSeconds(ask, data.focus) : elapsed(data.focus);
   const target = timer.mode === 'pomodoro' ? (timer.targetSeconds ?? 0) : 0;
   const { title, parent } = sessionNames(data, timer, timerTask, text.focus);
   return (
     <aside
-      className={question ? 'plus-timer-bar is-asking' : 'plus-timer-bar'}
+      className={question || ask ? 'plus-timer-bar is-asking' : 'plus-timer-bar'}
       aria-label={text.focus}
       data-status={timer.status}
     >
-      {question && <small className="plus-away-question">{text.away(question.minutes)}</small>}
+      {question && !ask && <small className="plus-away-question">{text.away(question.minutes)}</small>}
+      {ask && (
+        // The row below has no clock then, whichever question shows; the times wait until the away one is answered.
+        <div className="plus-timer-ask">
+          <small className="plus-away-question">{question ? text.away(question.minutes) : ask.question}</small>
+          {!question && <TimeChoices ask={ask} focus={data.focus} language={language} busy={busy} />}
+        </div>
+      )}
       <span className="plus-timer-ring">
         <TimerArcs progress={ringProgress(seconds, target, sessionMinutes({ data, timer, timerTask }))} />
       </span>
-      <div>
+      <div className="plus-timer-step">
         <strong>{title}</strong>
-        {!question && (
+        {(ask || !question) && (
           <span className="plus-timer-line">
-            <small>{running ? text.inFocus : text.paused}</small>
+            <small>{ask ? text.timeToLogIs(askedTime(ask, data.focus)) : running ? text.inFocus : text.paused}</small>
             {parent && <span> · {parent}</span>}
           </span>
         )}
       </div>
-      <output>{duration(seconds)}</output>
+      {!ask && <output>{duration(seconds)}</output>}
       <TimerBarActions
         timer={timer}
         timerTask={timerTask}
         question={question}
+        ask={ask}
+        saves={ask && askedTime(ask, data.focus)}
         text={text}
         busy={busy}
         miniOpen={miniOpen}
@@ -613,12 +672,14 @@ function TimerBar({
   );
 }
 
-/** The bar's buttons: the away question's answers or Pause/Resume (the accent circle), then Stop, Complete, Open
- *  Focus and the mini timer. */
+/** The bar's buttons: the away question's answers, Still going, or Pause/Resume (the accent circle), then Stop,
+ *  Complete, Open Focus and the mini timer. `saves` is the time a Stop saves while the session asks. */
 function TimerBarActions({
   timer,
   timerTask,
   question,
+  ask,
+  saves,
   text,
   busy,
   miniOpen,
@@ -626,40 +687,21 @@ function TimerBarActions({
   onComplete,
   onToggleMini,
   onOpenFocus,
-}: Pick<SessionProps, 'timer' | 'timerTask' | 'question' | 'busy' | 'onTimer' | 'onComplete'> & {
+}: Pick<SessionProps, 'timer' | 'timerTask' | 'question' | 'ask' | 'busy' | 'onTimer' | 'onComplete'> & {
+  saves: string | undefined;
   text: ReturnType<typeof words>;
   miniOpen: boolean;
   onToggleMini: () => void;
   onOpenFocus?: () => void;
 }) {
-  const running = timer.status === 'running';
   return (
     <>
-      {question ? (
-        <span className="plus-away-answers">
-          <button disabled={busy} onClick={question.keep}>
-            {text.keep}
-          </button>
-          <button disabled={busy} onClick={question.discard}>
-            {text.discard}
-          </button>
-        </span>
-      ) : (
-        <button
-          className="plus-icon plus-timer-play"
-          disabled={busy}
-          aria-label={running ? text.pause : text.resume}
-          title={running ? text.pause : text.resume}
-          onClick={() => onTimer(running ? 'pause' : 'resume', timer.taskId)}
-        >
-          {running ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
-        </button>
-      )}
+      <TimerBarAnswers timer={timer} question={question} ask={ask} text={text} busy={busy} onTimer={onTimer} />
       <button
         className="plus-icon"
         disabled={busy}
         aria-label={text.stop}
-        title={text.stop}
+        title={saves ? text.stopSaving(saves) : text.stop}
         onClick={() => onTimer('stop', timer.taskId)}
       >
         <Square size={15} />
@@ -669,7 +711,7 @@ function TimerBarActions({
           className="plus-icon"
           disabled={busy}
           aria-label={text.complete}
-          title={text.complete}
+          title={saves ? text.doneSaving(saves) : text.complete}
           onClick={() => onComplete(timerTask)}
         >
           <Check size={18} />
@@ -696,6 +738,48 @@ function TimerBarActions({
   );
 }
 
+/** What stands first among the bar's buttons: Pause or Resume, or the answers of the question that waits. */
+function TimerBarAnswers({
+  timer,
+  question,
+  ask,
+  text,
+  busy,
+  onTimer,
+}: Pick<SessionProps, 'timer' | 'question' | 'ask' | 'busy' | 'onTimer'> & { text: ReturnType<typeof words> }) {
+  if (question)
+    return (
+      <span className="plus-away-answers">
+        <button disabled={busy} onClick={question.keep}>
+          {text.keep}
+        </button>
+        <button disabled={busy} onClick={question.discard}>
+          {text.discard}
+        </button>
+      </span>
+    );
+  if (ask)
+    return ask.keep ? (
+      <span className="plus-away-answers">
+        <button disabled={busy} onClick={ask.keep}>
+          {text.keepGoing}
+        </button>
+      </span>
+    ) : null;
+  const running = timer.status === 'running';
+  return (
+    <button
+      className="plus-icon plus-timer-play"
+      disabled={busy}
+      aria-label={running ? text.pause : text.resume}
+      title={running ? text.pause : text.resume}
+      onClick={() => onTimer(running ? 'pause' : 'resume', timer.taskId)}
+    >
+      {running ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
+    </button>
+  );
+}
+
 /** The mini timer, in its own window; it acts through the timer bar's own functions, so the one write queue. */
 function MiniTimerPortal({
   mini,
@@ -703,6 +787,7 @@ function MiniTimerPortal({
   timer,
   timerTask,
   question,
+  ask,
   language,
   busy,
   failed,
@@ -729,6 +814,7 @@ function MiniTimerPortal({
       onTimer={(action) => onTimer(action, timer.taskId)}
       onComplete={timerTask && (() => onComplete(timerTask))}
       away={question}
+      ask={ask}
     />,
     mini.container,
   );

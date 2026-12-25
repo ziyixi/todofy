@@ -886,6 +886,80 @@ it('sends when a Pause or Resume takes effect, keeps the pause time to the milli
   });
 });
 
+it('reads when a session asks and what it suggests, says Still going, and names the time a Stop saves', async () => {
+  const bodies: Record<string, unknown>[] = [];
+  let down = false;
+  const send: HttpSend = (call) => {
+    const body = sentJson(call.body) as Record<string, unknown>;
+    bodies.push(body);
+    if (down) {
+      down = false;
+      return Promise.reject(new TypeError('Synthetic network failure'));
+    }
+    const session = { task_id: 'step', day: '2026-10-17', start_time: '2026-10-17T09:00:00Z' };
+    if (body.action === 'stop')
+      return Promise.resolve(
+        Response.json({
+          timer: { name: 'focusTimer', state: 'idle', etag: '4' },
+          entry: {
+            ...session,
+            name: 'focusEntries/session',
+            seconds: 2700,
+            clock_seconds: 11530,
+            source: 'timer',
+            area: 'work',
+            etag: '1',
+          },
+        }),
+      );
+    return Promise.resolve(
+      Response.json({
+        timer: {
+          ...session,
+          name: 'focusTimer',
+          state: 'running',
+          etag: '3',
+          saved_seconds: 300,
+          segment_start_time: '2026-10-17T09:10:00Z',
+          ask_after_seconds: 5400,
+          suggested_seconds: 2700,
+          off_computer: true,
+        },
+      }),
+    );
+  };
+  const api = createPlanningActions({ tasks: send });
+  const focus = focusState('2', { date: '2026-10-17', taskIds: ['step'] });
+  const kept = await api.timer('keep', 'step', focus);
+  expect(bodies[0]).toEqual({ request_id: REQUEST_ID, etag: '2', action: 'keep', task_id: 'step' });
+  expect(kept.timer).toMatchObject({
+    startedAt: '2026-10-17T09:10:00.000Z',
+    sessionStartedAt: '2026-10-17T09:00:00.000Z',
+    askAfterSeconds: 5400,
+    suggestedSeconds: 2700,
+    offComputer: true,
+  });
+  const asking = { ...focus, ...kept };
+  down = true;
+  await expect(api.timer('stop', 'step', asking, { recordedSeconds: 2700 })).rejects.toThrow('Synthetic');
+  const stopped = await api.timer('stop', 'step', asking, { recordedSeconds: 2700 });
+  expect(bodies[1]).toEqual({
+    request_id: REQUEST_ID,
+    etag: '3',
+    action: 'stop',
+    task_id: 'step',
+    recorded_seconds: 2700,
+  });
+  // The same time is the same request, so Tasks replays it if the first one landed; another time is another one.
+  expect(bodies[2]).toEqual(bodies[1]);
+  expect(stopped.entry).toMatchObject({ seconds: 2700, clockSeconds: 11530 });
+  down = true;
+  await expect(api.timer('stop', 'step', asking, { recordedSeconds: 3600 })).rejects.toThrow('Synthetic');
+  await api.timer('stop', 'step', asking, { recordedSeconds: 4500 });
+  expect(bodies[4]!.request_id).not.toBe(bodies[3]!.request_id);
+  expect(bodies[4]!.recorded_seconds).toBe(4500);
+});
+
 it("takes every estimate from the task list; Tasks' Focus read only names tasks the list leaves out", async () => {
   const send: HttpSend = ({ url }) => {
     const path = url.split('?')[0]!;

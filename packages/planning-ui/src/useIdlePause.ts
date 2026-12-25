@@ -67,7 +67,8 @@ function watched(timer: FocusState['timer']): WatchedTimer | undefined {
     timer && {
       taskId: timer.taskId,
       etag: timer.etag,
-      countingUp: timer.status === 'running' && timer.mode !== 'pomodoro',
+      // A session started on the phone goes on away from this computer, whose silence says nothing about it.
+      countingUp: timer.status === 'running' && timer.mode !== 'pomodoro' && !timer.offComputer,
       ...(timer.pausedAt ? { pausedAt: Date.parse(timer.pausedAt) } : {}),
     }
   );

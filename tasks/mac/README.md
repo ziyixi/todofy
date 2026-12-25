@@ -9,11 +9,27 @@ What each client has is listed in [../parity/features.toml](../parity/features.t
 The completion notice can withdraw the occurrence it just recorded, including a repeating task's. Reopening from
 the list keeps the history. A bulk action skips deleted selections, and Complete skips tasks already done.
 
+## The Focus timer
+
+One session shows on Focus, in the bar at the bottom of the other pages, and in the menu bar: the item's ring and
+time, and its window with Pause, Done and Stop. `App/NativeSurfaces.swift` keeps the confirmed timer for all of them.
+
+A count-up nobody stopped asks "Still going?" once it has counted the time Tasks says
+([design](../docs/design.md#a-timer-nobody-stopped)); the rules are `TasksKit/TimerAsk.swift`. The clock then stops
+showing: Focus, the bar and the menu bar window hold the time to log, with one choice of it (45m, 1h, 1h 15m, All)
+shared by all three until the timer changes, and Done, Stop and Still going in the place of Pause. The menu bar item
+says "Still going?". A Stop or Done that fails leaves the step open, and says so. A record shorter than its clock ran
+says how long that was, with "Log it all" beside it.
+
+Pause when away pauses a count-up when this Mac is idle or locked and asks on return whether to count the time, on the
+same three places; that question comes before "Still going?". A session started on the phone is not paused: an idle Mac
+says nothing about it.
+
 ## Layout
 
-- `Sources/TasksKit`: the API connection (Access credential in the Keychain), dates, recurrence, planning rules and
-  the widget snapshot, shared by the app and its tests. `Generated/` holds the API types and design tokens, generated
-  at build time and never committed.
+- `Sources/TasksKit`: the API connection (Access credential in the Keychain), dates, recurrence, planning and timer
+  rules and the widget snapshot, shared by the app and its tests. `Generated/` holds the API types and design tokens,
+  generated at build time and never committed.
 - `Sources/TasksApp`: the app (model, list views, editors, planning pages, menu bar, settings, Shortcuts).
 - `Sources/TasksWidget`: the Today widget. It reads only the snapshot the app writes (titles and dates).
 - `Tests/TasksKitTests`: unit tests, including the fixtures in [../parity/fixtures](../parity/fixtures) that the web's

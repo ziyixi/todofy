@@ -3,6 +3,7 @@ import { LoaderCircle } from 'lucide-react';
 import { duration, elapsed, formattedMinutes } from './domain';
 import { words } from './i18n';
 import type { FocusState, Language } from './model';
+import { asks, loggedSeconds } from './timer-ask';
 
 /** Re-renders its component once a second while the session runs: the timer bar and the Focus hero tick alone. */
 export function useTick(running: boolean) {
@@ -43,7 +44,8 @@ export function TimerArcs({ progress }: { progress: number }) {
 /**
  * Logged time: saved records' `seconds`, plus a session's time so far when `session` is given (one
  * that counts on this day). It re-renders only itself once per second while the session runs, as
- * `clock` (35:12) when asked, else in whole minutes (35m), inside `label`.
+ * `clock` (35:12) when asked, else in whole minutes (35m), inside `label`. While the session asks "Still going?" it
+ * adds what Tasks suggests, so a forgotten timer adds no hours, and shows no clock.
  */
 export function LoggedTime({
   seconds,
@@ -63,8 +65,11 @@ export function LoggedTime({
     const id = window.setInterval(() => tick((value) => value + 1), 1000);
     return () => clearInterval(id);
   }, [running]);
-  const total = seconds + (session ? elapsed(session) : 0);
-  return label(clock ? duration(total) : formattedMinutes(Math.floor(total / 60)));
+  const timer = session?.timer;
+  const counted = session ? elapsed(session) : 0;
+  const total = seconds + (timer ? loggedSeconds(timer, counted) : 0);
+  const ticks = clock && !(timer && asks(timer, counted));
+  return label(ticks ? duration(total) : formattedMinutes(Math.floor(total / 60)));
 }
 
 /** Marks a card whose change is not yet confirmed, or not yet shown by a re-read. */

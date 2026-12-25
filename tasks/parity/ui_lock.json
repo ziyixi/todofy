@@ -3,7 +3,7 @@
 
   "date.panel": {"web": "a56aeca17e3bec16", "mac": "f0c0b6de8f2892e5"},
 
-  "focus": {"web": "1f9a8bf46e23307b", "mac": "77e69bdef9f92ff9", "one_sided": "mac: The Mac showed a record's start in the Mac's own language and zone; the web's is 09:40 in the account's zone already"},
+  "focus": {"web": "3a8a15c18779caea", "mac": "f86a6a0b07e1be6c"},
 
   "goals": {"web": "d9b50cd5bdf8e789", "mac": "b373d04865062b97"},
 
@@ -15,11 +15,11 @@
 
   "mail": {"web": "716cf4ae1b3025dc", "mac": "19b3c6f085467c36"},
 
-  "plan": {"web": "3ac91be8b4816911", "mac": "d2c4859bb7230687", "one_sided": "web: The web's bet field stops at 160 letters, so its count of what is left stands alone on a narrow card, where the line would cut it or lie over the heading; the Mac's field takes any length and keeps the text when Tasks refuses it"},
+  "plan": {"web": "bf4af9554bf6d713", "mac": "d2c4859bb7230687", "one_sided": "web: The logged time of a session that asks Still going? counts only the suggestion; StatusMarks.tsx draws it for Focus, and Plan shows nothing different"},
 
   "settings": {"web": "486f80d09e2ef91b", "mac": "aa776e668ede750f", "one_sided": "mac: The Mac named the summary's hour in the Mac's own language; the web's is in English already"},
 
-  "shell": {"web": "fbca4885814a14cd", "mac": "fac0f8193db0e9c8", "one_sided": "mac: The Mac catches up with the web: a window left open over midnight reads the new day (useReturnRefresh, which draws nothing there)"},
+  "shell": {"web": "6dd347334c154113", "mac": "bdddcbc362f413da"},
 
   "task.details": {"web": "86db836e638ebd5e", "mac": "35620f0dc1767887"},
 

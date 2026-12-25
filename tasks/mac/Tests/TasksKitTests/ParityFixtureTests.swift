@@ -212,6 +212,52 @@ final class ParityFixtureTests: XCTestCase {
         }
     }
 
+    func testTimerAsk() throws {
+        let file = try fixture("timer-ask")
+        func cases(_ key: String) throws -> [(name: String, item: [String: Any])] {
+            let found = try XCTUnwrap(file[key] as? [[String: Any]], key)
+            XCTAssertFalse(found.isEmpty, key)
+            return try found.map { (name: try XCTUnwrap($0["name"] as? String), item: $0) }
+        }
+        for (name, item) in try cases("asks") {
+            let askAfter = item["askAfterSeconds"] as? Int
+            let counted = try XCTUnwrap(item["counted"] as? Int, name)
+            XCTAssertEqual(TimerAsk.asks(askAfter: askAfter, counted: counted), try XCTUnwrap(item["asks"] as? Bool), name)
+            XCTAssertEqual(TimerAsk.canKeep(askAfter: askAfter, counted: counted), try XCTUnwrap(item["canKeep"] as? Bool), name)
+        }
+        for (name, item) in try cases("choices") {
+            let choices = TimerAsk.choices(suggested: try XCTUnwrap(item["suggestedSeconds"] as? Int, name),
+                                           counted: try XCTUnwrap(item["counted"] as? Int, name))
+            XCTAssertEqual(choices, try XCTUnwrap(item["minutes"] as? [Int]), name)
+        }
+        for (name, item) in try cases("recorded") {
+            let seconds = TimerAsk.recorded(minutes: try XCTUnwrap(item["minutes"] as? Int, name),
+                                            counted: try XCTUnwrap(item["counted"] as? Int, name))
+            XCTAssertEqual(seconds, try XCTUnwrap(item["seconds"] as? Int), name)
+        }
+        for (name, item) in try cases("logged") {
+            let seconds = TimerAsk.logged(askAfter: item["askAfterSeconds"] as? Int, suggested: item["suggestedSeconds"] as? Int,
+                                          counted: try XCTUnwrap(item["counted"] as? Int, name))
+            XCTAssertEqual(seconds, try XCTUnwrap(item["seconds"] as? Int), name)
+        }
+        for (name, item) in try cases("clock") {
+            let minutes = TimerAsk.clockMinutes(seconds: try XCTUnwrap(item["seconds"] as? Int, name),
+                                                clockSeconds: item["clockSeconds"] as? Int)
+            XCTAssertEqual(minutes, item["minutes"] as? Int, name)
+        }
+        // The Mac app is in English; the web's test checks the Chinese words too.
+        let since = try XCTUnwrap(file["since"] as? [String: Any])
+        let zone = try XCTUnwrap(since["timeZone"] as? String)
+        let today = try XCTUnwrap(since["today"] as? String)
+        let starts = try XCTUnwrap(since["cases"] as? [[String: Any]])
+        XCTAssertFalse(starts.isEmpty)
+        for item in starts {
+            let start = try XCTUnwrap(ISO8601DateFormatter().date(from: try XCTUnwrap(item["start"] as? String)))
+            let words = TimerAsk.words(start: start, day: try XCTUnwrap(item["day"] as? String), today: today, timeZone: zone)
+            XCTAssertEqual(words, try XCTUnwrap(item["en"] as? String), item["name"] as? String ?? "")
+        }
+    }
+
     func testTakesSteps() throws {
         let file = try XCTUnwrap(fixture("execution")["takesSteps"] as? [String: Any])
         for item in try XCTUnwrap(file["cases"] as? [[String: Any]]) {

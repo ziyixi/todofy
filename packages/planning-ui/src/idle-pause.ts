@@ -27,7 +27,7 @@ export interface Reading {
 export interface WatchedTimer {
   taskId: string;
   etag: string;
-  /** A running count-up: the only session paused when away. */
+  /** A running count-up not started away from a computer (offComputer): the only session paused when away. */
   countingUp: boolean;
   /** When a paused session paused (ms). */
   pausedAt?: number;

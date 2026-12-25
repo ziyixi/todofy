@@ -132,6 +132,7 @@ function warmFocusWeek(): void {
           started_at: index % 2 ? 0 : null,
           source: index % 2 ? 'timer' : 'manual',
           area: 'work',
+          clock_seconds: index % 4 === 1 ? 120 : null,
           revision: 1,
         })),
         tasks: Array.from({ length: STARTUP_ROWS }, (_, index) => ({
@@ -141,6 +142,7 @@ function warmFocusWeek(): void {
           parent_title: 'Startup',
           duration_minutes: 1,
           completed: index % 2,
+          due_datetime: index % 2 ? '2000-01-01T09:00:00Z' : '',
         })),
       },
       '2000-01-01',

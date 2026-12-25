@@ -73,6 +73,12 @@ deadline_ms = 1500
 attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+# The assistant's Focus tools (assistant/tools.toml) call an entrypoint that admits their two methods only; Personal
+# MCP's own task tools, written by hand, call TasksApi.
+[plugins.assistant]
+entrypoint = "AssistantApi"
+access = "read-write"
+
 [plugins.backup]
 [plugins.jobs]
 [plugins.login]

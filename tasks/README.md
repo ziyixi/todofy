@@ -15,7 +15,7 @@ bazel build //tasks
 - 修改标签或项目名称时，已存筛选器里的同名 `@标签` 或 `#项目` 条件随之更新。若有多个项目同名，保留对其余同名项目的匹配。编辑器会指出找不到的标签或项目。
 - Task/Subtask 表达结果；Step 表达可执行动作，不出现在普通任务列表。Standalone 安排任务本身，Quick 是短独立动作；Routine 完全由循环规则（Repeat）自动派生，不进入周/月规划。
 - Plan：候选看板、完整宽度的 Committed 区和周安排。拖到某天只改日队列，不改真实日期或 Deadline。
-- Focus：当天执行、排序、计时和时间记录。支持迷你计时窗，周/月统计在 GTD。从耗时统计打开某一天时默认显示已完成的步骤，取消勾选 Completed 即可隐藏。
+- Focus：当天执行、排序、计时和时间记录。正计时忘了停，走到预计时长的两倍会问「还在做吗？」，选一个时长再记，不会记成几个小时；没回答就在别处完成的，先按预计时长记，记录里写着钟走了多久，点一下改成全算。支持迷你计时窗，周/月统计在 GTD。从耗时统计打开某一天时默认显示已完成的步骤，取消勾选 Completed 即可隐藏。
 - Goals：年度 Objective/KR 与周 Bets、Tasks 的可选关联。Step 继承父任务关联，完成工作不会自动完成 KR。
 - GTD：完成与耗时回顾，区分 Tasks、Steps 和 Routine；统计口径见[说明](docs/gtd.md)。
 
@@ -33,7 +33,7 @@ Worker 自己发 Web Push（[设计](docs/design.md#reminders)），iPhone 需�
 ## 边界和维护
 
 Worker/D1 是权威状态；前端只用根 proto API。任务、规划属性和依赖共享同一个资源/etag。列表分页且有索引，
-计时动画不轮询服务器。应用用 create-only TaskInbox 发提醒（来源是绑定里写的应用自己的名字，Tasks 不列名单；现在是自动化和一个私有应用）；私人 MCP 用声明的 TasksApi 权限。
+计时动画不轮询服务器。应用用 create-only TaskInbox 发提醒（来源是绑定里写的应用自己的名字，Tasks 不列名单；现在是自动化和一个私有应用）；私人 MCP 用声明的 TasksApi 权限，勾掉一步和计时的两个工具走只放行这两个方法的 AssistantApi（iPhone 小组件也用它们）。
 
 新账户的空数据库会从最新完整备份[自动恢复](docs/backup.md#automatic-account-recovery)。恢复期间请稍后再读写任务。
 已有任务数据的数据库不会被自动覆盖。
