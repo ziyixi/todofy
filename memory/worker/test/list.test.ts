@@ -126,7 +126,7 @@ it('never silently truncates a single topic over 12,000 chars and names how many
   expect(topicListText(pair, '家里', NOW, 10).split('\n')).toEqual(['## 家里', '- （另有 2 条未列出，用 query 查）']);
 });
 
-it('says once a week what is double, stale or without the owner’s words, and nothing about the rest', () => {
+it('says what is double, stale or without the owner’s words, and nothing about the rest', () => {
   const same = { summary: '每周二晚上下单买菜，周四取', cues: '["买菜"]' };
   const text = tidyText(
     [
@@ -138,7 +138,6 @@ it('says once a week what is double, stale or without the owner’s words, and n
     ],
     NOW,
   );
-  expect(text).toContain('Once a week');
   expect(text).toContain('memory_dream');
   expect(text).toContain('dry_run: true');
   expect(text).not.toContain('memory_save');
@@ -172,4 +171,17 @@ it('surfaces expired, retired-link, and unlinked detail mentions, and suppresses
   expect(suppressed).not.toContain('groceries / groceries-again');
   expect(suppressed).not.toContain('move: Invented move');
   expect(suppressed).toContain('expired-trip');
+});
+
+it('counts the lines that a part leaves out, and takes a link in either direction for a mention', () => {
+  const expired = (count: number) =>
+    Array.from({ length: count }, (_, at) => row(`trip-${String(at)}`, { last_day: '2026-12-10' }));
+  expect(tidyText(expired(8), NOW)).not.toContain('另有');
+  const text = tidyText(expired(11), NOW);
+  expect(text.split('\n').filter((line) => line.startsWith('- trip-'))).toHaveLength(8);
+  expect(text.split('\n').at(-1)).toBe('- （另有 3 条未列出）');
+
+  const hub = row('hub-item', { detail: 'Related to other-item in notes.' });
+  expect(tidyText([hub, row('other-item')], NOW)).toContain('- hub-item mentions other-item');
+  expect(tidyText([hub, row('other-item', { related: '["hub-item"]' })], NOW)).not.toContain('mentions');
 });

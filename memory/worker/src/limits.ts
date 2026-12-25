@@ -34,16 +34,16 @@ export const MATCHES_MAX = 8;
 /** A match that scores less than this share of the best one is left out. */
 export const MATCH_FLOOR = 0.2;
 /** Two memories that share this much of the shorter one's words are close: a new one is held back, two old ones are
- * shown once a week. Measured on invented questions (../../docs/experiment.md). */
+ * shown for tidying. Measured on invented questions (../../docs/experiment.md). */
 export const SIMILAR = 0.28;
 export const SIMILAR_MAX = 3;
-/** How many lines each part of the weekly tidying has. */
+/** How many lines each part of the tidying shows; the rest is counted. */
 export const TIDY_MAX = 8;
 
 export const DAY_MS = 86_400_000;
 /** Something under way that nothing confirmed for this long is shown as old. */
 export const ONGOING_OLD_MS = 30 * DAY_MS;
-/** Something without the owner's own words that nothing confirmed for this long is shown once a week. */
+/** Something without the owner's own words that nothing confirmed for this long is shown for tidying. */
 export const UNQUOTED_OLD_MS = 90 * DAY_MS;
 
 /** The largest and the default page of ListMemories and ListMemoryRevisions. */
