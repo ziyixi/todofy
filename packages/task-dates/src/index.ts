@@ -6,6 +6,7 @@ import {
   firstOccurrence,
   nextRuleDate,
   readRepeat,
+  withoutRepeatEnd,
   writeRepeat,
   type RepeatOptions,
 } from './recurrence.ts';
@@ -217,27 +218,23 @@ export function recurrenceRule(text: string, start: string): { rule: RecurrenceR
   };
 }
 
+/** A monthly or yearly rule that only counts months or years: `every 3 months for 4 times`, `RRULE:FREQ=MONTHLY`. */
+function namesNoDay(recurrence: string): boolean {
+  const rule = withoutRepeatEnd(recurrence);
+  if (/^rrule:/i.test(rule)) return !/;BY(?:MONTH)?DAY=/i.test(rule);
+  return /^(?:every (?:\d{1,3} )?(?:month|year)s?|monthly|quarterly|yearly|annually)$/i.test(rule);
+}
+
 /**
- * A monthly or yearly interval rule anchored after the 28th would skip every month without that day (RFC 5545),
- * so it becomes the rule the Repeat picker writes: that day, or the month's last day when it has none. Every
+ * A monthly or yearly interval rule anchored after the 28th would lose that day in the first shorter month, so it
+ * becomes the rule the Repeat picker writes, with its end: that day, or the month's last day when it has none. Every
  * other rule, including completion-based `every!` rules, is returned unchanged.
  */
 export function clampMonthEnd(recurrence: string, dueDate: string): string {
-  if (!validDate(dueDate) || Number(dueDate.slice(8)) <= 28) return recurrence;
-  const aliases: Record<string, string> = {
-    monthly: 'every month',
-    quarterly: 'every 3 months',
-    yearly: 'every year',
-    annually: 'every year',
-  };
-  const text = recurrence.trim().toLowerCase();
-  const interval = /^every (?:(\d{1,3}) )?(month|year)s?$/.exec(aliases[text] ?? text);
-  if (!interval) return recurrence;
-  const day = Number(dueDate.slice(8));
-  const every = `INTERVAL=${interval[1] ?? '1'}`;
-  return interval[2] === 'month'
-    ? `RRULE:FREQ=MONTHLY;${every};BYMONTHDAY=${day},-1;BYSETPOS=1`
-    : `RRULE:FREQ=YEARLY;${every};BYMONTH=${Number(dueDate.slice(5, 7))};BYMONTHDAY=${day},-1;BYSETPOS=1`;
+  if (!validDate(dueDate) || Number(dueDate.slice(8)) <= 28 || !namesNoDay(recurrence)) return recurrence;
+  const repeat = readRepeat(recurrence, dueDate);
+  const counts = repeat.frequency === 'monthly' || repeat.frequency === 'yearly';
+  return counts && !repeat.preserved ? writeRepeat(repeat) : recurrence;
 }
 
 /** Whether the rule names the days it falls on, so its interval counts whole weeks, months or years between them. */
