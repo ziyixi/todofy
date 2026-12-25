@@ -83,4 +83,62 @@ describe('Rule 2: CD maturity split', () => {
     ];
     expect(splitCdMaturity(entries, balances, displayName).entries).toEqual(entries);
   });
+
+  it('anchors CD maturity on the proceeds arrival date even when the CD balance zeroes ~1 month later', () => {
+    const balances: BalancePoint[] = [
+      { day: '2026-03-01', account: 'Example CD', accountEnding: '0058', kind: 'cd', balanceCents: 2_000_000 },
+      { day: '2026-04-01', account: 'Example CD', accountEnding: '0058', kind: 'cd', balanceCents: 2_000_000 },
+      { day: '2026-05-02', account: 'Example CD', accountEnding: '0058', kind: 'cd', balanceCents: 2_000_000 },
+      // CD balance finally zeroes 32 days after proceeds arrived in checking.
+      { day: '2026-05-03', account: 'Example CD', accountEnding: '0058', kind: 'cd', balanceCents: 0 },
+    ];
+    const entries: ClassifiedEntry[] = [
+      {
+        day: '2026-04-01',
+        merchant: 'Example Bank CD Maturity Proceeds',
+        amountCents: -2_085_000,
+        kind: INCOME,
+        category: '',
+        parentCategory: '',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+      // Routine payroll within the 45-day window must never be stolen as a CD payout.
+      {
+        day: '2026-04-15',
+        merchant: 'Example Employer Payroll',
+        amountCents: -2_100_000,
+        kind: INCOME,
+        category: '工资',
+        parentCategory: '工资',
+        account: 'Example Checking',
+        accountEnding: '0001',
+        excluded: false,
+      },
+    ];
+    const { entries: result, explainedDeltas } = splitCdMaturity(entries, balances, displayName);
+    expect(result).toHaveLength(3);
+    expect(result[0]).toMatchObject({
+      day: '2026-04-01',
+      kind: TRANSFER,
+      amountCents: -2_000_000,
+      place: 'Example CD ··0058',
+      rule: 'cd-maturity',
+    });
+    expect(result[1]).toMatchObject({
+      day: '2026-04-01',
+      kind: INCOME,
+      amountCents: -85_000,
+      category: '利息',
+      rule: 'cd-maturity',
+    });
+    expect(result[2]).toMatchObject({
+      day: '2026-04-15',
+      merchant: 'Example Employer Payroll',
+      kind: INCOME,
+      amountCents: -2_100_000,
+    });
+    expect(explainedDeltas.size).toBe(1);
+  });
 });

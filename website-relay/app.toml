@@ -92,6 +92,7 @@ repair = "claude"
 caused_by = [{ code = "website_sync_provider_unavailable" }]
 stage = "site-publish/publish"
 note = "检查拦住了这次发布，再点同步也没用。看是哪项检查，处理它说的内容问题。"
+test = "website-relay/faults/website-relay.fault.test.ts"
 
 [[signals]]
 code = "website_sync_unconfirmed"
@@ -102,6 +103,7 @@ repair = "claude"
 caused_by = [{ code = "website_sync_provider_unavailable" }]
 stage = "site-publish/publish"
 note = "发布跑过了，却没有确认网站上是哪一版。先核对线上版本；结果不明的运行绝不再触发一次。"
+test = "website-relay/faults/website-relay.fault.test.ts"
 
 [[signals]]
 code = "website_sync_provider_unavailable"

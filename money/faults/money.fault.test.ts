@@ -21,7 +21,7 @@ import {
 import { backupFaults, pastFirstHour } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
-import { statusFaults } from '@ziyixi/service-test/status';
+import { causes, reported, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 const MINUTES = 60_000;
@@ -112,6 +112,27 @@ serviceTest('refuses a change that does not come from its own page', async ({ st
   const service = await start();
   expect((await service.fetch('/api/v1/ledger:import', { method: 'POST', body: '{}' })).status).toBe(403);
 });
+
+serviceTest(
+  'tells Home when no ledger has arrived for over two days, names any refusal, and clears once one lands',
+  async ({ binding, start }) => {
+    fakeBackupCopies(binding('BACKUP_COPIES'));
+    const service = await start();
+    await handOver(service);
+    expect(await reported(service)).not.toContain('ledger_stale');
+    await service.advanceClock(51 * HOUR);
+    expect(await reported(service)).toContain('ledger_stale');
+    expect(await causes(service, 'ledger_stale')).toEqual([]);
+    const refused = (await service.call(STATE, 'replaceLedgerDays', {
+      ...INPUT,
+      totals: { ...INPUT.totals, spending_cents: 9999 },
+    })) as { refused?: string };
+    expect(refused.refused).toBeTruthy();
+    expect(await causes(service, 'ledger_stale')).toEqual([refused.refused]);
+    await handOver(service);
+    expect(await reported(service)).not.toContain('ledger_stale');
+  },
+);
 
 const copies = ({ binding }: ServiceTestContext) => {
   fakeBackupCopies(binding('BACKUP_COPIES'));

@@ -135,6 +135,7 @@ loss_text = "钱的页面停在两天前，新花的钱看不到"
 repair = "claude"
 caused_by = [{ code = "maintenance_mode" }]
 note = "超过 50 小时没有收下当天的账。指标里 cause_ 开头的是最近一次拒收的错误码；没有它，就是助理每天交账的任务没有跑到这里。"
+test = "money/faults/money.fault.test.ts"
 
 [[signals]]
 code = "account_balance_stale"
