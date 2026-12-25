@@ -58,6 +58,7 @@ import {
   OPS_ERROR_CODES,
   asCanaryDelivery,
   asCanaryResult,
+  asEntryStatus,
   asGuardState,
   asStartCanaryResult,
   asStatus,
@@ -287,6 +288,22 @@ describe('only the methods of the services each app implements', () => {
       ['costs_nothing', 'info'],
       // No card of this app has it: Home counts it as something missed later and has the card written.
       ['elsewhere', 'warning'],
+    ]);
+    // Probed apps (`body: 'ops_v1'`) use asEntryStatus and likewise accept signals with no severity field.
+    const probed = asEntryStatus(
+      'watch',
+      cards,
+    )({
+      ...(watchOk as Record<string, unknown>),
+      health: 'degraded',
+      signals: [
+        { code: 'missed_now', metrics: {} },
+        { code: 'costs_nothing', metrics: {} },
+      ],
+    });
+    expect(probed?.signals.map(({ code, severity }) => [code, severity])).toEqual([
+      ['missed_now', 'critical'],
+      ['costs_nothing', 'info'],
     ]);
   });
 

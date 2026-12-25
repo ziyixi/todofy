@@ -13,11 +13,13 @@ export interface SignalKey {
   readonly code: string;
 }
 
+/** What the owner is missing: something now, something once it lasts, or nothing they would notice. */
+export type Loss = 'now' | 'later' | 'nothing';
+
 export interface SignalCard extends SignalKey {
   /** What people and agents see for the code. */
   readonly name: string;
-  /** What the owner is missing: something now, something once it lasts, or nothing they would notice. */
-  readonly loss: 'now' | 'later' | 'nothing';
+  readonly loss: Loss;
   /** What that is; none for `nothing`. */
   readonly loss_text?: string;
   /** Who repairs it: it passes by itself, a ready operation, the repair run, or a step only the owner can take. */
@@ -59,9 +61,14 @@ export function cardOf(cards: readonly SignalCard[], source: string, code: strin
 
 const SEVERITY = { now: 'critical', later: 'warning', nothing: 'info' } as const;
 
+/** What the owner misses by a source's code, as its card says; one without a card may be missed later. */
+export function lossOf(cards: readonly SignalCard[], source: string, code: string): Loss {
+  return cardOf(cards, source, code)?.loss ?? 'later';
+}
+
 /** How bad a source's code is, by what its card says the owner misses; one without a card may be missed later. */
 export function severityOf(cards: readonly SignalCard[], source: string, code: string): OpsSeverity {
-  return SEVERITY[cardOf(cards, source, code)?.loss ?? 'later'];
+  return SEVERITY[lossOf(cards, source, code)];
 }
 
 /** The codes of a source that mean "held by a switch", by its own cards; asked for every entry of every overview. */
