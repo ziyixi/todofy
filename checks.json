@@ -26,10 +26,10 @@
   "reconcile": {
     "comparison": "success",
     "conclusion": "success",
-    "event": "workflow_dispatch",
-    "finished_at": "2026-12-25T08:26:56Z",
+    "event": "workflow_run",
+    "finished_at": "2026-12-25T08:27:32Z",
     "infrastructure": "success",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51755037715",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51755048452",
     "source": "03fad7fd567eca6f0fc263c52ffdedaa85cf5505"
   }
 }
