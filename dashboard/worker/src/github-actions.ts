@@ -38,7 +38,7 @@
  */
 import { readCappedMessage } from '@ziyixi/proto/read-capped';
 import workflowsJson from './actions-workflows.json';
-import { failedJobIds, jobsUrl, outOfTime, runJobs, type RunJobs } from './run-jobs.ts';
+import { failedJobIds, jobsUrl, outOfTime, runJobs, type JobLimits, type RunJobs } from './run-jobs.ts';
 import { HOUR_MS, MINUTE_MS, iso, parseTimestamp } from './time.ts';
 
 /** A fetch with the parts this module uses (globalThis.fetch in production, a fake in tests). */
@@ -65,8 +65,8 @@ export interface ActionsWorkflow {
   readonly overdue_hours: number;
   /** The one event whose runs count ('' for every self-started run). */
   readonly event: string;
-  /** The minutes its jobs may run, each once. */
-  readonly limit_minutes: readonly number[];
+  /** The minutes each of its jobs may run, by the job's name. */
+  readonly limit_minutes: JobLimits;
 }
 
 interface WorkflowsCopy {
@@ -132,7 +132,7 @@ export const ACTIONS_BACKOFF_MAX_MS = 12 * HOUR_MS;
 
 /**
  * The conclusions that decide: success, or a failure. Any other (skipped, neutral, stale, ...) is passed over, and so is
- * a cancelled run, unless its jobs show that a time limit ended it (stoppedRun): that one counts as `timed_out`.
+ * a cancelled run, unless its jobs show that a time limit ended it (stoppedRuns): that one counts as `timed_out`.
  */
 export const ACTIONS_FAILED_CONCLUSIONS = ['failure', 'timed_out', 'startup_failure'] as const;
 export type FailedConclusion = (typeof ACTIONS_FAILED_CONCLUSIONS)[number];
@@ -181,6 +181,11 @@ export interface ActionsRun {
   readonly jobs?: RunJobs | null;
 }
 
+interface PassedRun {
+  readonly run_id: number;
+  readonly completed_at: number;
+}
+
 export interface ActionsWorkflowDoc {
   /** GitHub's id of the workflow, from the last read that found a run. */
   readonly workflow_id: number | null;
@@ -195,8 +200,8 @@ export interface ActionsWorkflowDoc {
   readonly started_at?: number | null;
   /** The first successful read: a workflow never seen to run is overdue from here. */
   readonly watched_since?: number | null;
-  /** The newest cancelled run whose jobs showed no time limit, and when it ended: it is not asked about again. */
-  readonly passed?: { readonly run_id: number; readonly completed_at: number } | null;
+  /** The cancelled runs still listed whose jobs showed no time limit, and when each ended: not asked about again. */
+  readonly passed?: readonly PassedRun[];
 }
 
 /** The last listing of the workflows' states. */
@@ -247,7 +252,7 @@ const NO_WORKFLOW: ActionsWorkflowDoc = {
   unassigned_since: null,
   started_at: null,
   watched_since: null,
-  passed: null,
+  passed: [],
 };
 
 /** `owner/name`; the name never starts with a dot, so the path cannot leave the repository. */
@@ -379,22 +384,26 @@ const failed = (conclusion: string): conclusion is FailedConclusion =>
   (ACTIONS_FAILED_CONCLUSIONS as readonly string[]).includes(conclusion);
 const decisive = (run: ListedRun): boolean => run.conclusion === 'success' || failed(run.conclusion);
 
+/** Whether a listed run is `run` at the same end: a re-run keeps the id and ends later. */
+const sameEnd =
+  (run: PassedRun) =>
+  (listed: ListedRun): boolean =>
+    listed.id === run.run_id && listed.completed_at === run.completed_at;
+
 /**
- * The cancelled run of an answer that a time limit may have ended, so that its jobs are worth a read: newer than every
- * decisive run, lasting at least the shortest limit (one that only waited for its turn did not), and not judged before.
+ * The cancelled runs of an answer that a time limit may have ended, newest first, so that their jobs are worth a read: newer
+ * than every decisive run, lasting at least the shortest limit, and not judged before. All of them, as a run that hung is
+ * often followed by one that only waited for its turn until a newer one took its place.
  */
-function stoppedRun(
-  previous: ActionsWorkflowDoc,
-  runs: readonly ListedRun[],
-  limits: readonly number[],
-): ListedRun | null {
-  const newest = runs.find((listed) => listed.conclusion === 'cancelled' || decisive(listed));
-  if (newest?.conclusion !== 'cancelled') return null;
-  if (newest.completed_at - newest.started_at < Math.min(...limits) * MINUTE_MS) return null;
-  const { run: kept, passed = null } = previous;
-  if (kept !== null && newest.id < kept.run_id) return null;
-  const judged = [kept, passed].some((run) => run?.run_id === newest.id && run.completed_at === newest.completed_at);
-  return judged ? null : newest;
+function stoppedRuns(previous: ActionsWorkflowDoc, runs: readonly ListedRun[], limits: JobLimits): ListedRun[] {
+  const { run: kept, passed = [] } = previous;
+  const judged = [...passed, ...(kept === null ? [] : [kept])];
+  const settled = runs.findIndex(decisive);
+  const shortest = Math.min(...Object.values(limits).flat()) * MINUTE_MS;
+  return runs
+    .slice(0, settled === -1 ? runs.length : settled)
+    .filter((run) => run.conclusion === 'cancelled' && run.completed_at - run.started_at >= shortest)
+    .filter((run) => run.id >= (kept?.run_id ?? 0) && !judged.some((known) => sameEnd(known)(run)));
 }
 
 /**
@@ -447,7 +456,7 @@ export function readWorkflow(
   const seen = {
     started_at: Number.isFinite(latest) ? latest : null,
     watched_since: previous.watched_since ?? now,
-    passed: previous.passed ?? null,
+    passed: (previous.passed ?? []).filter((run) => runs.some(sameEnd(run))),
   };
   return { ...decided(previous, runs, now), ...seen };
 }
@@ -676,34 +685,42 @@ interface KnownJobs {
 }
 
 const knownJobs =
-  (limits: readonly number[]) =>
+  (limits: JobLimits) =>
   (answer: unknown): KnownJobs | null => {
     const jobs = runJobs(answer, limits);
     return jobs === null ? null : { jobs, limited: outOfTime(answer, limits) };
   };
 
 /**
- * A workflow after one successful read of its runs, with what the jobs of at most two of them tell (`askJobs`): whether a
- * time limit ended a cancelled run, which then counts as timed out, and what a failed run failed at.
+ * A workflow after one successful read of its runs, with what the jobs of some of them tell (`askJobs`, undefined once the
+ * tick has no read left): whether a time limit ended a cancelled run, which then counts as timed out, and what a failed run
+ * failed at.
  */
 async function judged(
   file: ActionsWorkflowFile,
   previous: ActionsWorkflowDoc,
   runs: readonly ListedRun[],
   now: number,
-  askJobs: (run: number, limits: readonly number[]) => Promise<KnownJobs | null | undefined>,
+  askJobs: (run: number, limits: JobLimits) => Promise<KnownJobs | null | undefined>,
 ): Promise<ActionsWorkflowDoc> {
-  const limits = ACTIONS_WORKFLOWS.find((workflow) => workflow.file === file)?.limit_minutes ?? [];
-  const stopped = stoppedRun(previous, runs, limits);
-  const told = stopped === null ? null : ((await askJobs(stopped.id, limits)) ?? null);
-  const timedOut = told?.limited === true ? stopped : null;
-  const counted = runs.map((run) => (run === timedOut ? { ...run, conclusion: 'timed_out' } : run));
-  let workflow = readWorkflow(previous, counted, now);
-  if (stopped !== null && told !== null && timedOut === null)
-    workflow = { ...workflow, passed: { run_id: stopped.id, completed_at: stopped.completed_at } };
+  const limits = ACTIONS_WORKFLOWS.find((workflow) => workflow.file === file)?.limit_minutes ?? {};
+  const passed: PassedRun[] = [...(previous.passed ?? [])];
+  let late: { readonly run: ListedRun; readonly jobs: RunJobs } | null = null;
+  for (const run of stoppedRuns(previous, runs, limits)) {
+    const told = await askJobs(run.id, limits);
+    if (told === undefined) break;
+    if (told?.limited === true) {
+      late = { run, jobs: told.jobs };
+      break;
+    }
+    if (told !== null) passed.push({ run_id: run.id, completed_at: run.completed_at });
+  }
+  const counted = runs.map((run) => (run === late?.run ? { ...run, conclusion: 'timed_out' } : run));
+  const workflow = readWorkflow({ ...previous, passed }, counted, now);
   const run = runToExplain(workflow);
   if (run === null) return workflow;
-  const known = timedOut === null ? await askJobs(run.run_id, limits) : told;
+  if (run.run_id === late?.run.id) return withJobs(workflow, run, late.jobs);
+  const known = await askJobs(run.run_id, limits);
   return known === undefined ? workflow : withJobs(workflow, run, known?.jobs ?? null);
 }
 
@@ -728,7 +745,7 @@ export async function pollActions(
   let calls = 0;
   let jobReads = 0;
   /** A run's jobs, one of the tick's reads of them: null when they are not known, undefined without a read left. */
-  const askJobs = async (run: number, limits: readonly number[]): Promise<KnownJobs | null | undefined> => {
+  const askJobs = async (run: number, limits: JobLimits): Promise<KnownJobs | null | undefined> => {
     if (jobReads >= ACTIONS_JOB_READS_MAX) return undefined;
     const read = await readAnswer(config, jobsUrl(config.repository, run), now, fetcher, knownJobs(limits));
     calls += 1;

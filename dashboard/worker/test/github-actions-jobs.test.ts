@@ -235,6 +235,33 @@ describe('the jobs of a failed run', () => {
     for (const runs of [[short], later]) expect((await tick(await start(), NOW, runs, timedOut)).asked).toEqual([]);
   });
 
+  it('that a time limit ended are found behind newer runs that somebody stopped', async () => {
+    // Two that waited behind it and lost their place: one for longer than the shortest limit, one for less.
+    const late = cancelled(NOW - 3 * HOUR);
+    const long = run('cancelled', NOW - 2 * HOUR, { created_at: new Date(NOW - 2 * HOUR - 41 * MIN).toISOString() });
+    const short = run('cancelled', NOW - HOUR, { created_at: new Date(NOW - HOUR - MIN).toISOString() });
+    let read = 0;
+    const jobs = () => ((read += 1) === 1 ? stopped() : timedOut());
+    const { doc, asked } = await tick(await start(), NOW, [short, long, late], jobs);
+    expect(asked).toEqual([long.id, late.id]);
+    expect(actionsConditions(doc, NOW)).toMatchObject([{ code: MAC, metrics: { timed_out: 1, run_id: late.id } }]);
+    // Neither is asked about again, and what is no longer listed is forgotten.
+    const again = await tick(doc, NOW + HOUR, [short, long, late], jobs);
+    expect(again.asked).toEqual([]);
+    expect(actionsConditions(again.doc, NOW)).toEqual(actionsConditions(doc, NOW));
+    expect(again.doc.workflows['tasks-mac.yml']?.passed).toHaveLength(1);
+    expect((await tick(doc, NOW, [short], jobs)).doc.workflows['tasks-mac.yml']?.passed).toEqual([]);
+  });
+
+  it('of more runs than a tick reads are asked for one after the other', async () => {
+    const runs = [1, 2, 3].map((hours) => cancelled(NOW - hours * HOUR));
+    const first = await tick(await start(), NOW, runs, stopped);
+    expect(first.asked).toEqual([runs[0]?.id, runs[1]?.id]);
+    const second = await tick(first.doc, NOW, runs, stopped);
+    expect(second.asked).toEqual([runs[2]?.id]);
+    expect((await tick(second.doc, NOW, runs, stopped)).asked).toEqual([]);
+  });
+
   it('of a cancelled run and of the failure before it are both read in one tick', async () => {
     const [late, own] = [cancelled(NOW - HOUR), run('failure', NOW - 3 * HOUR)];
     const { doc, asked } = await tick(

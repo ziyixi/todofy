@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { MISSING_TABLE } from '../../../tools/settings/d1-settings.mts';
 import { AGAIN_MS, STOPPED_MS, wakeTask, WOKEN_ROW } from '../../worker/src/home-down.ts';
@@ -12,30 +13,34 @@ const TOKEN = 'synthetic-token-0123456789';
 const policy = JSON.parse(readFileSync(new URL('../../worker/test/fixtures/ops-policy.json', import.meta.url), 'utf8'));
 const naming = (wake_task) => JSON.stringify({ ...policy, policy: { ...policy.policy, fix_run: { wake_task } } });
 
-/** Home's settings rows as `updated_ms` by name beside the policy that names `task`, and what was sent and written. */
-function world(rows, status = 200, task = TASK) {
+/**
+ * Home's settings table holding `rows` (`updated_ms` by name) beside the policy that names `task`, and what was sent; the
+ * wake endpoint answers `status`, or nothing. `down` as `writes` refuses every write.
+ */
+function world(rows, status = 200, task = TASK, writes = 'up') {
   const sent = [];
-  const written = [];
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE settings (name TEXT PRIMARY KEY, body TEXT, revision TEXT, updated_ms INTEGER)');
+  const insert = db.prepare("INSERT INTO settings VALUES (?, ?, '', ?)");
+  if (rows !== MISSING_TABLE) {
+    for (const [name, at] of Object.entries(rows)) insert.run(name, '', at);
+    insert.run('ops_policy', naming(task), 1);
+  }
   const query = (sql, params) => {
-    if (sql.startsWith('SELECT')) {
-      if (rows === MISSING_TABLE) return Promise.resolve(rows);
-      const known = { ops_policy: 1, ...rows };
-      const body = (name) => (name === 'ops_policy' ? naming(task) : '');
-      return Promise.resolve(
-        Object.entries(known).map(([name, updated_ms]) => ({ name, body: body(name), updated_ms })),
-      );
-    }
-    written.push(params);
-    return Promise.resolve([]);
+    if (rows === MISSING_TABLE) return Promise.resolve(rows);
+    if (writes === 'down' && !sql.startsWith('SELECT')) return Promise.reject(new Error('read only'));
+    const named = Object.fromEntries(params.map((value, index) => [`?${index + 1}`, value]));
+    return Promise.resolve(db.prepare(sql).all(named));
   };
   const fetcher = (url, init) => {
-    sent.push([url, JSON.parse(init.body), init.headers.authorization]);
+    sent.push([url, JSON.parse(init.body), init.headers.authorization, woken()]);
     return status === null
       ? Promise.reject(new Error('synthetic-token-0123456789 lost'))
       : Promise.resolve(new Response('synthetic private text', { status }));
   };
-  const watch = (token = TOKEN) => watchHome(query, token, NOW, fetcher);
-  return { sent, written, watch };
+  const woken = () => db.prepare('SELECT updated_ms FROM settings WHERE name = ?').get(WOKEN_ROW)?.updated_ms ?? null;
+  const watch = (token = TOKEN, now = NOW) => watchHome(query, token, now, fetcher);
+  return { sent, woken, watch };
 }
 
 test('leaves a Home alone that finished a round lately, or none yet', async () => {
@@ -44,21 +49,36 @@ test('leaves a Home alone that finished a round lately, or none yet', async () =
     [{}, 'no_round_yet'],
     [MISSING_TABLE, 'no_round_yet'],
   ]) {
-    const { sent, written, watch } = world(rows);
+    const { sent, woken, watch } = world(rows);
     assert.equal(await watch(), outcome);
-    assert.deepEqual([sent, written], [[], []]);
+    assert.deepEqual([sent, woken()], [[], null]);
   }
 });
 
 test('starts the repair task once Home has finished no round for two hours, and says why', async () => {
-  const { sent, written, watch } = world({ home_round: NOW - STOPPED_MS });
+  const { sent, woken, watch } = world({ home_round: NOW - STOPPED_MS });
   assert.equal(await watch(), 'woken');
   assert.equal(sent.length, 1);
-  const [url, body, authorization] = sent[0];
+  const [url, body, authorization, before] = sent[0];
   assert.equal(url, `https://api.anthropic.com/v1/claude_code/routines/${TASK}/fire`);
   assert.match(body.text, /^home_down: /);
   assert.equal(authorization, `Bearer ${TOKEN}`);
-  assert.deepEqual(written, [[WOKEN_ROW, '2026-12-24T12:00:00.000Z', String(NOW)]]);
+  // The wake is on record before it is sent, and the next look finds it.
+  assert.deepEqual([before, woken()], [NOW, NOW]);
+  assert.equal(await watch(TOKEN, NOW + 1), 'waits');
+  assert.equal(sent.length, 1);
+});
+
+test('wakes the run once when both sides look at the same moment', async () => {
+  const { sent, watch } = world({ home_round: NOW - STOPPED_MS, home_round_woken: NOW - 2 * AGAIN_MS });
+  assert.deepEqual((await Promise.all([watch(), watch(TOKEN, NOW + 5)])).toSorted(), ['waits', 'woken']);
+  assert.equal(sent.length, 1);
+});
+
+test('wakes nobody while the database takes no writes, which leaves the row of a Home that is well old too', async () => {
+  const { sent, watch } = world({ home_round: NOW - STOPPED_MS }, 200, TASK, 'down');
+  await assert.rejects(watch(), { message: 'read only' });
+  assert.deepEqual(sent, []);
 });
 
 test('waits a while before it wakes the run again, and never for an earlier stop', async () => {
@@ -76,21 +96,23 @@ test('waits a while before it wakes the run again, and never for an earlier stop
 test('counts an unclear answer as a wake and a refused one as an error, by its code alone', async () => {
   const down = { home_round: NOW - STOPPED_MS };
   for (const status of [null, 503]) {
-    const { written, watch } = world(down, status);
+    const { woken, watch } = world(down, status);
     assert.equal(await watch(), 'uncertain');
-    assert.equal(written.length, 1);
+    assert.equal(woken(), NOW);
   }
   const refused = world(down, 401);
   await assert.rejects(refused.watch(), { message: 'HOME_WATCH_WAKE_HTTP_401' });
-  assert.deepEqual(refused.written, []);
+  // Nothing started, so the next look tries again.
+  assert.equal(refused.woken(), null);
+  await assert.rejects(refused.watch(TOKEN, NOW + 1), { message: 'HOME_WATCH_WAKE_HTTP_401' });
+  assert.equal(refused.sent.length, 2);
 });
 
-test('says that it could wake nobody: without a token also while Home is well, without a task once it is down', async () => {
+test('says that it could wake nobody without a token or a task, once Home is down', async () => {
   const [well, down] = [{ home_round: NOW }, { home_round: NOW - STOPPED_MS }];
+  assert.equal(await world(well).watch(''), 'alive');
   const refused = { message: 'HOME_WATCH_WAKE_NOT_CONFIGURED' };
-  for (const rows of [well, down])
-    for (const token of ['', 'short']) await assert.rejects(world(rows).watch(token), refused);
-  assert.equal(await world(well, 200, null).watch(''), 'alive');
+  for (const token of ['', 'short']) await assert.rejects(world(down).watch(token), refused);
   await assert.rejects(world(down, 200, null).watch(), refused);
 });
 

@@ -16,10 +16,10 @@ workflows). A failed GitHub answer is printed and passed over: the job never fai
   actions_no_runner meanwhile (dashboard/worker/src/run-jobs.ts judges the same answer by the same rule; both read
   dashboard/worker/test/fixtures/run-jobs-cases.json).
 - Runs out of time (the same workflows): GitHub cancels a job at its `timeout-minutes`, and the whole run then ends
-  `cancelled`, like one that a person or a newer run stopped. A job that was cancelled on its machine just after one of
-  the workflow's limits (`out_of_time`; the limits stand in Home's copy of the list) tells them apart. The failed jobs
-  of such a run start again once, at once, unless another job failed by itself: a machine that hung is gone then, and
-  what really takes too long fails again. Home reports the run as failed from the first time on.
+  `cancelled`, like one that a person or a newer run stopped. A job that was cancelled on its machine just after its own
+  limit (`out_of_time`; the limits stand in Home's copy of the list) tells them apart. The failed jobs of such a run
+  start again once, at once, unless another job failed by itself: a machine that hung is gone then, and what really
+  takes too long fails again. Home reports the run as failed from the first time on.
 
     GH_TOKEN=… GITHUB_REPOSITORY=<owner>/<name> python3 .github/scripts/redispatch.py
 
@@ -49,7 +49,7 @@ from typing import Any
 
 REPO = Path(__file__).absolute().parents[2]
 LIST = REPO / "config" / "github-workflows.toml"
-# Home's copy of the list, which also holds each workflow's job limits (github_workflows.py home_copy).
+# Home's copy of the list, which also holds the limits of each workflow's jobs (github_workflows.py home_copy).
 HOME_COPY = REPO / "dashboard" / "worker" / "src" / "actions-workflows.json"
 API = "https://api.github.com"
 FILE = re.compile(r"^[a-z0-9][a-z0-9-]{0,60}\.yml$")
@@ -81,6 +81,8 @@ SECONDS = 200
 
 # A GitHub API request: method, path and JSON body to the decoded answer (None for an empty one); raises GithubError.
 Request = Callable[[str, str, dict[str, Any] | None], object]
+# The minutes a workflow gives each of its jobs, by the job's name on GitHub; `*` stands for what GitHub fills in.
+JobLimits = dict[str, list[int]]
 
 
 class GithubError(Exception):
@@ -109,8 +111,8 @@ def watched(path: Path = LIST) -> list[tuple[str, str]]:
     ]
 
 
-def job_limits(path: Path = HOME_COPY) -> dict[str, list[int]]:
-    """The minutes each workflow Home reads gives its jobs, by file."""
+def job_limits(path: Path = HOME_COPY) -> dict[str, JobLimits]:
+    """The time limits of the jobs of each workflow Home reads, by file."""
     return {entry["file"]: entry["limit_minutes"] for entry in json.loads(path.read_text())["workflows"]}
 
 
@@ -228,21 +230,29 @@ def unassigned(answer: object) -> bool:
     return waited and gates(own, others)
 
 
-def at_limit(job: dict[str, Any], limits: list[int]) -> bool:
-    """Whether a job was cancelled on its machine just after one of the workflow's limits."""
+def limits_of(name: str, limits: JobLimits) -> Iterator[int]:
+    """The minutes the job named `name` may run."""
+    for pattern, minutes in limits.items():
+        if re.fullmatch(".*".join(re.escape(part) for part in pattern.split("*")), name):
+            yield from minutes
+
+
+def at_limit(job: dict[str, Any], limits: JobLimits) -> bool:
+    """Whether a job was cancelled on its machine just after its own limit."""
     started, ended = time_of(job, "started_at"), time_of(job, "completed_at")
     if job.get("conclusion") != "cancelled" or not job.get("runner_id") or started is None or ended is None:
         return False
     minutes = (ended - started) / timedelta(minutes=1)
-    return any(limit <= minutes < limit + LIMIT_SLACK_MINUTES for limit in limits)
+    own = limits_of(str(job.get("name")), limits)
+    return any(limit <= minutes < limit + LIMIT_SLACK_MINUTES for limit in own)
 
 
-def out_of_time(answer: object, limits: list[int]) -> bool:
+def out_of_time(answer: object, limits: JobLimits) -> bool:
     """Whether a time limit stopped a cancelled run, not a person or a newer run (outOfTime in run-jobs.ts)."""
     return any(at_limit(job, limits) for job in jobs_of(answer) or [])
 
 
-def only_out_of_time(answer: object, limits: list[int]) -> bool:
+def only_out_of_time(answer: object, limits: JobLimits) -> bool:
     """out_of_time, and no job failed by itself: one that did is never started again."""
     rows = [job for job in jobs_of(answer) or [] if job.get("conclusion") != "skipped"]
     own = [job for job in rows if job.get("conclusion") in FAILED]
@@ -253,12 +263,12 @@ def rerun_line(run: dict[str, Any], file: str, limited: bool, now: datetime) -> 
     """What becomes of a run that is worth another attempt: the log line, a RERUN_STARTED one when it starts now."""
     attempt = run.get("run_attempt")
     named = f"file={file} run_id={run['id']} attempt={attempt}"
+    if now - (time_of(run, "created_at") or now) >= timedelta(days=RERUN_DAYS):
+        return f"::warning::RERUN_GIVEN_UP {named} after_days={RERUN_DAYS}"
     if limited:
         again = attempt == 1
         return f"::warning::RERUN_STARTED {named}" if again else f"::warning::RERUN_GIVEN_UP {named} at_limit=1"
     hours = min(attempt, RERUN_MAX_HOURS) if isinstance(attempt, int) else 1
-    if now - (time_of(run, "created_at") or now) >= timedelta(days=RERUN_DAYS):
-        return f"::warning::RERUN_GIVEN_UP {named} after_days={RERUN_DAYS}"
     if now - (time_of(run, "updated_at") or now) < timedelta(hours=hours):
         return f"RERUN_WAITS {named} hours={hours}"
     return f"::warning::RERUN_STARTED {named}"
@@ -269,7 +279,7 @@ def rerun(
     repository: str,
     workflows: list[tuple[str, str]],
     now: datetime,
-    limits: dict[str, list[int]],
+    limits: dict[str, JobLimits],
 ) -> Iterator[str]:
     """Start the failed jobs of each workflow's newest run again when it got no machine or ran out of time."""
     for file, event in workflows:
@@ -280,7 +290,7 @@ def rerun(
                 continue
             step, path = "jobs", f"/repos/{repository}/actions/runs/{run['id']}"
             answer = request("GET", f"{path}/jobs?filter=latest&per_page={JOBS_PER_PAGE}", None)
-            limited = run["conclusion"] == "cancelled" and only_out_of_time(answer, limits.get(file, []))
+            limited = run["conclusion"] == "cancelled" and only_out_of_time(answer, limits.get(file, {}))
             if not limited and (run["conclusion"] == "cancelled" or not unassigned(answer)):
                 continue
             line = rerun_line(run, file, limited, now)

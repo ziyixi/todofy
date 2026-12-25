@@ -173,9 +173,9 @@ later run succeeds. Its item names the failed jobs and steps (`failed_job`, `fai
 place is known without opening GitHub.
 
 GitHub cancels a job that reaches its `timeout-minutes` and calls the whole run cancelled, as it does when a person or a
-newer run stops it. The jobs tell them apart: one that ran on its machine for just over one of its workflow's limits
-(`limit_minutes` in the bundled copy) was ended by it. Such a run counts as `timed_out`, and its item names that job
-first; any other cancelled run is passed over and not asked about again. Deploy starts the failed jobs of a run out of time
+newer run stops it. The jobs tell them apart: one that ran on its machine for just over its own limit (`limit_minutes`
+in the bundled copy, by the job's name) was ended by it. Such a run counts as `timed_out`, and its item names that job
+first; any other cancelled run is passed over and not asked about again, and a run out of time is found behind it. Deploy starts the failed jobs of a run out of time
 again once ([CI/CD](../../docs/ci-cd.md)), and a success then closes the item.
 
 A run that failed only because GitHub found no machine for a job (it cancels such a job after about 15 minutes, before
@@ -895,9 +895,9 @@ ten minutes from a run's last call.
   hours, and Deploy starts it once its last run is two hours old, so this side comes some hours later.
 
 Two hours after the last round they start the same task with the same token and a text of its own (`home_down`), once in six
-hours while Home stays down; the row `home_round_woken` holds that for both. The run then looks for the cause without
-Home: the last release, its checks and its logs. A missing token fails the Settings workflow while Home is well, so it
-shows before it is needed.
+hours while Home stays down; the row `home_round_woken` holds that for both, and is written before the call, so they never
+both send one. They do not read the agent mode, which stands in the object that may have stopped. The run then looks for
+the cause without Home: the last release, its checks and its logs.
 
 **The owner's decisions** (`gate-owner.ts`). `owner_done` (the step is taken), `answer` (yes or no to a run's question),
 `note`, `shelve` until a day within the policy's bound, `close` with a reason. Three things only Home takes, with the
