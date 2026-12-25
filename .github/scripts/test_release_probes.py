@@ -745,8 +745,9 @@ class LinksWorkerProbe(unittest.TestCase):
             "-w '%{http_code}|%{content_type}|%{redirect_url}|%header{cache-control}|%header{x-robots-tag}'",
             script,
         )
-        self.assertIn("--proto '=https'", script)
-        self.assertNotRegex(script, r"(?<!\S)(-L|--location)(?!\S)")
+        for text in (script, (REPO / "tools" / "deploy-probes" / "lookup.sh").read_text()):
+            self.assertNotRegex(text, r"(?<!\S)(-L|--location)(?!\S)")
+        self.assertIn("--proto '=https'", text)
 
     def test_the_probed_answers_are_the_workers(self):
         """The robots text is the Worker's ROBOTS_TXT, and the probed key is a valid key that is not reserved, so the
@@ -846,6 +847,98 @@ class LinksWorkerProbe(unittest.TestCase):
         self.assertEqual(urls, [])
 
 
+def ask_check(script, host, *answers):
+    """Runs an application's check; curl answers each request with the next of `answers`, the last one repeating. Each
+    is what curl's -w prints; one without a status makes it exit 7 (no connection), "000||6" 6 (no such name). Returns
+    (exit code, output, each request's arguments, sleeps)."""
+
+    def stand_in(root):
+        Path(root, "answers.json").write_text(json.dumps(list(answers)))
+        return {
+            "curl": f"#!{sys.executable} -IS\n"
+            "import json, sys\n"
+            f"root = {root!r}\n"
+            "open(root + '/calls', 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            "queue = json.load(open(root + '/answers.json'))\n"
+            "answer = queue.pop(0) if len(queue) > 1 else queue[0]\n"
+            "json.dump(queue, open(root + '/answers.json', 'w'))\n"
+            "sys.stdout.write(answer)\n"
+            "sys.exit(0 if answer.split('|')[0] not in ('', '000') else 6 if answer.endswith('|6') else 7)\n",
+            "sleep": f'#!/usr/bin/env bash\necho "$1" >> {root!r}/sleeps\n',
+        }
+
+    environment = {"PUBLIC_HOST": host, "ACCESS_ISSUER": "https://example.cloudflareaccess.com"}
+    code, output, kept = run_check([script], stand_in, environment)
+    calls = [json.loads(line) for line in kept["calls"].splitlines()]
+    return code, output, calls, kept.get("sleeps", "").split()
+
+
+# Each application's method, paths in order and what its check prints when it fails.
+REFUSING = {
+    "books": ("POST", ("/api/convert/v1/books:claim",), "BOOKS_CONVERT_BOUNDARY_FAILED"),
+    "traces": ("POST", ("/v1/traces",), "TRACES_INGEST_BOUNDARY_FAILED"),
+    "api": (
+        "GET",
+        ("/directory", "/openapi/watch.json", "/call/watch/api/v1/watches", "/mcp"),
+        "PROGRAM_BOUNDARY_FAILED",
+    ),
+    "storage": (
+        "POST",
+        tuple(f"/api/storage/v1/{name}" for name in ("stat", "list", "content", "stat")),
+        "STORAGE_MACHINE_BOUNDARY_FAILED",
+    ),
+}
+
+
+class RefusalChecks(unittest.TestCase):
+    """The checks that a host's own paths refuse a caller without a key (tools/deploy-probes/refuses.sh), run through
+    each application that uses it, and the lookup step every check of a public address shares (lookup.sh)."""
+
+    HOST = "app.example.org"
+    REFUSED = "401|application/json|"
+    RESOLVERS = ("", "https://cloudflare-dns.com/dns-query", "https://dns.google/dns-query")
+
+    def ask(self, app, *answers):
+        return ask_check(f"{app}/deploy/check.sh", self.HOST, *answers)
+
+    def lookups(self, calls):
+        """The public resolver each request named, "" for the runner's own."""
+        return [call[call.index("--doh-url") + 1] if "--doh-url" in call else "" for call in calls]
+
+    def test_every_path_must_refuse(self):
+        for app, (method, paths, _) in REFUSING.items():
+            with self.subTest(app=app):
+                code, output, calls, sleeps = self.ask(app, self.REFUSED)
+                self.assertEqual((code, sleeps), (0, []), output)
+                self.assertEqual([call[-1] for call in calls], [f"https://{self.HOST}{path}" for path in paths])
+                self.assertEqual({call[call.index("-X") + 1] for call in calls}, {method})
+
+    def test_another_answer_fails_at_once(self):
+        for app, (_, _, failure) in REFUSING.items():
+            for answer in ("200|application/json|", "302||https://example.org/login", "404|text/plain|"):
+                with self.subTest(app=app, answer=answer):
+                    code, output, calls, sleeps = self.ask(app, answer, self.REFUSED)
+                    self.assertEqual((code, len(calls), sleeps), (1, 1, []), output)
+                    self.assertIn(failure, output)
+
+    def test_a_name_the_runner_does_not_know_yet_is_looked_up_elsewhere(self):
+        own, public, _ = self.RESOLVERS
+        for app, (_, paths, _) in REFUSING.items():
+            with self.subTest(app=app):
+                code, output, calls, sleeps = self.ask(app, "000||6", self.REFUSED)
+                self.assertEqual((code, sleeps), (0, ["15"]), output)
+                # Storage's last request is a second probe, which starts with the runner's own resolver again.
+                known = [public] * 3 + [own] if app == "storage" else [public] * len(paths)
+                self.assertEqual(self.lookups(calls), [own, *known])
+
+    def test_every_check_of_a_public_address_goes_through_the_resolvers(self):
+        for app in (*REFUSING, "links", "recall"):
+            with self.subTest(app=app):
+                code, output, calls, _ = self.ask(app, "000||6")
+                self.assertEqual((code, len(calls)), (1, 10), output)
+                self.assertEqual(self.lookups(calls)[:4], [*self.RESOLVERS, self.RESOLVERS[0]])
+
+
 class StorageCheck(unittest.TestCase):
     """Storage's check (storage/deploy/check.sh) against a stubbed curl and sleep. First, only its three machine routes
     bypass Access: each answers an anonymous POST with the Worker's own 401 JSON, never an Access login. Then its
@@ -859,27 +952,7 @@ class StorageCheck(unittest.TestCase):
     PARTS = (("STORAGE_MACHINE_BOUNDARY_FAILED", 0), ("STORAGE_OBJECT_START_FAILED", len(ROUTES)))
 
     def check(self, *answers):
-        """Runs the check; curl answers each request with the next of `answers` (the last one repeating), exiting
-        non-zero without an HTTP status as curl does. Returns (exit code, output, each request's arguments, sleeps)."""
-
-        def stand_in(root):
-            Path(root, "answers.json").write_text(json.dumps(list(answers)))
-            return {
-                "curl": f"#!{sys.executable} -IS\n"
-                "import json, sys\n"
-                f"root = {root!r}\n"
-                "open(root + '/calls', 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
-                "queue = json.load(open(root + '/answers.json'))\n"
-                "answer = queue.pop(0) if len(queue) > 1 else queue[0]\n"
-                "json.dump(queue, open(root + '/answers.json', 'w'))\n"
-                "sys.stdout.write(answer)\n"
-                "sys.exit(7 if answer.split('|')[0] in ('', '000') else 0)\n",
-                "sleep": f'#!/usr/bin/env bash\necho "$1" >> {root!r}/sleeps\n',
-            }
-
-        code, output, kept = run_check(["storage/deploy/check.sh"], stand_in, {"PUBLIC_HOST": self.HOST})
-        calls = [json.loads(line) for line in kept["calls"].splitlines()]
-        return code, output, calls, kept.get("sleeps", "").split()
+        return ask_check("storage/deploy/check.sh", self.HOST, *answers)
 
     def test_the_machine_routes_and_then_the_object_refuse_an_unknown_caller(self):
         code, output, calls, sleeps = self.check(self.REFUSED)
@@ -939,7 +1012,7 @@ class StorageCheck(unittest.TestCase):
             [call[-1].removeprefix(f"https://{self.HOST}") for call in calls],
             [self.ROUTES[0]] * 6 + [self.ROUTES[1]] * 5,
         )
-        self.assertIn(f"Storage machine route {self.ROUTES[1]}: still 503 after 9 waits.", output)
+        self.assertIn(f"{self.ROUTES[1]}: still 503 after 9 waits.", output)
 
 
 class TodofyCheck(unittest.TestCase):

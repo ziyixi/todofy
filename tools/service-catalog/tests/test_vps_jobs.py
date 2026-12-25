@@ -34,6 +34,22 @@ class VpsJobsTests(unittest.TestCase):
                 self.assertEqual(ci[f"{app}-image"]["steps"][-1]["with"]["service"], app)
                 self.assertEqual(deploy[f"{app}-deploy"]["steps"][-1]["with"]["unit"], app)
 
+    def test_a_dispatch_can_name_every_app_that_has_a_release(self) -> None:
+        # PyYAML reads the key `on` as true.
+        ci, deploy = (
+            yaml.safe_load((ROOT / ".github/workflows" / name).read_text()) for name in ("ci.yml", "deploy.yml")
+        )
+        shortcuts, apps = ["both", "all"], {path.parent.name for path in ROOT.glob("*/app.toml")}
+        options = ci[True]["workflow_dispatch"]["inputs"]["app"]["options"]
+        self.assertEqual(sorted(options), sorted([*shortcuts, *apps]))
+        self.assertLessEqual({f"{app}-deploy" for app in apps}, set(deploy["jobs"]))
+
+    def test_an_image_job_gives_its_address_only_to_a_job_that_reads_it(self) -> None:
+        text = (ROOT / ".github/workflows/ci.yml").read_text()
+        for app in vps_jobs.services(load_catalog(ROOT)):
+            with self.subTest(app=app):
+                self.assertEqual("outputs" in jobs(text)["jobs"][f"{app}-image"], f"needs.{app}-image.outputs" in text)
+
     def test_a_new_service_is_built_published_and_released_from_its_declaration_alone(self) -> None:
         catalog = with_service(stop_seconds=1500, after=["fleet", "kv-store"])
         image = jobs(vps_jobs.images_region(catalog))["ledger-image"]

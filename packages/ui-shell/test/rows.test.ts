@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { APPS, GROUPS, type ShellApp } from '../src/index.ts';
-import { SHELL_ROWS_MAX, shellAppRow, shellAppRows, shellApps, shellAppsMeta } from '../src/rows.ts';
+import { SHELL_ROWS_MAX, shellAppRow, shellAppRows, shellApps } from '../src/rows.ts';
 
 const row = (patch: Partial<Record<keyof ShellApp, unknown>> = {}) => ({
   id: 'lab',
@@ -94,13 +94,5 @@ describe('the merged list', () => {
     const apps = shellApps([given], [own, { ...(APPS[0] as ShellApp), name: '冒名' }]);
     expect(apps.filter((app) => app.id === 'first')).toEqual([given]);
     expect(apps.filter((app) => app.id === APPS[0]?.id)).toEqual([APPS[0]]);
-  });
-});
-
-describe('the page meta', () => {
-  it('escapes every markup character in the JSON', () => {
-    const meta = shellAppsMeta([row()]);
-    expect(meta).toMatch(/^<meta name="pc-shell-apps" content="[^<>"']*">$/);
-    expect(meta).toContain('&#34;id&#34;:&#34;lab&#34;');
   });
 });

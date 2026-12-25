@@ -204,7 +204,7 @@ The Worker's and the launcher's sizes are held to the guards every app shares (`
 - `deploy/test/*.test.mjs`: the committed config (assets, observability, the one Custom Domain, the real D1 id and
   AUD) and the deploy wrapper (it still refuses a real deploy with an all-zeros id or AUD).
 - `.github/scripts/test_release_probes.py` runs the publication probes against a stubbed `curl` (`AccessProbe`,
-  `LinksWorkerProbe`).
+  `LinksWorkerProbe`, `RefusalChecks`).
 
 All data is synthetic.
 

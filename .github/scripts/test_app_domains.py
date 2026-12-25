@@ -2,9 +2,9 @@
 python3 -m unittest discover -s .github/scripts
 
 This is the domain part of rule ISOLATION of tools/rules/rules.toml. tools/service-catalog/domains.py reads every app's
-bindings, resources, volume claims, in-cluster addresses and imported contracts; this test runs it on the whole
-repository, because only the audits stage every app's sources, and checks that each interface it names is a service of
-proto/. Its rules on synthetic apps: tools/service-catalog/tests/test_domains.py.
+bindings, resources, volume claims, in-cluster addresses, declared HTTP calls and imported contracts; this test runs it
+on the whole repository, because only the audits stage every app's sources, and checks that each interface it names is a
+service of proto/. Its rules on synthetic apps: tools/service-catalog/tests/test_domains.py.
 """
 
 import re
@@ -53,6 +53,17 @@ class AppDomains(unittest.TestCase):
         kinds = {edge.kind for edge in domains.edges_of(apps, domains.k3s_objects(REPO))}
         self.assertLessEqual({"binding", "proto"}, kinds)
         self.assertLess(10, len(domains.interfaces_of(apps)))
+
+    def test_every_declared_http_call_is_judged(self):
+        edges = domains.edges_of(domains.public_apps(self.catalog), domains.k3s_objects(REPO))
+        declared = {
+            (app, call["app"], call.get("service"))
+            for app, manifest in self.catalog.apps.items()
+            for call in manifest.get("dependencies", [])
+            if call["via"] == "http" and call["app"] not in {"external", app}
+        }
+        self.assertIn(("newsletter", "todofy", None), declared)
+        self.assertLessEqual(declared, {(edge.caller, edge.callee, edge.contract) for edge in edges})
 
 
 if __name__ == "__main__":

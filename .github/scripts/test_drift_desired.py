@@ -213,7 +213,7 @@ class DesiredState(unittest.TestCase):
 
     def test_every_worker_keeps_within_the_free_variable_count(self):
         """Workers Free allows 64 variables per Worker, text and secrets together (Paid 128). Home has the most: its
-        ops policy and private registration parts are secrets of their own (dashboard/app.toml)."""
+        private registration's parts are secrets of their own (dashboard/app.toml)."""
         counts = {
             name: sum(binding["type"] in ("plain_text", "secret_text") for binding in worker["bindings"])
             for name, worker in self.state["workers"].items()

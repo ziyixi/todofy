@@ -167,11 +167,6 @@ export interface BookRow extends Row {
   updated_at: number;
   deleted_at: number | null;
 }
-/** What a conversion says of a book. */
-export type Converted = Pick<
-  BookRow,
-  'title' | 'author' | 'language' | 'pages' | 'letters' | 'converted_bytes' | 'cover_width' | 'cover_height'
->;
 export interface PartRow extends Row {
   part: number;
   bytes: number;

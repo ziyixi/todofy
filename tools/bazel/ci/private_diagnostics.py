@@ -196,7 +196,6 @@ PRIVATE_JOB_CODES = (
     "chain_broken",
     "digest_mismatch",
     "gateway_url_invalid",
-    "store_busy",
     "copy_unreadable",
     "edgar_unreadable",
     "insights_failed",
@@ -208,6 +207,20 @@ PRIVATE_JOB_CODES = (
     "replica_unreadable",
     "run_record_refused",
 )
+# What the job framework itself ends a run with, whatever the job (packages/go-jobkit/durable/job.go declares them; the
+# test reads that file, so a code added there is added here).
+JOB_FRAMEWORK_CODES = (
+    "job_busy",
+    "job_invalid",
+    "job_late",
+    "job_log_unavailable",
+    "job_starts_over_twice",
+    "job_superseded",
+    "job_timeout",
+    "job_too_late",
+    "step_name_invalid",
+    "step_result_too_large",
+)
 # What the operation adds itself: no_reason (the job logged no code) and still_<phase> (it was still running).
 OPERATION_JOB_CODES = (
     "no_reason",
@@ -218,7 +231,7 @@ OPERATION_JOB_CODES = (
     "still_downloading",
     "still_running",
 )
-JOB_CODES = tuple(dict.fromkeys((*FAILURE_CODES, *PRIVATE_JOB_CODES, *OPERATION_JOB_CODES)))
+JOB_CODES = tuple(dict.fromkeys((*FAILURE_CODES, *JOB_FRAMEWORK_CODES, *PRIVATE_JOB_CODES, *OPERATION_JOB_CODES)))
 # A private operation's fixed steps, so a failed run shows how far it got: PRIVATE_DIAGNOSTIC=STEP,<STEP>,<OUTCOME>.
 # oidc_client, oidc_secret, owner and service_tokens are the checks of the edge configuration before any Secret is
 # written; each fails alone, so a run names the value that is wrong without showing it. A failed backup job adds

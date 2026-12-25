@@ -19,7 +19,7 @@ def wrangler_release_outdir(name, bundle, outdir):
         exclude_srcs_patterns = ["README.md"],
     )
 
-def worker_artifact(name, srcs, tool, config = ":config", web = None, web_prefix = "web/dist", tools = [], args = [], visibility = None, bundle_visibility = None, directory = "", parts = [], files_only = False):
+def worker_artifact(name, srcs, tool, config = ":config", web = None, tools = [], args = [], visibility = None, bundle_visibility = None, directory = "", parts = [], files_only = False):
     """Build the existing Worker/config/UI tarball from explicit application inputs.
 
     `tools` are prebuilt release-step scripts, packaged at their path in this package (for example tools/x.mjs).
@@ -71,7 +71,7 @@ def worker_artifact(name, srcs, tool, config = ":config", web = None, web_prefix
         pkg_files(
             name = "web_files",
             srcs = [web],
-            prefix = web_prefix,
+            prefix = "web/dist",
             strip_prefix = strip_prefix.from_root(Label(web).package + "/dist"),
         )
         files = [":config_files", ":web_files", ":worker_files"] + ([":tool_files"] if tools else [])

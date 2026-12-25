@@ -1,6 +1,8 @@
+import http.client
 import io
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -31,6 +33,16 @@ TREE = "c" * 40
 UUID = "6b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e"
 
 RECORD = {"id": 1, "sha": SHA, "payload": {"format": "personal-cloud-release-v1"}}
+
+
+def cut_answer() -> http.client.HTTPResponse:
+    """An answer whose connection ends in the middle of its first chunk."""
+    ours, provider = socket.socketpair()
+    with ours, provider:
+        provider.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10\r\n[")
+        answer = http.client.HTTPResponse(ours)
+    answer.begin()
+    return answer
 
 
 class FakeApi:
@@ -95,6 +107,8 @@ class ApiMetadataTests(unittest.TestCase):
                         return io.BytesIO(b"[]")
                     if code is None:
                         raise urllib.error.URLError("refused")
+                    if code == "cut":
+                        return cut_answer()
                     error = urllib.error.HTTPError(request.full_url, code, "", {}, None)
                     error.close()
                     raise error
@@ -105,6 +119,10 @@ class ApiMetadataTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             api, asked, waited = answers(500, None, 200)
             self.assertEqual((api.call("/repos/example/cloud"), waited), ([], [2, 8]))
+            api, asked, waited = answers("cut", 200)
+            self.assertEqual((api.call("/repos/example/cloud"), waited), ([], [2]))
+            with self.assertRaisesRegex(ReleaseError, "^PROVIDER_REQUEST_FAILED$"):
+                answers("cut")[0].call("/repos/example/cloud", method="POST")
             for method, codes, tries in (("GET", (502, 502, 502), 3), ("GET", (404,), 1), ("POST", (500,), 1)):
                 api, asked, waited = answers(*codes)
                 with self.subTest(method=method), self.assertRaisesRegex(ReleaseError, f"^PROVIDER_HTTP_{codes[0]}$"):

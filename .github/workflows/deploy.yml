@@ -229,9 +229,9 @@ jobs:
           PYTHONPATH: tools/cloud-release:tools/bazel/ci
           VPS_DEPLOY_ENABLED: ${{ vars.VPS_DEPLOY_ENABLED }}
         run: python3 tools/deploy-state/desired.py --publish --github-output "$GITHUB_OUTPUT"
-      # Home's registry and ops policy come from the released private source: while the commit Home's source pins is
-      # not released, the private lane releases it and then Home. Any failure to read the released source counts as
-      # pending; Home stays due, and a later run releases it if the lane has not.
+      # Home's registry comes from the released private source: while the commit Home's source pins is not released, the
+      # private lane releases it and then Home. Any failure to read the released source counts as pending; Home stays
+      # due, and a later run releases it if the lane has not.
       - name: Compare Home's pinned and released private sources
         id: pending
         if: steps.record.outputs.dashboard_deploy == 'true'

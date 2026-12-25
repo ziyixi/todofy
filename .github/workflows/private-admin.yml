@@ -4,7 +4,7 @@ name: Private administration
 # binding. Routine releases (private-release.yml) run as the release user and keep only the release scope. This
 # workflow is dispatch-only, so no other workflow can call it, and it runs a fixed set of operations on the
 # administrator directories (the pinned private source's release scope and settings, and platform/flux), plus the
-# break-glass restart of one declared workload and the one-time removal of the host programs Flux replaced.
+# break-glass restart of one declared workload.
 on:
   workflow_dispatch:
     inputs:

@@ -61,8 +61,6 @@
   --text-m: var(--pc-text-m);
   --text-l: var(--pc-text-l);
   --text-xl: var(--pc-text-xl);
-  /* A Stat's number. */
-  --text-num: var(--pc-text-num);
   --font-sans: var(--pc-font-sans);
   --font-mono: var(--pc-font-mono);
 

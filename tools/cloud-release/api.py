@@ -6,7 +6,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from http.client import HTTPMessage
+from http.client import HTTPException, HTTPMessage
 from typing import IO, Protocol
 
 MAX_BYTES = 1_000_000
@@ -139,7 +139,8 @@ class Api:
                 flush=True,
             )
             raise ReleaseError("PROVIDER_HTTP_" + str(error.code)) from None
-        except (urllib.error.URLError, OSError, ValueError) as error:
+        # HTTPException: the connection ended in the middle of the answer.
+        except (OSError, HTTPException, ValueError) as error:
             if isinstance(error, ReleaseError):
                 raise
             raise ReleaseError("PROVIDER_REQUEST_FAILED") from None

@@ -71,7 +71,7 @@ class Prepare(unittest.TestCase):
         )
 
     def test_every_pod_of_a_service_runs_its_image_and_its_process_names_the_request(self):
-        # The services whose manifests are written by hand; the others' follow from their app.toml.
+        # The programs of the services that have more than one.
         expected = {
             "newsletter": {"newsletter", "newsletter-config-sync", "newsletter-daily"},
             "platform": {"platform-runtime", "platform-backup", "platform-observer", "platform-services-tunnel"},
