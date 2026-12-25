@@ -28,15 +28,16 @@ const MINUTES = 60_000;
 const HOUR = 60 * MINUTES;
 const DAY = 24 * HOUR;
 const STATE = { binding: 'MONEY', object: 'money-v1' };
-const today = new Date().toISOString().slice(0, 10);
+const dayIn = (ms: number): string => new Date(Date.now() + ms).toISOString().slice(0, 10);
+const today = dayIn(0);
 
-const INPUT: feed.ReplaceLedgerDaysRequest = {
-  start_day: today,
-  end_day: today,
+const handOverOf = (day: string): feed.ReplaceLedgerDaysRequest => ({
+  start_day: day,
+  end_day: day,
   transactions: [
     {
       key: 'row-1',
-      day: today,
+      day,
       merchant: 'Example Grocer',
       amount_cents: 1250,
       kind: 'spending',
@@ -46,16 +47,16 @@ const INPUT: feed.ReplaceLedgerDaysRequest = {
     },
   ],
   totals: { transaction_count: 1, income_cents: 0, spending_cents: 1250 },
-};
+});
 const TAKEN = { ok: { transaction_count: 1 } };
-const give = (service: RunningService) => service.call(STATE, 'replaceLedgerDays', INPUT);
+const give = (service: RunningService, day = today) => service.call(STATE, 'replaceLedgerDays', handOverOf(day));
 
 /**
  * One day's hand-over, as the assistant makes it. A new ledger first asks Storage whether there is a backup of itself;
  * one that hears nothing asks again for an hour before it takes any.
  */
-async function handOver(service: RunningService): Promise<void> {
-  const taken = async () => expect(await give(service)).toMatchObject(TAKEN);
+async function handOver(service: RunningService, day = today): Promise<void> {
+  const taken = async () => expect(await give(service, day)).toMatchObject(TAKEN);
   try {
     await waitFor(taken, { timeout: 3000 });
   } catch {
@@ -123,13 +124,15 @@ serviceTest(
     await service.advanceClock(51 * HOUR);
     expect(await reported(service)).toContain('ledger_stale');
     expect(await causes(service, 'ledger_stale')).toEqual([]);
+    // Only a hand-over that reaches the newest days counts: two days on, `today` is too old late in the day.
+    const later = handOverOf(dayIn(51 * HOUR));
     const refused = (await service.call(STATE, 'replaceLedgerDays', {
-      ...INPUT,
-      totals: { ...INPUT.totals, spending_cents: 9999 },
+      ...later,
+      totals: { ...later.totals, spending_cents: 9999 },
     })) as { refused?: string };
     expect(refused.refused).toBeTruthy();
     expect(await causes(service, 'ledger_stale')).toEqual([refused.refused]);
-    await handOver(service);
+    await handOver(service, later.start_day);
     expect(await reported(service)).not.toContain('ledger_stale');
   },
 );

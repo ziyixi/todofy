@@ -51,7 +51,7 @@ The assistant pushes; the app never asks. Personal MCP passes a call to the `Led
   endings (`ambiguous_account`), positive share/unit counts with zero unit price (`unpriced_holding`; Personal MCP can
   derive unit price from optional total position `value` before sending), and 100× unit-count anomalies
   (`unit_count_anomaly`, such as short-term Treasury bill face-value vs 100-unit quotes). Such a day is refused whole
-  like any other, and the assistant hands it over once more without that one security: it never changes a quantity, and
+  like any other, and the assistant hands it over once more without that one security: it never changes a unit count, and
   one odd bill does not keep the other accounts' holdings out. A row with 0 units is allowed: it carries only the price
   of that day, which is how the past got prices once ([history](#history)). What the browser makes of holdings is under
   [income rules](#income-rules).

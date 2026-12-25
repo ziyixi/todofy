@@ -43,6 +43,8 @@ const TRANSFER_QTY_FLOOR_MICROS = 1_000;
 const GONE_CLEARLY = 4;
 /** A fund whose "units" are dollars at a price of 1: a change this small is a price move, a larger one an exchange. */
 const DOLLAR_PRICE_MICROS = 1_000_000;
+/** Its price is worked out from a value in cents, so it may miss 1 by a little. */
+const DOLLAR_PRICE_TOLERANCE = 1_000;
 const DOLLAR_FUND_MOVE = 0.05;
 
 export interface HoldingSpan {
@@ -383,7 +385,7 @@ interface DayNet {
 
 /** A fund that the source gives in dollars at a price of 1, so its price moves look like units. */
 function isDollarFund({ priceMicros, security }: HoldingDelta): boolean {
-  return priceMicros === DOLLAR_PRICE_MICROS && !CASH_FUND.test(security);
+  return Math.abs(priceMicros - DOLLAR_PRICE_MICROS) <= DOLLAR_PRICE_TOLERANCE && !CASH_FUND.test(security);
 }
 
 /** What a day's changes add up to; a dollar fund only counts for the other side of an exchange. */

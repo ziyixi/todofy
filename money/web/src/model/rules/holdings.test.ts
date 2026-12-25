@@ -694,15 +694,16 @@ describe('holdings of a 401(k) over time', () => {
   });
 
   it('does not take the daily price move of a fund given in dollars for a deposit, but sees what is moved into it', () => {
-    const fund = (day: string, dollars: number, units: number) => [
-      holding(day, PLAN, 'Stable Trust', dollars, 1),
+    const fund = (day: string, dollars: number, units: number, price = 1) => [
+      holding(day, PLAN, 'Stable Trust', dollars, price),
       holding(day, PLAN, 'EXIDX', units, 100),
     ];
-    // The trust earns 80 of its own.
-    expect(analyze(balances, [...fund('2026-03-01', 20_000, 300), ...fund('2026-03-02', 20_080, 300)]).entries).toEqual(
-      [],
-    );
-    // 50 units are exchanged into the trust, and payroll buys 10 more on the same day.
+    // The trust earns 80 of its own; its price is worked out from a rounded value.
+    for (const price of [1, 0.9995])
+      expect(
+        analyze(balances, [...fund('2026-03-01', 20_000, 300), ...fund('2026-03-02', 20_080, 300, price)]).entries,
+      ).toEqual([]);
+    // 40 units are exchanged into the trust, and payroll buys 10 more on the same day.
     const exchanged = analyze(balances, [...fund('2026-03-01', 20_000, 300), ...fund('2026-03-02', 24_000, 270)]);
     expect(exchanged.entries.map((row) => -row.amountCents)).toEqual([100_000]);
   });
