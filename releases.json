@@ -41,11 +41,11 @@
     },
     "dashboard": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51714437354",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51714437231",
       "source": "0ffa51f17b0334fc0101d2c629afa5e6c7058e35",
-      "verified_at": "2026-12-25T03:13:31Z",
+      "verified_at": "2026-12-25T03:19:41Z",
       "versions": {
-        "home": "86e1d091-42b4-4820-a472-774c01516992"
+        "home": "ba811c76-f6aa-46bd-a4e9-2d5474e8b4f6"
       }
     },
     "fleet": {
@@ -181,9 +181,9 @@
       "kind": "private",
       "private_units": {
         "b1d258fae267e79d": {
-          "action": "released",
+          "action": "unchanged",
           "desired": "7b758b77f2c0e823557b51d39c384260f33ce39d",
-          "reason": "changed",
+          "reason": "unchanged",
           "run_id": "51710934394",
           "source": "7b758b77f2c0e823557b51d39c384260f33ce39d",
           "verified_at": "2026-12-25T02:47:12Z"
@@ -192,14 +192,14 @@
           "action": "released",
           "desired": "7b758b77f2c0e823557b51d39c384260f33ce39d",
           "reason": "changed",
-          "run_id": "51710934394",
+          "run_id": "51714437231",
           "source": "7b758b77f2c0e823557b51d39c384260f33ce39d",
-          "verified_at": "2026-12-25T02:47:12Z"
+          "verified_at": "2026-12-25T03:14:32Z"
         },
         "c27a5a9b5d99f1e1": {
-          "action": "released",
+          "action": "unchanged",
           "desired": "7b758b77f2c0e823557b51d39c384260f33ce39d",
-          "reason": "changed",
+          "reason": "unchanged",
           "run_id": "51710934394",
           "source": "7b758b77f2c0e823557b51d39c384260f33ce39d",
           "verified_at": "2026-12-25T02:47:12Z"
@@ -211,7 +211,7 @@
           "conclusion": "success"
         }
       },
-      "released_source": "a4fcde68825b0a642523fcf156b97030d331733d",
+      "released_source": "0ffa51f17b0334fc0101d2c629afa5e6c7058e35",
       "run": "https://github.com/ziyixi/todofy/actions/runs/51711578294",
       "source": "efdeba0422ad181e3d48fecd16e113a29ba9fe24",
       "unverified": {
