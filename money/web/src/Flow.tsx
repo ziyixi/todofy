@@ -1,11 +1,12 @@
 /** The large chart: where the money of the chosen months came from and went. */
 import { flow, type Drawing } from '@ziyixi/ui-charts';
 import { Chart, Panel } from '@ziyixi/ui-charts/react';
-import { Button, Segmented } from '@ziyixi/ui-kit';
+import { Button, Segmented, Tag } from '@ziyixi/ui-kit';
 import { useMemo, useState } from 'react';
 import { usd } from './format.ts';
+import { inRange } from './model/book.ts';
 import { flowGraph, type Graph, type Grouping } from './model/flow.ts';
-import { monthOf, sameRange, yearOf, type MonthRange } from './model/months.ts';
+import { monthOf, sameRange, within, yearOf, type MonthRange } from './model/months.ts';
 import type { Open } from './model/views.ts';
 import { chosenName, monthsOf, type Page } from './page.ts';
 
@@ -29,7 +30,10 @@ function graphDrawing(graph: Graph, months: number, open: Open): Drawing {
     label: '收入流向各类花费和存款的图',
     stops: graph.stops.map((stop) => {
       const cents = into.get(stop.id) ?? out.get(stop.id) ?? 0;
-      const rows = months > 1 ? [{ name: '平均每月', value: usd(cents / months) }] : [];
+      const rows = [
+        ...(months > 1 ? [{ name: '平均每月', value: usd(cents / months) }] : []),
+        ...(graph.estimatedStops.has(stop.id) ? [{ name: '口径', value: '含余额跳升估算' }] : []),
+      ];
       return { ...stop, text: usd(cents), rows };
     }),
     links: graph.links.map((link) => ({ ...link, text: usd(link.value) })),
@@ -88,12 +92,16 @@ export function FlowPanel({ page, choose, playing, play, open }: FlowPanelProps)
   const drawing = useFlow(page, by, open);
   const ranges = presets(page);
   const range = ranges.findIndex((each) => sameRange(each.range, page.chosen));
+  const hasEstimated =
+    inRange(page.book.rows, page.chosen).some((row) => row.estimated === true) ||
+    page.moves.some((move) => within(move.row.month, page.chosen) && move.estimated === true);
   return (
     <Panel
       title={`${chosenName(page)}，钱从哪来、去了哪`}
-      note="点任何一块看明细"
+      note={hasEstimated ? '点任何一块看明细 · 股票与退休存入按余额变化估算' : '点任何一块看明细'}
       aside={
         <div className="controls">
+          {hasEstimated ? <Tag tone="info">估算</Tag> : null}
           <Segmented
             label="看法"
             value={by}
