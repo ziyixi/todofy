@@ -46,6 +46,34 @@ If a write loses its reply, verify the state and reuse its original input and re
 Successful calls increment a local counter by UTC date, connection and registered tool name. No arguments, response
 contents or client identities enter those counters. Automation uses the main connection under its existing restrictions.
 
+### Protocol versions
+
+The main connection serves MCP 2026-07-28 and, with the same tools behind the same Access check, clients older than that
+(`initialize`, no `_meta` on a request): one assistant's chat, its tool list and its phone widgets need not speak the
+same version, and a client that is refused says only that it cannot connect. Each of an older client's requests stands
+alone, without a session, and its answer is JSON; several messages in one are refused. The two operations connections and
+automation callers must speak 2026-07-28.
+
+An older client names itself only in `initialize`. `assistant_check` lists it then, with the protocol after its version,
+until a 2026-07-28 request comes under the same name. Its tool calls are those of a
+[client without a name](assistant-switch.md#what-stops-a-double-run): never held back as another assistant's. A task it
+adds is the task of the assistant in charge, or while nobody is in charge a nameless one's, which no other assistant
+runs. It can set no one-time reminder while one is in charge, and it should not take over the tasks
+(`assistant_take_over`), which would put a nameless assistant in charge.
+
+`cloud_status` with app `personal-mcp` shows in `connection.status`:
+
+- `last_older_protocol_at`: when an older client last got an answer.
+- `last_refused_request`: the newest `POST` of a caller Access and the Worker let in that was refused as a whole: time,
+  connection, HTTP status, error code, method, protocol version, the client's own name and the host of the page it ran
+  in, never an argument or a URL. An older client that may not connect is refused with HTTP 200. Of a page of another
+  host (403) only that host is kept: any page can make the owner's browser send a request, and an assistant reads this.
+
+When a client reports an error and neither of them nor `last_tool_at` moved, one of these holds: the request was never
+sent, or Access or the Worker's own check of the login turned it away (401, 503), or the client asked for a method that
+is not there or only listed the tools and failed by itself, or it speaks the transport of 2024, which begins with a
+`GET` (405).
+
 Reference: [Claude connector authentication](https://claude.com/docs/connectors/building/authentication).
 
 ## Day brief
@@ -227,7 +255,7 @@ through the existing signed delivery attempts; a successful callback records `ac
 accepted it, not that the assistant performed the intended work.
 
 `cloud_status` with app `personal-mcp` answers in `connection` the current source-check times, safe delivery/source errors,
-and how often each tool was called over 90 days (no arguments and no answers are kept). `connection_status` is its old
+the [last refused request](#protocol-versions), and how often each tool was called over 90 days (no arguments and no answers are kept). `connection_status` is its old
 name. Home monitors the same app through Ops. Each subscribed source is checked once a minute; while Home sheds (its quota guard, `setGuard` on the
 Ops entrypoint), only every 15 minutes, until the shed's end; a source that may have more to read is still checked
 again a minute later until it has caught up. Its changes then arrive later and none is lost; queued

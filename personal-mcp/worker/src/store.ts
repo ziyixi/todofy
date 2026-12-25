@@ -1,10 +1,10 @@
 import { DurableObject } from 'cloudflare:workers';
-import { createMcpHandler, ProtocolError } from '@modelcontextprotocol/server';
+import { createMcpHandler, ProtocolError, type McpServer } from '@modelcontextprotocol/server';
 import { storeHost, type StoreHost } from '@ziyixi/backup-kit/store';
 import { asciiLowerCase, withPrivateHeaders } from '@ziyixi/edge-auth';
 import { opsError, type OpRunOutcome } from '@ziyixi/ops-kit';
 import { authenticate } from './auth.ts';
-import { connectionFor, type OpsRole } from './connections.ts';
+import { connectionFor, type ConnectionRole, type OpsRole } from './connections.ts';
 import { createOpsServer } from './ops-server.ts';
 import {
   createAutomationServer,
@@ -42,7 +42,8 @@ import { NewsletterNotesStore, type NewsletterFeedback } from './newsletter-note
 import { RunReportStore } from './run-reports.ts';
 import { AgentInboxStore } from './agent-inbox.ts';
 import { ScheduleStore } from './schedules.ts';
-import { AssistantStore, clientOf } from './assistants.ts';
+import { AssistantStore } from './assistants.ts';
+import { type Asked, askedByPage, askedOf, isOlder, refusalOf, type Refusal, serveOlder } from './requests.ts';
 import { BUSY_TIMES_RETRY_MS, publishBusyTimes } from './busy-times.ts';
 import { TaskTextStore } from './task-texts.ts';
 import { TrialStore } from './trials.ts';
@@ -195,8 +196,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     if (connection === null || !connection.paths.has(url.pathname)) return new Response('Not found', { status: 404 });
     const origin = request.headers.get('origin');
     const local = this.env.DEV_AUTH_BYPASS === 'true' && !request.headers.has('cf-ray') && url.hostname === '127.0.0.1';
-    if (origin && origin !== `https://${connection.host}` && !local)
-      return new Response('Forbidden origin', { status: 403 });
+    if (origin && origin !== `https://${connection.host}` && !local) return this.refuseOrigin(request, connection.role);
     const auth = await authenticate(request, this.env, connection.role);
     if (!auth.ok)
       return withPrivateHeaders(
@@ -217,41 +217,54 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       return withPrivateHeaders(
         Response.json({ error: 'restore_unfinished' }, { status: 503, headers: { 'retry-after': '60' } }),
       );
-    if (auth.serviceToken === undefined)
-      this.assistants.seen(connection.role, await clientOf(request.clone()), Date.now());
-    if (connection.role !== 'main') return withPrivateHeaders(await this.serveOps(request, connection.role));
-    if (auth.serviceToken !== undefined) return withPrivateHeaders(await this.serveAutomation(request));
-    return await this.serveMcp(request);
+    const asked = await askedOf(request.clone());
+    const automation = auth.serviceToken !== undefined;
+    if (!automation) this.assistants.seen(connection.role, asked.client, Date.now());
+    const response = await this.serve(request, asked, connection.role, automation);
+    // A GET or DELETE is an older client asking for a session, which no connection keeps: it goes on without one.
+    if (request.method === 'POST') await this.noteRefusal(asked, connection.role, response);
+    return withPrivateHeaders(response);
   }
 
-  /** The main connection's MCP request: a subscription attempt is recorded, and a tool call notes its time. */
-  private async serveMcp(request: Request): Promise<Response> {
-    const attempt =
-      request.headers.get('Mcp-Method') === 'events/subscribe'
-        ? await this.recordSubscriptionRequest(request)
-        : undefined;
-    if (
-      request.headers.get('Mcp-Method') === 'tools/call' &&
-      ['work_report', 'work_context', 'work_list', 'work_get'].includes(request.headers.get('Mcp-Name') ?? '')
-    )
-      await this.ctx.storage.setAlarm(Date.now() + 1000);
-    const handler = createMcpHandler(
-      () => this.assistants.observe(createServer(this, this.env.BUILD_SHA ?? 'development', this.env), 'main'),
-      {
-        legacy: 'reject',
-        responseMode: 'auto',
-      },
-    );
+  private serve(request: Request, asked: Asked, role: ConnectionRole, automation: boolean): Promise<Response> {
+    if (role !== 'main') return this.serveOps(request, role);
+    return automation ? this.serveAutomation(request) : this.serveMcp(request, asked);
+  }
+
+  /**
+   * A page of another host is refused whoever asks. That is kept only when the browser it runs in is let in by Access, and
+   * without a word from the request's body: any page could send one, and an assistant reads the record.
+   */
+  private async refuseOrigin(request: Request, role: ConnectionRole): Promise<Response> {
+    const response = new Response('Forbidden origin', { status: 403 });
+    const known = request.method === 'POST' && (await authenticate(request, this.env, role)).ok;
+    if (known && !this.waitsForBackup()) await this.noteRefusal(askedByPage(request), role, response);
+    return response;
+  }
+
+  private async noteRefusal(asked: Asked, role: ConnectionRole, response: Response): Promise<void> {
+    const refusal = await refusalOf(asked, role, response, Date.now());
+    if (refusal !== null) await this.ctx.storage.put('last_refused_request', refusal);
+  }
+
+  /**
+   * The main connection's MCP request; a subscription attempt is recorded. Clients older than 2026-07-28 are served as
+   * well (requests.ts), with the same tools: the parts of an assistant's product do not all move to a new protocol at
+   * once. The other connections and the automation stay on the newest one alone.
+   */
+  private async serveMcp(request: Request, asked: Asked): Promise<Response> {
+    const attempt = asked.method === 'events/subscribe' ? await this.recordSubscriptionRequest(request) : undefined;
+    const server = () =>
+      this.noteCalls(
+        this.assistants.observe(createServer(this, this.env.BUILD_SHA ?? 'development', this.env), 'main'),
+      );
+    const handler = createMcpHandler(server, { legacy: 'reject', responseMode: 'auto' });
     try {
-      const response = await handler.fetch(request);
+      const older = await isOlder(asked, request);
+      const response = older ? await serveOlder(request, server()) : await handler.fetch(request);
+      if (older && response.ok) await this.ctx.storage.put('last_older_protocol_at', Date.now());
       if (attempt) await this.recordSubscriptionResponse(attempt, response);
-      if (request.headers.get('Mcp-Method') === 'tools/call' && response.ok) {
-        await this.ctx.storage.put('last_tool_at', Date.now());
-        // Every tool that can move one of the assistant's alarms is named so (busy-times.ts).
-        if (request.headers.get('Mcp-Name')?.startsWith('schedule_')) this.busyTimesAt = Date.now();
-        await this.schedulePending();
-      }
-      return withPrivateHeaders(response);
+      return response;
     } catch (error) {
       if (attempt)
         await this.ctx.storage.put('last_subscription_request', {
@@ -263,6 +276,24 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     } finally {
       await handler.close();
     }
+  }
+
+  /** What a tool call means for the store: its time, and when the Alarm is to ring next. */
+  private noteCalls(server: McpServer): McpServer {
+    server.server.use('tools/call', async (request, ctx, next) => {
+      const name = String(request.params?.['name']);
+      if (['work_report', 'work_context', 'work_list', 'work_get'].includes(name))
+        await this.ctx.storage.setAlarm(Date.now() + 1000);
+      try {
+        return await next(request, ctx);
+      } finally {
+        await this.ctx.storage.put('last_tool_at', Date.now());
+        // Every tool that can move one of the assistant's alarms is named so (busy-times.ts).
+        if (name.startsWith('schedule_')) this.busyTimesAt = Date.now();
+        await this.schedulePending();
+      }
+    });
+    return server;
   }
 
   /** Narrow MCP endpoint for unattended automation service tokens on the main host. */
@@ -648,6 +679,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       sources: [...sources, ...(this.workWatches.hasLinks() ? [this.workWatches.status()] : [])],
       work: { open: work.open, waiting: work.waiting, pending_reports: work.pending_reports },
       last_tool_at: (await this.ctx.storage.get<number>('last_tool_at')) ?? null,
+      last_older_protocol_at: (await this.ctx.storage.get<number>('last_older_protocol_at')) ?? null,
+      last_refused_request: (await this.ctx.storage.get<Refusal>('last_refused_request')) ?? null,
       last_subscription_at: (await this.ctx.storage.get<number>('last_subscription_at')) ?? null,
       last_subscription_request: (await this.ctx.storage.get<SubscriptionRequest>('last_subscription_request')) ?? null,
       ...this.backupView(),

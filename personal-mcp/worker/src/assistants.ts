@@ -6,7 +6,8 @@
  *   request (`_meta`'s `io.modelcontextprotocol/clientInfo`), never from an argument: a prompt copied from the last
  *   assistant would carry the last one's name along. It is what the client says, so it only divides the work; Access
  *   alone decides who may connect. A client that gives no name is null, and null is never held back; where a name is
- *   needed it is UNNAMED.
+ *   needed it is UNNAMED. A client of a protocol before 2026-07-28 names itself only once, when it connects, so its
+ *   calls carry none.
  * - `seen` keeps which clients reached which connection, so a check can say what a new assistant has not connected yet.
  * - A scheduled task is one assistant's (schedules.ts). Another one's run of it is told to stop (`holdsBack`), so a switch
  *   leaves nothing running twice even while the old assistant's tasks are still on. A task that is nobody's yet holds
@@ -80,7 +81,11 @@ export function assistantOfName(name: string | undefined): string | null {
 /** A client as the request's envelope names it; null when it names none. */
 export function clientIn(envelope: unknown): Client | null {
   if (typeof envelope !== 'object' || envelope === null) return null;
-  const info: unknown = (envelope as Record<string, unknown>)[CLIENT_INFO];
+  return clientFrom((envelope as Record<string, unknown>)[CLIENT_INFO]);
+}
+
+/** A client as it describes itself (`clientInfo`); null when it gives no name. */
+export function clientFrom(info: unknown): Client | null {
   if (typeof info !== 'object' || info === null) return null;
   const { name, version } = info as Record<string, unknown>;
   if (typeof name !== 'string' || name.trim() === '') return null;
@@ -90,17 +95,6 @@ export function clientIn(envelope: unknown): Client | null {
 /** The assistant that makes this tool call, or null when its client gives no name. */
 export function assistantOf(ctx: Pick<ServerContext, 'mcpReq'>): string | null {
   return assistantOfName(clientIn(ctx.mcpReq.envelope)?.name);
-}
-
-/** The client a request's body names, read from a copy; null when there is none or the body is no JSON. */
-export async function clientOf(request: { readonly method: string; json(): Promise<unknown> }): Promise<Client | null> {
-  if (request.method !== 'POST') return null;
-  try {
-    const body = (await request.json()) as { params?: { _meta?: unknown } | null } | null;
-    return clientIn(body?.params?._meta);
-  } catch {
-    return null;
-  }
 }
 
 /** How many days back `calls` looks. */

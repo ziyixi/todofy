@@ -57,6 +57,8 @@ function storeStatus(guard: Shed | null = null): NonNullable<Parameters<typeof b
     sources: [],
     work: { open: 0, waiting: 0, pending_reports: 0 },
     last_tool_at: null,
+    last_older_protocol_at: null,
+    last_refused_request: null,
     last_subscription_at: null,
     last_subscription_request: null,
     backup: null,

@@ -20,7 +20,8 @@ no cron, secret, service or binding to another app; "Infra apply" created the bu
   and newsletter tables, the scheduled runs' reports `run_reports`, the coordination inbox `agent_inbox`, the
   assistant's schedule registry (`scheduled_tasks`, `scheduled_runs`, `task_texts`, `task_trials`, `channel_slots`) and which assistant is
   in charge (`assistant_terms`), with each row's rowid (also `agreements`, `agreement_versions` and `agreement_reviews`
-  in the store that held them until December 2026: nothing reads them, and a restore leaves them out); and every KV key (`last_tool_at`, `last_subscription_at`, `last_subscription_request`,
+  in the store that held them until December 2026: nothing reads them, and a restore leaves them out); and every KV key (`last_tool_at`, `last_older_protocol_at`,
+  `last_refused_request`, `last_subscription_at`, `last_subscription_request`,
   `newsletter_reminders`). A table added later is backed up without a change to the backup. A refused operation run is a
   row too, but no data: it never makes a store non-empty. Left out: the push path's `subscriptions` (each callback URL
   and signing secret) and `deliveries` (the bodies frozen for them), which a restore leaves empty (see
