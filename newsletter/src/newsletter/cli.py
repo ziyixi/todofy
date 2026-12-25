@@ -2,7 +2,6 @@
 
 import argparse
 import asyncio
-import base64
 import importlib.resources as resources
 import json
 import os
@@ -69,10 +68,6 @@ async def demo(output: pathlib.Path) -> pathlib.Path:
         (output / "preview.txt").write_text(
             edition["rendered"]["text"], encoding="utf-8"
         )
-        if edition["rendered"].get("chart_png"):
-            (output / "chart.png").write_bytes(
-                base64.b64decode(edition["rendered"]["chart_png"])
-            )
         request = {
             "id": edition["id"],
             "request_key": "demo-send-v1",

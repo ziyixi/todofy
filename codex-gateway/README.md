@@ -71,9 +71,11 @@ shared login directory. The SDK account must be the subscription account type. T
 versions, which CI checks.
 The final launch environment removes unrelated credentials. A dedicated process group covers hosted-tool
 children, and Linux parent-death notification handles abrupt server termination. Container restart discards
-its temporary files. After a stop signal the server keeps serving until no context is open, at most 30 minutes,
-then lets the turns still running answer; the Pod's grace period covers both. A release therefore interrupts nobody,
-and callers retry only through the minute or two in which the next Pod starts.
+its temporary files. After a stop signal the server keeps serving until no context is open and no turn runs, at most
+30 minutes; a context whose close failed takes no turn any more and is not waited for. After the 30 minutes it refuses
+new calls and lets the turns still running answer; the Pod's grace period covers both. A release therefore interrupts
+nobody, and callers retry only through the minute or two in which the next Pod starts, or, after the 30 minutes, until
+the last turn has ended too.
 No prompts, responses, private URLs, credentials or vendor error text are logged; access logging is disabled.
 Each request is one trace in the [trace store](../traces/README.md), with the steps `codex.start` and `codex.turn`: names,
 times and statuses only ([`packages/py-tracing`](../packages/py-tracing/README.md)). A silent trace store delays no

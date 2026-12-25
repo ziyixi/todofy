@@ -53,12 +53,6 @@ class WorkflowState:
                 "                    editor_result TEXT NOT NULL, "
                 "required_packets TEXT NOT NULL);\n"
                 "                CREATE TABLE IF NOT EXISTS "
-                "workflow_archives (\n"
-                "                    run_id TEXT PRIMARY KEY, state TEXT "
-                "NOT NULL,\n"
-                "                    packet_id TEXT NOT NULL, error_code "
-                "TEXT NOT NULL);\n"
-                "                CREATE TABLE IF NOT EXISTS "
                 "workflow_repairs (\n"
                 "                    parent_run_id TEXT PRIMARY KEY, "
                 "source_edition_id TEXT NOT NULL,\n"
@@ -144,26 +138,6 @@ class WorkflowState:
                 (parent_run_id,),
             ).fetchone()
         return _repair_record(row) if row is not None else None
-
-    def archive_result(
-        self, run_id: str, *, packet_id: str = "", error_code: str = ""
-    ) -> None:
-        """Record a queued archive packet or a finite archive failure."""
-        with self.store.transaction():
-            self.store.db.execute(
-                (
-                    "INSERT INTO workflow_archives VALUES(?,?,?,?) ON "
-                    "CONFLICT(run_id) DO UPDATE SET "
-                    "state=excluded.state,packet_id=excluded.packet_id,erro"
-                    "r_code=excluded.error_code"
-                ),
-                (
-                    run_id,
-                    "failed" if error_code else "queued",
-                    packet_id,
-                    error_code,
-                ),
-            )
 
     def remember(
         self, candidates: list[types.Payload], issue_date: str

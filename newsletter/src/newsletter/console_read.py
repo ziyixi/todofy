@@ -39,6 +39,7 @@ import newsletter.console_archive as console_archive
 import newsletter.console_history as console_history
 import newsletter.console_views as views
 import newsletter.content_config as content_config
+import newsletter.drain as newsletter_drain
 import newsletter.monitoring_api as monitoring_api
 import newsletter.monitoring_status as monitoring_status
 import newsletter.provenance as provenance
@@ -60,22 +61,6 @@ RECENT_RUNS = 7
 HISTORY_RUNS = 120
 MAX_REVISIONS = 10
 MAX_ISSUES = 800
-# The deployment gate's queued and in-flight predicates (drain.py
-# DeploymentDrain._status), whose sums monitoring reports to Fleet as 排队 and
-# 进行中; test_console_read.py holds them to drain.status().
-GATE_QUEUED = (
-    ("editions", "state='queued'"),
-    (
-        "collection_runs",
-        "state IN ('queued','collecting','projecting','editing')",
-    ),
-)
-GATE_INFLIGHT = (
-    ("deployment_activities", "state IN ('active','uncertain','closing')"),
-    ("editions", "state='running'"),
-    ("workflow_attempts", "state='running'"),
-    ("editions", "json_extract(body,'$.delivery_state')='submitting'"),
-)
 _READS = frozenset(
     {
         sqlite3.SQLITE_READ,
@@ -1210,8 +1195,12 @@ class ConsoleReader:
             running_run_count=running,
             unknown_count=sum(unknown.values()),
             unknown_category_counts=unknown,
-            queued_count=sum(snap.count(*gate) for gate in GATE_QUEUED),
-            inflight_count=sum(snap.count(*gate) for gate in GATE_INFLIGHT),
+            queued_count=sum(
+                snap.count(*gate) for gate in newsletter_drain.QUEUED.values()
+            ),
+            inflight_count=sum(
+                snap.count(*gate) for gate in newsletter_drain.INFLIGHT.values()
+            ),
         )
 
     def config(self, now: datetime.datetime) -> catalog_pb.ConfigState:

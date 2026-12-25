@@ -115,7 +115,7 @@ def register(
     )
     async def daily_run() -> responses.JSONResponse:
         # Apart from the status: its readers refuse a key they do not know,
-        # and the release daemon would then hold the engine as unhealthy.
+        # and the platform would then take the engine as unreachable.
         database = cast(storage.Store, app.state.store)
         return responses.JSONResponse(
             {"version": 1, "run": monitoring.daily_run(database)},

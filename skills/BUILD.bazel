@@ -1,0 +1,42 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+package(default_visibility = ["//skills:__subpackages__"])
+
+py_library(
+    name = "embed",
+    srcs = ["embed.py"],
+    imports = ["."],
+)
+
+unittest_test(
+    name = "skills_test",
+    srcs = ["test_skills.py"],
+    data = [
+        "//skills/quota-watch:skill",
+        "//skills/tracking-doc:skill",
+        "//skills/working-with-ziyi:skill",
+    ],
+    imports = ["."],
+    modules = ["test_skills"],
+    deps = [":embed"],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":skills_test",
+        "//skills/quota-watch:check",
+        "//skills/tracking-doc:check",
+    ],
+    visibility = ["//:__pkg__"],
+)
+
+source_audit_files(
+    deps = [
+        "//skills/quota-watch:source_audit_files",
+        "//skills/tracking-doc:source_audit_files",
+        "//skills/working-with-ziyi:source_audit_files",
+    ],
+)

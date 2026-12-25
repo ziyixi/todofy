@@ -22,7 +22,7 @@ func engine(changes map[string]any) map[string]any {
 		"version": 2, "worker_healthy": true, "drain_state": "active", "queued_count": 1, "inflight_count": 2, "unknown_count": 3,
 		"build_source_sha": strings.Repeat("a", 40), "release_request_id": "r1", "unknown_revision": 4,
 		"unknown_by_kind": map[string]int{
-			"delivery": 1, "interrupted_activities": 0, "packets": 0, "page_writes": 2, "workflow_attempts": 0,
+			"delivery": 1, "interrupted_activities": 0, "page_writes": 2, "workflow_attempts": 0,
 		},
 		"latest_delivery": map[string]string{"state": "provider_accepted", "time": "2026-12-01T10:00:00.123Z"},
 	}
@@ -86,13 +86,13 @@ func TestRefusesAStatusInAnotherForm(t *testing.T) {
 func TestOutcomesMustAddUp(t *testing.T) {
 	services := fakes.Serve(t, map[string]any{})
 	kinds := func(changes string) json.RawMessage {
-		return json.RawMessage(`{"delivery":1,"interrupted_activities":2,"packets":0` + changes + `}`)
+		return json.RawMessage(`{"delivery":1,"interrupted_activities":2` + changes + `}`)
 	}
 	for name, changes := range map[string]map[string]any{
 		"another sum":             {"unknown_count": 4},
 		"a kind less":             {"unknown_by_kind": kinds("")},
 		"a kind without a code":   {"unknown_by_kind": kinds(`,"workflow_attempts":0,"A kind":0`)},
-		"too many kinds":          {"unknown_by_kind": kinds(`,"workflow_attempts":0,"a":0,"b":0,"c":0`)},
+		"too many kinds":          {"unknown_by_kind": kinds(`,"workflow_attempts":0,"a":0,"b":0,"c":0,"d":0`)},
 		"a kind below zero":       {"unknown_by_kind": kinds(`,"workflow_attempts":1,"more":-1`)},
 		"a revision below zero":   {"unknown_revision": -1},
 		"another delivery state":  {"latest_delivery": map[string]string{"state": "lost", "time": "2026-12-01T10:00:00Z"}},

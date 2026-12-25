@@ -440,8 +440,7 @@ def test_unknown_counts_agree_with_monitoring(world, tmp_path):
 
 
 def test_queued_and_in_flight_work_agree_with_the_gate(world):
-    # Work in every state the gate counts, so a predicate that drifts from
-    # drain.py changes a number here.
+    # Work in every state the gate counts.
     db = world.store.db
     with world.store.transaction():
         db.execute(
@@ -463,7 +462,12 @@ def test_queued_and_in_flight_work_agree_with_the_gate(world):
         )
         db.execute(
             "INSERT INTO deployment_activities VALUES ('synthetic','run',"
-            "'active')"
+            "'active'), ('cut-off','run','interrupted')"
+        )
+        # A restart cut this one off; the Router has not confirmed its close.
+        db.execute(
+            "INSERT INTO deployment_model_contexts VALUES "
+            "('conversations/cut-off','cut-off','close-cut-off','open')"
         )
         db.execute(
             "UPDATE workflow_attempts SET state='running' "
@@ -472,7 +476,7 @@ def test_queued_and_in_flight_work_agree_with_the_gate(world):
     gate = world.store.deployment.status()
     service = world.reader.overview(healthy=True).service
     assert service.queued_count == sum(gate["queued"].values()) >= 2
-    assert service.inflight_count == sum(gate["inflight"].values()) >= 4
+    assert service.inflight_count == sum(gate["inflight"].values()) >= 5
     # The run counts stay the collection runs' own.
     assert service.running_run_count == 1
 

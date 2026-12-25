@@ -147,6 +147,7 @@ AUDIT_ROOTS = [
     "//packages/worker-jobs",
     "//packages/worker-kit",
     "//proto",
+    "//skills",
     "//tools",
 ] + APP_ROOTS
 

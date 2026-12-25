@@ -123,7 +123,7 @@ def write_bundle(directory: Path) -> Path:
 
 
 def install(bundle: Path) -> None:
-    """The installer's own steps up to a running cluster (install.install_host)."""
+    """The installer's own steps up to a running cluster (install.install)."""
     host.retire_legacy_runtime()
     firewall.install()
     node_address.install(bundle)

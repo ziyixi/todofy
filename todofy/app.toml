@@ -96,8 +96,8 @@ id = "newsletter_archive"
 app = "external"
 via = "binding"
 name = "NEWSLETTER_ARCHIVE"
-attempt_ms = 60000
-deadline_ms = 60000
+attempt_ms = 110000
+deadline_ms = 110000
 attempts = 1
 
 [[dependencies]]

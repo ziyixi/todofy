@@ -70,8 +70,6 @@ spec:
               value: /etc/personal-cloud/runtime.json
             - name: PLATFORM_RELEASE_REQUEST_ID
               value: pending
-            - name: PLATFORM_STATE_DIR
-              value: /var/lib/personal-cloud
             - name: KUBERNETES_API_ORIGIN
               value: https://kubernetes.default.svc
             - name: NEWSLETTER_ORIGIN
@@ -115,8 +113,6 @@ spec:
             - name: config
               mountPath: /etc/personal-cloud
               readOnly: true
-            - name: state
-              mountPath: /var/lib/personal-cloud
             - name: prepared
               mountPath: /run/prepared
               readOnly: true
@@ -124,9 +120,6 @@ spec:
         - name: config
           configMap:
             name: platform-runtime-config
-        - name: state
-          persistentVolumeClaim:
-            claimName: platform-state
         - name: prepared
           emptyDir:
             medium: Memory

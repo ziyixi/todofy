@@ -25,9 +25,6 @@ export const DELIVERY_ZONE = 'America/Los_Angeles';
 export const DELIVERY_DUE_MINUTES = 9 * 60 + 30;
 /** A provider outcome still unknown after one run budget plus a margin will not settle by itself. */
 export const DELIVERY_UNSETTLED_MS = 2.5 * HOUR_MS;
-/** Kinds whose unknown outcome may hide a real email or packet; the rest are bookkeeping. */
-const DELIVERY_KINDS = ['delivery', 'packets'] as const;
-
 /** The workload key of the CronJob that starts the daily edition. */
 const DAILY_JOB = 'newsletter-daily';
 
@@ -88,8 +85,9 @@ function newsletterOutcomes({ newsletter, workload_inventory }: Report, now: num
       metrics: { unknown_count: unknownCount, ...revision },
     });
   const byKind = newsletter.unknown_by_kind;
-  // A legacy observer does not classify, so every unknown record may be a delivery's.
-  const delivery = byKind ? DELIVERY_KINDS.reduce((total, kind) => total + (byKind[kind] ?? 0), 0) : unknownCount;
+  // Only an unknown delivery may hide a real email; the other kinds are bookkeeping. A legacy observer does not
+  // classify, so every unknown record may be a delivery's.
+  const delivery = byKind ? (byKind.delivery ?? 0) : unknownCount;
   if (delivery > 0) {
     signals.push({
       code: 'newsletter_side_effect_unknown',

@@ -62,10 +62,11 @@ def resources(namespace: str) -> list[dict]:
                     "apiGroups": [""],
                     "resources": ["configmaps"],
                     "resourceNames": [
-                        "newsletter-release",
-                        "platform-release",
+                        "books-convert-release",
                         "codex-gateway-release",
                         "kv-store-release",
+                        "newsletter-release",
+                        "platform-release",
                     ],
                     "verbs": ["get"],
                 },
