@@ -324,6 +324,10 @@ export function wrap(service) {
         if (at !== undefined) await this.ctx.storage.setAlarm(at);
         return this.ctx.storage.getAlarm();
       }
+      /** From now on the platform says that its database holds `bytes`: no test can fill one to its limit. */
+      serviceTestDatabaseSize(bytes) {
+        Object.defineProperty(this.ctx.storage.sql, 'databaseSize', { value: bytes, configurable: true });
+      }
     };
   if (service.prototype instanceof WorkerEntrypoint) {
     const Entrypoint = class extends service {

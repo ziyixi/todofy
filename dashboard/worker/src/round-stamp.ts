@@ -1,7 +1,7 @@
 /**
- * When Home last finished a round, written where GitHub can read it: Home cannot say itself that it stopped. The hourly
- * check there (../../deploy/watch-home.ts) wakes the repair run once the row is old. The names import nothing, so that
- * check runs without Home's dependencies.
+ * When Home last finished a round, written where others can read it: Home cannot say itself that it stopped. The Worker's
+ * cron handler and a check on GitHub wake the repair run once the row is old (home-down.ts). This module imports nothing,
+ * so the check on GitHub runs without Home's dependencies.
  */
 
 /** The row of Home's D1 table `settings` that a finished round writes; `updated_ms` is its time. */
@@ -17,7 +17,7 @@ export async function stampRound(db: D1Database | undefined, build: string, now:
     await db.prepare(STAMP).bind(ROUND_ROW, new Date(now).toISOString(), build, now).run();
     return true;
   } catch {
-    // The next round writes it; two hours without one are what the check on GitHub looks for.
+    // The next round writes it; two hours without one count as stopped.
     return false;
   }
 }

@@ -366,10 +366,9 @@ private one as its cause, so the private card says it: `explains` lists the publ
 
 `catalog.py` refuses a card that lacks or contradicts something and writes them all to
 `dashboard/worker/src/registry-signals.ts`. `completeness.py` then finds what no card can show: a dependency whose
-failure nobody reports (Home itself reports an app it reads; another app needs a card's `dependencies`), and a new card
-without a `test`. The cards that had none when the rule came are in `tools/service-catalog/signal_baseline.json`, which
-only shrinks: `completeness.py --write-baseline` drops those that have one now. That each named test exists is checked
-where the whole repository is at hand (`//.github/scripts:generated_config_test`).
+failure nobody reports (Home itself reports an app it reads; another app needs a card's `dependencies`), and a card
+without a `test`. That each named test exists is checked where the whole repository is at hand
+(`//.github/scripts:generated_config_test`).
 
 ## Platform capabilities
 

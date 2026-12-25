@@ -61,6 +61,7 @@ copied_source_files(
     name = "watch_home_sources",
     srcs = [
         "guardrails/wake-call.ts",
+        "home-down.ts",
         "round-stamp.ts",
     ],
 )

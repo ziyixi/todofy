@@ -292,7 +292,7 @@ export class HomeState extends HomeTick {
       this.recordStatuses(now);
       // What this tick left the Alarm: an operation it started, an item for the repair run, a step of the drift check.
       await this.bringAlarm();
-      // GitHub reads when Home last finished a round, and wakes the repair run when that is too long ago.
+      // When Home last finished a round: the repair run is woken when that is too long ago (home-down.ts).
       const stamped =
         digest.complete &&
         (await within('D1', SETTINGS_WAIT_MS, stampRound(this.env.DB, buildSha(this.env), now)).catch(() => false));

@@ -1,13 +1,15 @@
 /**
- * The one call that starts the owner's repair task: Home sends it (wake.ts), and the hourly check on GitHub does when
- * Home itself stopped (../../../deploy/watch-home.ts). This module imports nothing, so that check runs it without
- * Home's dependencies. The task and the token are the caller's and are never part of an answer.
+ * The one call that starts the owner's repair task: Home sends it for a repair (wake.ts) and when Home itself stopped
+ * (../home-down.ts), which GitHub looks for too. This module imports nothing, so that check runs it without Home's
+ * dependencies. The task and the token are the caller's and are never part of an answer.
  */
 const ORIGIN = 'https://api.anthropic.com';
 const TOKEN = /^[A-Za-z0-9_-]{20,512}$/;
 const TASK = /^[A-Za-z0-9_-]{8,80}$/;
 export const WAKE_TIMEOUT_MS = 10_000;
 
+/** How a wake ended (wakeRepair). */
+export type WakeCode = 'ok' | 'uncertain' | `wake_http_${string}`;
 export type WakeFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 /** Whether `token` can be one; a setting that is missing or something else wakes nobody. */
@@ -24,7 +26,7 @@ export async function wakeRepair(
   token: string,
   text: string,
   fetcher: WakeFetch = (url, init) => globalThis.fetch(url, init),
-): Promise<string> {
+): Promise<WakeCode> {
   let response: Response;
   try {
     response = await fetcher(`${ORIGIN}/v1/claude_code/routines/${task}/fire`, {

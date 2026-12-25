@@ -201,6 +201,7 @@ loss = "later"
 loss_text = "最早读过的页面会搜不到正文"
 repair = "claude"
 note = "指标是数据库已用和预算的 MiB。每天的清理会把最早的正文移出索引；看它有没有跟上，再看哪张表最大。"
+test = "recall/faults/status.fault.test.ts"
 
 [[signals]]
 code = "upload_over_budget"

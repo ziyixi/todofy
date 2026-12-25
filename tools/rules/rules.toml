@@ -149,8 +149,7 @@ fix = "Move the setting to the top level, or into the deploy wrapper's validated
 id = "PLATFORM"
 rule = "每个应用的 app.toml [platform] 写全横切能力（备份、第二副本、恢复演练、监控等）或写明豁免，并用 [[platform.data]] 登记每份数据；能报的每个错误在 [[signals]] 有一张卡（会少什么、谁来修、哪个故障测试证明），没有可报的写 signals_none。"
 check = ["tools/service-catalog/completeness.py", "tools/service-catalog/signals.py"]
-ledger = ["tools/service-catalog/signal_baseline.json"]
-fix = "Fill the app.toml [platform] block and write a [[signals]] card for each error; python3 tools/service-catalog/completeness.py lists what is missing, and --write-baseline drops the cards that have a test now."
+fix = "Fill the app.toml [platform] block and write a [[signals]] card for each error; python3 tools/service-catalog/completeness.py lists what is missing."
 
 [[rule]]
 id = "HANDOFF"

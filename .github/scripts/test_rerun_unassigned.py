@@ -1,6 +1,6 @@
-"""Deploy's `schedules` job (redispatch.py): a run on main that GitHub gave no machine runs its failed jobs again.
+"""Deploy's `schedules` job (redispatch.py): a run on main without a machine or out of time starts again.
 
-A fake GitHub answers the runs and the jobs of a run and records the re-runs. Which run got no machine is told by the
+A fake GitHub answers the runs and the jobs of a run and records the re-runs. Which run that is is told by the
 cases Home's own reader is held to (dashboard/worker/test/run-jobs.test.ts), so both sides judge a run alike.
 """
 
@@ -13,8 +13,19 @@ from pathlib import Path
 import redispatch
 
 REPO = Path(__file__).absolute().parents[2]
-CASES = json.loads((REPO / "dashboard/worker/test/fixtures/run-jobs-cases.json").read_text())["cases"]
+SHARED = json.loads((REPO / "dashboard/worker/test/fixtures/run-jobs-cases.json").read_text())
+CASES, LIMITS = SHARED["cases"], SHARED["limit_minutes"]
 NO_MACHINE, GATE, BROKEN = (CASES[index]["answer"] for index in (0, 1, 2))
+AT_LIMIT, LIMIT_AND_GATE, LIMIT_AND_FAILURE, STOPPED, STOPPED_AT_ANOTHERS = (
+    next(case["answer"] for case in CASES if case["name"] == name)
+    for name in (
+        "a job was cancelled at its time limit on its machine",
+        "a job reached its time limit and the gate after it failed",
+        "a job failed by itself beside one that reached its time limit",
+        "somebody stopped the run while its job was at work",
+        "somebody stopped a job after just the minutes that another job may run",
+    )
+)
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 BOT = {"login": "github-actions[bot]"}
 PERSON = {"login": "someone"}
@@ -72,17 +83,22 @@ class UnassignedTest(unittest.TestCase):
             with self.subTest(case["name"]):
                 known = case["expected"] or {"no_runner": False}
                 self.assertEqual(redispatch.unassigned(case["answer"]), known["no_runner"])
+                self.assertEqual(redispatch.out_of_time(case["answer"], LIMITS), case["out_of_time"])
+                self.assertEqual(redispatch.only_out_of_time(case["answer"], LIMITS), case["starts_again"])
+                self.assertFalse(redispatch.out_of_time(case["answer"], {"*": [120]}))
 
     def test_an_answer_without_jobs_is_refused(self) -> None:
         answers: list[object] = [None, [], {}, {"jobs": {}}, {"total_count": 1, "jobs": ["x"]}]
         for answer in answers:
             with self.assertRaises(redispatch.GithubError):
                 redispatch.unassigned(answer)
+            with self.assertRaises(redispatch.GithubError):
+                redispatch.out_of_time(answer, LIMITS)
 
 
 class RerunTest(unittest.TestCase):
     def rerun(self, github: FakeGithub, event: str = "") -> list[str]:
-        return list(redispatch.rerun(github, "o/r", [("mac.yml", event)], NOW))
+        return list(redispatch.rerun(github, "o/r", [("mac.yml", event)], NOW, {"mac.yml": LIMITS}))
 
     def test_the_failed_jobs_of_a_run_without_a_machine_start_again(self) -> None:
         for jobs in (NO_MACHINE, GATE):
@@ -109,6 +125,27 @@ class RerunTest(unittest.TestCase):
         github = FakeGithub([run(7, "failure")], {7: BROKEN})
         self.assertEqual((self.rerun(github), github.started), ([], []))
 
+    def test_a_run_out_of_time_starts_again_once_and_at_once(self) -> None:
+        for jobs in (AT_LIMIT, LIMIT_AND_GATE):
+            first = FakeGithub([run(7, "cancelled", ended=0.1), run(6, "success")], {7: jobs})
+            self.assertEqual(self.rerun(first), ["::warning::RERUN_STARTED file=mac.yml run_id=7 attempt=1"])
+            self.assertEqual(first.started, [7])
+            second = FakeGithub([run(7, "cancelled", ended=0.1, attempt=2)], {7: jobs})
+            given_up = ["::warning::RERUN_GIVEN_UP file=mac.yml run_id=7 attempt=2 at_limit=1"]
+            self.assertEqual((self.rerun(second), second.started), (given_up, []))
+            # GitHub starts nothing again that is a month old, so an old one is not asked for at every release.
+            old = FakeGithub([run(7, "cancelled", ended=72)], {7: jobs})
+            given_up = ["::warning::RERUN_GIVEN_UP file=mac.yml run_id=7 attempt=1 after_days=3"]
+            self.assertEqual((self.rerun(old), old.started), (given_up, []))
+
+    def test_any_other_cancelled_run_stays_cancelled_and_nothing_older_starts(self) -> None:
+        for jobs in (STOPPED, STOPPED_AT_ANOTHERS, LIMIT_AND_FAILURE, NO_MACHINE):
+            github = FakeGithub([run(8, "cancelled"), run(7, "failure")], {8: jobs})
+            self.assertEqual((self.rerun(github), github.started, len(github.asked)), ([], [], 2))
+        # A workflow without known limits: nothing tells its run from one that a person stopped.
+        github = FakeGithub([run(8, "cancelled")], {8: AT_LIMIT})
+        self.assertEqual(list(redispatch.rerun(github, "o/r", [("mac.yml", "")], NOW, {})), [])
+
     def test_only_the_newest_run_that_no_person_started_counts(self) -> None:
         nothing: list[list[dict]] = [
             [],
@@ -117,7 +154,6 @@ class RerunTest(unittest.TestCase):
             [run(7, "failure", event="workflow_dispatch")],
             [run(7, "failure", head_branch="topic")],
             [run(7, "failure", created_at=None)],
-            [run(8, "cancelled"), run(7, "failure")],
             [run(8, "skipped"), run(6, "neutral")],
         ]
         for runs in nothing:
@@ -159,6 +195,7 @@ class RerunTest(unittest.TestCase):
             )
             self.assertEqual(redispatch.watched(path), [("a.yml", ""), ("b.yml", "schedule")])
         self.assertIn(("tasks-mac.yml", ""), redispatch.watched())
+        self.assertEqual(set(redispatch.job_limits()), {file for file, _ in redispatch.watched()})
 
 
 if __name__ == "__main__":
