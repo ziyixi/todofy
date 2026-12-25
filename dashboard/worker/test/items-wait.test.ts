@@ -323,7 +323,6 @@ describe("HomeState's ticks", () => {
     const bindings = {
       MAIL_HERO: {
         status: () => (answer === null ? Promise.reject(new Error('synthetic outage')) : Promise.resolve(answer)),
-        setGuard: () => Promise.resolve(guardNormal),
       },
     };
     vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 503 })));

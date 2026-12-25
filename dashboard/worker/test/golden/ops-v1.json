@@ -1,19 +1,4 @@
 {
-  "input/guard-shed": {
-    "level": "shed",
-    "reason": "quota_d1_rows_read",
-    "until": "2026-09-30T01:30:00.000Z"
-  },
-  "input/guard-shed-capped": {
-    "level": "shed",
-    "reason": "owner_shed",
-    "until": "2026-10-01T10:30:00.000Z"
-  },
-  "input/guard-normal": {
-    "level": "normal",
-    "reason": "quota_normal",
-    "until": null
-  },
   "input/start-scheduled": {
     "run_id": "canary-2026-09-29"
   },
@@ -81,45 +66,7 @@
   "read/CanaryResult/processing.json": {
     "state": "processing"
   },
-  "read/GuardState/normal.json": {
-    "level": "normal",
-    "reason": null,
-    "until": null,
-    "set_at": null,
-    "deferred": []
-  },
-  "read/GuardState/shed-mail-hero.json": {
-    "level": "shed",
-    "reason": "d1_reads_high",
-    "until": "2026-09-30T00:00:00.000Z",
-    "set_at": "2026-09-29T14:05:00.000Z",
-    "deferred": [
-      "raw_reconcile",
-      "lifecycle_retention",
-      "canary_cleanup"
-    ]
-  },
-  "read/GuardState/shed-todofy.json": {
-    "level": "shed",
-    "reason": "d1_reads_high",
-    "until": "2026-09-30T00:00:00Z",
-    "set_at": "2026-09-29T14:05:00Z",
-    "deferred": [
-      "weekly_backup",
-      "retention",
-      "metrics_rollup"
-    ]
-  },
-  "read/GuardState/shed-watch.json": {
-    "level": "shed",
-    "reason": "do_rows_read_high",
-    "until": "2026-10-02T01:00:00Z",
-    "set_at": "2026-10-01T13:30:00Z",
-    "deferred": [
-      "scheduled_checks",
-      "daily_sweep"
-    ]
-  },
+  "read/GuardState/normal.json": null,
   "read/OpsReportReceipt/kept-newer.json": null,
   "read/OpsReportReceipt/stored.json": null,
   "read/OpsStatus/codex-gateway-ok.json": {
@@ -246,15 +193,11 @@
       "backup_active": false
     },
     "guard": {
-      "level": "shed",
-      "reason": "d1_reads_high",
-      "until": "2026-09-30T00:00:00.000Z",
-      "set_at": "2026-09-29T14:05:00.000Z",
-      "deferred": [
-        "raw_reconcile",
-        "lifecycle_retention",
-        "canary_cleanup"
-      ]
+      "level": "normal",
+      "reason": null,
+      "until": null,
+      "set_at": null,
+      "deferred": []
     },
     "signals": [
       {
@@ -276,12 +219,6 @@
           "capacity_accounting_available": 1
         },
         "since": "2026-09-28T22:40:00.000Z"
-      },
-      {
-        "code": "guard_shed",
-        "metrics": {
-          "seconds_left": 32100
-        }
       }
     ],
     "counters": {
@@ -304,8 +241,7 @@
     "last_backup_at": "2026-09-29T03:10:00.000Z",
     "ui_url": "https://mail.example.com/",
     "capabilities": [
-      "canary_producer",
-      "guard"
+      "canary_producer"
     ]
   },
   "read/OpsStatus/mail-hero-maintenance.json": {
@@ -340,8 +276,7 @@
     "last_backup_at": null,
     "ui_url": null,
     "capabilities": [
-      "canary_producer",
-      "guard"
+      "canary_producer"
     ]
   },
   "read/OpsStatus/mail-hero-ok.json": {
@@ -384,8 +319,7 @@
     "last_backup_at": "2026-09-29T03:10:00.000Z",
     "ui_url": "https://mail.example.com/",
     "capabilities": [
-      "canary_producer",
-      "guard"
+      "canary_producer"
     ]
   },
   "read/OpsStatus/mailsort-backup-stale.json": {
@@ -456,15 +390,11 @@
       "breaker": true
     },
     "guard": {
-      "level": "shed",
-      "reason": "ai_neurons_high",
-      "until": "2026-10-07T01:00:00Z",
-      "set_at": "2026-10-06T13:30:00Z",
-      "deferred": [
-        "full_model",
-        "replay",
-        "embedding_rebuild"
-      ]
+      "level": "normal",
+      "reason": null,
+      "until": null,
+      "set_at": null,
+      "deferred": []
     },
     "signals": [
       {
@@ -484,12 +414,6 @@
         "metrics": {
           "deferred": 0
         }
-      },
-      {
-        "code": "guard_shed",
-        "metrics": {
-          "seconds_left": 39600
-        }
       }
     ],
     "counters": {
@@ -505,9 +429,7 @@
     },
     "last_backup_at": null,
     "ui_url": "https://sort.example.com/",
-    "capabilities": [
-      "guard"
-    ]
+    "capabilities": []
   },
   "read/OpsStatus/mailsort-ok.json": {
     "version": "ops-v1",
@@ -542,9 +464,7 @@
     },
     "last_backup_at": null,
     "ui_url": "https://sort.example.com/",
-    "capabilities": [
-      "guard"
-    ]
+    "capabilities": []
   },
   "read/OpsStatus/newsletter-ok.json": {
     "version": "ops-v1",
@@ -751,7 +671,6 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard",
       "op_catalog"
     ]
   },
@@ -796,15 +715,11 @@
       "backup_active": false
     },
     "guard": {
-      "level": "shed",
-      "reason": "d1_reads_high",
-      "until": "2026-09-30T00:00:00Z",
-      "set_at": "2026-09-29T14:05:00Z",
-      "deferred": [
-        "weekly_backup",
-        "retention",
-        "metrics_rollup"
-      ]
+      "level": "normal",
+      "reason": null,
+      "until": null,
+      "set_at": null,
+      "deferred": []
     },
     "signals": [
       {
@@ -828,12 +743,6 @@
           "age_seconds": 792000,
           "has_backup": 1
         }
-      },
-      {
-        "code": "guard_shed",
-        "metrics": {
-          "seconds_left": 32400
-        }
       }
     ],
     "counters": {
@@ -852,7 +761,6 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard",
       "op_catalog"
     ]
   },
@@ -890,7 +798,6 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard",
       "op_catalog"
     ]
   },
@@ -903,14 +810,11 @@
       "maintenance": false
     },
     "guard": {
-      "level": "shed",
-      "reason": "do_rows_read_high",
-      "until": "2026-10-02T01:00:00Z",
-      "set_at": "2026-10-01T13:30:00Z",
-      "deferred": [
-        "scheduled_checks",
-        "daily_sweep"
-      ]
+      "level": "normal",
+      "reason": null,
+      "until": null,
+      "set_at": null,
+      "deferred": []
     },
     "signals": [
       {
@@ -939,12 +843,6 @@
           "age_seconds": 345600,
           "has_backup": 1
         }
-      },
-      {
-        "code": "guard_shed",
-        "metrics": {
-          "seconds_left": 39600
-        }
       }
     ],
     "counters": {
@@ -959,7 +857,6 @@
     "last_backup_at": "2026-09-27T14:00:00Z",
     "ui_url": "https://watch.example.com/",
     "capabilities": [
-      "guard",
       "op_catalog"
     ]
   },
@@ -991,19 +888,8 @@
     "last_backup_at": "2026-10-01T11:23:04Z",
     "ui_url": "https://watch.example.com/",
     "capabilities": [
-      "guard",
       "op_catalog"
     ]
-  },
-  "read/SetGuardInput/normal.json": {
-    "level": "normal",
-    "reason": "quota_recovered",
-    "until": null
-  },
-  "read/SetGuardInput/shed.json": {
-    "level": "shed",
-    "reason": "d1_reads_high",
-    "until": "2026-09-30T00:00:00Z"
   },
   "read/StartCanaryInput/daily.json": {
     "run_id": "canary-2026-09-29"
@@ -1088,8 +974,7 @@
     "last_backup_at": "2026-09-29T03:10:00.000Z",
     "ui_url": "https://mail.example.com/",
     "capabilities": [
-      "canary_producer",
-      "guard"
+      "canary_producer"
     ]
   },
   "read/invalid/OpsStatus/free-text-code.json": null,
@@ -1097,13 +982,51 @@
   "read/invalid/OpsStatus/health-null.json": null,
   "read/invalid/OpsStatus/http-ui-url.json": null,
   "read/invalid/OpsStatus/mail-content-in-metric.json": null,
-  "read/invalid/OpsStatus/missing-guard.json": null,
+  "read/invalid/OpsStatus/missing-guard.json": {
+    "version": "ops-v1",
+    "app": "mail-hero",
+    "generated_at": "2026-09-29T08:00:00.000Z",
+    "health": "ok",
+    "modes": {
+      "maintenance": false,
+      "force_send_paused": false,
+      "send_paused": false,
+      "forwarding": true,
+      "backup_active": false
+    },
+    "guard": {
+      "level": "normal",
+      "reason": null,
+      "until": null,
+      "set_at": null,
+      "deferred": []
+    },
+    "signals": [],
+    "counters": {
+      "jobs_pending": 0,
+      "jobs_failed": 0,
+      "parse_failed": 0,
+      "delivery_failed": 0,
+      "policy_error": 0,
+      "blocked_waiting": 0,
+      "paused_waiting": 0,
+      "oldest_pending_age_seconds": 0,
+      "capacity_used_bytes": 1288490188,
+      "capacity_limit_bytes": 5368709120,
+      "logical_bytes": 1181116006,
+      "ingest_today_messages": 41,
+      "ingest_today_bytes": 9437184,
+      "ingest_limit_messages": 300,
+      "ingest_limit_bytes": 268435456
+    },
+    "last_backup_at": "2026-09-29T03:10:00.000Z",
+    "ui_url": "https://mail.example.com/",
+    "capabilities": [
+      "canary_producer"
+    ]
+  },
   "read/invalid/OpsStatus/offset-timestamp.json": null,
   "read/invalid/OpsStatus/string-mode.json": null,
-  "read/invalid/SetGuardInput/free-text-reason.json": null,
-  "read/invalid/SetGuardInput/level-null.json": null,
-  "read/invalid/SetGuardInput/normal-with-until.json": null,
-  "read/invalid/SetGuardInput/shed-without-until.json": null,
   "read/invalid/StartCanaryInput/extra-field.json": {
     "run_id": "canary-2026-09-29"
   },

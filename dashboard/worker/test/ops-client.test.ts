@@ -28,9 +28,6 @@ import newsletterConsoleOk from './fixtures/newsletter-console-ok.json';
 import watchDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/watch-degraded.json';
 import statusUnavailable from '../../../contracts/ops-v1/fixtures/OpsStatus/status-unavailable.json';
 import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
-import guardShedMail from '../../../contracts/ops-v1/fixtures/GuardState/shed-mail-hero.json';
-import guardShedTodofy from '../../../contracts/ops-v1/fixtures/GuardState/shed-todofy.json';
-import guardShedWatch from '../../../contracts/ops-v1/fixtures/GuardState/shed-watch.json';
 import startQueued from '../../../contracts/ops-v1/fixtures/StartCanaryResult/queued.json';
 import startPausedBlocked from '../../../contracts/ops-v1/fixtures/StartCanaryResult/paused-endpoint-blocked.json';
 import startPausedSend from '../../../contracts/ops-v1/fixtures/StartCanaryResult/paused-send-paused.json';
@@ -58,7 +55,6 @@ import {
   asCanaryDelivery,
   asCanaryResult,
   asEntryStatus,
-  asGuardState,
   asStartCanaryResult,
   asStatus,
   callOps,
@@ -66,7 +62,6 @@ import {
   conform,
   opsCanaryDelivery,
   opsCanaryResult,
-  opsSetGuard,
   opsStartCanary,
   opsStatus,
   type Bindings,
@@ -105,7 +100,6 @@ function recordingEnv(answers: Record<string, () => unknown>): { env: Bindings; 
   return { env: env as Bindings, calls };
 }
 
-const guardInput = { level: 'shed', reason: 'quota_d1_rows_read', until: '2026-09-30T00:10:00.000Z' } as const;
 // ops.catalog.v1 on the Ops entrypoints that answer it (src/op-catalog-client.ts): a status with the capability,
 // one run.
 const RUN_ID = 'op-2026-09-29-3f9c1a2b';
@@ -121,12 +115,6 @@ const status = (app: OpsApp, valid: unknown): Wrapper => ({
   app,
   method: 'status',
   call: (env) => opsStatus(env, app),
-  valid,
-});
-const setGuard = (app: OpsApp, valid: unknown): Wrapper => ({
-  app,
-  method: 'setGuard',
-  call: (env) => opsSetGuard(env, app, guardInput),
   valid,
 });
 /** An app's operation `op` asked for `reason`, started and read back while it is queued. */
@@ -167,7 +155,6 @@ const WRAPPERS: readonly Wrapper[] = [
   status('personal-mcp', personalMcpOk),
   ...runs('personal-mcp'),
   status('mail-hero', mailHeroOk),
-  setGuard('mail-hero', guardShedMail),
   {
     app: 'mail-hero',
     method: 'startCanary',
@@ -182,17 +169,14 @@ const WRAPPERS: readonly Wrapper[] = [
   },
   ...runs('mail-hero'),
   status('todofy', todofyOk),
-  setGuard('todofy', guardShedTodofy),
   { app: 'todofy', method: 'canaryResult', call: (env) => opsCanaryResult(env, EVENT_ID), valid: resultOk },
   ...runs('todofy', 'retry_stuck_events', 'attention', { events: 2 }),
   status('watch', watchOk),
-  setGuard('watch', guardShedWatch),
   ...runs('watch'),
   ...runs('mailsort'),
 ];
 /** The contract's type of each method's input. */
 const INPUTS: Readonly<Record<string, Parameters<typeof contractErrors>[0]>> = {
-  setGuard: 'SetGuardInput',
   startCanary: 'StartCanaryInput',
   canaryDelivery: 'EventId',
   canaryResult: 'EventId',
@@ -236,31 +220,6 @@ describe('only the methods of the services each app implements', () => {
     }
   });
 
-  it('never forwards a guard mutation to an entry the registry does not guard', async () => {
-    const { env, calls } = recordingEnv({});
-    const unguarded = REGISTRY.entries.flatMap((entry) =>
-      entry.status.type === 'ops_v1' && !entry.status.guard ? [entry.id as OpsApp] : [],
-    );
-    expect(unguarded).toEqual(
-      expect.arrayContaining([
-        'fleet',
-        'newsletter',
-        'codex-gateway',
-        'notion-publish',
-        'mailsort',
-        'recall',
-        'tasks',
-        'model-router',
-        'storage',
-        'newsletter-console',
-      ]),
-    );
-    for (const app of unguarded) {
-      expect(await opsSetGuard(env, app, guardInput)).toEqual(INVALID_INPUT);
-    }
-    expect(calls).toEqual([]);
-  });
-
   it('reads the status of an app that joined later, but keeps only the answer of the app it called', () => {
     const newer = { ...(watchOk as Record<string, unknown>), app: 'newer-app' };
     expect(conform(OpsStatusSchema, newer)).toEqual(newer);
@@ -273,6 +232,13 @@ describe('only the methods of the services each app implements', () => {
     expect(read?.signals).toEqual([{ code: 'missed_now', metrics: {} }]);
     const probed = asEntryStatus({ ...(watchOk as Record<string, unknown>), health: 'degraded', signals });
     expect(probed?.signals).toEqual([{ code: 'missed_now', metrics: {} }]);
+  });
+
+  it('reads a status without the guard that nothing reads, so the apps may stop sending it', () => {
+    const { guard, ...later } = watchOk;
+    expect(guard).toEqual(guardNormal);
+    expect(asStatus('watch')(later)).toEqual(watchOk);
+    expect(asEntryStatus(later)).toEqual(watchOk);
   });
 
   it('lists exactly the declared methods per app', () => {
@@ -294,19 +260,12 @@ describe('only the methods of the services each app implements', () => {
     const covered = (app: OpsApp) => WRAPPERS.filter((w) => w.app === app).map((w) => w.method);
     for (const app of ['mail-hero', 'todofy', 'watch'] as const)
       expect(covered(app).sort()).toEqual(declaredMethods(app));
-    // Storage's and the console's, but setGuard, which Home never sends an unguarded entry.
-    expect(covered('storage').sort()).toEqual(declaredMethods('storage').filter((m) => m !== 'setGuard'));
-    expect(covered('newsletter-console')).toEqual(['status']);
+    for (const app of ['storage', 'newsletter-console'] as const)
+      expect(covered(app).sort()).toEqual(declaredMethods(app));
   });
 
   it('never sends an input the contract refuses: the call answers invalid_input, as the app would', async () => {
     const { env, calls } = recordingEnv({});
-    expect(
-      await opsSetGuard(env, 'mail-hero', { level: 'shed', reason: 'Free text', until: '2026-09-30T00:00:00Z' }),
-    ).toEqual(INVALID_INPUT);
-    expect(
-      await opsSetGuard(env, 'todofy', { level: 'normal', reason: 'ok', until: '2026-09-30T00:00:00Z' } as never),
-    ).toEqual(INVALID_INPUT);
     expect(await opsStartCanary(env, { run_id: 'canary 1' })).toEqual(INVALID_INPUT);
     expect(await opsCanaryDelivery(env, 'not-an-event')).toEqual(INVALID_INPUT);
     expect(await opsCanaryResult(env, EVENT_ID.toUpperCase())).toEqual(INVALID_INPUT);
@@ -348,7 +307,7 @@ describe('error handling for every method', () => {
       const huge = { ...(wrapper.valid as object), padding: 'x'.repeat(40_000) };
       expect(await code({ [wrapper.method]: () => huge })).toEqual(invalid);
     }
-    expect(await callOps(() => new Promise(() => undefined), asGuardState, 20)).toEqual({ ok: false, code: 'timeout' });
+    expect(await callOps(() => new Promise(() => undefined), asCanaryResult, 20)).toEqual({ ok: false, code: 'timeout' });
   });
 });
 
@@ -361,8 +320,6 @@ describe("answers are read with the contract's rules", () => {
     expect(asStatus('todofy')(mailHeroOk)).toBeNull();
     for (const status of [watchOk, watchDegraded]) expect(asStatus('watch')(status)).toEqual(status);
     expect(asStatus('watch')(todofyOk)).toBeNull();
-    for (const guard of [guardNormal, guardShedMail, guardShedTodofy, guardShedWatch])
-      expect(asGuardState(guard)).toEqual(guard);
     for (const result of [startQueued, startPausedBlocked, startPausedSend, startMaintenance, startNoEndpoint]) {
       expect(asStartCanaryResult(result)).toEqual(result);
     }
@@ -390,7 +347,6 @@ describe("answers are read with the contract's rules", () => {
   });
   const OUTPUTS: Readonly<Record<string, (value: unknown) => unknown>> = {
     OpsStatus: asStatus('mail-hero'),
-    GuardState: asGuardState,
     StartCanaryResult: asStartCanaryResult,
     CanaryDelivery: asCanaryDelivery,
     CanaryResult: asCanaryResult,
@@ -399,6 +355,8 @@ describe("answers are read with the contract's rules", () => {
     Object.fromEntries(Object.entries(value).filter(([key]) => key !== field));
   const TOLERATED: Readonly<Record<string, (value: Record<string, unknown>) => unknown>> = {
     'OpsStatus/extra-field-subject.json': without('subject'),
+    // The contract still requires the guard that nothing reads; Home already takes a status without it.
+    'OpsStatus/missing-guard.json': (value) => ({ ...value, guard: guardNormal }),
     'CanaryResult/ok-with-summary.json': without('summary'),
     'StartCanaryResult/unknown-reason.json': (value) => value,
   };
@@ -409,7 +367,8 @@ describe("answers are read with the contract's rules", () => {
       const name = /invalid\/([^/]+)\/([^/]+)$/.exec(path);
       const type = name?.[1] ?? '';
       const read = OUTPUTS[type];
-      // Inputs (SetGuardInput, StartCanaryInput) are ours; the digest's OpsReport and its receipt are no longer sent.
+      // The input (StartCanaryInput) is ours, a guard is only read inside a status, and the digest's OpsReport and its
+      // receipt are no longer sent.
       if (read === undefined) continue;
       const key = `${type}/${name?.[2] ?? ''}`;
       seen.push(key);
@@ -466,7 +425,7 @@ describe("answers are read with the contract's rules", () => {
     ).toBeNull();
     expect(asCanaryResult({ state: null })).toBeNull();
     expect(asStartCanaryResult({ event_id: null, state: null })).toBeNull();
-    expect(asGuardState({ ...guardNormal, level: null })).toBeNull();
+    expect(asStatus('mail-hero')({ ...mailHeroOk, guard: { ...guardNormal, level: null } })).toBeNull();
     expect(asStatus('mail-hero')({ ...mailHeroOk, health: null })).toBeNull();
     expect(asStatus('mail-hero')({ ...mailHeroOk, guard: null })).toBeNull();
     // So the canary's tick never reads a delivery or a result without a state (applyDelivery's switch has no default).

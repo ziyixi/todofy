@@ -54,7 +54,6 @@ const reporting = (...codes: string[]) => ({
         ...mailHeroDegraded,
         signals: codes.map((code) => ({ code, metrics: { count: 1 } })),
       }),
-    setGuard: () => Promise.resolve(guardNormal),
   },
 });
 

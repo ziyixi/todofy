@@ -16,7 +16,6 @@ import type { OpsApp } from '../src/api-types.ts';
 const MESSAGES = {
   OpsStatus: ops.OpsStatusSchema,
   GuardState: ops.GuardStateSchema,
-  SetGuardInput: ops.SetGuardInputSchema,
   StartCanaryInput: ops.StartCanaryInputSchema,
   StartCanaryResult: ops.StartCanaryResultSchema,
   CanaryDelivery: ops.CanaryDeliverySchema,

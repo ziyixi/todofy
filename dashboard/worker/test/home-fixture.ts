@@ -42,7 +42,7 @@ export function home(
     BUILD_SHA: 'unittest',
     CANARY_ENABLED: 'false',
     HOME: { idFromName: () => ({}) },
-    MAIL_HERO: { status: () => Promise.resolve(mailHeroDegraded), setGuard: () => Promise.resolve(guardNormal) },
+    MAIL_HERO: { status: () => Promise.resolve(mailHeroDegraded) },
     ...(bucket === undefined ? {} : { BACKUPS: bucket.bucket }),
     ...(policy === undefined ? {} : { DB: policyDatabase(policy) }),
     ...bindings,
