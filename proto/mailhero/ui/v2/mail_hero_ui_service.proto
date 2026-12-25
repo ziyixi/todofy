@@ -173,6 +173,15 @@ service MailHeroUiService {
     option (google.api.method_signature) = "name";
   }
 
+  // A bounded plain-text excerpt of one archived message, for lightweight readers: strips HTML and raw headers, caps
+  // the body in Unicode characters, and returns CONTENT_DELETED when the message's content was cleared.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetMessageExcerpt(GetMessageExcerptRequest) returns (MessageExcerpt) {
+    option (google.api.http) = {get: "/api/v2/{name=messages/*}:excerpt"};
+    option (google.api.method_signature) = "name";
+  }
+
   // Sends a parsed message that has no delivery yet to a target: the coordinator makes and freezes its event, and the
   // delivery is scheduled (AIP-136). Answers the delivery made in the response's `delivery`, the one shape of the three
   // methods that make a delivery (SendMessage, ResendDelivery, TestEndpoint). Was POST /api/v1/messages/{id}/send.
@@ -611,6 +620,49 @@ message GetMessageContentRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "mail-hero.ziyixi.science/MessageContent"
   ];
+}
+
+// Input of GetMessageExcerpt.
+message GetMessageExcerptRequest {
+  // messages/{message}.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "mail-hero.ziyixi.science/Message"
+  ];
+  // Maximum Unicode characters of plain text to return; 0 defaults to 16000, larger values are capped at 16000, and
+  // negative values are BAD_REQUEST.
+  // (-- api-linter: core::0131::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: callers ask for a bounded excerpt size; max_chars caps the plain-text body. --)
+  int32 max_chars = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// A bounded plain-text excerpt of one archived message (no HTML, no raw headers).
+// (-- api-linter: core::0123::resource-annotation=disabled
+//     aip.dev/not-precedent: a bounded view of a Message, not a separate stored resource. --)
+message MessageExcerpt {
+  // messages/{message}.
+  string name = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "mail-hero.ziyixi.science/Message"
+  ];
+  // The parsed Subject header; empty until parsed.
+  string subject = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The parsed From header as one display text; empty until parsed.
+  string sender = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The To header's mailboxes (at most 50).
+  repeated Address recipients = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the message first arrived.
+  google.protobuf.Timestamp receive_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The Date header; unset without one, or when it is not a time between the years 1 and 9999.
+  google.protobuf.Timestamp send_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The plain text body, bounded in Unicode characters (`text_truncated`).
+  string text = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Whether the body was cut by the parser or by the excerpt character cap.
+  bool text_truncated = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The parsed attachment filenames, in message order.
+  repeated string attachment_names = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Parser and content-policy warning codes.
+  repeated string warnings = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of SendMessage.

@@ -136,6 +136,9 @@ deadline_ms = 3000
 attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.assistant]
+entrypoint = "MailHeroUiApi"
+access = "read"
 [plugins.jobs]
 [plugins.login]
 # Programs call this entrypoint with this access: whatever the page can do but credentials (programs/BUILD.bazel).

@@ -10,6 +10,7 @@ worker_sources(
         "//mail-hero/worker:node_modules/postal-mime",
     ],
     plugins = [
+        "//mail-hero/assistant",
         "//mail-hero/programs",
         "//packages/backup-copy",
         "//packages/edge-auth",

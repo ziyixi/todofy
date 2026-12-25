@@ -29,6 +29,7 @@ import {
   ListEndpointsResponseSchema,
   ListMessagesResponseSchema,
   MailHeroUiService,
+  MessageExcerptSchema,
   PreviewRetentionPolicyResponseSchema,
   RotateEndpointCredentialResponseSchema,
   SendMessageResponseSchema,
@@ -195,6 +196,22 @@ export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer 
     updateMessage: (request) => state.messages.find((item) => item.name === request.message?.name) ?? notFound(),
     getMessageContent: (request) =>
       state.contents.get(request.name) ?? create(MessageContentSchema, { name: request.name }),
+    getMessageExcerpt: (request) => {
+      const message = state.messages.find((item) => item.name === request.name) ?? notFound();
+      const content = state.contents.get(`${request.name}/content`);
+      return create(MessageExcerptSchema, {
+        name: message.name,
+        subject: message.subject,
+        sender: message.sender,
+        recipients: content?.recipients ?? [],
+        receiveTime: message.receiveTime,
+        sendTime: content?.sendTime,
+        text: content?.text ?? '',
+        textTruncated: content?.textTruncated ?? false,
+        attachmentNames: (content?.attachments ?? []).map((item) => item.filename).filter((name) => name !== ''),
+        warnings: content?.warnings ?? [],
+      });
+    },
     sendMessage: (request) =>
       create(SendMessageResponseSchema, {
         delivery: create(DeliverySchema, {

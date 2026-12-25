@@ -12,6 +12,7 @@ import {
   type DeliveryAttempt,
 } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
 import { Endpoint_AuthType, EndpointSchema, type Endpoint } from '@ziyixi/proto/mailhero/ui/v2/endpoint_pb';
+import { MessageExcerptSchema, type MessageExcerpt } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import {
   Attachment_OmittedReason,
   Attachment_StorageState,
@@ -37,7 +38,7 @@ import {
   type SetupStatus,
 } from '@ziyixi/proto/mailhero/ui/v2/settings_pb';
 import type { Row } from './api-common.ts';
-import type { ParsedRecord } from './api-messages.ts';
+import type { MessageExcerptSource, ParsedRecord } from './api-messages.ts';
 import type { Note } from './api-notes.ts';
 
 /** The API's own paths (google.api.http bindings and the downloads next to them). */
@@ -115,17 +116,31 @@ export function toNote({ id, tier, brief, taskId }: Note): MessageNote {
   });
 }
 
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const object = (value: unknown): Row => (value !== null && typeof value === 'object' ? (value as Row) : {});
+const toRecipients = (value: unknown): Array<{ address: string; displayName?: string }> =>
+  list(value).map((item) =>
+    typeof item === 'string'
+      ? { address: item }
+      : { address: text(object(item).address), displayName: text(object(item).name) },
+  );
+
+/** Default and hard ceiling on MessageExcerpt.text, in Unicode characters (code points). */
+export const EXCERPT_MAX_CHARS = 16_000;
+
+/** Truncates `value` to at most `limit` Unicode code points without splitting surrogate pairs. */
+function truncateChars(value: string, limit: number): { text: string; truncated: boolean } {
+  if (value.length <= limit) return { text: value, truncated: false };
+  const chars = Array.from(value);
+  if (chars.length <= limit) return { text: value, truncated: false };
+  return { text: chars.slice(0, limit).join(''), truncated: true };
+}
+
 /** The parsed record of message `id` as its MessageContent. The record is the parser's: shapes are checked loosely. */
 export function toContent(id: string, parsed: ParsedRecord): ReturnType<typeof create<typeof MessageContentSchema>> {
-  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-  const object = (value: unknown): Row => (value !== null && typeof value === 'object' ? (value as Row) : {});
   return create(MessageContentSchema, {
     name: `messages/${id}/content`,
-    recipients: list(parsed.to).map((item) =>
-      typeof item === 'string'
-        ? { address: item }
-        : { address: text(object(item).address), displayName: text(object(item).name) },
-    ),
+    recipients: toRecipients(parsed.to),
     sendTime: ts(parsed.sent_at),
     rfcMessageId: text(parsed.rfc_message_id),
     text: text(parsed.text),
@@ -152,6 +167,26 @@ export function toContent(id: string, parsed: ParsedRecord): ReturnType<typeof c
     htmlOmitted: parsed.html_omitted === true,
     omittedAttachmentCount: int(parsed.attachments_omitted_count),
     contentPolicyVersion: text(parsed.content_policy_version),
+  });
+}
+
+/** Bounded plain-text excerpt of one archived message (no HTML, no raw headers). */
+export function toExcerpt({ message, parsed }: MessageExcerptSource, maxChars: number): MessageExcerpt {
+  const limit = maxChars === 0 ? EXCERPT_MAX_CHARS : Math.min(maxChars, EXCERPT_MAX_CHARS);
+  const excerpt = truncateChars(text(parsed.text), limit);
+  return create(MessageExcerptSchema, {
+    name: `messages/${text(message.id)}`,
+    subject: text(message.subject),
+    sender: text(message.from),
+    recipients: toRecipients(parsed.to),
+    receiveTime: ts(message.received_at),
+    sendTime: ts(parsed.sent_at),
+    text: excerpt.text,
+    textTruncated: parsed.text_truncated === true || excerpt.truncated,
+    attachmentNames: list(parsed.attachments)
+      .map((item) => text(object(item).filename))
+      .filter((name) => name !== ''),
+    warnings: list(parsed.warnings).map(text),
   });
 }
 

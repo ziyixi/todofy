@@ -128,6 +128,12 @@ entrypoint = "FlowsApi"
 props = { access = "read-write" }
 
 [[services]]
+binding = "ASSISTANT_MAIL_HERO"
+service = "mail-hero"
+entrypoint = "MailHeroUiApi"
+props = { access = "read" }
+
+[[services]]
 binding = "ASSISTANT_MEMORY"
 service = "memory"
 entrypoint = "MemoryUiApi"

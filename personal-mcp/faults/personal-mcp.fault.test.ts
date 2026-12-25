@@ -105,6 +105,20 @@ serviceTest('answers a tool in time while its app hangs, and goes on serving the
   expect(await tool(service, 'connection_status')).not.toMatchObject({ isError: true });
 });
 
+serviceTest(
+  'answers a Mail Hero archive tool with MAIL_HERO_UNAVAILABLE while Mail Hero hangs, and keeps serving other tools',
+  async (context) => {
+    const mailHero = context.binding('ASSISTANT_MAIL_HERO');
+    expectCall(mailHero).willOnce(blackhole());
+    const service = await start(context);
+    expect(await tool(service, 'mail_archive_search')).toMatchObject({
+      isError: true,
+      structuredContent: { error: { code: 'MAIL_HERO_UNAVAILABLE' } },
+    });
+    expect(await tool(service, 'connection_status')).not.toMatchObject({ isError: true });
+  },
+);
+
 serviceTest('answers a tool in time while the answer of its app trickles in without an end', async (context) => {
   const watch = context.binding('ASSISTANT_WATCH');
   expectCall(watch).willOnce(trickle());
