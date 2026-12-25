@@ -41,7 +41,7 @@ struct StillGoing: View {
                         .help(question.doneHelp)
                 }
                 Button { command(.stop) } label: { Label("Stop", systemImage: "stop") }
-                    .buttonStyle(.kit(completes ? .quiet : .primary, small: small))
+                    .buttonStyle(.kit(completes ? .secondary : .primary, small: small))
                     .help(question.stopHelp)
                 if question.canKeep {
                     Button("Still going") { command(.keep) }
