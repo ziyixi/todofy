@@ -182,27 +182,27 @@
       "private_units": {
         "b1d258fae267e79d": {
           "action": "released",
-          "desired": "ff71caa50bf680d48375f0561afcf4dd67f6f477",
+          "desired": "7b758b77f2c0e823557b51d39c384260f33ce39d",
           "reason": "changed",
-          "run_id": "51708754610",
-          "source": "ff71caa50bf680d48375f0561afcf4dd67f6f477",
-          "verified_at": "2026-12-25T02:28:27Z"
+          "run_id": "51710934394",
+          "source": "7b758b77f2c0e823557b51d39c384260f33ce39d",
+          "verified_at": "2026-12-25T02:47:12Z"
         },
         "c034e5e1c379cbd6": {
           "action": "released",
-          "desired": "ff71caa50bf680d48375f0561afcf4dd67f6f477",
+          "desired": "7b758b77f2c0e823557b51d39c384260f33ce39d",
           "reason": "changed",
-          "run_id": "51708754610",
-          "source": "ff71caa50bf680d48375f0561afcf4dd67f6f477",
-          "verified_at": "2026-12-25T02:28:27Z"
+          "run_id": "51710934394",
+          "source": "7b758b77f2c0e823557b51d39c384260f33ce39d",
+          "verified_at": "2026-12-25T02:47:12Z"
         },
         "c27a5a9b5d99f1e1": {
           "action": "released",
-          "desired": "ff71caa50bf680d48375f0561afcf4dd67f6f477",
+          "desired": "7b758b77f2c0e823557b51d39c384260f33ce39d",
           "reason": "changed",
-          "run_id": "51708754610",
-          "source": "ff71caa50bf680d48375f0561afcf4dd67f6f477",
-          "verified_at": "2026-12-25T02:28:27Z"
+          "run_id": "51710934394",
+          "source": "7b758b77f2c0e823557b51d39c384260f33ce39d",
+          "verified_at": "2026-12-25T02:47:12Z"
         }
       },
       "private_workflows": {
@@ -211,7 +211,7 @@
           "conclusion": "success"
         }
       },
-      "released_source": "dc15ebb4f7b7e3db010f6a00fb5a509a95e197d2",
+      "released_source": "a4fcde68825b0a642523fcf156b97030d331733d",
       "run": "https://github.com/ziyixi/todofy/actions/runs/51708754610",
       "source": "dc15ebb4f7b7e3db010f6a00fb5a509a95e197d2",
       "unverified": {
