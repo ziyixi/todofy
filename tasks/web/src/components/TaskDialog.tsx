@@ -353,6 +353,7 @@ function PlanningSection({ dialog, onClose }: { dialog: DialogState; onClose: ()
     return (
       <TaskPlanningFields
         value={planning.draft}
+        recurring={Boolean(draft.recurrence.trim())}
         onChange={planning.patch}
         onExecutionChange={(mode) => planning.setExecution(mode, currentTask)}
         disabled={busy || Boolean(currentTask?.completed)}

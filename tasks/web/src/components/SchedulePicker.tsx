@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { api, describeError } from '../api';
 import { dateLabel, nextWeek, shiftDate, thisWeekend, todayDate } from '../dates';
-import { repeatLabel } from '../recurrence-controls';
+import { firstOccurrence, repeatLabel } from '../recurrence-controls';
 import { DATE_ONLY, keepTimeLabel, typedTimeNote, type TypedTime } from '../task-date-actions';
 import { DATE_PANEL_TIMES } from '../ui-spec';
 import type { TakeTyped } from '../useTypedDates';
@@ -345,52 +345,34 @@ function TimeSection({
   );
 }
 
-/** A task date's time and repeat, open under the month where the host offers them (the Mac's DatePanel). */
+/** A task date's time, open under the month where the host offers it (the Mac's DatePanel). */
 function ScheduleExtra({
   value,
-  today,
   time,
   timeZone,
-  recurrence,
   busy,
   onTimeChange,
-  onRecurrenceChange,
 }: {
   value: string;
-  today: string;
   time: string;
   timeZone: string;
-  recurrence: string | undefined;
   busy: boolean;
   onTimeChange: Props['onTimeChange'];
-  onRecurrenceChange: Props['onRecurrenceChange'];
 }) {
-  if (!onTimeChange && !onRecurrenceChange) return null;
+  if (!onTimeChange) return null;
   return (
     <div className="schedule-extra">
-      {onTimeChange && (
-        <TimeSection time={time} value={value} timeZone={timeZone} busy={busy} onTimeChange={onTimeChange} />
-      )}
-      {onRecurrenceChange && (
-        <div className="schedule-section schedule-repeat" data-off={value ? undefined : ''}>
-          <RecurrencePicker
-            value={recurrence || ''}
-            date={value || today}
-            disabled={busy || !value}
-            onChange={onRecurrenceChange}
-          />
-        </div>
-      )}
+      <TimeSection time={time} value={value} timeZone={timeZone} busy={busy} onTimeChange={onTimeChange} />
     </div>
   );
 }
 
-/**
- * What the panel does with a typed and a chosen date, and why it could not. A typed deadline is previewed by the server
- * and must be a single date; a typed task date goes to the host's own parser (onParse).
- */
-function useSchedulePanel({ label, text, timeZone, onChange, onOpenChange, onTextChange, onParse, takeTyped }: Props) {
-  const [error, setError] = useState('');
+/** Manages the typed-date input state and async preview/parse flow for SchedulePicker. */
+function useTypedDate(
+  { label, text, timeZone, onOpenChange, onTextChange, onParse, takeTyped }: Props,
+  onDate: (date: string) => Promise<void>,
+  setError: (error: string) => void,
+) {
   const [deadlineText, setDeadlineText] = useState('');
   const [parsing, setParsing] = useState(false);
   const [applied, setApplied] = useState(false);
@@ -398,25 +380,11 @@ function useSchedulePanel({ label, text, timeZone, onChange, onOpenChange, onTex
   const isDeadline = label === 'Deadline';
   const inputText = isDeadline ? deadlineText : text || '';
   const pending = Boolean(inputText.trim()) && !applied;
-  function setText(value: string) {
+  function setText(next: string) {
     setError('');
     setApplied(false);
-    if (isDeadline) setDeadlineText(value);
-    else onTextChange?.(value);
-  }
-  async function attempt(action: () => Promise<void> | void) {
-    setError('');
-    try {
-      await action();
-    } catch (reason) {
-      setError(describeError(reason));
-    }
-  }
-  async function take(date: string) {
-    await onChange(date);
-    // The chosen date counts, not what was typed before it.
-    setText('');
-    onOpenChange(false);
+    if (isDeadline) setDeadlineText(next);
+    else onTextChange?.(next);
   }
   async function read() {
     setError('');
@@ -432,7 +400,8 @@ function useSchedulePanel({ label, text, timeZone, onChange, onOpenChange, onTex
         setError('A deadline uses a single date. Add a time or repeat rule under Date.');
         return false;
       }
-      await take(result.dueDate);
+      await onDate(result.dueDate);
+      setText('');
       return true;
     } catch (reason) {
       setError(describeError(reason));
@@ -454,26 +423,105 @@ function useSchedulePanel({ label, text, timeZone, onChange, onOpenChange, onTex
     return taken;
   }
   useImperativeHandle<TakeTyped['current'], TakeTyped['current']>(takeTyped, () => (pending ? takePending : null));
-  function changeOpen(next: boolean, { reason }: Popover.Root.ChangeEventDetails) {
-    if (next || !takeTyped || !pending) onOpenChange(next);
-    else if (reason === 'escape-key') {
-      setText('');
-      onOpenChange(false);
-    } else void takePending().then((taken) => taken && onOpenChange(false));
+  return { inputText, parsing, pending, setText, parseText, takePending };
+}
+
+/**
+ * What the panel does with a typed and a chosen date, and why it could not. A typed deadline is previewed by the server
+ * and must be a single date; a typed task date goes to the host's own parser (onParse). Choosing a repeat rule when no
+ * date is set automatically fills the first matching occurrence, and clicking a date while Repeat is active or Time was
+ * adjusted keeps the panel open so the owner never re-opens the popover.
+ */
+function useSchedulePanel(props: Props, today: string) {
+  const { value, recurrence, onChange, onOpenChange, takeTyped, onTimeChange, onRecurrenceChange } = props;
+  const [error, setError] = useState('');
+  const [adjusted, setAdjusted] = useState(false);
+  const [autoDate, setAutoDate] = useState(false);
+  async function attempt(action: () => Promise<void> | void) {
+    setError('');
+    try {
+      await action();
+    } catch (reason) {
+      setError(describeError(reason));
+    }
   }
-  const choose = (date: string) => void attempt(() => take(date));
-  return { error, inputText, parsing, setText, parseText, attempt, choose, changeOpen };
+  async function applyDate(date: string, stayOpen = false) {
+    setAutoDate(false);
+    await onChange(date);
+    if (!date) onRecurrenceChange?.('');
+    if (!stayOpen) {
+      setAdjusted(false);
+      onOpenChange(false);
+    }
+  }
+  const typed = useTypedDate(props, applyDate, setError);
+  function closePanel(next: boolean) {
+    if (!next) {
+      setAdjusted(false);
+      setAutoDate(false);
+    }
+    onOpenChange(next);
+  }
+  function changeOpen(next: boolean, { reason }: Popover.Root.ChangeEventDetails) {
+    if (next || !takeTyped || !typed.pending) closePanel(next);
+    else if (reason === 'escape-key') {
+      typed.setText('');
+      closePanel(false);
+    } else void typed.takePending().then((taken) => taken && closePanel(false));
+  }
+  const choose = (date: string) => {
+    const stayOpen = Boolean(date) && (Boolean(recurrence) || adjusted);
+    void attempt(async () => {
+      await applyDate(date, stayOpen);
+      // The chosen date counts, not what was typed before it.
+      typed.setText('');
+    });
+  };
+  const changeRecurrence = onRecurrenceChange
+    ? (rule: string) => {
+        setAdjusted(true);
+        onRecurrenceChange(rule);
+        if (rule && (!value || autoDate)) {
+          const first = firstOccurrence(rule, today);
+          if (first) {
+            setAutoDate(true);
+            void attempt(() => onChange(first));
+          }
+        } else if (!rule) {
+          setAutoDate(false);
+        }
+      }
+    : undefined;
+  const changeTime = onTimeChange
+    ? (next: string) => {
+        setAdjusted(true);
+        return onTimeChange(next);
+      }
+    : undefined;
+  return {
+    error,
+    inputText: typed.inputText,
+    parsing: typed.parsing,
+    setText: typed.setText,
+    parseText: typed.parseText,
+    attempt,
+    choose,
+    changeOpen,
+    changeRecurrence,
+    changeTime,
+  };
 }
 
 // feature: task.field.schedule
 // ui: date.panel/month
 export function SchedulePicker(props: Props) {
   const { label, open, value, disabled, timeZone, preview, typedTime, anchor, icon } = props;
-  const { time = '', onTimeChange, recurrence, onRecurrenceChange } = props;
-  const { error, inputText, parsing, setText, parseText, attempt, choose, changeOpen } = useSchedulePanel(props);
+  const { time = '', recurrence } = props;
+  const today = todayDate(new Date(), timeZone || undefined);
+  const { error, inputText, parsing, setText, parseText, attempt, choose, changeOpen, changeRecurrence, changeTime } =
+    useSchedulePanel(props, today);
   const portal = useRef<HTMLElement | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const today = todayDate(new Date(), timeZone || undefined);
   const isDeadline = label === 'Deadline';
   const busy = disabled || parsing;
   return (
@@ -527,18 +575,19 @@ export function SchedulePicker(props: Props) {
                 onChoose={(choice) => void attempt(choice)}
               />
               <ScheduleChoices today={today} isDeadline={isDeadline} busy={busy} choose={choose} />
+              {!isDeadline && changeRecurrence && (
+                <div className="schedule-section schedule-repeat">
+                  <RecurrencePicker
+                    value={recurrence || ''}
+                    date={value || today}
+                    disabled={busy}
+                    onChange={changeRecurrence}
+                  />
+                </div>
+              )}
               <DateCalendar key={value || today} value={value} today={today} disabled={busy} onChange={choose} />
               {!isDeadline && (
-                <ScheduleExtra
-                  value={value}
-                  today={today}
-                  time={time}
-                  timeZone={timeZone}
-                  recurrence={recurrence}
-                  busy={busy}
-                  onTimeChange={onTimeChange}
-                  onRecurrenceChange={onRecurrenceChange}
-                />
+                <ScheduleExtra value={value} time={time} timeZone={timeZone} busy={busy} onTimeChange={changeTime} />
               )}
             </Popover.Popup>
           </Popover.Positioner>

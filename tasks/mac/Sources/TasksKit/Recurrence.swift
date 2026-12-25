@@ -166,11 +166,68 @@ public enum Recurrence {
         return result
     }
 
+    /// Whether `options` is the standard Mon–Fri weekday repeat (frequency .weekdays or weekly MO..FR interval 1).
+    public static func isWeekdays(_ options: RepeatOptions) -> Bool {
+        if options.preserved != nil || options.afterCompletion || options.interval != 1 { return false }
+        if options.frequency == .weekdays { return true }
+        return options.frequency == .weekly && options.days.count == 5 && days.prefix(5).allSatisfy { options.days.contains($0) }
+    }
+
+    private static func daysInMonth(year: Int, month: Int) -> Int {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        guard let date = calendar.date(from: DateComponents(year: year, month: month, day: 1, hour: 12)),
+            let range = calendar.range(of: .day, in: .month, for: date)
+        else { return 31 }
+        return range.count
+    }
+
+    /// The first calendar day on or after `from` (YYYY-MM-DD) that matches `rule` (web recurrence-controls firstOccurrence).
+    public static func firstDate(_ rule: String, from: String) -> String {
+        let parts = from.split(separator: "-").compactMap { Int($0) }
+        guard !rule.isEmpty, from.count == 10, parts.count == 3 else { return "" }
+        let options = read(rule, date: from)
+        if options.frequency == .none { return "" }
+        if options.preserved != nil || options.afterCompletion || options.frequency == .daily { return from }
+        let year = parts[0]
+        let month = parts[1]
+        if options.frequency == .weekdays || options.frequency == .weekly {
+            let allowed = options.frequency == .weekdays ? Array(days.prefix(5)) : options.days
+            for offset in 0..<7 {
+                let candidate = TaskDates.shift(from, days: offset)
+                let code = days[(TaskDates.weekday(candidate) + 6) % 7]
+                if allowed.contains(code) { return candidate }
+            }
+            return from
+        }
+        if options.frequency == .monthly {
+            for offset in 0..<2 {
+                let total = year * 12 + (month - 1) + offset
+                let y = total / 12
+                let m = total % 12 + 1
+                let last = daysInMonth(year: y, month: m)
+                let d = options.monthDay == -1 ? last : min(options.monthDay, last)
+                let candidate = String(format: "%04d-%02d-%02d", y, m, d)
+                if candidate >= from { return candidate }
+            }
+            return from
+        }
+        for offset in 0..<2 {
+            let y = year + offset
+            let last = daysInMonth(year: y, month: options.month)
+            let d = options.monthDay == -1 ? last : min(options.monthDay, last)
+            let candidate = String(format: "%04d-%02d-%02d", y, options.month, d)
+            if candidate >= from { return candidate }
+        }
+        return from
+    }
+
     /// The short summary rows and the date picker show.
     public static func label(_ rule: String) -> String {
         if rule.isEmpty { return "Repeat" }
         let repeatOptions = read(rule, date: "")
         if repeatOptions.preserved != nil { return "Custom repeat" }
+        if isWeekdays(repeatOptions) { return "Weekdays" }
         let summary: String
         if repeatOptions.interval == 1 {
             summary = [

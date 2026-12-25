@@ -12,7 +12,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { Segmented, Select, Switch } from '@ziyixi/ui-kit';
+import { Segmented, Select } from '@ziyixi/ui-kit';
 import { stageChoice, type ExecutionMode, type PlanningDraft } from '../task-planning';
 import './task-planning.css';
 
@@ -115,10 +115,10 @@ function PlanningRow({
   );
 }
 
-/** "Not planned · Work · Routine": the folded line. */
-export function planningSummary(value: PlanningDraft) {
+/** "Not planned · Work" or "Routine · Work": the folded line. */
+export function planningSummary(value: PlanningDraft, recurring = false) {
   const area = AREAS.find((item) => item.value === value.area && item.value !== 'unassigned')?.label;
-  return [STAGE_SUMMARY[stageChoice(value)] ?? 'Not planned', area, value.routine ? 'Routine' : undefined]
+  return [recurring ? 'Routine' : (STAGE_SUMMARY[stageChoice(value)] ?? 'Not planned'), area]
     .filter(Boolean)
     .join(' · ');
 }
@@ -141,14 +141,24 @@ function storeFolded(folded: boolean) {
 }
 
 /** The fold line: Planning, what it holds, and a chevron. */
-function PlanningFold({ value, folded, onToggle }: { value: PlanningDraft; folded: boolean; onToggle: () => void }) {
+function PlanningFold({
+  value,
+  recurring,
+  folded,
+  onToggle,
+}: {
+  value: PlanningDraft;
+  recurring: boolean;
+  folded: boolean;
+  onToggle: () => void;
+}) {
   return (
     <button type="button" className="task-planning-fold" aria-expanded={!folded} onClick={onToggle}>
       <span className="task-planning-row-label">
         <LayoutGrid size={14} aria-hidden="true" />
         Planning
       </span>
-      <span className="task-planning-summary">{planningSummary(value)}</span>
+      <span className="task-planning-summary">{planningSummary(value, recurring)}</span>
       {folded ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronUp size={12} aria-hidden="true" />}
     </button>
   );
@@ -157,11 +167,13 @@ function PlanningFold({ value, folded, onToggle }: { value: PlanningDraft; folde
 // feature: task.planning
 // ui: task.details/planning
 /**
- * Planning in task details (the Mac app's planningSection): a line that folds it, then one row each for Stage,
- * Context, saved status flags, Goal, Effort, Execution and Routine. It shows open unless the owner folded it.
+ * Planning in task details (the Mac app's planningSection): a line that folds it, then one row each for Stage (or a
+ * one-line Routine note when the task repeats), Context, saved status flags, Goal, Effort and Execution. It shows open
+ * unless the owner folded it.
  */
 export function TaskPlanningFields({
   value,
+  recurring = false,
   onChange,
   onExecutionChange,
   disabled,
@@ -170,6 +182,7 @@ export function TaskPlanningFields({
   onEffortChange,
 }: {
   value: PlanningDraft;
+  recurring?: boolean;
   onChange: <K extends keyof PlanningDraft>(field: K, value: PlanningDraft[K]) => void;
   onExecutionChange: (mode: ExecutionMode) => void;
   disabled: boolean;
@@ -184,29 +197,37 @@ export function TaskPlanningFields({
     setFolded(!folded);
   };
   // A Quick action goes straight to a day and is never planned by stage: Quick clears the stage and greys it out.
+  // A recurring task is an automatic Routine and excluded from weekly/monthly planning, so Stage is hidden.
   return (
     <section className="task-planning-fields" aria-label="Task planning">
-      <PlanningFold value={value} folded={folded} onToggle={toggle} />
+      <PlanningFold value={value} recurring={recurring} folded={folded} onToggle={toggle} />
       {!folded && (
         <div className="task-planning-rows">
-          <PlanningRow
-            icon={<CalendarRange size={14} />}
-            label="Stage"
-            off={value.quick}
-            title={value.quick ? 'A Quick action has no planning stage.' : undefined}
-          >
-            <Select
-              label="Planning stage"
-              plain
-              value={stageChoice(value)}
-              disabled={disabled || value.quick}
-              options={STAGES}
-              onChange={(stage) => {
-                if (stage === 'parked') onChange('parked', true);
-                else onChange('stage', stage);
-              }}
-            />
-          </PlanningRow>
+          {recurring ? (
+            <p className="task-planning-routine-note">
+              <Repeat2 size={14} aria-hidden="true" />
+              <span>Recurring task · automatic Routine, excluded from weekly/monthly planning.</span>
+            </p>
+          ) : (
+            <PlanningRow
+              icon={<CalendarRange size={14} />}
+              label="Stage"
+              off={value.quick}
+              title={value.quick ? 'A Quick action has no planning stage.' : undefined}
+            >
+              <Select
+                label="Planning stage"
+                plain
+                value={stageChoice(value)}
+                disabled={disabled || value.quick}
+                options={STAGES}
+                onChange={(stage) => {
+                  if (stage === 'parked') onChange('parked', true);
+                  else onChange('stage', stage);
+                }}
+              />
+            </PlanningRow>
+          )}
           <PlanningRow icon={<Briefcase size={14} />} label="Context">
             <Select
               label="Task context"
@@ -252,11 +273,6 @@ export function TaskPlanningFields({
               disabled={disabled}
               onChange={onExecutionChange}
             />
-          </PlanningRow>
-          <PlanningRow icon={<Repeat2 size={14} />} label="Routine">
-            <Switch checked={value.routine} disabled={disabled} onChange={(checked) => onChange('routine', checked)}>
-              <span className="visually-hidden">Routine</span>
-            </Switch>
           </PlanningRow>
         </div>
       )}

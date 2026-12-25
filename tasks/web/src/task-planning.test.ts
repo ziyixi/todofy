@@ -10,7 +10,6 @@ it('builds planningDraft defaults and derives singleAction when quick is set', (
     'active',
     'waiting',
     'onHold',
-    'routine',
     'parked',
   ]);
 
@@ -24,7 +23,6 @@ it('builds planningDraft defaults and derives singleAction when quick is set', (
     active: false,
     waiting: false,
     onHold: false,
-    routine: false,
     parked: false,
   });
 
@@ -38,7 +36,6 @@ it('builds planningDraft defaults and derives singleAction when quick is set', (
   );
   expect(withQuick.singleAction).toBe(true);
   expect(withQuick.quick).toBe(true);
-  expect(withQuick.routine).toBe(true);
   expect(withQuick.waiting).toBe(false);
 });
 

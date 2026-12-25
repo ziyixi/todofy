@@ -411,6 +411,16 @@ it('rejects oversized lists and excessive Steps before reaching Tasks', async ()
   expect((await client.call('tasks_list', { page_size: 101 })).result?.isError).toBe(true);
   expect(
     (
+      await client.call('tasks_update', {
+        request_id: REQUEST_ID,
+        task_id: 'task-1',
+        etag: '3',
+        changes: { planning_flags: ['routine'] },
+      })
+    ).result?.isError,
+  ).toBe(true);
+  expect(
+    (
       await client.call('tasks_add_steps', {
         request_id: REQUEST_ID,
         task_id: 'parent',

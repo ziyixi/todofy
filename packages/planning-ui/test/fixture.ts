@@ -40,7 +40,6 @@ const task = (id: string, title: string, value: Partial<PlanningTask> = {}): Pla
 const FLAGS: Partial<Record<keyof PlanUpdate, string>> = {
   quick: 'quick',
   waiting: 'waiting',
-  routine: 'routine',
   onHold: 'onhold',
   blocked: 'blocked',
   singleAction: 'task',

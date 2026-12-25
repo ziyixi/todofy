@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { readRepeat, repeatLabel, writeRepeat } from './recurrence-controls';
+import { firstOccurrence, readRepeat, repeatLabel, writeRepeat } from './recurrence-controls';
 
 it('keeps completion-based imported rules and monthly February behavior', () => {
   expect(readRepeat('every day', '2026-10-18').afterCompletion).toBe(true);
@@ -37,6 +37,13 @@ it('summarizes rules in words, including the month-end rule the Worker stores', 
   expect(repeatLabel('RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=5,-1;BYSETPOS=1')).toBe('Monthly');
   expect(repeatLabel('RRULE:FREQ=MONTHLY;BYMONTHDAY=-1')).toBe('Monthly on the last day');
   expect(repeatLabel('RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1')).toBe('Custom repeat');
+  expect(repeatLabel('RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR')).toBe('Weekdays');
+});
+
+it('computes the first matching occurrence on or after a reference date', () => {
+  expect(firstOccurrence('RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', '2026-12-12')).toBe('2026-12-14');
+  expect(firstOccurrence('RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=5,-1;BYSETPOS=1', '2026-12-12')).toBe('2027-01-05');
+  expect(firstOccurrence('RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=-1', '2026-12-12')).toBe('2026-12-31');
 });
 
 it('edits a clamped Feb 29 yearly rule as yearly and keeps its last-day fallback', () => {

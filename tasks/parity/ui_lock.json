@@ -1,7 +1,7 @@
 {
   "catalog": {"web": "df0828d07d684883", "mac": "949b2a166759bb9c"},
 
-  "date.panel": {"web": "1154a0cb2e558a8e", "mac": "29dbb86f9f569f3b", "one_sided": "mac: The Mac named the months of a yearly rule in the Mac's own language; the web's are in English already"},
+  "date.panel": {"web": "a4dfeea5a9c0b702", "mac": "c8be550b2e5580a7"},
 
   "focus": {"web": "1f9a8bf46e23307b", "mac": "77e69bdef9f92ff9", "one_sided": "mac: The Mac showed a record's start in the Mac's own language and zone; the web's is 09:40 in the account's zone already"},
 
@@ -11,7 +11,7 @@
 
   "kit": {"web": "1f1b5dfde9aa3c54", "mac": "d18b5dfd8d368ff8", "one_sided": "web: Only how the browser answers: Back closes an open window, a message stands above it and keeps its action in one piece, a set time is typed over, Tab goes on from the trigger, a wide row of choices wraps on a phone, a name longer than a window wraps in its title as the Mac's text does, a finger has more room to press, and buttonsOnly is for a window that shows a new key once. Nothing at rest looks different, and the Mac has no Back, no touch screen, no phone width, no such window and its own focus order."},
 
-  "lists": {"web": "351d797e946fe747", "mac": "560b98a8383ef8c8"},
+  "lists": {"web": "642d98859e6655aa", "mac": "560b98a8383ef8c8", "one_sided": "web: web catches up with the Mac: QuickEdit passes onRecurrenceChange"},
 
   "mail": {"web": "716cf4ae1b3025dc", "mac": "19b3c6f085467c36"},
 
@@ -21,7 +21,7 @@
 
   "shell": {"web": "fbca4885814a14cd", "mac": "fac0f8193db0e9c8", "one_sided": "mac: The Mac catches up with the web: a window left open over midnight reads the new day (useReturnRefresh, which draws nothing there)"},
 
-  "task.details": {"web": "a1aff558ddb9fe75", "mac": "aed23b38effd152d", "one_sided": "web: The project list kept an empty strip for its No matching words above the results; the Mac's list has none."},
+  "task.details": {"web": "86db836e638ebd5e", "mac": "35620f0dc1767887"},
 
   "task.menu": {"web": "e525dccddd1ac414", "mac": "124327dd64b8fd2a", "one_sided": "mac: the Mac catches up with the web: Move to lists projects in the sidebar's order, subprojects under their parent"}
 }

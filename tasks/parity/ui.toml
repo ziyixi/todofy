@@ -254,7 +254,7 @@ title = "Time under the month: the shared times (fixtures/ui.json datePanel.time
 
 [[screen.element]]
 id = "repeat"
-title = "Repeat open under the time: every N days, weeks, months or years, the weekdays, from completion"
+title = "Repeat above the month: presets, every N days, weeks, months or years, the weekdays, from completion"
 
 [[screen.element]]
 id = "field"

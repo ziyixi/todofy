@@ -26,7 +26,7 @@ import {
   type ExecutionMode,
   type PlanningDraft,
 } from './task-planning';
-import { readRepeat, repeatLabel, writeRepeat, type RepeatOptions } from './recurrence-controls';
+import { firstOccurrence, readRepeat, repeatLabel, writeRepeat, type RepeatOptions } from './recurrence-controls';
 import {
   START_AHEAD_MAX_DAYS,
   openStartAhead,
@@ -56,6 +56,7 @@ interface Recurrence {
   read: { rule: string; date: string; expect: Omit<Partial<RepeatOptions>, 'preserved'> & { preserved?: boolean } }[];
   write: { rule: string; date: string; interval?: number; expect: string }[];
   label: { rule: string; expect: string }[];
+  firstDate: { rule: string; from: string; expect: string }[];
 }
 
 it('reads, writes and names repeat rules as the fixtures say', () => {
@@ -71,6 +72,8 @@ it('reads, writes and names repeat rules as the fixtures say', () => {
     expect(writeRepeat(interval === undefined ? value : { ...value, interval }), rule).toBe(want);
   }
   for (const { rule, expect: want } of cases.label) expect(repeatLabel(rule), rule).toBe(want);
+  for (const { rule, from, expect: want } of cases.firstDate)
+    expect(firstOccurrence(rule, from), `${rule} from ${from}`).toBe(want);
 });
 
 it("lays a kept form's milestones over the goal's as the fixtures say", () => {

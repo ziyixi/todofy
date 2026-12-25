@@ -6,7 +6,6 @@ export const TASK_OPTIONS = [
   ['active', 'active', 'In progress'],
   ['waiting', 'waiting', 'Waiting'],
   ['onHold', 'onhold', 'On hold'],
-  ['routine', 'routine', 'Routine'],
   ['parked', 'parked', 'Parked'],
 ] as const;
 export type TaskOption = (typeof TASK_OPTIONS)[number][0];

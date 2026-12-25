@@ -38,6 +38,7 @@ function row(fields: Partial<PlanningRow> & { flags?: string[] } = {}): Planning
     lead_days: 0,
     deadline: '',
     due_date: '',
+    recurrence: '',
     planning_flags: JSON.stringify(flags),
     ...rest,
   };
@@ -60,12 +61,30 @@ describe('stages', () => {
     expect(rolledStage(row(fields), WEEK)).toBe(stage);
   });
 
-  test('a Quick task has no stage: one stored by an older write reads as none', () => {
-    for (const stage of ['quarterly', 'monthly', 'weekly', 'committed'])
+  test('a Quick or recurring task has no stage: one stored by an older write reads as none', () => {
+    for (const stage of ['quarterly', 'monthly', 'weekly', 'committed']) {
       expect(planningView(row({ stage, committed_week: WEEK, flags: ['quick', 'task'] }), TODAY)).toMatchObject({
         stage: 'none',
         boardStage: 'none',
       });
+      expect(
+        planningView(
+          row({ stage, committed_week: WEEK, recurrence: 'every week', deadline: TODAY, lead_days: 3 }),
+          TODAY,
+        ),
+      ).toMatchObject({
+        stage: 'none',
+        boardStage: 'none',
+        mustStart: false,
+        missingLead: false,
+        flags: ['routine'],
+      });
+    }
+    // Legacy stored routine without recurrence is ignored on read.
+    expect(planningView(row({ due_date: TODAY, flags: ['routine'] }), TODAY)).toMatchObject({
+      flags: [],
+      boardStage: 'weekly',
+    });
   });
 
   test.each([
@@ -75,7 +94,7 @@ describe('stages', () => {
     ['a deadline within seven days', { deadline: TODAY }, 'weekly'],
     ['the scheduled date comes first', { due_date: '2027-01-01', deadline: TODAY }, 'none'],
     ['seven days on is too far', { due_date: '2026-10-20' }, 'none'],
-    ['routine', { due_date: TODAY, flags: ['routine'] }, 'none'],
+    ['recurring routine', { due_date: TODAY, recurrence: 'every day' }, 'none'],
     ['on hold', { due_date: TODAY, flags: ['onhold'] }, 'none'],
     ['a standalone action', { due_date: TODAY, flags: ['task'] }, 'none'],
     ['Quick', { due_date: TODAY, flags: ['quick', 'task'] }, 'none'],
@@ -128,8 +147,8 @@ describe('writes', () => {
       stageWritten,
     );
 
-  test('flags are checked, in one order, and Quick is a standalone action', () => {
-    expect(checkedFlags(['task', 'quick', 'waiting', 'quick'])).toEqual(['quick', 'waiting', 'task']);
+  test('flags are checked, in one order, routine is stripped on write, and Quick is a standalone action', () => {
+    expect(checkedFlags(['task', 'quick', 'waiting', 'routine', 'quick'])).toEqual(['quick', 'waiting', 'task']);
     expectRefused(() => checkedFlags(['blocked']), 'BAD_REQUEST');
     expectRefused(() => checkedFlags(['bets']), 'BAD_REQUEST');
     // Clearing Quick keeps the standalone action; it is cleared on its own.
@@ -142,6 +161,17 @@ describe('writes', () => {
     }
     const madeQuick = write(row({ stage: 'committed', committed_week: WEEK }), { flags: ['quick'] });
     expect([madeQuick.stage, madeQuick.committed_week, flagsOf(madeQuick)]).toEqual(['none', '', ['quick', 'task']]);
+    // A recurring task stores no stage or parked flag; adding recurrence clears an existing stage and removing it restores plannable behavior.
+    for (const stage of ['quarterly', 'monthly', 'weekly', 'committed']) {
+      const written = write(row({ recurrence: 'every week' }), { stage, flags: ['parked', 'routine'] }, true);
+      expect([written.stage, written.committed_week, flagsOf(written)]).toEqual(['none', '', []]);
+    }
+    const addedRepeat = write(row({ stage: 'committed', committed_week: WEEK, flags: ['parked'] }), {
+      recurrence: 'every week',
+    });
+    expect([addedRepeat.stage, addedRepeat.committed_week, flagsOf(addedRepeat)]).toEqual(['none', '', []]);
+    const removedRepeat = write(addedRepeat, { recurrence: '', stage: 'monthly' }, true);
+    expect([removedRepeat.stage, removedRepeat.committed_week]).toEqual(['monthly', '']);
   });
 
   test('parking clears the stage and in progress; a parked task keeps a stage written later', () => {

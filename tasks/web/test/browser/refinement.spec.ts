@@ -170,21 +170,20 @@ test('ordinary task planning, effort and deadline lead are visible and survive s
   await expect(selectValue(dialog, 'Start ahead unit')).toHaveText('weeks');
 });
 
-test('Execution changes Quick to Standalone to Steps, preserving Routine and existing status flags', async ({
+test('Execution changes Quick to Standalone to Steps, preserving existing status flags with no manual Routine switch', async ({
   page,
   request,
 }) => {
   const task = await createTask(request, `Synthetic execution modes ${crypto.randomUUID()}`, {
     due_date: '2030-01-02',
     duration_minutes: 45,
-    planning_flags: ['active', 'waiting', 'onhold', 'routine'],
+    planning_flags: ['active', 'waiting', 'onhold'],
   });
   const dialog = await openTask(page, task.id);
   const execution = dialog.getByRole('group', {
     name: 'Execution',
     exact: true,
   });
-  const routine = dialog.getByRole('switch', { name: 'Routine', exact: true });
   const date = dialog.getByRole('button', { name: 'Date', exact: true });
   // The estimate is picked from a list (fixtures/ui.json estimate), never typed.
   const estimate = kitSelect(dialog, 'Estimate');
@@ -201,7 +200,7 @@ test('Execution changes Quick to Standalone to Steps, preserving Routine and exi
     await expect(execution.getByRole('button')).toHaveCount(3);
     await expect(execution.getByRole('button', { pressed: true })).toHaveCount(1);
     await expect(execution.getByRole('button', { name, exact: true, pressed: true })).toBeVisible();
-    await expect(routine).toBeChecked();
+    await expect(dialog.getByRole('switch', { name: 'Routine', exact: true })).toHaveCount(0);
   };
   await checkedMode('Steps');
   await expect(estimate).toHaveCount(0);
@@ -222,7 +221,7 @@ test('Execution changes Quick to Standalone to Steps, preserving Routine and exi
   await save.click();
   await expect(dialog).not.toBeVisible();
   const quick = await savedTask(request, task.id);
-  expect(quick.planning_flags).toEqual(['quick', 'waiting', 'active', 'onhold', 'routine', 'task']);
+  expect(quick.planning_flags).toEqual(['quick', 'waiting', 'active', 'onhold', 'task']);
   expect(quick.duration_minutes).toBe(45);
   expect(quick.due_datetime).toBeTruthy();
   await openTask(page, task.id);
@@ -239,13 +238,7 @@ test('Execution changes Quick to Standalone to Steps, preserving Routine and exi
   await dialog.locator('.schedule-popup').press('Escape');
   await save.click();
   await expect(dialog).not.toBeVisible();
-  expect((await savedTask(request, task.id)).planning_flags).toEqual([
-    'waiting',
-    'active',
-    'onhold',
-    'routine',
-    'task',
-  ]);
+  expect((await savedTask(request, task.id)).planning_flags).toEqual(['waiting', 'active', 'onhold', 'task']);
 
   await openTask(page, task.id);
   await execution.getByText('Steps', { exact: true }).click();
@@ -258,7 +251,7 @@ test('Execution changes Quick to Standalone to Steps, preserving Routine and exi
   await save.click();
   await expect(dialog).not.toBeVisible();
   const steps = await savedTask(request, task.id);
-  expect(steps.planning_flags).toEqual(['waiting', 'active', 'onhold', 'routine']);
+  expect(steps.planning_flags).toEqual(['waiting', 'active', 'onhold']);
   expect(steps.duration_minutes).toBe(45);
   expect(steps.due_datetime).toBe(quick.due_datetime);
   await openTask(page, task.id);
@@ -443,6 +436,42 @@ test('a named dependency blocks a task until its real prerequisite is completed'
   await expect(dependencies.getByText('Blocked', { exact: true })).toHaveCount(0);
 });
 
+test('picking Repeat on an undated staged task auto-fills a date, keeps the calendar open, and turns the task into an automatic Routine', async ({
+  page,
+  request,
+}) => {
+  const task = await createTask(request, `Synthetic undated repeat ${crypto.randomUUID()}`, {
+    stage: 'committed',
+    area: 'work',
+  });
+  const dialog = await openTask(page, task.id);
+  await expect(selectValue(dialog, 'Planning stage')).toHaveText('Committed');
+  await dialog.getByRole('button', { name: 'Date', exact: true }).click();
+  const popup = dialog.getByRole('dialog', { name: 'Date picker', exact: true });
+  await popup
+    .getByRole('group', { name: 'Repeat presets', exact: true })
+    .getByRole('button', { name: 'Weekdays', exact: true })
+    .click();
+  // Repeat auto-filled the first matching date, kept the popover open, and hid Stage behind the Routine note.
+  await expect(popup).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Date', exact: true })).toContainText('Weekdays');
+  await expect(dialog.getByRole('combobox', { name: /^Planning stage/u })).toHaveCount(0);
+  await expect(
+    dialog.getByText('Recurring task · automatic Routine, excluded from weekly/monthly planning.'),
+  ).toBeVisible();
+  // Adjusting the start date on the calendar keeps the Date popover open while Repeat is active.
+  await popup.getByRole('gridcell').nth(15).click();
+  await expect(popup).toBeVisible();
+  await popup.press('Escape');
+  await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  const saved = await savedTask(request, task.id);
+  expect(saved.recurrence).toBe('RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR');
+  expect(saved.due_date).toBeTruthy();
+  expect(saved.stage).toBe('none');
+  expect(saved.planning_flags).toEqual(['routine']);
+});
+
 test('legacy manual flags survive unrelated edits, while choosing a stage leaves Parked and Waiting and clearing a deadline clears its lead', async ({
   page,
   request,
@@ -452,7 +481,7 @@ test('legacy manual flags survive unrelated edits, while choosing a stage leaves
     deadline: '2030-03-29',
     area: 'work',
     effort: 'deep',
-    planning_flags: ['parked', 'waiting', 'onhold', 'routine'],
+    planning_flags: ['parked', 'waiting', 'onhold'],
     lead_days: 14,
   });
   const dialog = await openTask(page, task.id);
@@ -462,18 +491,12 @@ test('legacy manual flags survive unrelated edits, while choosing a stage leaves
   await expect(stage.locator('.pc-select-value')).toHaveText('Parked');
   for (const name of ['Clear Waiting', 'Clear On hold'])
     await expect(dialog.getByRole('button', { name, exact: true })).toBeVisible();
-  await expect(dialog.getByRole('switch', { name: 'Routine', exact: true })).toBeChecked();
+  await expect(dialog.getByRole('switch', { name: 'Routine', exact: true })).toHaveCount(0);
   await pick(dialog, 'Task context', 'Personal');
   await dialog.getByRole('group', { name: 'Execution', exact: true }).getByText('Standalone', { exact: true }).click();
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  expect((await savedTask(request, task.id)).planning_flags).toEqual([
-    'waiting',
-    'parked',
-    'onhold',
-    'routine',
-    'task',
-  ]);
+  expect((await savedTask(request, task.id)).planning_flags).toEqual(['waiting', 'parked', 'onhold', 'task']);
 
   await openTask(page, task.id);
   await choose(page, stage, 'Committed');
@@ -487,7 +510,7 @@ test('legacy manual flags survive unrelated edits, while choosing a stage leaves
   expect(cleared.deadline || '').toBe('');
   expect(cleared.stage).toBe('committed');
   expect(cleared.lead_days ?? 0).toBe(0);
-  expect(cleared.planning_flags).toEqual(['onhold', 'routine', 'task']);
+  expect(cleared.planning_flags).toEqual(['onhold', 'task']);
   expect(cleared).toMatchObject({
     due_date: '2030-03-15',
     area: 'personal',
@@ -498,7 +521,6 @@ test('legacy manual flags survive unrelated edits, while choosing a stage leaves
   await expect(stage.locator('.pc-select-value')).toHaveText('Committed');
   await expect(dialog.getByRole('spinbutton', { name: 'Start ahead amount', exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Standalone', exact: true, pressed: true })).toBeVisible();
-  await expect(dialog.getByRole('switch', { name: 'Routine', exact: true })).toBeChecked();
 });
 
 test('the initial children read finishes before adding, so new children cannot be overwritten', async ({

@@ -242,7 +242,7 @@ it('surfaces both readiness reasons once without changing a saved stage, dates o
     due: on(1),
     leadDays: 7,
     mustStart: true,
-    planningFlags: ['routine'],
+    planningFlags: [],
   });
   const plan: PlanState = {
     tasks: [item],
@@ -275,7 +275,7 @@ it('surfaces both readiness reasons once without changing a saved stage, dates o
   expect(pickedUp.tasks[0]).toMatchObject({
     stage: 'monthly',
     explicitStage: 'monthly',
-    planningFlags: ['routine', 'active'],
+    planningFlags: ['active'],
     deadline: item.deadline,
     due: item.due,
     leadDays: item.leadDays,
@@ -285,6 +285,28 @@ it('surfaces both readiness reasons once without changing a saved stage, dates o
   const reloaded = structuredClone(pickedUp);
   expect(boardLanes(reloaded, TODAY).parked).toEqual([]);
   expect(cardState(reloaded.tasks[0]!, TODAY, [], true)).toBeUndefined();
+});
+
+it('excludes recurring tasks from every Review lane including Parked and ready surfacing', () => {
+  const recurring = task('habit', {
+    recurring: true,
+    stage: 'committed',
+    explicitStage: 'committed',
+    deadline: on(-1),
+    due: TODAY,
+    mustStart: true,
+    planningFlags: ['parked'],
+  });
+  const lanes = boardLanes(
+    {
+      tasks: [recurring],
+      dependencies: [{ taskId: recurring.id, prerequisiteId: 'done', done: true }],
+      laneOrders: { committed: [recurring.id], parked: [recurring.id] },
+    },
+    TODAY,
+  );
+  expect(Object.values(lanes).flat()).toEqual([]);
+  expect(cardState(recurring, TODAY, [], true)).toBeUndefined();
 });
 
 it('names completed prerequisites as the reason when no deadline is ready', () => {

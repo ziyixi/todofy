@@ -361,11 +361,11 @@ it('keeps both new-task text fields read-only until its pending create is confir
   expect(onClose).toHaveBeenCalledOnce();
 });
 
-it('maps each Execution choice atomically while Routine and hidden saved flags stay intact', async () => {
+it('maps each Execution choice atomically while hidden saved flags stay intact and no manual Routine switch exists', async () => {
   const task = create(TaskSchema, {
     ...original,
     stage: 'committed',
-    planningFlags: ['active', 'waiting', 'onhold', 'routine'],
+    planningFlags: ['active', 'waiting', 'onhold'],
   });
   const save = vi.fn<SaveTask>().mockImplementation((draft, current, _id, planning) =>
     Promise.resolve(
@@ -380,12 +380,12 @@ it('maps each Execution choice atomically while Routine and hidden saved flags s
   const { onClose } = editor(save, task);
   for (const name of ['In progress', 'Waiting', 'On hold', 'Parked'])
     expect(screen.queryByRole('checkbox', { name })).toBeNull();
+  expect(screen.queryByRole('switch', { name: 'Routine' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Steps' }).getAttribute('aria-pressed')).toBe('true');
   expect(screen.queryByRole('button', { name: /^Estimate(?:：|: )/u })).toBeNull();
 
   for (const [index, mode] of ['Quick', 'Standalone', 'Steps'].entries()) {
     fireEvent.click(screen.getByRole('button', { name: mode }));
-    expect(screen.getByRole('switch', { name: 'Routine' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('group', { name: 'Execution' }).querySelectorAll('[aria-pressed="true"]')).toHaveLength(1);
     expect(Boolean(screen.queryByRole('button', { name: /^Estimate(?:：|: )/u }))).toBe(mode !== 'Steps');
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -397,7 +397,6 @@ it('maps each Execution choice atomically while Routine and hidden saved flags s
       'active',
       'waiting',
       'onhold',
-      'routine',
     ]);
     expect(save.mock.calls[index]?.[3]?.paths).toContain('planning_flags');
     expect(save.mock.calls[index]?.[1]?.etag).toBe(String(index + 1));
@@ -423,7 +422,7 @@ it('clears and greys out the stage for Quick, and brings the saved stage back wh
   expect(save.mock.calls[0]?.[3]?.values).toMatchObject({ stage: 'none', planningFlags: ['task', 'quick'] });
 });
 
-it("preserves a legacy Quick's no-op mask and only changes Routine when toggled", async () => {
+it("preserves a legacy Quick's no-op mask and hides Stage with a Routine note for recurring tasks", async () => {
   const task = create(TaskSchema, {
     ...original,
     planningFlags: ['quick', 'waiting'],
@@ -443,10 +442,19 @@ it("preserves a legacy Quick's no-op mask and only changes Routine when toggled"
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   expect(save.mock.calls[0]?.[3]?.paths).toEqual([]);
-  fireEvent.click(screen.getByRole('switch', { name: 'Routine' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-  expect(save.mock.calls[1]?.[3]?.values.planningFlags).toEqual(['task', 'quick', 'waiting', 'routine']);
+
+  cleanup();
+  const recurring = create(TaskSchema, {
+    ...original,
+    dueDate: '2030-01-05',
+    recurrence: 'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=SA',
+    planningFlags: ['routine'],
+  });
+  editor(save, recurring);
+  expect(screen.queryByRole('combobox', { name: /^Planning stage/u })).toBeNull();
+  expect(screen.queryByRole('switch', { name: 'Routine' })).toBeNull();
+  expect(screen.getByText('Recurring task · automatic Routine, excluded from weekly/monthly planning.')).toBeTruthy();
+  expect(screen.getByRole('button', { expanded: true }).textContent).toContain('Routine');
 });
 
 it('shows Parked in the Stage selector, preserves it on unrelated edits, and parks or unparks cleanly', async () => {
@@ -490,7 +498,7 @@ it('shows saved Waiting and On hold as chips that only clear, and a stage choice
   const task = create(TaskSchema, {
     ...original,
     stage: 'weekly',
-    planningFlags: ['waiting', 'onhold', 'routine'],
+    planningFlags: ['waiting', 'onhold'],
   });
   const save = vi.fn<SaveTask>().mockImplementation((draft, current, _id, planning) =>
     Promise.resolve(
@@ -509,13 +517,13 @@ it('shows saved Waiting and On hold as chips that only clear, and a stage choice
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   expect(save.mock.calls[0]?.[3]).toMatchObject({
     paths: ['planning_flags'],
-    values: { stage: 'weekly', planningFlags: ['waiting', 'routine'] },
+    values: { stage: 'weekly', planningFlags: ['waiting'] },
   });
   pick('Planning stage', 'Committed');
   expect(screen.queryByRole('button', { name: 'Clear Waiting' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-  expect(save.mock.calls[1]?.[3]?.values.planningFlags).toEqual(['routine']);
+  expect(save.mock.calls[1]?.[3]?.values.planningFlags).toEqual([]);
   // Nothing in details sets either flag again.
   expect(screen.queryByRole('button', { name: /^Clear / })).toBeNull();
   expect(screen.queryByRole('checkbox', { name: 'Waiting' })).toBeNull();

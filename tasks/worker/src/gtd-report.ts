@@ -8,9 +8,9 @@ import { invalid, storage } from './errors.ts';
 import { planningWeekId, planningWeekStart } from './planning.ts';
 
 export const REPORT_TASKS = 100;
-const routine = (alias: string) => `(EXISTS(SELECT 1 FROM json_each(${alias}.planning_flags) WHERE value='routine')
+const routine = (alias: string) => `(${alias}.recurrence<>''
   OR (${alias}.kind='step' AND EXISTS(SELECT 1 FROM tasks routine_parent WHERE routine_parent.id=${alias}.parent_id
-    AND EXISTS(SELECT 1 FROM json_each(routine_parent.planning_flags) WHERE value='routine'))))`;
+    AND routine_parent.recurrence<>'')))`;
 /** Match planning-ui's nearest assigned ancestor; each step of the walk is a task primary-key lookup. */
 const effectiveArea = `CASE WHEN t.area<>'unassigned' THEN t.area ELSE coalesce((
   WITH RECURSIVE area_ancestors(id,parent_id,area,depth) AS (

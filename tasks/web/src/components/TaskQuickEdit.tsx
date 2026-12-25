@@ -201,6 +201,7 @@ function QuickEditChips({
         typedTime={typedTime}
         time={scheduledTime(draft.dueDatetime, zone)}
         recurrence={draft.recurrence}
+        onRecurrenceChange={(recurrence) => patch({ recurrence })}
       />
       <SchedulePicker
         label="Deadline"

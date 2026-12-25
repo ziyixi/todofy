@@ -158,6 +158,89 @@ test('0012 clears the stage of every Quick task and leaves the others, with a ne
   );
 });
 
+test('0016 clears stages on recurring tasks and strips legacy routine flags, with a new revision', () => {
+  const directory = join(dirname(fileURLToPath(import.meta.url)), '../../../migrations/');
+  const files = readdirSync(directory)
+    .filter((name) => name.endsWith('.sql'))
+    .sort();
+  const db = new DatabaseSync(':memory:');
+  for (const file of files.filter((name) => name < '0016')) db.exec(readFileSync(`${directory}${file}`, 'utf8'));
+  const insert = db.prepare(
+    'INSERT INTO tasks(id,title,due_date,recurrence,stage,committed_week,planning_flags,revision,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,3,1,2,?)',
+  );
+  insert.run(
+    'rec-staged',
+    'Synthetic recurring staged',
+    '2030-04-15',
+    'every week',
+    'committed',
+    '2030-04-15',
+    '["routine","parked","task"]',
+    null,
+  );
+  insert.run('rec-clean', 'Synthetic recurring clean', '2030-04-15', 'every day', 'none', '', '["task"]', null);
+  insert.run('legacy-routine', 'Synthetic manual routine', '', '', 'weekly', '', '["routine","waiting"]', null);
+  insert.run('plain-staged', 'Synthetic plain staged', '', '', 'monthly', '', '["task"]', null);
+  insert.run('deleted-rec', 'Synthetic deleted recurring', '2030-04-15', 'every day', 'weekly', '', '["routine"]', 5);
+  db.exec(readFileSync(`${directory}0016_routine_from_repeat.sql`, 'utf8'));
+  const rows = db.prepare('SELECT id,stage,committed_week,planning_flags,revision FROM tasks ORDER BY id').all();
+  expect(rows).toEqual([
+    { id: 'deleted-rec', stage: 'weekly', committed_week: '', planning_flags: '["routine"]', revision: 3 },
+    { id: 'legacy-routine', stage: 'weekly', committed_week: '', planning_flags: '["waiting"]', revision: 4 },
+    { id: 'plain-staged', stage: 'monthly', committed_week: '', planning_flags: '["task"]', revision: 3 },
+    { id: 'rec-clean', stage: 'none', committed_week: '', planning_flags: '["task"]', revision: 3 },
+    { id: 'rec-staged', stage: 'none', committed_week: '', planning_flags: '["task"]', revision: 4 },
+  ]);
+  expect(db.prepare("SELECT resource_id FROM changes WHERE resource='tasks' ORDER BY resource_id").all()).toEqual(
+    expect.arrayContaining([{ resource_id: 'legacy-routine' }, { resource_id: 'rec-staged' }]),
+  );
+});
+
+test('recurring tasks derive routine, clear stage and week commitments, and restore planning when recurrence is removed', async () => {
+  // Creating a recurring task with stage=committed clears stage and writes no week commitment.
+  const created = await make({
+    title: 'Synthetic recurring routine',
+    due_date: '2099-01-05',
+    recurrence: 'every week',
+    stage: 'committed',
+    planning_flags: ['parked'],
+  });
+  expect(created).toMatchObject({
+    stage: 'none',
+    board_stage: 'none',
+    planning_flags: ['routine'],
+  });
+  expect(
+    await harness.db.prepare('SELECT week_start FROM gtd_week_commitments WHERE task_id=?').bind(created.id).all(),
+  ).toMatchObject({ results: [] });
+  // Stored planning_flags never persists manual 'routine' or 'parked' on a recurring task.
+  expect(
+    await harness.db
+      .prepare('SELECT stage,committed_week,planning_flags FROM tasks WHERE id=?')
+      .bind(created.id)
+      .first(),
+  ).toEqual({ stage: 'none', committed_week: '', planning_flags: '[]' });
+  // Trying to stage a recurring task stores none and adds no week commitment.
+  const stillNone = await saved(created, { stage: 'committed' });
+  expect(stillNone).toMatchObject({ stage: 'none', board_stage: 'none', planning_flags: ['routine'] });
+  expect(
+    await harness.db.prepare('SELECT week_start FROM gtd_week_commitments WHERE task_id=?').bind(created.id).all(),
+  ).toMatchObject({ results: [] });
+  // Removing recurrence restores normal plannable behavior and drops derived routine.
+  const oneOff = await saved(stillNone, { recurrence: '', stage: 'monthly' });
+  expect(oneOff).toMatchObject({ stage: 'monthly', board_stage: 'monthly' });
+  expect(oneOff.planning_flags ?? []).toEqual([]);
+  // Adding recurrence to a staged task clears its stage automatically.
+  const reRecurring = await saved(oneOff, { due_date: '2099-01-05', recurrence: 'every day' });
+  expect(reRecurring).toMatchObject({ stage: 'none', board_stage: 'none', planning_flags: ['routine'] });
+  // Incoming manual 'routine' on a non-recurring task is smoothly ignored and never stored.
+  const manual = await make({ title: 'Synthetic legacy routine write', planning_flags: ['routine', 'waiting'] });
+  expect(manual.planning_flags).toEqual(['waiting']);
+  expect(await harness.db.prepare('SELECT planning_flags FROM tasks WHERE id=?').bind(manual.id).first()).toEqual({
+    planning_flags: '["waiting"]',
+  });
+});
+
 test('0013 numbers live siblings in the order they show, each change with a new revision', () => {
   const directory = join(dirname(fileURLToPath(import.meta.url)), '../../../migrations/');
   const files = readdirSync(directory)

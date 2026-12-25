@@ -244,6 +244,7 @@ function QuickAddChips({
         typedTime={typedTime}
         time={time}
         recurrence={draft.recurrence}
+        onRecurrenceChange={(recurrence) => patch({ recurrence })}
       />
       <PriorityPicker
         value={draft.priority}

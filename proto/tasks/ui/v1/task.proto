@@ -84,15 +84,15 @@ message Task {
   // deep or shallow; empty means no effort preference.
   string effort = 30 [(google.api.field_behavior) = OPTIONAL];
   // Planning stage: none, quarterly, monthly, weekly or committed; empty on create means none. A commitment for a
-  // week that has ended reads as weekly. A Quick task has none: a write stores none whatever it names.
+  // week that has ended reads as weekly. A Quick or recurring task has none: a write stores none whatever it names.
   string stage = 31 [(google.api.field_behavior) = OPTIONAL];
   // work, personal or unassigned; empty on create means unassigned.
   string area = 32 [(google.api.field_behavior) = OPTIONAL];
   // Days before the deadline to start, 0 to 365. A write that leaves no deadline stores 0.
   int32 lead_days = 33 [(google.api.field_behavior) = OPTIONAL];
-  // Planning flags: quick, waiting, parked, active, onhold, routine or task (a standalone action). blocked is
-  // refused: dependencies say what blocks a task. quick implies task, and newly setting parked clears the stage
-  // and active.
+  // Planning flags: quick, waiting, parked, active, onhold or task (a standalone action); routine is derived from
+  // non-empty recurrence (ignored on writes, emitted on reads when recurring). blocked is refused: dependencies say
+  // what blocks a task. quick implies task, and newly setting parked clears the stage and active.
   repeated string planning_flags = 34 [(google.api.field_behavior) = OPTIONAL];
   // What the task waits for, at most 5, oldest first. Through UpdateTask (mask dependencies) it replaces the set by
   // prerequisite_id: each new prerequisite is another open task that does not wait for this one through
@@ -100,12 +100,12 @@ message Task {
   // dependency gives way. A deleted prerequisite is left out.
   repeated TaskDependency dependencies = 35 [(google.api.field_behavior) = OPTIONAL];
   // The Review lane stage: stage, or weekly for an unstaged task scheduled, or with a deadline, before seven days
-  // from today that has no task, quick, onhold or routine flag.
+  // from today that has no task, quick or onhold flag and does not repeat. Recurring tasks always read none.
   string board_stage = 36 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The deadline has passed, or is within lead_days while the task is not waiting; never for an active or parked
-  // task.
+  // The deadline has passed, or is within lead_days while the task is not waiting; never for a recurring, active or
+  // parked task.
   bool must_start = 37 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // A deadline without lead days on a task that is neither active nor parked.
+  // A deadline without lead days on a task that is neither recurring, active nor parked.
   bool missing_lead = 38 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Optional direct Key Result ID for a Task or Subtask. A Step stores none and inherits its direct parent's link.
   string key_result_id = 39 [(google.api.field_behavior) = OPTIONAL];

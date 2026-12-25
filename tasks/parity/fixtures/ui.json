@@ -72,7 +72,7 @@
   "details": {
     "about": "The details dialog: the side column's properties in order (Start ahead only with a deadline, Estimate only for a task that runs on its own), the Planning group's rows, and a step's rows.",
     "properties": ["project", "date", "deadline", "start-ahead", "priority", "labels", "estimate"],
-    "planning": ["stage", "context", "goal", "effort", "execution", "routine"],
+    "planning": ["stage", "context", "goal", "effort", "execution"],
     "step": ["date", "estimate"]
   },
   "datePanel": {

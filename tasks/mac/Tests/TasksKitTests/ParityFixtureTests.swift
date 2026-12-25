@@ -54,6 +54,16 @@ final class ParityFixtureTests: XCTestCase {
         }
     }
 
+    func testRecurrenceFirstDate() throws {
+        let cases = try XCTUnwrap(fixture("recurrence")["firstDate"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for item in cases {
+            let rule = try XCTUnwrap(item["rule"] as? String)
+            let from = try XCTUnwrap(item["from"] as? String)
+            XCTAssertEqual(Recurrence.firstDate(rule, from: from), try XCTUnwrap(item["expect"] as? String), "\(rule) from \(from)")
+        }
+    }
+
     /// A key result with these milestones ([id, title]).
     private func goal(_ milestones: Any?) throws -> TasksApi.KeyResult {
         var goal = TasksApi.KeyResult()

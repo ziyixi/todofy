@@ -60,6 +60,25 @@
     { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=5,-1;BYSETPOS=1", "expect": "Monthly" },
     { "rule": "RRULE:FREQ=MONTHLY;BYMONTHDAY=-1", "expect": "Monthly on the last day" },
     { "rule": "RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1", "expect": "Custom repeat" },
+    { "rule": "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "expect": "Weekdays" },
     { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29,-1;BYSETPOS=1", "expect": "Yearly" }
+  ],
+  "firstDate": [
+    { "rule": "", "from": "2026-12-12", "expect": "" },
+    { "rule": "RRULE:FREQ=DAILY;INTERVAL=1", "from": "2026-12-12", "expect": "2026-12-12" },
+    { "rule": "every! 2 weeks", "from": "2026-12-12", "expect": "2026-12-12" },
+    { "rule": "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "from": "2026-12-11", "expect": "2026-12-11" },
+    { "rule": "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "from": "2026-12-12", "expect": "2026-12-14" },
+    { "rule": "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "from": "2026-12-13", "expect": "2026-12-14" },
+    { "rule": "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR", "from": "2026-12-12", "expect": "2026-12-14" },
+    { "rule": "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=FR", "from": "2026-12-12", "expect": "2026-12-18" },
+    { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=20,-1;BYSETPOS=1", "from": "2026-12-12", "expect": "2026-12-20" },
+    { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=5,-1;BYSETPOS=1", "from": "2026-12-12", "expect": "2027-01-05" },
+    { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=-1", "from": "2026-12-12", "expect": "2026-12-31" },
+    { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=31,-1;BYSETPOS=1", "from": "2026-02-10", "expect": "2026-02-28" },
+    { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=12;BYMONTHDAY=25", "from": "2026-12-12", "expect": "2026-12-25" },
+    { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=4;BYMONTHDAY=6", "from": "2026-12-12", "expect": "2027-04-06" },
+    { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29,-1;BYSETPOS=1", "from": "2027-01-10", "expect": "2027-02-28" },
+    { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29,-1;BYSETPOS=1", "from": "2028-01-10", "expect": "2028-02-29" }
   ]
 }

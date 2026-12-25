@@ -28,7 +28,6 @@ it('opens with the planning facts GetTask answered, and a new task with none', (
     active: false,
     waiting: true,
     onHold: false,
-    routine: false,
     parked: false,
   });
   expect(renderHook(() => useTaskPlanning()).result.current.draft).toEqual(planningDraft());

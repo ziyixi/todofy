@@ -13,7 +13,7 @@ bazel build //tasks
 
 - 主列表：Inbox、Today、Upcoming、搜索、项目/分区、标签、筛选和完成历史。子任务默认折叠，可原地展开、完成和拖动。
 - 修改标签或项目名称时，已存筛选器里的同名 `@标签` 或 `#项目` 条件随之更新。若有多个项目同名，保留对其余同名项目的匹配。编辑器会指出找不到的标签或项目。
-- Task/Subtask 表达结果；Step 表达可执行动作，不出现在普通任务列表。Standalone 安排任务本身，Quick 是短独立动作；Routine 是独立属性。
+- Task/Subtask 表达结果；Step 表达可执行动作，不出现在普通任务列表。Standalone 安排任务本身，Quick 是短独立动作；Routine 完全由循环规则（Repeat）自动派生，不进入周/月规划。
 - Plan：候选看板、完整宽度的 Committed 区和周安排。拖到某天只改日队列，不改真实日期或 Deadline。
 - Focus：当天执行、排序、计时和时间记录。支持迷你计时窗，周/月统计在 GTD。从耗时统计打开某一天时默认显示已完成的步骤，取消勾选 Completed 即可隐藏。
 - Goals：年度 Objective/KR 与周 Bets、Tasks 的可选关联。Step 继承父任务关联，完成工作不会自动完成 KR。

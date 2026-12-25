@@ -85,7 +85,7 @@ Review／Week、Review 的领域过滤、本周周回顾是否展开及勾选、
 
 Step、Standalone 和 Quick 的估时在 Tasks 的任务详情里设置（可选的 Estimate），Plan 和 Focus 打开的就是它。日期中的具体时间仍可设置。日历优先显示任务已设的时刻（按任务时区，未设时按账户时区），其次是估时；既没有时刻也没有估时的 Quick 写 Quick，不显示“?”，也不计入未估时数量。Focus 卡片和“下一步”托盘同样先显示 Quick 的估时。已有估时和用时记录保留，不自动填一个固定时长。
 
-Execution（Steps、Standalone、Quick）、Routine 和规划范围（Stage，含搁置 Parked）都在 Tasks 的任务详情里选，规则见 [Tasks 的任务界面](../../../tasks/docs/design.md#task-interface)。
+Execution（Steps、Standalone、Quick）和规划范围（Stage，含搁置 Parked）都在 Tasks 的任务详情里选；带循环规则的任务自动作为 Routine 退出周/月规划，规则见 [Tasks 的任务界面](../../../tasks/docs/design.md#task-interface)。
 
 ### 打开任务
 

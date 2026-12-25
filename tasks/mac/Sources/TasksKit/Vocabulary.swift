@@ -23,7 +23,6 @@ public struct PlanningDraft: Equatable, Sendable {
     public var active = false
     public var waiting = false
     public var onHold = false
-    public var routine = false
     public var parked = false
 
     /// (field key path, stored flag, label), in the order rows show them.
@@ -33,7 +32,6 @@ public struct PlanningDraft: Equatable, Sendable {
         (\.active, "active", "In progress"),
         (\.waiting, "waiting", "Waiting"),
         (\.onHold, "onhold", "On hold"),
-        (\.routine, "routine", "Routine"),
         (\.parked, "parked", "Parked"),
     ]
 

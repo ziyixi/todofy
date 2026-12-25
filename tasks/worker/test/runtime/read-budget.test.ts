@@ -285,8 +285,9 @@ test("a task's five dependencies and the plan read a bounded number of rows; nex
     expect((await getTask(db, waiter)).dependencies).toBeTruthy();
   });
   const plan = await measure(async (db) => {
+    // recurring-0 is an automatic Routine and is excluded from next-week commitments even if legacy columns were set.
     expect((await getPlan(db, create(GetPlanRequestSchema, { name: 'plan' }), ZONE, NOW)).nextWeekTaskIds).toHaveLength(
-      5,
+      4,
     );
   });
   stdout.write(JSON.stringify({ event: 'tasks_planning_reads', plain, linked, plan }) + '\n');
@@ -296,7 +297,7 @@ test("a task's five dependencies and the plan read a bounded number of rows; nex
   // D1 never runs ANALYZE by itself, so the read names the partial index (src/plan.ts), and it seeks it in order.
   const steps = await harness.db
     .prepare(
-      "EXPLAIN QUERY PLAN SELECT id FROM tasks INDEXED BY tasks_committed WHERE stage='committed' AND deleted_at IS NULL AND committed_week>? AND completed=0 ORDER BY committed_week LIMIT 100",
+      "EXPLAIN QUERY PLAN SELECT id FROM tasks INDEXED BY tasks_committed WHERE stage='committed' AND deleted_at IS NULL AND committed_week>? AND completed=0 AND recurrence='' ORDER BY committed_week LIMIT 100",
     )
     .bind('2030-04-15')
     .all<{ detail: string }>();
