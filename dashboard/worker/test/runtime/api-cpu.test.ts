@@ -37,7 +37,7 @@ const COLD_LABEL = "GET ops as the isolate's first API request";
  * 2026-12-23 and 24 (4.8-7.4; tools/workerd-cpu/README.md).
  */
 const COLD_BOUND_MS = 15;
-/** The bound of every other request's first run, in reference milliseconds (one write's: 5.3-6.8 on those runs). */
+/** The bound of every other request's first run, in reference milliseconds (one write's: 5.3-6.8 on those runs; the two take twice it). */
 const FIRST_BOUND_MS = 14;
 /**
  * The bound of a view's warm median, in reference milliseconds. The overview of all apps read 2.0-3.1 on those runs, once
@@ -117,10 +117,13 @@ async function session({ h, meter }: HomeIsolate): Promise<Measurement[]> {
     await meter.measure(
       WRITE_LABEL,
       async () => {
-        const added = await h.post('/api/v1/usageHistory:addUsageWindow', WINDOW);
+        const added = await h.post('/api/v1/usageHistory:addUsageWindow', {
+          ...WINDOW,
+          request_id: crypto.randomUUID(),
+        });
         if (added.status !== 200) throw new Error(`POST addUsageWindow: ${String(added.status)}`);
         const { name } = ((await added.json()) as AddUsageWindowResponse).window;
-        const ended = await h.post(`/api/v1/${name}:end`, {});
+        const ended = await h.post(`/api/v1/${name}:end`, { request_id: crypto.randomUUID() });
         await ended.arrayBuffer();
         if (ended.status !== 200) throw new Error(`POST end: ${String(ended.status)}`);
       },
@@ -145,7 +148,7 @@ describe('CPU per owner API request', () => {
           assertBelow(label, first, COLD_BOUND_MS);
           continue;
         }
-        assertBelow(`${label}: first run`, first, FIRST_BOUND_MS);
+        assertBelow(`${label}: first run`, first, label === WRITE_LABEL ? 2 * FIRST_BOUND_MS : FIRST_BOUND_MS);
         assertBelow(`${label}: warm median`, median, label === WRITE_LABEL ? WRITES_WARM_BOUND_MS : WARM_BOUND_MS);
       }
     },

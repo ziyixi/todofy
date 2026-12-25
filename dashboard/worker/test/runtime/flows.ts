@@ -387,9 +387,9 @@ export function latest(snapshot: Snapshot): CanaryRun {
   return run;
 }
 
-/** Usage at `percent` of the D1 rows-read allowance (5,000,000/day). */
+/** Usage at `percent` of the D1 rows-read allowance (25 billion a billing period). */
 export function d1Reads(percent: number): SyntheticUsage {
-  return { d1RowsRead: Math.round(50_000 * percent) };
+  return { d1RowsRead: 250_000_000 * percent };
 }
 
 export { SYNTHETIC_BINDINGS };

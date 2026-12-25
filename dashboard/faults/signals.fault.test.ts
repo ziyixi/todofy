@@ -3,9 +3,7 @@
  * with every other app healthy. What the account uses is in cloudflare.fault.test.ts, the repository's in
  * repository.fault.test.ts.
  */
-import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { DashboardUiService } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import {
   blackhole,
   expect,

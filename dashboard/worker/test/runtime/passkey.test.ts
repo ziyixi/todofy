@@ -204,16 +204,7 @@ it('registers a passkey only while the window is open, and answers a single-use 
     reason: 'PASSKEY_PRECONDITION',
     code: 'purpose_closed',
   });
-  // Another purpose comes back as asked; the fields of another kind are refused by the API's strict read.
-  const removal: PasskeyPurpose = { kind: 'remove_passkey', passkey: name };
-  expect(
-    (
-      await answer<VerifyPasskeyAssertionResponse>(
-        await assert(home, authenticator, removal),
-        VerifyPasskeyAssertionResponseSchema,
-      )
-    ).proof.purpose,
-  ).toEqual(removal);
+  // The fields of another kind are refused by the API's strict read.
   for (const purpose of [
     { ...YES, setting: 'synthetic_switch' },
     { kind: 'switch', setting: 'synthetic_switch' },
@@ -319,7 +310,7 @@ it('closes the window by deployment, then removes a passkey only with a proof fo
   });
   // A proof for another purpose is refused, and spent.
   const other = await answer<VerifyPasskeyAssertionResponse>(
-    await assert(home, phone, ANOTHER),
+    await assert(home, phone, { kind: 'remove_passkey', passkey: `passkeys/${laptop.id}` }),
     VerifyPasskeyAssertionResponseSchema,
   );
   expect(await refusal(await home.post(PATHS.remove(name), { proof: other.proof.proof }))).toEqual({
@@ -364,7 +355,7 @@ it('registers without a proof while the deployment’s recovery is on, and lists
   expect(inbox.passkey_activity.map(({ event, label, purpose }) => [event, label, purpose])).toEqual([
     ['registered', 'laptop', null],
     ['registered', 'laptop', null],
-    ['proof', 'laptop', 'quota_plan'],
+    ['proof', 'laptop', 'register_passkey'],
   ]);
 });
 

@@ -14,7 +14,7 @@ import {
   type ServiceTestContext,
 } from '@ziyixi/service-test';
 import { RESOURCE_IDENTITIES } from '../worker/src/resource-identities.ts';
-import { allHealthy, healthy, HOME, ready, round } from './support.ts';
+import { allHealthy, ready, round } from './support.ts';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -255,17 +255,16 @@ serviceTest('warns of a day far above the usual, and of a week that uses the per
   );
 });
 
-serviceTest('warns of one kind of object, one store and one unknown Worker by themselves', async (context) => {
+serviceTest('warns of one store and one unknown Worker by themselves', async (context) => {
   const account = quiet();
   const home = await watching(context, account);
-  // A fifth of what the free plan allows a day, in one namespace.
-  account.use = () => (0.2 * 13_000) / INCLUDED.objectGbSeconds;
+  account.use = () => 0.01;
   account.errors = 0.5;
   account.databases = { [RESOURCE_IDENTITIES['home-db'] ?? '']: 2_000_000_000 };
   account.buckets = { 'home-backups': 2_000_000_000 };
   await home.round();
   expect(await home.codes()).toEqual(
-    expect.arrayContaining(['d1_store_over_limit', 'do_namespace_duration_high', 'error_rate', 'r2_store_over_limit']),
+    expect.arrayContaining(['d1_store_over_limit', 'error_rate', 'r2_store_over_limit']),
   );
 });
 

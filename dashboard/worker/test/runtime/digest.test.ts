@@ -67,7 +67,7 @@ describe("the digest's items", () => {
     await h.tick('2026-09-29T10:00:00Z');
     const quota = (await h.snapshot()).digest.items.find((i) => i.code === 'd1_rows_read_high');
     expect(quota).toMatchObject({ source: 'cloudflare', since: '2026-09-29T10:00:00.000Z' });
-    expect(quota?.metrics).toMatchObject({ percent: 96, used: 4_800_000, limit: 5_000_000 });
+    expect(quota?.metrics).toMatchObject({ percent: 96, used: 24_000_000_000, limit: 25_000_000_000 });
 
     h.analytics.answer = d1Reads(85);
     await h.tick('2026-09-30T00:00:00Z');
