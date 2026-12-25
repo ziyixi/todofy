@@ -18,17 +18,17 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { callerNamespace, callers, type CallerProps } from './backup-callers.ts';
 import { STATE_NAME, type Env } from './env.ts';
+import { callReason } from './held-objects.ts';
 import type { StorageState } from './state.ts';
 
 /** A storage.objects.v1 message as wire JSON (ObjectMetadata, ListObjectsResponse). */
 export type WireObject = Record<string, unknown>;
-/** Rejects with a Storage reason only: StorageState's (state.ts sends only reasons), else INTERNAL. */
+/** Rejects with a Storage reason only, STATE_LOST when StorageState itself failed (held-objects.ts callReason). */
 async function reasoned<T>(call: () => Promise<T>): Promise<T> {
   try {
     return await call();
   } catch (error) {
-    // eslint-disable-next-line preserve-caught-error -- only a Storage reason crosses the binding, never the cause
-    throw new Error(error instanceof Error && /^[A-Z][A-Z_]{0,47}$/.test(error.message) ? error.message : 'INTERNAL');
+    throw callReason(error);
   }
 }
 

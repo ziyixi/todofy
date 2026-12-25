@@ -26,10 +26,36 @@ export interface HeldParts {
   readonly cursorSecret: () => string;
 }
 
-/** An error as its Storage reason alone: an RpcError's reason, a malformed body's BAD_REQUEST. */
+/**
+ * An error as its Storage reason alone: an RpcError's reason, a malformed body's BAD_REQUEST. Any other is a fault of
+ * this code, whose class the log names, never its text.
+ */
 export function reasonOnly(error: unknown): Error {
   if (error instanceof WireJsonError) return new Error('BAD_REQUEST');
-  return new Error(error instanceof RpcError ? error.reason : 'INTERNAL');
+  if (error instanceof RpcError) return new Error(error.reason);
+  console.error(
+    JSON.stringify({ event: 'backup_objects_failed', error: error instanceof Error ? error.name : 'none' }),
+  );
+  return new Error('INTERNAL');
+}
+
+/**
+ * A failed call of StorageState as the reason its caller gets. StorageState rejects with a reason only (reasonOnly), so
+ * any other text is the runtime's: the object was reset, overloaded or cut off. That is STATE_LOST, and the log keeps
+ * how the runtime marked it, never its text.
+ */
+export function callReason(error: unknown): Error {
+  if (error instanceof Error && /^[A-Z][A-Z_]{0,47}$/.test(error.message)) return new Error(error.message);
+  const { retryable, overloaded, remote } = (error ?? {}) as Partial<Record<string, unknown>>;
+  console.error(
+    JSON.stringify({
+      event: 'backup_objects_state_lost',
+      retryable: retryable === true,
+      overloaded: overloaded === true,
+      remote: remote === true,
+    }),
+  );
+  return new Error('STATE_LOST');
 }
 
 const absent = (error: unknown): boolean => error instanceof RpcError && error.reason === 'NOT_FOUND';

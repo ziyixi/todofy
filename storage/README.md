@@ -471,7 +471,8 @@ namespace is refused with `QUOTA_EXCEEDED`. `get` reads back only what the calle
 the app copied from its own bucket: on a new account, whose buckets are empty, an app fetches its copy from there
 before a restore. There is no replacement and no delete: `retire` only starts the manifest cleanup, which moves and
 later deletes what its own checks allow. A refusal
-rejects with the Storage reason the HTTP routes answer (`REVISION_CONFLICT`, `UPLOAD_LENGTH_MISMATCH`, ...), never with
+rejects with the Storage reason the HTTP routes answer (`REVISION_CONFLICT`, `UPLOAD_LENGTH_MISMATCH`, ...), or with
+`STATE_LOST` when `StorageState` itself failed during the call (a reset, an overload, a cut connection), never with
 provider content. These requests are not in the per-key request counters. Each call is one request to `StorageState`;
 [docs/backup-second-copies.md](../docs/backup-second-copies.md) estimates what the apps' second copies add.
 
