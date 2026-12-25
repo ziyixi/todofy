@@ -1,7 +1,7 @@
 /**
  * A client of a protocol before 2026-07-28 on the main connection, in workerd: it connects, lists the tools and calls
  * them, one request at a time and without a session, as the parts of an assistant's product do that have not moved to the
- * new protocol yet. What a call does for the store does not depend on the protocol. Synthetic clients and data only.
+ * new protocol yet. Its calls count and leave their time as a new client's do. Synthetic clients and data only.
  */
 import { afterEach, expect, it } from 'vitest';
 import type { Miniflare } from 'miniflare';
@@ -73,8 +73,10 @@ it('connects, lists the same tools as a new client and calls them', async () => 
   expect(after.tool_calls.tools).toEqual([
     expect.objectContaining({ connection: 'main', tool: 'connection_status', calls: 1 }),
   ]);
-  const check = await tool<{ clients: { client: string; connection: string }[] }>(mf, 'assistant_check');
-  expect(check.clients.map(({ client, connection }) => [client, connection])).toContainEqual(['older-client', 'main']);
+  const check = await tool<{ clients: Record<string, string>[] }>(mf, 'assistant_check');
+  expect(check.clients).toContainEqual(
+    expect.objectContaining({ client: 'older-client', connection: 'main', version: `1.0.0 (MCP ${OLDER_PROTOCOL})` }),
+  );
 });
 
 it('has no session to offer, says so without a refusal on record, and answers a wrong call', async () => {
@@ -89,6 +91,9 @@ it('has no session to offer, says so without a refusal on record, and answers a 
   }
   expect((await tool<Connection>(mf, 'connection_status')).status.last_refused_request).toBeNull();
 
+  const served = (await tool<Connection>(mf, 'connection_status')).status.last_older_protocol_at;
+  expect(served).toBeNull();
+
   const wrong = await olderMcp(mf, {
     id: 3,
     method: 'tools/call',
@@ -96,6 +101,21 @@ it('has no session to offer, says so without a refusal on record, and answers a 
   });
   expect(wrong.status).toBe(200);
   expect(JSON.stringify(wrong.reply)).toMatch(/isError|error/);
+
+  // Several messages in one, which only the 2025-03-26 protocol had, are refused as a whole.
+  const batch = await olderMcp(mf, [
+    { id: 4, method: 'tools/list' },
+    { method: 'notifications/cancelled', params: { requestId: 4 } },
+  ]);
+  expect(batch.status).toBe(400);
+  // So is a client that may not connect, though it learns that with 200.
+  const unfit = await olderMcp(mf, { id: 5, method: 'initialize', params: { protocolVersion: OLDER_PROTOCOL } });
+  expect(unfit).toMatchObject({ status: 200, reply: { error: { code: -32602 } } });
+  expect((await tool<Connection>(mf, 'connection_status')).status.last_refused_request).toMatchObject({
+    http_status: 200,
+    rpc_code: -32602,
+    method: 'initialize',
+  });
 
   // A body that is no MCP message is refused, and only the refusal itself is kept of it.
   const refused = await mf.dispatchFetch('http://127.0.0.1/mcp', {

@@ -43,7 +43,7 @@ import { RunReportStore } from './run-reports.ts';
 import { AgentInboxStore } from './agent-inbox.ts';
 import { ScheduleStore } from './schedules.ts';
 import { AssistantStore } from './assistants.ts';
-import { askedOf, refusalOf, type Refusal } from './requests.ts';
+import { type Asked, askedOf, isOlder, refusalOf, type Refusal, serveOlder } from './requests.ts';
 import { BUSY_TIMES_RETRY_MS, publishBusyTimes } from './busy-times.ts';
 import { TaskTextStore } from './task-texts.ts';
 import { TrialStore } from './trials.ts';
@@ -196,8 +196,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     if (connection === null || !connection.paths.has(url.pathname)) return new Response('Not found', { status: 404 });
     const origin = request.headers.get('origin');
     const local = this.env.DEV_AUTH_BYPASS === 'true' && !request.headers.has('cf-ray') && url.hostname === '127.0.0.1';
-    if (origin && origin !== `https://${connection.host}` && !local)
-      return new Response('Forbidden origin', { status: 403 });
+    if (origin && origin !== `https://${connection.host}` && !local) return this.refuseOrigin(request, connection.role);
     const auth = await authenticate(request, this.env, connection.role);
     if (!auth.ok)
       return withPrivateHeaders(
@@ -221,38 +220,46 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     const asked = await askedOf(request.clone());
     const automation = auth.serviceToken !== undefined;
     if (!automation) this.assistants.seen(connection.role, asked.client, Date.now());
-    const response = await this.serve(request, connection.role, automation);
-    // A GET or DELETE is a client of an older protocol asking for a session, which no connection keeps: no failure.
-    const refusal = request.method === 'POST' ? await refusalOf(asked, connection.role, response, Date.now()) : null;
-    if (refusal !== null) await this.ctx.storage.put('last_refused_request', refusal);
+    const response = await this.serve(request, asked, connection.role, automation);
+    // A GET or DELETE is an older client asking for a session, which no connection keeps: it goes on without one.
+    if (request.method === 'POST') await this.noteRefusal(asked, connection.role, response);
     return withPrivateHeaders(response);
   }
 
-  private serve(request: Request, role: ConnectionRole, automation: boolean): Promise<Response> {
+  private serve(request: Request, asked: Asked, role: ConnectionRole, automation: boolean): Promise<Response> {
     if (role !== 'main') return this.serveOps(request, role);
-    return automation ? this.serveAutomation(request) : this.serveMcp(request);
+    return automation ? this.serveAutomation(request) : this.serveMcp(request, asked);
+  }
+
+  /** A page of another host is refused whoever asks; only when it is a caller the connection knows is that kept. */
+  private async refuseOrigin(request: Request, role: ConnectionRole): Promise<Response> {
+    const response = new Response('Forbidden origin', { status: 403 });
+    const auth = await authenticate(request, this.env, role);
+    if (auth.ok && !this.waitsForBackup()) await this.noteRefusal(await askedOf(request), role, response);
+    return response;
+  }
+
+  private async noteRefusal(asked: Asked, role: ConnectionRole, response: Response): Promise<void> {
+    const refusal = await refusalOf(asked, role, response, Date.now());
+    if (refusal !== null) await this.ctx.storage.put('last_refused_request', refusal);
   }
 
   /**
-   * The main connection's MCP request; a subscription attempt is recorded. Clients of the protocols before 2026-07-28 are
-   * served as well, each request on its own and with the same tools: the parts of an assistant's product do not all move to
-   * a new protocol at once. The other connections and the automation stay on the newest one alone.
+   * The main connection's MCP request; a subscription attempt is recorded. Clients older than 2026-07-28 are served as
+   * well (requests.ts), with the same tools: the parts of an assistant's product do not all move to a new protocol at
+   * once. The other connections and the automation stay on the newest one alone.
    */
-  private async serveMcp(request: Request): Promise<Response> {
-    const attempt =
-      request.headers.get('Mcp-Method') === 'events/subscribe'
-        ? await this.recordSubscriptionRequest(request)
-        : undefined;
-    const handler = createMcpHandler(
-      async ({ era }) => {
-        if (era === 'legacy') await this.ctx.storage.put('last_older_protocol_at', Date.now());
-        const server = createServer(this, this.env.BUILD_SHA ?? 'development', this.env);
-        return this.noteCalls(this.assistants.observe(server, 'main'));
-      },
-      { legacy: 'stateless', responseMode: 'auto' },
-    );
+  private async serveMcp(request: Request, asked: Asked): Promise<Response> {
+    const attempt = asked.method === 'events/subscribe' ? await this.recordSubscriptionRequest(request) : undefined;
+    const server = () =>
+      this.noteCalls(
+        this.assistants.observe(createServer(this, this.env.BUILD_SHA ?? 'development', this.env), 'main'),
+      );
+    const handler = createMcpHandler(server, { legacy: 'reject', responseMode: 'auto' });
     try {
-      const response = await handler.fetch(request);
+      const older = await isOlder(asked, request);
+      const response = older ? await serveOlder(request, server()) : await handler.fetch(request);
+      if (older && response.ok) await this.ctx.storage.put('last_older_protocol_at', Date.now());
       if (attempt) await this.recordSubscriptionResponse(attempt, response);
       return response;
     } catch (error) {

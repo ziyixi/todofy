@@ -48,17 +48,27 @@ contents or client identities enter those counters. Automation uses the main con
 
 ### Protocol versions
 
-The main connection serves MCP 2026-07-28 and, with the same tools behind the same Access check, clients of the versions
-before it (`initialize`, no `_meta` on a request): one assistant's chat, its tool list and its phone widgets need not
-speak the same version, and a client that is refused says only that it cannot connect. An older client gets no session;
-each of its requests stands alone. It names itself only in `initialize`, so `assistant_check` lists it but its tool calls
-count as an assistant without a name. The two operations connections and automation callers must speak 2026-07-28.
+The main connection serves MCP 2026-07-28 and, with the same tools behind the same Access check, clients older than that
+(`initialize`, no `_meta` on a request): one assistant's chat, its tool list and its phone widgets need not speak the
+same version, and a client that is refused says only that it cannot connect. Each of an older client's requests stands
+alone, without a session, and its answer is JSON; several messages in one are refused. The two operations connections and
+automation callers must speak 2026-07-28.
 
-`cloud_status` with app `personal-mcp` shows in `connection.status` when an older client was last served
-(`last_older_protocol_at`) and the newest request that Access let in and the server refused (`last_refused_request`: time,
-connection, HTTP status, error code, method, protocol version and the client's own name, never an argument or a URL).
-When a client reports an error and neither of them nor `last_tool_at` moved, its request did not get past Access or was
-never sent.
+An older client names itself only in `initialize`. `assistant_check` lists it then, with the protocol after its version.
+Its tool calls are those of a [client without a name](assistant-switch.md#what-stops-a-double-run): never held back as
+another assistant's. A task it adds is the task of the assistant in charge; it can set no one-time reminder while one is
+in charge, and it should not take over the tasks (`assistant_take_over`), which would put a nameless assistant in charge.
+
+`cloud_status` with app `personal-mcp` shows in `connection.status`:
+
+- `last_older_protocol_at`: when an older client last got an answer.
+- `last_refused_request`: the newest `POST` of a caller the connection knows that was refused as a whole: time,
+  connection, HTTP status, error code, method, protocol version, the client's own name and the host of the page it ran
+  in, never an argument or a URL. An older client that may not connect is refused with HTTP 200.
+
+When a client reports an error and neither of them nor `last_tool_at` moved, one of these holds: the request was never
+sent, or Access or the Worker's own check of the login turned it away (401, 503), or the client only listed the tools and
+failed by itself, or it speaks the transport of 2024, which begins with a `GET` (405).
 
 Reference: [Claude connector authentication](https://claude.com/docs/connectors/building/authentication).
 

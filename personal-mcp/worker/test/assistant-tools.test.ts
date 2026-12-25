@@ -197,6 +197,20 @@ it('tells a client without a name from every other one', async () => {
   });
 });
 
+it('gives a task that a client without a name adds to the assistant in charge, whose alarms ring for it', async () => {
+  const { records, old, next, as } = setup();
+  const { task, name, cron } = dueNow('added', 'trig');
+  records.assistants.takeOver('claude', Date.now());
+  expect(await as(null)('schedule_set', { task, name, cron })).toMatchObject({ created: true });
+  expect(records.schedules.registered(Date.now())).toMatchObject([{ task, assistant: 'claude' }]);
+  expect(await old('schedule_set', { task, enabled: true })).toMatchObject({ created: false });
+  expect(await next('schedule_set', { task, enabled: false })).toEqual({ refused: true });
+  // While nobody is in charge it is its own.
+  const { records: fresh, as: other } = setup();
+  await other(null)('schedule_set', { task, name, cron });
+  expect(fresh.schedules.registered(Date.now())).toMatchObject([{ task, assistant: UNNAMED }]);
+});
+
 it("stops the other assistant's run at the read that would start it, and leaves every other read alone", async () => {
   const { records } = setup();
   const tasks = [dueNow('repairs', 'trig', 'ops_brief'), dueNow('morning', 'trig_morning', 'day_brief')];

@@ -242,7 +242,8 @@ export function registerAlarmTools(
             `This key is a reminder still to come: ${known.name}, ${known.once_at}. Nothing was changed. Another reminder needs a key of its own; to change this one, send its name and its at one after the other.`,
           );
         if (known === undefined) forget(stores, stores.schedules.dropReminders(at));
-        const set = stores.schedules.set(wanted, who ?? UNNAMED, at);
+        // Who gives no name adds a task for the assistant whose alarms will ring for it, not one that no alarm hands out.
+        const set = stores.schedules.set(wanted, who ?? stores.assistants.inCharge()?.assistant ?? UNNAMED, at);
         if (known !== undefined && change.channel !== undefined && change.channel !== known.channel)
           stores.trials.forget([change.task]);
         const timed = known === undefined || [change.cron, once, change.channel].some((given) => given !== undefined);

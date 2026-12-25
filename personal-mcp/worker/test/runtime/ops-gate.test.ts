@@ -416,8 +416,27 @@ it('a client of an older protocol is served on the main connection alone, behind
       method: 'tools/list',
       protocol_version: OLDER_PROTOCOL,
       client: null,
+      origin_host: null,
     });
   }
+
+  // A page of another host is refused on every connection; whose page it was is kept only for a caller let in by Access.
+  const page = async (token?: string) => {
+    const refusal = await post(HOSTS.main, 'tools/list', token, { origin: 'https://page.example.org' });
+    expect(refusal.status).toBe(403);
+    await refusal.arrayBuffer();
+    return lastRefusal();
+  };
+  const before = await lastRefusal();
+  expect(await page()).toEqual(before);
+  expect(await page(await login(AUDIENCES.main, 'someone@example.org'))).toEqual(before);
+  expect(await page(owner)).toMatchObject({
+    connection: 'main',
+    http_status: 403,
+    rpc_code: null,
+    method: 'tools/list',
+    origin_host: 'page.example.org',
+  });
 });
 
 it("hosts and paths a connection does not serve are not found, and a browser Origin must be the connection's own", async () => {
