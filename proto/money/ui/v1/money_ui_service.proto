@@ -61,6 +61,11 @@ service MoneyUiService {
     option (google.api.http) = {get: "/api/v1/{name=ledger}:queryNetWorth"};
   }
 
+  // What each account was worth on the days of a range the app has a balance for, oldest first (AIP-136).
+  rpc QueryAccountBalances(QueryAccountBalancesRequest) returns (QueryAccountBalancesResponse) {
+    option (google.api.http) = {get: "/api/v1/{name=ledger}:queryAccountBalances"};
+  }
+
   // Makes a range of days exactly the transactions of the owner's export file, which the page read in the browser
   // (AIP-136). A long file is sent as several ranges, one call each.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -120,6 +125,25 @@ message QueryNetWorthRequest {
 message QueryNetWorthResponse {
   // Oldest first, every day of the range that has a value.
   repeated NetWorthDay net_worth_days = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of QueryAccountBalances.
+message QueryAccountBalancesRequest {
+  // Always `ledger`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "money.ziyixi.science/Ledger"
+  ];
+  // The first day, YYYY-MM-DD.
+  string start_day = 2 [(google.api.field_behavior) = REQUIRED];
+  // The last day, included, YYYY-MM-DD; at most 3660 days after start_day.
+  string end_day = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Output of QueryAccountBalances.
+message QueryAccountBalancesResponse {
+  // Oldest first, then by account name and last digits.
+  repeated AccountBalanceDay balances = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of ImportLedger.

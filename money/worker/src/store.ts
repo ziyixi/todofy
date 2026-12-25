@@ -9,7 +9,7 @@ import { withRange, type DayRange } from './days.ts';
 import type { Entry } from './ledger.ts';
 import { REQUEST_ID_TTL_MS } from './limits.ts';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const SCHEMA_V1: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS transactions (
     id TEXT PRIMARY KEY,
@@ -41,6 +41,16 @@ export const SCHEMA_V1: readonly string[] = [
 /** Version 2: several accounts can have one name, and their last digits tell them apart. */
 const SCHEMA_V2 = `ALTER TABLE transactions ADD COLUMN account_ending TEXT NOT NULL DEFAULT ''`;
 
+/** Version 3: daily balances of each account, for transfers and accounts without transactions. */
+const SCHEMA_V3 = `CREATE TABLE IF NOT EXISTS account_balances (
+  day TEXT NOT NULL,
+  account TEXT NOT NULL,
+  account_ending TEXT NOT NULL,
+  kind INTEGER NOT NULL,
+  balance_cents INTEGER NOT NULL,
+  PRIMARY KEY (day, account, account_ending)
+) WITHOUT ROWID`;
+
 /** A stored transaction. */
 export interface TransactionRow extends Record<string, SqlStorageValue> {
   id: string;
@@ -63,14 +73,23 @@ export interface NetWorthRow extends Record<string, SqlStorageValue> {
   debts_cents: number;
 }
 
+/** One account's balance on one day. */
+export interface AccountBalanceRow extends Record<string, SqlStorageValue> {
+  day: string;
+  account: string;
+  account_ending: string;
+  kind: number;
+  balance_cents: number;
+}
+
 /** A transaction to store under `id`, which is unique in the whole ledger. */
 export interface NewRow {
   readonly id: string;
   readonly entry: Entry;
 }
 
-/** The two kinds of hand-over: an accepted one says nothing about a refused one of the other kind. */
-export type HandOver = 'ledger' | 'net_worth';
+/** The three kinds of hand-over: an accepted one says nothing about a refused one of another kind. */
+export type HandOver = 'ledger' | 'net_worth' | 'balances';
 
 /** The last hand-over of its kind, which the app refused. */
 export interface Refusal {
@@ -90,6 +109,7 @@ export class Store extends MeteredStore {
     const version = Number(this.getMeta('schema_version') ?? 0);
     if (version < 1) for (const statement of SCHEMA_V1) this.sql.exec(statement);
     if (version < 2) this.sql.exec(SCHEMA_V2);
+    if (version < 3) this.sql.exec(SCHEMA_V3);
     if (version !== SCHEMA_VERSION) this.setMeta('schema_version', String(SCHEMA_VERSION));
     this.takeMeter();
   }
@@ -174,6 +194,31 @@ export class Store extends MeteredStore {
   netWorth(range: DayRange): NetWorthRow[] {
     return this.all<NetWorthRow>(
       `SELECT * FROM net_worth WHERE day BETWEEN ? AND ? ORDER BY day`,
+      range.start,
+      range.end,
+    );
+  }
+
+  // ---- account balances ----------------------------------------------------------------------------------------------
+
+  /** Makes the days of `range` hold exactly `rows`. Inside the caller's transaction. */
+  replaceAccountBalances(range: DayRange, rows: readonly AccountBalanceRow[]): void {
+    this.run(`DELETE FROM account_balances WHERE day BETWEEN ? AND ?`, range.start, range.end);
+    for (const row of rows)
+      this.run(
+        `INSERT INTO account_balances (day, account, account_ending, kind, balance_cents) VALUES (?, ?, ?, ?, ?)`,
+        row.day,
+        row.account,
+        row.account_ending,
+        row.kind,
+        row.balance_cents,
+      );
+  }
+
+  /** The account balances of `range`, oldest first, then by account and last digits. */
+  accountBalances(range: DayRange): AccountBalanceRow[] {
+    return this.all<AccountBalanceRow>(
+      `SELECT * FROM account_balances WHERE day BETWEEN ? AND ? ORDER BY day, account, account_ending`,
       range.start,
       range.end,
     );

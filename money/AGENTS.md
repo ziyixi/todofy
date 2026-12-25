@@ -6,8 +6,9 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Design: [`docs/design.md`
   outbound request, no finance provider's credential and no cron; the object's Alarm runs only the backup.
 - **Only what the finance app lacks.** The three views in the [README](README.md) are the scope. Lists, budgets, spending
   pace, fixed charges, a net worth curve and yearly reviews already exist in the owner's finance app: don't build them.
-- **The hand-over is for the ledger only**: transactions and net worth by day. No other kind of data, no generic
-  "push anything" call.
+- **The hand-over is for the ledger only**: transactions, net worth, and daily account balances. No other kind of data,
+  no generic "push anything" call. Raw transactions are stored unchanged and `totalsProblem` always checks the raw rows;
+  classification runs as pure functions in `web/src/model/rules/`.
 - **A range is replaced whole or not at all.** The app adds the rows up itself and refuses a call whose totals differ
   from the source's (`worker/src/ledger.ts`), so a repeated call changes nothing and needs no matching of duplicates.
   Never accept part of a call, and never turn a refusal into a warning.

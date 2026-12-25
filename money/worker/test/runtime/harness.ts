@@ -38,6 +38,7 @@ export interface Harness {
   /** The hand-over as Personal MCP makes it; `other` is a binding whose props name another source. */
   replace(input: unknown, other?: boolean): Promise<feed.ReplaceLedgerDaysResponse>;
   replaceNetWorth(input: unknown): Promise<feed.ReplaceNetWorthDaysResponse>;
+  replaceAccountBalances(input: unknown): Promise<feed.ReplaceAccountBalancesResponse>;
   opsStatus(): Promise<Record<string, unknown>>;
   /** With `backups`: test-worker.ts's calls, what the second copy holds, and the bucket emptied or without one part. */
   startBackup(): Promise<void>;
@@ -104,6 +105,7 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
               if (op === 'replace') return Response.json({ ok: await env.FEED.replaceLedgerDays(args[0]) })
               if (op === 'other') return Response.json({ ok: await env.OTHER.replaceLedgerDays(args[0]) })
               if (op === 'worth') return Response.json({ ok: await env.FEED.replaceNetWorthDays(args[0]) })
+              if (op === 'balances') return Response.json({ ok: await env.FEED.replaceAccountBalances(args[0]) })
               if (op === 'object') return Response.json({ ok: (await env.MONEY.get(env.MONEY.idFromName('money-v1'))[args[0]]()) ?? null })
               if (op === 'ops') return Response.json({ ok: await env.OPS.status() })
               return Response.json({ error: 'unknown op' })
@@ -155,6 +157,7 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
     replace: async (input, other = false) =>
       (await probe(other ? 'other' : 'replace', [input])) as feed.ReplaceLedgerDaysResponse,
     replaceNetWorth: async (input) => (await probe('worth', [input])) as feed.ReplaceNetWorthDaysResponse,
+    replaceAccountBalances: async (input) => (await probe('balances', [input])) as feed.ReplaceAccountBalancesResponse,
     opsStatus: async () => (await probe('ops', [])) as Record<string, unknown>,
     startBackup: async () => {
       await probe('object', ['startBackup']);

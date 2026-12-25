@@ -12,6 +12,8 @@ import { JOBS } from './jobs.ts';
 import { SCHEMA_VERSION } from './store.ts';
 
 export const BACKUP_FORMAT = 'money-backup-v1';
+/** Tables backed up and verified by key (transactions, net_worth, account_balances, meta). */
+export const BACKED_UP_TABLES: readonly string[] = ['account_balances', 'meta', 'net_worth', 'transactions'];
 /** Request IDs are answered again for a day only: no data. */
 const EXCLUDED_TABLES: readonly string[] = ['requests'];
 /** `meta` rows a backup leaves out: the store's own version, which a new object has too, and the last refusal. */

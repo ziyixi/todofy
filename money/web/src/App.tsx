@@ -2,18 +2,27 @@ import { queryOptions, useIsFetching, useQuery, useQueryClient } from '@tanstack
 import type { Ledger } from '@ziyixi/proto/money/ui/v1/ledger_pb';
 import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { Board, Facts } from '@ziyixi/ui-charts/react';
-import { Button, EmptyState, Loading, useKit } from '@ziyixi/ui-kit';
+import { Button, EmptyState, Loading, Tag, useKit } from '@ziyixi/ui-kit';
 import { AppSwitcher } from '@ziyixi/ui-shell/react';
 import { useCallback, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react';
-import { ApiError, backupStatus, errorMessage, getLedger, netWorth, transactions } from './api.ts';
+import { accountBalances, ApiError, backupStatus, errorMessage, getLedger, netWorth, transactions } from './api.ts';
 import { Details } from './Details.tsx';
 import { FlowPanel } from './Flow.tsx';
 import { percent, usd } from './format.ts';
 import { ImportDialog } from './Import.tsx';
 import { check, Intake } from './Intake.tsx';
-import { income, inRange, makeBook, spending, type Book } from './model/book.ts';
+import { income, inRange, makeBook, spending, toBalancePoint, type BalancePoint, type Book } from './model/book.ts';
 import { pairOf, reasonsOf, type Against } from './model/compare.ts';
-import { firstDay, lastDay, monthOf, rangeHash, rangeOfHash, sameRange, type MonthRange } from './model/months.ts';
+import {
+  firstDay,
+  lastDay,
+  monthOf,
+  rangeHash,
+  rangeOfHash,
+  sameRange,
+  within,
+  type MonthRange,
+} from './model/months.ts';
 import { moves } from './model/savings.ts';
 import { detailKey, restoredDetail, type View } from './model/views.ts';
 import { worthDays, worthMonths, type WorthDay } from './model/worth.ts';
@@ -47,19 +56,37 @@ function worthQuery(window: MonthRange) {
   return queryOptions({ queryKey: ['worth', days.start, days.end], queryFn: () => netWorth(days) });
 }
 
+function balancesQuery(window: MonthRange) {
+  const days = { start: firstDay(window.from - YEAR), end: lastDay(window.to) };
+  return queryOptions({
+    queryKey: ['balances', days.start, days.end],
+    queryFn: async () => (await accountBalances(days)).map(toBalancePoint),
+  });
+}
+
+const NO_BALANCES: readonly BalancePoint[] = [];
+
 function useBook(ledger: Ledger, window: MonthRange): { book: Book | undefined; error: Error | null } {
   const { startDay: start, endDay: end, missingRanges } = ledger;
   const keep = <T,>(before: T | undefined) => before;
-  const newest = useQuery({ ...rowsQuery(ledger, windowAt(monthOf(end), 0)), placeholderData: keep });
+  const newestWindow = windowAt(monthOf(end), 0);
+  const newest = useQuery({ ...rowsQuery(ledger, newestWindow), placeholderData: keep });
+  const newestBalances = useQuery({ ...balancesQuery(newestWindow), placeholderData: keep });
   const shown = useQuery({ ...rowsQuery(ledger, window), placeholderData: keep });
+  const shownBalances = useQuery({ ...balancesQuery(window), placeholderData: keep });
   const first = useMemo(
-    () => makeBook(newest.data ?? [], { start, end, missing: [] }).groups.map((group) => group.name),
-    [newest.data, start, end],
+    () =>
+      makeBook(newest.data ?? [], { start, end, missing: [], balances: newestBalances.data ?? NO_BALANCES }).groups.map(
+        (group) => group.name,
+      ),
+    [newest.data, newestBalances.data, start, end],
   );
   const book = useMemo(() => {
     const missing = missingRanges.map((days) => ({ start: days.startDay, end: days.endDay }));
-    return shown.data === undefined ? undefined : makeBook(shown.data, { start, end, missing, first });
-  }, [shown.data, start, end, missingRanges, first]);
+    return shown.data === undefined
+      ? undefined
+      : makeBook(shown.data, { start, end, missing, first, balances: shownBalances.data ?? NO_BALANCES });
+  }, [shown.data, shownBalances.data, start, end, missingRanges, first]);
   return { book, error: shown.error };
 }
 
@@ -69,15 +96,39 @@ function Totals({ page }: { page: Page }) {
   const rows = inRange(page.book.rows, page.chosen);
   const [earned, spent] = [income(rows), spending(rows)];
   const saved = earned - spent;
+  const hasEstimated = rows.some((row) => row.estimated === true);
   return (
-    <Facts
-      items={[
-        { name: '收入', value: usd(earned) },
-        { name: '花掉', value: usd(spent) },
-        { name: saved < 0 ? '比收入多花' : '存下', value: usd(Math.abs(saved)) },
-        ...(saved > 0 ? [{ name: '存下的比例', value: percent(saved, earned) }] : []),
-      ]}
-    />
+    <div className="totals-wrap">
+      <Facts
+        items={[
+          { name: hasEstimated ? '收入（含估算）' : '收入', value: usd(earned) },
+          { name: '花掉', value: usd(spent) },
+          { name: saved < 0 ? '比收入多花' : '存下', value: usd(Math.abs(saved)) },
+          ...(saved > 0 ? [{ name: '存下的比例', value: percent(saved, earned) }] : []),
+        ]}
+      />
+    </div>
+  );
+}
+
+function ReviewBar({ page, open }: { page: Page; open: (view: View) => void }) {
+  const items = page.book.review.filter((item) => within(item.month, page.chosen));
+  if (items.length === 0) return null;
+  const totalAbs = items.reduce((sum, item) => sum + Math.abs(item.cents), 0);
+  const first = items[0];
+  return (
+    <section className="review-bar" aria-label="待查条目">
+      <div className="review-bar-text">
+        <Tag tone="warn">待查</Tag>
+        <span>
+          <strong>{items.length} 条</strong>（涉及 {usd(totalAbs)}，未计入收入与花销）
+          {first === undefined ? '' : `：${first.title}${items.length > 1 ? ' 等' : ''}`}
+        </span>
+      </div>
+      <Button size="s" onClick={() => open({ view: 'review' })}>
+        查看待查
+      </Button>
+    </section>
   );
 }
 
@@ -163,7 +214,11 @@ function useMonths(ledger: Ledger) {
     setPlaying(false);
     const next = windowAt(newest, back + years);
     try {
-      await Promise.all([client.fetchQuery(rowsQuery(ledger, next)), client.prefetchQuery(worthQuery(next))]);
+      await Promise.all([
+        client.fetchQuery(rowsQuery(ledger, next)),
+        client.prefetchQuery(balancesQuery(next)),
+        client.prefetchQuery(worthQuery(next)),
+      ]);
     } catch (error) {
       toast({ message: `读不到${years > 0 ? '早' : '晚'}一年的账：${errorMessage(error)}`, tone: 'danger' });
       return;
@@ -242,7 +297,7 @@ function Overview({ ledger }: { ledger: Ledger }) {
     const pair = against === 'year' ? year : before;
     return {
       book,
-      moves: moves(book.rows),
+      moves: moves(book.rows, book.accountKinds),
       window,
       chosen,
       against,
@@ -261,6 +316,7 @@ function Overview({ ledger }: { ledger: Ledger }) {
         <Totals page={page} />
         <Intake ledger={ledger} book={page.book} backups={backups.data} now={new Date()} />
       </div>
+      <ReviewBar page={page} open={open} />
       <Board>
         <FlowPanel page={page} choose={choose} playing={playing} play={play} open={open} />
         <MonthsPanel page={page} choose={choose} earlier={earlier} later={later} span={span} />

@@ -43,6 +43,48 @@ body {
   gap: 2px 18px;
 }
 
+.totals-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.review-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--pc-warn-border);
+  border-radius: var(--pc-radius-m);
+  background: var(--pc-warn-bg);
+  color: var(--pc-warn);
+  font-size: var(--pc-text-s);
+}
+
+.review-bar-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.detail-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.detail-tags > .quiet {
+  margin: 0;
+}
+
 .pc-link.intake {
   color: var(--pc-muted);
   font-size: var(--pc-text-s);

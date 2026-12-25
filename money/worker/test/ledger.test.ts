@@ -1,7 +1,16 @@
 /** The checks of a range of transactions (src/ledger.ts). Synthetic amounts only. */
-import { LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
+import { AccountKind, LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import { describe, expect, it } from 'vitest';
-import { entryProblem, feedStale, totalsProblem, validRange, withAccount, type Entry } from '../src/ledger.ts';
+import {
+  balanceProblem,
+  entryProblem,
+  feedStale,
+  totalsProblem,
+  validRange,
+  withAccount,
+  type AccountBalance,
+  type Entry,
+} from '../src/ledger.ts';
 
 const NOW = Date.parse('2026-12-22T03:00:00Z');
 const RANGE = { start: '2026-12-01', end: '2026-12-22' };
@@ -112,5 +121,28 @@ describe('a late hand-over', () => {
     expect(feedStale(null, NOW)).toBe(false);
     expect(feedStale(NOW - 49 * 3_600_000, NOW)).toBe(false);
     expect(feedStale(NOW - 51 * 3_600_000, NOW)).toBe(true);
+  });
+});
+
+describe('an account balance', () => {
+  const balance = (change: Partial<AccountBalance> = {}): AccountBalance => ({
+    day: '2026-12-05',
+    account: 'Example Brokerage',
+    accountEnding: '0042',
+    kind: AccountKind.INVESTMENT,
+    balanceCents: 250_000,
+    ...change,
+  });
+
+  it('has a day in the range, an account, a known kind and integer cents', () => {
+    expect(balanceProblem(balance(), RANGE)).toBeNull();
+    expect(balanceProblem(balance({ balanceCents: -5_000, accountEnding: '' }), RANGE)).toBeNull();
+    expect(balanceProblem(balance({ day: '2026-11-30' }), RANGE)).toBe('outside');
+    expect(balanceProblem(balance({ day: '2026-12-32' }), RANGE)).toBe('invalid');
+    expect(balanceProblem(balance({ account: ' ' }), RANGE)).toBe('invalid');
+    expect(balanceProblem(balance({ account: 'x'.repeat(81) }), RANGE)).toBe('invalid');
+    expect(balanceProblem(balance({ accountEnding: '000000001' }), RANGE)).toBe('invalid');
+    expect(balanceProblem(balance({ kind: AccountKind.UNSPECIFIED }), RANGE)).toBe('invalid');
+    expect(balanceProblem(balance({ balanceCents: 12.5 }), RANGE)).toBe('invalid');
   });
 });
