@@ -3,6 +3,9 @@ name: Private release
 on:
   workflow_call:
     inputs:
+      through_busy_times:
+        type: boolean
+        default: false
       revision:
         type: string
         required: true
@@ -132,6 +135,7 @@ jobs:
           PRIVATE_PARENT_SHA: ${{ inputs.source || github.sha }}
           PRIVATE_REVISION: ${{ inputs.revision }}
           PRIVATE_RELEASE_OPERATION: ${{ inputs.operation }}
+          MANUAL_BUSY_EXCEPTION: ${{ inputs.through_busy_times }}
           # A verified release writes the private repository's ledger document here (private/ci/ledger.py); it stays
           # on the runner and the next step publishes it.
           PRIVATE_LEDGER_FILE: ${{ runner.temp }}/private-ledger.json
@@ -177,7 +181,13 @@ jobs:
           status=0
           # The entry point's checked source is the parent commit it runs from (its GITHUB_SHA), the source this job
           # checked out, which may be older than the caller's commit; it requires that commit's CI gate to be green.
-          GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?
+          # The entry point reads the original reason from the event. Never put that text in an argument or output.
+          options=()
+          if [ "${MANUAL_BUSY_EXCEPTION:-false}" = true ]; then
+            options+=(--through-busy-times)
+          fi
+          unset MANUAL_BUSY_EXCEPTION
+          GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py --operation "$PRIVATE_RELEASE_OPERATION" "${options[@]}" > "$log" 2>&1 || status=$?
           case "$PRIVATE_RELEASE_OPERATION" in
             infra-plan|infra-apply|notes-infra-plan|notes-infra-apply|graph-infra-plan|graph-infra-apply)
               # infra-apply's reviewed input; it is also shown when an apply refuses a changed plan.

@@ -9,15 +9,11 @@
     "backup_active": false
   },
   "guard": {
-    "level": "shed",
-    "reason": "d1_reads_high",
-    "until": "2026-09-30T00:00:00Z",
-    "set_at": "2026-09-29T14:05:00Z",
-    "deferred": [
-      "weekly_backup",
-      "retention",
-      "metrics_rollup"
-    ]
+    "level": "normal",
+    "reason": null,
+    "until": null,
+    "set_at": null,
+    "deferred": []
   },
   "signals": [
     {
@@ -41,12 +37,6 @@
         "age_seconds": 792000,
         "has_backup": 1
       }
-    },
-    {
-      "code": "guard_shed",
-      "metrics": {
-        "seconds_left": 32400
-      }
     }
   ],
   "counters": {
@@ -65,7 +55,6 @@
   "ui_url": "https://todofy.example.com/",
   "capabilities": [
     "canary_consumer",
-    "guard",
     "op_catalog"
   ]
 }

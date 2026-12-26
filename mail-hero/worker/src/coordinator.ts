@@ -3,7 +3,6 @@ import type { Env, Job } from './types.ts';
 import { handleDeliveryRequest, runJob, runMaintenance, markInterruptedJob } from './pipeline.ts';
 import { CapacityLedger, MAX_PARSE_EXTRA_BYTES } from './capacity.ts';
 import { BackupState, readIntakePolicy, type IntakePolicy } from './backup-state.ts';
-import { OpsGuardStore } from './ops-guard.ts';
 import { OpRunStore } from './ops-catalog.ts';
 import { retryFacts, retryFailedDeliveries, retryTarget } from './ops-retry.ts';
 import { withDependencies } from './dependencies.ts';
@@ -95,7 +94,6 @@ export class MailCoordinator extends DurableObject<Env> {
   private readonly backup: BackupState;
   private readonly nativeBackup: NativeBackupRunner;
   private readonly restore: NativeRestore;
-  private readonly ops: OpsGuardStore;
   private readonly opRuns: OpRunStore;
   constructor(state: DurableObjectState, bindings: Env) {
     const env = withDependencies(bindings);
@@ -141,7 +139,6 @@ export class MailCoordinator extends DurableObject<Env> {
     this.nativeBackup = new NativeBackupRunner(state.storage, env, this.backup, (end) => {
       this.opRuns.finishBackupNow(end.opRunID, end, Date.now());
     });
-    this.ops = new OpsGuardStore(state.storage.sql);
     this.opRuns = new OpRunStore(state.storage, {
       backupNow: {
         facts: () => {
@@ -506,18 +503,6 @@ export class MailCoordinator extends DurableObject<Env> {
   private async opsRoute(request: Request, route: string): Promise<Response | null> {
     const tooLarge = () => Number(request.headers.get('Content-Length') || 0) > 1024;
     switch (route) {
-      case 'POST /ops/guard': {
-        if (tooLarge()) return new Response(null, { status: 413 });
-        const input = await this.bodyOf(request);
-        if (input === undefined) return new Response(null, { status: 400 });
-        try {
-          return Response.json(this.ops.set(input, Date.now()));
-        } catch (error) {
-          return new Response(null, {
-            status: error instanceof Error && error.message === 'invalid_input' ? 400 : 503,
-          });
-        }
-      }
       case 'GET /ops/status':
         return Response.json(this.opsStatus());
       // pause_sending's hold, for the owner API's and the canary's views of a held delivery (api-common.ts, ops-core.ts).
@@ -600,7 +585,6 @@ export class MailCoordinator extends DurableObject<Env> {
       ingest_today: { messages: ingest.messages, bytes: ingest.bytes },
       intake: intakeFacts(this.ctx.storage.sql, day),
       restore: this.restore.facts(),
-      guard: this.ops.read(now),
       pause: pause ? { until: pause.until, since: pause.since } : null,
       jobs: this.nativeBackup.reports(now),
       second_copy: secondCopyFacts(this.env, this.kv),
@@ -683,7 +667,7 @@ export class MailCoordinator extends DurableObject<Env> {
       .one().value;
     if (maintenance > Date.now()) return false;
     try {
-      const maintenanceResult = await runMaintenance(this.env, this.ops.deferral(Date.now()));
+      const maintenanceResult = await runMaintenance(this.env);
       for (const job of maintenanceResult.jobs) this.insert(job);
       const kept = new Date(Date.now() - 30 * DAY).toISOString().slice(0, 10);
       this.ctx.storage.sql.exec('DELETE FROM ingress_reservations WHERE day<?', kept);

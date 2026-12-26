@@ -17,7 +17,7 @@ import {
   retryDelay as archiveRetry,
 } from '../src/core/notes-archive.ts';
 import { activeState, settleLost, verdict, Work } from '../src/core/op-catalog.ts';
-import { canaryResult, deferUntil, guardInput, NORMAL_GUARD, opsStatus } from '../src/core/ops.ts';
+import { canaryResult, opsStatus } from '../src/core/ops.ts';
 import { dayCursor, etagVersion, eventCursor, eventFilter, pageSize, UiError } from '../src/core/owner-ui.ts';
 import { cleanSummary, rfc3339 } from '../src/core/render.ts';
 import {
@@ -28,28 +28,9 @@ import {
   summaryReport,
 } from '../src/core/report-schema.ts';
 import { allowedActions, Code, EventState, Reconcile } from '../src/core/vocab.ts';
+import { validEventBytes } from './event.ts';
 
 const encoder = new TextEncoder();
-
-function validEventBytes(overrides: Record<string, unknown> = {}): Uint8Array {
-  const base = {
-    type: 'mail.received.v1',
-    event_id: '11111111-1111-4111-8111-111111111111',
-    received_at: '2026-10-01T12:00:00Z',
-    message: {
-      id: '22222222-2222-4222-8222-222222222222',
-      from: [{ address: 'sender@example.org', name: 'Sender' }],
-      to: [{ address: 'owner@example.org', name: '' }],
-      subject: 'Test Subject',
-      sent_at: null,
-      rfc_message_id: null,
-      text: 'Body content',
-      attachments: [],
-      ...overrides,
-    },
-  };
-  return encoder.encode(JSON.stringify(base));
-}
 
 describe('contract & render', () => {
   it('parses valid mail.received.v1 and rejects lone surrogates and zero time', () => {
@@ -87,6 +68,8 @@ describe('backoff, vocab & op-catalog', () => {
     expect(summaryGivesUp(11, Code.SUMMARY_FAILED, 999_999)).toBe(false);
     expect(summaryGivesUp(12, Code.LLM_REQUEST_REJECTED, 0)).toBe(true);
     expect(summaryGivesUp(12, Code.LLM_BUDGET_EXHAUSTED, 999_999)).toBe(false);
+    expect(summaryGivesUp(12, Code.LLM_QUOTA, 60)).toBe(false);
+    expect(summaryGivesUp(12, Code.LLM_QUOTA, 7 * 86_400)).toBe(true);
     expect(allowedActions(EventState.FAILED_SUMMARY, Code.SUMMARY_FAILED)).toEqual([
       Reconcile.RETRY_SUMMARY,
       Reconcile.DISMISS,
@@ -239,9 +222,6 @@ describe('notes-archive, report-schema, ops & owner-ui', () => {
       })['status'],
     ).toBe('model_output_invalid');
 
-    const nowMs = 1_791_000_000_000;
-    expect(guardInput({ level: 'normal', reason: 'done', until: null }, nowMs).level).toBe('normal');
-    expect(deferUntil(NORMAL_GUARD, 1_791_000_000, 1_790_999_000, 3600)).toBeNull();
     expect(canaryResult(null, { maintenance: false, processingPaused: false, backupActive: false }).state).toBe(
       'not_seen',
     );
@@ -259,7 +239,6 @@ describe('notes-archive, report-schema, ops & owner-ui', () => {
       geminiBudget: 1_000_000,
       geminiCalls: 0,
       backup: { backup: null, verify: null, copy: null },
-      guard: NORMAL_GUARD,
       publicHost: 'todofy.ziyixi.science',
     });
     expect(st.health).toBe('ok');

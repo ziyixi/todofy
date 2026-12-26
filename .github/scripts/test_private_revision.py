@@ -307,6 +307,8 @@ class Comparison(unittest.TestCase):
             base + "/deployments/41/statuses?per_page=10": self.statuses,
             base + f"/compare/{PARENT}...{SOURCE}?per_page=1&page=2": self.comparison,
             base + f"/contents/private?ref={PARENT}": self.contents,
+            base + f"/compare/{SOURCE}...{SOURCE}?per_page=1&page=2": {"status": "identical"},
+            base + f"/contents/private?ref={SOURCE}": self.settled_contents,
             base + "/actions/workflows/private-deploy.yml/runs?branch=main&per_page=30": self.lane_runs,
             base + "/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=5": self.runs,
             base + f"/compare/{NEWER}...{SOURCE}?per_page=1&page=2": {"status": "behind"},
@@ -512,6 +514,9 @@ class Comparison(unittest.TestCase):
                 return str(refused)
 
         self.assertEqual(run_check(), "PRIVATE_REVISION_MATCHES_RELEASE")
+        self.records[0]["payload"]["deferred"] = True
+        for _ in range(7):
+            self.assertEqual(run_check(), "PRIVATE_REVISION_MATCHES_RELEASE")
         answers[url2] = {OTHER}
         self.assertEqual(run_check(), "PRIVATE_REVISION_MISMATCH")
 
@@ -519,6 +524,52 @@ class Comparison(unittest.TestCase):
         for live in ((PINNED, RELEASED), (OTHER,), (RELEASED, OTHER)):
             with self.subTest(live=live):
                 self.assertEqual(self.check(*live), "PRIVATE_REVISION_MISMATCH")
+
+    def test_only_the_admitted_publisher_can_explain_an_in_progress_receipt(self):
+        # The daily check can meet a rollout with one endpoint intentionally left at its previous source.
+        key = hashlib.sha256(f"https://{HOST}/healthz".encode()).hexdigest()
+        units = {"a" * 16: {"action": "released", "run_id": "901"}, "b" * 16: {"action": "deferred", "run_id": "800"}}
+        payload = {"parent_sha": SOURCE, "private_sha": PINNED, "endpoints": {key: RELEASED}, "units": units}
+        record = self.records[0]
+        record.update(sha=SOURCE, payload=payload, creator={"login": "github-actions[bot]"})
+        self.statuses = [{"state": "in_progress"}]
+        run = self.lane_runs["workflow_runs"][0]
+        run.update(status="in_progress", conclusion=None, head_sha=SOURCE)
+        self.lane_jobs["jobs"] = [
+            {"name": private_lane.ADMIT_JOB, "conclusion": "success"},
+            {"name": f"{private_lane.SOURCE_JOB} {SOURCE}", "conclusion": "success"},
+        ]
+        for _ in range(7):
+            self.assertEqual(self.check(RELEASED), private_revision.RELEASE_IN_FLIGHT)
+        self.assertEqual(self.check(OTHER), private_revision.MISMATCH)
+        with self.assertRaisesRegex(Refused, private_revision.RELEASE_UNVERIFIED):
+            private_revision.released_source(self.api, REPOSITORY, SOURCE)
+
+        for field, value in (
+            ("status", "completed"),
+            ("head_branch", "other"),
+            ("id", 902),
+        ):
+            with self.subTest(field=field), patch.dict(run, {field: value}):
+                self.assertEqual(self.check(RELEASED), private_revision.RELEASE_UNVERIFIED)
+        with patch.dict(record, creator={"login": "unknown"}):
+            self.assertEqual(self.check(RELEASED), private_revision.RELEASE_UNVERIFIED)
+        with patch.dict(record, sha=OTHER):
+            self.assertEqual(self.check(RELEASED), private_revision.RECORD_INVALID)
+        with patch.dict(self.settled_contents, sha=OTHER):
+            self.assertEqual(self.check(RELEASED), private_revision.RECORD_INVALID)
+        with patch.dict(units, {"c" * 16: {"action": "released", "run_id": "902"}}):
+            self.assertEqual(self.check(RELEASED), private_revision.RELEASE_UNVERIFIED)
+        with patch.dict(units, {"a" * 16: {"action": "held", "run_id": "901"}}):
+            self.assertEqual(self.check(RELEASED), private_revision.RELEASE_UNVERIFIED)
+        with patch.dict(self.lane_jobs["jobs"][1], name=f"{private_lane.SOURCE_JOB} {PARENT}"):
+            self.assertEqual(self.check(RELEASED), private_revision.RELEASE_UNVERIFIED)
+        with patch.dict(self.lane_jobs["jobs"][0], conclusion="skipped"):
+            self.assertEqual(self.check(RELEASED), private_revision.RELEASE_UNVERIFIED)
+        with patch.dict(payload, private_sha=OTHER):
+            self.assertEqual(self.check(RELEASED), private_revision.RELEASE_UNVERIFIED)
+        self.statuses = [{"state": "failure"}, {"state": "in_progress"}]
+        self.assertEqual(self.check(RELEASED), private_revision.RELEASE_UNVERIFIED)
 
     def test_an_unverified_newest_release_does_not_stand_in_for_the_pin(self):
         for states in (["failure", "success"], ["in_progress"], ["inactive"], ["error"], []):

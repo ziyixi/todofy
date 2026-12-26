@@ -20,7 +20,7 @@ import type { PreviewBlock, PreviewWatchResponse } from '@ziyixi/proto/watch/ui/
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
 import { button, el, fill, kitButton, segmented, textField, toast, type Child } from '@ziyixi/ui-dom';
 import { fullAddress, hostOf, openFailureText, sharedUrl, watchIdOf, when } from '../format.ts';
-import { emptyDraft, settingsForm, sourceFor, watchOf, type Draft } from '../settings.ts';
+import { emptyDraft, fileRefusal, settingsForm, sourceFor, watchOf, type Draft } from '../settings.ts';
 import type { ViewContext } from '../app.ts';
 
 /** Lines the preview shows. */
@@ -31,6 +31,11 @@ const PREVIEW_NAME = '新监视';
 type PreviewResult = Awaited<ReturnType<typeof api.previewWatch>>;
 
 const failed = (preview: PreviewResult): boolean => preview.failure !== FailureReason.UNSPECIFIED;
+
+function previewFailure({ failure, fetch }: PreviewResult): string {
+  const file = failure === FailureReason.WRONG_CONTENT_TYPE ? fileRefusal(fetch?.mimeType ?? '') : null;
+  return file ?? openFailureText(failure, fetch);
+}
 
 /** Changes the data source to the one that reads what the address answered; null: there is no other one. */
 function sourceButton(preview: PreviewResult, draft: Draft, changed: () => void): HTMLElement | null {
@@ -48,7 +53,7 @@ function sourceButton(preview: PreviewResult, draft: Draft, changed: () => void)
 /** Whether to save what the last preview could not read: only when the owner says so. */
 async function saveAnyway(ctx: ViewContext, last: PreviewResult | null): Promise<boolean> {
   if (last === null || !failed(last)) return true;
-  const body = `刚才预览：${openFailureText(last.failure, last.fetch)}。`;
+  const body = `刚才预览：${previewFailure(last)}。`;
   return ctx.host.confirm({ title: '现在读不到，仍然保存？', body, confirmLabel: '仍然保存' });
 }
 
@@ -120,9 +125,7 @@ function previewChildren(
   ];
   return [
     el('p', { class: 'muted' }, fetchLine(preview)),
-    failed(preview)
-      ? el('p', { class: 'warn' }, `健康检查未通过：${openFailureText(preview.failure, preview.fetch)}`)
-      : null,
+    failed(preview) ? el('p', { class: 'warn' }, `健康检查未通过：${previewFailure(preview)}`) : null,
     source,
     preview.numberValue !== '' ? el('p', {}, `读到的数值：${preview.numberValue}`) : null,
     preview.availability !== '' ? el('p', {}, `供货状态：${preview.availability}`) : null,
@@ -152,7 +155,7 @@ function previewChildren(
 
 /** The status line after a preview: the failed gate, or how many lines it compares and blocks are picked. */
 function previewStatus(preview: PreviewResult, draft: Draft): string {
-  if (failed(preview)) return `健康检查未通过：${openFailureText(preview.failure, preview.fetch)}`;
+  if (failed(preview)) return `健康检查未通过：${previewFailure(preview)}`;
   return `将比较 ${String(preview.normalizedLines.length)} 行，已选 ${String(draft.include.length + draft.exclude.length)} 个区块`;
 }
 

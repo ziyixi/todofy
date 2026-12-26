@@ -113,8 +113,7 @@ def _chips(names: list[str]) -> list[types.Payload]:
     """Names that each start with the mark ●; none when any does not."""
     if not all(name.startswith("●") for name in names):
         return []
-    # A template frozen with an earlier run still asks whether one is open.
-    return [{"text": name[1:], "open": False} for name in names]
+    return [{"text": name[1:]} for name in names]
 
 
 def personal_rows(items: list[types.Payload]) -> types.Payload:
@@ -275,8 +274,6 @@ def render_edition(
         personal["meta"] = " · ".join(meta)
         personal["provenance"] = " · ".join(provenance)
         personal.update(personal_rows(personal["items"]))
-        # Only a template frozen with an earlier run still draws it.
-        personal["legend"] = ""
     edition = edition_context(draft, packets, figures)
     draft = edition["draft"]
     fixture = bool(

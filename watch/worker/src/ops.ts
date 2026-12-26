@@ -9,7 +9,6 @@ const watch = (env: Env) => env.WATCH.get(env.WATCH.idFromName(WATCH_OBJECT));
 
 export const Ops = opsEntrypoint<Env>({
   status: (env) => watch(env).opsStatus(),
-  setGuard: (env, input) => watch(env).opsSetGuard(input),
   runs: {
     runOp: (env, input) => watch(env).opsRunOp(input),
     getOpRun: (env, runId) => watch(env).opsGetOpRun(runId),

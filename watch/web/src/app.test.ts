@@ -256,6 +256,19 @@ describe('adding a watch of a whole page', () => {
   }
   const creates = (server: FakeServer) => server.mutations('/api/v1/watches');
 
+  it('describes an unsupported file in the whole-page preview', async () => {
+    const server = new FakeServer();
+    server.preview = () =>
+      create(PreviewWatchResponseSchema, {
+        fetch: { httpStatus: 200, robotsAllowed: true, mimeType: 'application/pdf' },
+        failure: FailureReason.WRONG_CONTENT_TYPE,
+      });
+    const root = await mount(server, '/new/whole#u=https%3A%2F%2Fexample.com%2Fdocument');
+    button(root, '预览').click();
+    await until(() => text(root).includes('不是网页，是一个文件'));
+    expect(text(root)).not.toContain('内容类型与来源不符');
+  });
+
   it('offers the data source that reads what the address answered', async () => {
     const server = new FakeServer();
     const fetch = { httpStatus: 200, robotsAllowed: true, mimeType: 'application/atom+xml' };

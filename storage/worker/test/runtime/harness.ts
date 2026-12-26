@@ -35,6 +35,7 @@ export async function harness(
     readonly drills?: boolean;
     readonly vpsKey?: string;
     readonly codeKey?: string;
+    readonly previousCodeKey?: string;
     readonly retention?: string;
     /** BACKUP_OBJECT_CALLERS instead of home's alone. */
     readonly callers?: string;
@@ -99,6 +100,7 @@ export async function harness(
               ...(options.drills === true ? { RESTORE_DRILLS: 'on' } : {}),
               ...(options.vpsKey === undefined ? {} : { VPS_BACKUP_KEY: options.vpsKey }),
               ...(options.codeKey === undefined ? {} : { CODE_BACKUP_KEY: options.codeKey }),
+              ...(options.previousCodeKey === undefined ? {} : { CODE_BACKUP_KEY_PREVIOUS: options.previousCodeKey }),
               ...(options.retention === undefined ? {} : { BACKUP_ROLLING_RETENTION: options.retention }),
             },
             // The console is static files (storage/web); this runtime has none.

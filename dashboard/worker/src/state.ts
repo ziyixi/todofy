@@ -1,7 +1,7 @@
 /**
  * HomeState: the one SQLite-backed Durable Object ("home-v1") that does all real work
  * (docs/design.md §3–§5, docs/design-v2.md §4–§6): status polling, the public_http probes, the GraphQL usage
- * query and Worker discovery, guard, canary, digest, and the v2 views assembled from its tables. The
+ * query and Worker discovery, canary, digest, and the v2 views assembled from its tables. The
  * fetch and scheduled handlers only call these RPC methods. Its Alarm backs its tables up, copies the newest backup
  * into Dropbox and restores them (docs/backup.md), and runs the operation queue (op-queue.ts): the runs the guardrails
  * accepted, Home's own operations among them (homeOperations). The incident inbox (items/) is projected from the
@@ -23,16 +23,8 @@ import { stampRound } from './round-stamp.ts';
 import { SETTINGS_WAIT_MS } from './settings.ts';
 import { HomeTick, statusDue, type WebsiteSyncOutcome } from './state-tick.ts';
 import { perApp } from './state-views.ts';
-import type { GuardLevel, OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
-import {
-  CANARY_MANUAL_PER_DAY,
-  type CanaryRun,
-  type CloudflareView,
-  type OpsApp,
-  type GuardView,
-  type QuotaPlan,
-  type Usage,
-} from './api-types.ts';
+import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
+import { CANARY_MANUAL_PER_DAY, type CanaryRun, type Usage } from './api-types.ts';
 import type { ViewId } from './api-types.ts';
 import { CANARY_RETENTION_MS, manualRunId, newRun, runView } from './canary.ts';
 import { buildSha, canaryEnabled } from './config.ts';
@@ -44,18 +36,14 @@ import { DRILL_OBJECT, drillTick, restoreState, restoreStep, startHomeDrill } fr
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type { JobOverview } from '@ziyixi/proto/dashboard/ui/v1/job_overview_wire';
-import { NO_META, NO_USAGE, type MetaDoc, type UsageDoc } from './docs.ts';
-import { ownerOverride, type GuardOverrideDoc } from './guard.ts';
+import { NO_META, type MetaDoc } from './docs.ts';
 import { withBreakdownResources } from './discovery.ts';
 import type {
   AssertionInput,
   CreationOptions,
   PasskeyOutcome,
-  PasskeyPurpose,
-  PasskeyRefusal,
   PasskeyStatusView,
   PasskeyView,
-  ProofRefusal,
   ProofView,
   RegistrationInput,
   RequestOptions,
@@ -83,20 +71,19 @@ import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type { HomeView } from './api-types.ts';
 import type { AttentionItem } from './api-types.ts';
 import { OPS_APPS, opsStatus } from './ops-client.ts';
-import { roomAfterGuard, viewBodyBudget } from './registry.ts';
+import { viewBodyBudget } from './registry.ts';
 import { MINUTE_MS, iso, isoOrNull, utcDay } from './time.ts';
 import { forecastsView, windowValid, windowView, type QuotaLine, type WindowAsk } from './usage-history.ts';
 import type { ViewBody } from './view-body.ts';
 import { appDetails, serializeView } from './views.ts';
 
 export {
-  GUARD_APPS,
   REQUEST_LOG_KEY,
   REQUEST_LOG_MAX,
   REQUEST_LOG_TTL_MS,
   SCHEMA,
   USAGE_FORECAST_KEY,
-  dropRemovedApps,
+  dropRetiredDocs,
   migrateCanaryId,
 } from './state-store.ts';
 export { CAPABILITY_WATCH_KEY, STATUS_REFRESH_MS, perApp } from './state-views.ts';
@@ -115,17 +102,6 @@ export const TICK_DEDUP_MS = 10 * MINUTE_MS;
 export type StartCanaryOutcome =
   | { readonly ok: true; readonly run: CanaryRun }
   | { readonly ok: false; readonly code: 'canary_disabled' | 'canary_active' | 'canary_limit' | 'request_id_reused' };
-
-export type GuardOverrideOutcome =
-  | { readonly ok: true; readonly guard: GuardView }
-  | { readonly ok: false; readonly code: 'request_id_reused' | 'guard_unavailable' | ProofCheckRefusal };
-
-export type SwitchQuotaPlanOutcome =
-  | { readonly ok: true; readonly body: string; readonly etag: string }
-  | { readonly ok: false; readonly code: 'request_id_reused' | ProofCheckRefusal };
-
-/** Why an owner write that takes the owner's passkey was refused: none given, or its proof's refusal. */
-export type ProofCheckRefusal = ProofRefusal | Extract<PasskeyRefusal, 'passkey_required'>;
 
 export type AttentionMutationOutcome =
   | { readonly ok: true; readonly item: AttentionItem }
@@ -219,13 +195,7 @@ export class HomeState extends HomeTick {
       this.readCache = new Map();
       try {
         const raw = this.usageView(now);
-        const usage: Usage = {
-          ...raw,
-          rows: withBreakdownResources(raw.rows, this.registry),
-          ...(raw.alternate_rows === undefined
-            ? {}
-            : { alternate_rows: withBreakdownResources(raw.alternate_rows, this.registry) }),
-        };
+        const usage: Usage = { ...raw, rows: withBreakdownResources(raw.rows, this.registry) };
         const forecasts = forecastsView(this.todaysForecast(now)?.forecasts ?? []);
         return toWire(ReadUsageResponseSchema, fromWire(ReadUsageResponseSchema, { usage, forecasts }).message);
       } finally {
@@ -236,7 +206,7 @@ export class HomeState extends HomeTick {
 
   /**
    * One cron tick at `scheduledTime` (§5): status and probes, usage, drift, GitHub Actions, the CI and infrastructure
-   * merges, guard, canary, digest, cleanup. Before and after its own work it arms a lost Alarm again (the backup's, a
+   * merges, canary, digest, cleanup. Before and after its own work it arms a lost Alarm again (the backup's, a
    * restore's or the queue's), and one armed later than a run waiting in the queue (an operation the tick itself started
    * among them), a backup, check or second copy due (the first copy after the release that bound it), a restore drill due
    * (the first after the first backup), a repair run to wake or the drift check's next step; it never runs the queue,
@@ -279,10 +249,8 @@ export class HomeState extends HomeTick {
       const actions = await this.readActions(now);
       const infraChanges = await this.readChanges(now);
       const ledger = await this.readLedger(now);
-      const guard = await this.runGuard(now, observed);
-      const room = roomAfterGuard(guard.calls);
-      const canary = room.canary ? await this.runCanary(now, true) : 'no_room';
-      if (room.settings) await this.readRefused(now, observed);
+      const canary = await this.runCanary(now, true);
+      await this.readRefused(now, observed);
       const digest = this.runDigest(now, now);
       this.ctx.storage.sql.exec('DELETE FROM canary_runs WHERE created_at < ?', now - CANARY_RETENTION_MS);
       this.dropOrphanProbes();
@@ -312,9 +280,7 @@ export class HomeState extends HomeTick {
           actions,
           infra_changes: infraChanges,
           release_ledger: ledger,
-          guard: guard.desired.level,
-          guard_calls: guard.calls,
-          canary: canary,
+          canary,
           items: digest.items,
         }),
       );
@@ -397,109 +363,6 @@ export class HomeState extends HomeTick {
       this.remember(requestId, 'run_canary', view, now);
       return { ok: true, run: view };
     });
-  }
-
-  /**
-   * OverrideGuard for one app: force shed for 24 h, or clear and suppress the automatic shed until 00:00 UTC, which
-   * relaxes the guard and takes the owner's passkey proof for exactly that app (purpose `guard_clear`), spent after
-   * every other check. With a `requestId` already answered (AIP-155), the first answer again.
-   */
-  setGuardOverride(
-    app: OpsApp,
-    level: GuardLevel,
-    at: number | null = null,
-    requestId: string | null = null,
-    proof = '',
-  ): Promise<GuardOverrideOutcome> {
-    return this.serialize(async (): Promise<GuardOverrideOutcome> => {
-      this.refuseWhileRestoring();
-      const now = at ?? Date.now();
-      const inputKey = JSON.stringify([app, level]);
-      const replay = this.replay(requestId, 'override_guard', now, inputKey);
-      if (replay === 'reused') return { ok: false, code: 'request_id_reused' };
-      if (replay !== null) return { ok: true, guard: replay as GuardView };
-      // A listed app whose status has been seen with the capability: otherwise no setGuard could carry the override.
-      if (!this.canGuard(app) || this.statusDoc(app).status === null) return { ok: false, code: 'guard_unavailable' };
-      if (level === 'normal') {
-        const denied = await this.proofDenied(proof, { kind: 'guard_clear', app }, now);
-        if (denied !== null) return { ok: false, code: denied };
-      }
-      // A shed the queue set (op-queue.ts) that this override replaces is no longer a change in effect.
-      const replaced = this.doc<GuardOverrideDoc>(`guard_override:${app}`)?.run_id;
-      if (replaced !== undefined) this.queue.ledger.markUndone(replaced, now);
-      this.putDoc(`guard_override:${app}`, ownerOverride(level, now), now);
-      const calls = await this.applyGuard(
-        now,
-        perApp((id) => this.statusDoc(id).status?.guard ?? null),
-        app,
-      );
-      this.runDigest(now, (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at);
-      this.bumpRev(now);
-      console.log(JSON.stringify({ event: 'guard_override', level, guard_calls: calls }));
-      const guard = this.guardView(now);
-      this.remember(requestId, 'override_guard', guard, now, inputKey);
-      return { ok: true, guard };
-    });
-  }
-
-  /**
-   * SwitchQuotaPlan: persists the active billing plan (`free` or `paid`) and optional renewal anchor day,
-   * re-evaluates automatic guard & digest against the selected plan's allowances, and answers the updated CloudflareView.
-   * Either plan changes what the guard sheds, so it takes the owner's passkey proof for exactly that plan (purpose
-   * `quota_plan`). The request log keeps only that the switch happened, never the view (some 30 KB: two would not fit
-   * the log's document); a repeated request answers the view as it is now.
-   */
-  switchQuotaPlan(
-    plan: QuotaPlan,
-    at: number | null = null,
-    requestId: string | null = null,
-    billingAnchorDay: number | null = null,
-    proof = '',
-  ): Promise<SwitchQuotaPlanOutcome> {
-    return this.serialize(async (): Promise<SwitchQuotaPlanOutcome> => {
-      this.refuseWhileRestoring();
-      const now = at ?? Date.now();
-      const inputKey = JSON.stringify([plan, billingAnchorDay]);
-      const replay = this.replay(requestId, 'switch_quota_plan', now, inputKey);
-      if (replay === 'reused') return { ok: false, code: 'request_id_reused' };
-      if (replay !== null) return { ok: true, ...this.cloudflareAnswer(now) };
-      const denied = await this.proofDenied(proof, { kind: 'quota_plan', value: plan }, now);
-      if (denied !== null) return { ok: false, code: denied };
-      const meta = this.doc<MetaDoc>('meta') ?? NO_META;
-      this.putDoc(
-        'meta',
-        {
-          ...meta,
-          quota_plan: plan,
-          ...(billingAnchorDay === null ? {} : { billing_anchor_day: billingAnchorDay }),
-          rev: (meta.rev ?? 0) + 1,
-        },
-        now,
-      );
-      const guard = await this.runGuard(
-        now,
-        perApp((app) => this.statusDoc(app).status),
-      );
-      this.refreshForecast(now);
-      this.runDigest(now, meta.last_tick_at);
-      console.log(JSON.stringify({ event: 'quota_plan', plan, guard: guard.desired.level, guard_calls: guard.calls }));
-      this.remember(requestId, 'switch_quota_plan', { plan }, now, inputKey);
-      return { ok: true, ...this.cloudflareAnswer(now) };
-    });
-  }
-
-  /** The Cloudflare view at `now` as SwitchQuotaPlan answers it. */
-  private cloudflareAnswer(now: number): { readonly body: string; readonly etag: string } {
-    const view = this.buildView('cloudflare', now, false) as CloudflareView;
-    const serialized = serializeView(view, null);
-    return { body: serialized.body ?? JSON.stringify(view), etag: serialized.etag };
-  }
-
-  /** Why the owner's passkey proof does not take `purpose` (null: it does, and is spent): none given, or its check. */
-  private async proofDenied(proof: string, purpose: PasskeyPurpose, now: number): Promise<ProofCheckRefusal | null> {
-    if (proof === '') return 'passkey_required';
-    const checked = await this.passkeys.verifyProof(proof, purpose, now);
-    return checked === 'ok' ? null : checked;
   }
 
   /** Persist uncertainty before dispatch: loss of the external response can never cause a second POST. */
@@ -676,20 +539,6 @@ export class HomeState extends HomeTick {
     });
   }
 
-  undoOpsChange(
-    name: string,
-    proof: string | undefined,
-    requestId: string,
-    at: number | null = null,
-  ): Promise<HomeAnswer<unknown>> {
-    return this.serialize(async () => {
-      this.refuseWhileRestoring();
-      const answer = await this.home.undo(name, proof, requestId, at ?? Date.now());
-      await this.bringAlarm();
-      return answer;
-    });
-  }
-
   // ---- the usage history (usage-history.ts; docs/design.md §20) ---------------------------------
 
   /**
@@ -700,7 +549,7 @@ export class HomeState extends HomeTick {
     return this.serialize(() => {
       this.refuseWhileRestoring();
       const now = at ?? Date.now();
-      const history = this.usageHistory.history(line, days, this.doc<UsageDoc>('usage') ?? NO_USAGE, now);
+      const history = this.usageHistory.history(line, days, this.usageDoc(), now);
       const forecast = this.todaysForecast(now);
       const value = {
         name: 'usageHistory',
@@ -712,7 +561,6 @@ export class HomeState extends HomeTick {
         forecasts: forecastsView(forecast?.forecasts ?? []),
         anomalies: forecast?.anomalies ?? [],
         forecast_at: isoOrNull(forecast?.at),
-        plan: this.activePlan(),
       };
       return JSON.stringify(toWire(UsageHistorySchema, fromWire(UsageHistorySchema, value).message));
     });

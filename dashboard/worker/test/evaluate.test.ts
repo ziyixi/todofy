@@ -18,7 +18,6 @@ import {
 import { REGISTRY, entryById } from '../src/registry.ts';
 import { cardOf } from '../src/signal-cards.ts';
 import {
-  DAY,
   HOUR,
   LINK_ONLY_ENTRY,
   MIN,
@@ -643,7 +642,6 @@ describe('the attention strip', () => {
     neverRan: false,
     items: [],
     canaryEnabled: true,
-    desired: { level: 'normal', reason: 'quota_normal', until: null, source: 'auto' },
     statuses: { 'mail-hero': status('mail-hero'), todofy: status('todofy'), watch: status('watch') },
     ...patch,
   });
@@ -670,7 +668,6 @@ describe('the attention strip', () => {
     expect(targetOf('tasks', 'gtd_stale')).toEqual({ view: 'flows', flow: 'gtd', stage: 'reflect', entry: 'tasks' });
     expect(targetOf('mail-hero', 'backup_stale')).toEqual({ view: 'ops', entry: 'mail-hero' });
     expect(targetOf('mail-hero', 'app_unreachable')).toEqual({ view: 'home', entry: 'mail-hero' });
-    expect(targetOf('todofy', 'guard_apply_failed')).toEqual({ view: 'ops', entry: 'todofy' });
     expect(targetOf('cloudflare', 'd1_rows_read_high')).toEqual({ view: 'cloudflare' });
     expect(targetOf('dashboard', 'usage_unavailable')).toEqual({ view: 'cloudflare' });
     expect(targetOf('dashboard', 'config_drift')).toEqual({ view: 'cloudflare' });
@@ -862,14 +859,7 @@ describe('the attention strip', () => {
     expect(badges.cloudflare).toBe(1);
   });
 
-  it("shows the owner's forced shed as a hold, no automatic one, and the canary switch as info", () => {
-    const shed = (reason: AttentionInput['desired']['reason'], source: 'owner' | 'auto') =>
-      attentionView(base({ desired: { level: 'shed', reason, until: NOW + DAY, source } })).attention;
-    const owner = shed('owner_shed', 'owner');
-    expect(owner.items).toEqual([]);
-    expect(owner.held).toEqual([{ entry: 'home', code: 'owner_shed', target: { view: 'ops' } }]);
-    // The guard's own shed costs the owner nothing: the quota that caused it is the item.
-    expect(shed('quota_d1_rows_read', 'auto')).toMatchObject({ level: 'ok', items: [], held: [] });
+  it('shows the canary switch as info', () => {
     const off = attentionView(base({ canaryEnabled: false })).attention;
     expect(off.info).toEqual([
       {

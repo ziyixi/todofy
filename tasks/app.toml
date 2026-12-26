@@ -33,7 +33,6 @@ position = 30
 [entries.status]
 type = "ops_v1"
 binding = "TASKS"
-guard = false
 
 [[access]]
 key = "tasks"

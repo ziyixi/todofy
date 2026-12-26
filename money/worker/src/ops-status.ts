@@ -8,7 +8,7 @@
  * hand-over worked before and stopped), account_balance_stale (one or more historically active non-zero accounts stayed
  * unchanged for >= 20 days; counts & days only, never names or amounts), and the backup's and its second copy's
  * (backup.ts). No amount, merchant, account or count of transactions leaves the app: the only counters are the backup's
- * times, and there is no guard.
+ * times.
  */
 import { storeReport } from '@ziyixi/backup-kit/store';
 import { accessSignals, causeMetrics, joinParts, statusSignal, writeStatus } from '@ziyixi/ops-kit';

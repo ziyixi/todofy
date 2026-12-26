@@ -105,6 +105,7 @@ export function classifyLedger(
     balances: accountBalances,
     displayName,
     explainedDeltas: retirementResult.explainedDeltas,
+    holdingReview: holdingsResult.review,
     coveredByHoldings: holdingsResult.coveredSpans,
   });
 

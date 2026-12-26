@@ -46,7 +46,7 @@ tables), uses only the standard library and therefore runs on Pyodide unchanged.
 - A field whose name is a Python keyword is the generated attribute ``<name>_`` (``from_``), its wire name unchanged
   (``Field.attr``); paths and ``field_rules`` use wire names.
 - ``strict`` refuses null except for a REQUIRED field declared ``optional``: "always present, may be null"
-  (ops-v1's SetGuardInput.until), exactly what ``to_wire`` writes for it.
+  (ops.catalog.v1's RunOpInput.until), exactly what ``to_wire`` writes for it.
 - Value rules (``(common.wire.v1.field)``; gen_py.py resolves them into the field tables, ``Rules``) are checked on
   every message read or written, as proto/ts/wire-rules.ts checks them: the first rule broken raises
   ``WireJsonError`` with a path and the rule's name, never the value. A union (``UNIONS``: a message's

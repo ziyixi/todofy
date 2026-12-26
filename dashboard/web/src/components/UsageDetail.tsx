@@ -8,7 +8,6 @@ import {
   BASELINE_WEEKS,
   HISTORY_LINES,
   RATE_DAYS,
-  type QuotaPlan,
   type QuotaResource,
   type QuotaRow,
   type UsageDay,
@@ -167,7 +166,7 @@ function Consumers({ reg, row }: { reg: Reg; row: QuotaRow }) {
 }
 
 /** One allowance: how much is left, its days, who used it, and the provider's page on the limit. */
-function QuotaWindow({ reg, row, plan, now }: { reg: Reg; row: QuotaRow; plan: QuotaPlan; now: Date }) {
+function QuotaWindow({ reg, row, now }: { reg: Reg; row: QuotaRow; now: Date }) {
   const remaining = quotaRemaining(row);
   const source = httpsUrl(row.source);
   return (
@@ -176,11 +175,11 @@ function QuotaWindow({ reg, row, plan, now }: { reg: Reg; row: QuotaRow; plan: Q
         已用 <strong>{row.used === null ? '无数据' : formatQuantity(row.used, row.unit)}</strong>，共{' '}
         {formatQuantity(row.limit, row.unit)}
         {row.percent === null ? null : `（${formatPercent(row.percent)}）`}
-        {remaining === null ? null : `，剩余 ${formatQuantity(remaining, row.unit)}`}。{forecastOf(row, plan)}
+        {remaining === null ? null : `，剩余 ${formatQuantity(remaining, row.unit)}`}。{forecastOf(row)}
       </p>
       {isLine(row.id) ? <Daily key={row.id} reg={reg} line={row.id} now={now} /> : null}
       <Consumers reg={reg} row={row} />
-      {quotaNotes(row, plan).map((note) => (
+      {quotaNotes(row).map((note) => (
         <p key={note} className="small muted">
           {note}
         </p>
@@ -317,7 +316,6 @@ export function UsageDetail({
   workers,
   days,
   named,
-  plan,
   now,
   onPick,
   onClose,
@@ -329,7 +327,6 @@ export function UsageDetail({
   days: readonly UsageDay[];
   /** The apps with a part of their own on the board. */
   named: ReadonlySet<string>;
-  plan: QuotaPlan;
   now: Date;
   onPick: (pick: UsagePick) => void;
   onClose: () => void;
@@ -338,7 +335,7 @@ export function UsageDetail({
   const day = pick.kind === 'day' ? days.find((each) => each.day === pick.day) : undefined;
   return (
     <Detail title={titleOf(pick)} onClose={onClose}>
-      {row === undefined ? null : <QuotaWindow reg={reg} row={row} plan={plan} now={now} />}
+      {row === undefined ? null : <QuotaWindow reg={reg} row={row} now={now} />}
       {day === undefined ? null : <DayWindow reg={reg} day={day} />}
       {pick.kind !== 'app' ? null : pick.name === OTHERS ? (
         <AppsWindow reg={reg} workers={workers} name={OTHERS} named={named} onPick={onPick} />

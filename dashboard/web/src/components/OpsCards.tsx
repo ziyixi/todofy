@@ -67,10 +67,9 @@ export function standingOf(inbox: OpsInbox, now: Date): Fact[] {
 }
 
 /**
- * 「生效中的改动」: one slim line, only while there are any, each with its end or 「直到你恢复」, and an undo when Home
- * can, with a passkey (an undo ends a shed early). A switch lowered by the assistant or by Home's own triggers is one
+ * 「生效中的改动」: one slim line, only while there are any, each with its end or 「直到你恢复」. A switch lowered by the assistant or by Home's own triggers is one
  * too, held until the owner raises it in 开关 (with a passkey): the assistant's brief lists it the same way
- * (guardrails/gate.ts briefFacts). A window of expected usage has no undo here: it ends on 用量
+ * (guardrails/gate.ts briefFacts). A window of expected usage ends on 用量
  * (EndUsageWindow), which the line links to.
  */
 export function ChangesLine({
@@ -104,24 +103,13 @@ export function ChangesLine({
                   <span className="nowrap">
                     {change.until === null ? '直到你恢复' : `到 ${formatTime(change.until, now)}`}
                   </span>
-                  {!change.undoable && change.app === 'dashboard' && change.op === 'usage_window' ? (
+                  {change.app === 'dashboard' && change.op === 'usage_window' ? (
                     <>
                       {' · '}
                       <a href={routeHash({ view: 'usage' })}>在「用量」里结束</a>
                     </>
                   ) : null}
                 </span>
-                {change.undoable ? (
-                  <ConfirmAction
-                    label="撤销"
-                    title={`撤销：${change.op_title ?? change.op}`}
-                    purpose={{ kind: 'undo', change: (change.name ?? '').replace(/^opsChanges\//, '') }}
-                    run={(proof) => attempt(() => api.undoOpsChange(change.name ?? '', proof ?? undefined))}
-                    done="已撤销，很快生效。"
-                  >
-                    <p>撤销后这个改动提前结束（降载解除，延后的工作恢复执行）。</p>
-                  </ConfirmAction>
-                ) : null}
               </li>
             ))}
             {held.map((entry) => {

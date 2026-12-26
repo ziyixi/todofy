@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import fixture from '../../../contracts/fleet-report-v1/fixtures/healthy.json';
 import type { Env } from '../src/env.ts';
 import { handleRequest } from '../src/http.ts';
+import { FleetApi } from '../src/index.ts';
 import { Ops, VpsOps } from '../src/ops.ts';
 import { handleReceipt } from '../src/receipt.ts';
 import { MAX_REPORT_BYTES, REPORT_KEY_ID, REPORT_PATH, ReceiptError } from '../src/report.ts';
@@ -198,7 +199,7 @@ describe('FleetState change tracking, retention cap, and ops entrypoints', () =>
     ]);
   });
 
-  it('delegates Ops and VpsOps (by its props) status() and rejects setGuard()', async () => {
+  it('delegates Ops and VpsOps (by its props) status()', async () => {
     const { env } = createFleetState();
     const ctx = (props?: unknown) => ({ props }) as unknown as ExecutionContext;
     const fleetOps = new Ops(ctx(), env);
@@ -206,13 +207,11 @@ describe('FleetState change tracking, retention cap, and ops entrypoints', () =>
     for (const app of ['newsletter', 'codex-gateway']) {
       const vps = new VpsOps(ctx({ app }), env);
       expect((await vps.status()).app).toBe(app);
-      await expect(vps.setGuard({ level: 'normal', reason: '', until: null })).rejects.toThrow('invalid_input');
     }
     // Only an app Fleet reports for (the keys of SIGNALS, generated from app.toml), named by the binding.
     for (const props of [undefined, {}, { app: 'fleet' }, { app: 'mail-hero' }, { app: 1 }]) {
       await expect(new VpsOps(ctx(props), env).status()).rejects.toThrow('unavailable');
     }
-    await expect(fleetOps.setGuard({ level: 'normal', reason: '', until: null })).rejects.toThrow('invalid_input');
   });
 });
 
@@ -221,6 +220,63 @@ describe('HTTP and receipt error surfaces (http.ts & receipt.ts)', () => {
     const key = Uint8Array.from(secret.match(/../g)?.map((h) => Number.parseInt(h, 16)) ?? []);
     return createHmac('sha256', key).update(bytes).digest('hex');
   };
+
+  it('keeps the receipt behind the public host or a direct loopback connection', async () => {
+    const { env } = createFleetState({ DEV_AUTH_BYPASS: 'true' });
+    for (const origin of ['https://other.example.test', 'http://fleet.example.test', 'http://other.example.test']) {
+      expect((await handleRequest(new Request(origin + REPORT_PATH), env)).status).toBe(404);
+    }
+    const proxied = new Request('http://127.0.0.1' + REPORT_PATH, { headers: { 'cf-ray': 'synthetic' } });
+    expect((await handleRequest(proxied, env)).status).toBe(404);
+    const local = await handleRequest(new Request('http://127.0.0.1' + REPORT_PATH), env);
+    expect(local.status).toBe(405);
+    expect(local.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('ignores a development clock on the public host and requires a current receipt key', async () => {
+    const previous = 'a'.repeat(64);
+    const { env, state } = createFleetState({
+      REPORT_HMAC_KEY_PREVIOUS: previous,
+      REPORT_HMAC_KEY: 'b'.repeat(64),
+      DEV_NOW: '2026-10-02T00:00:00Z',
+    });
+    vi.spyOn(Date, 'now').mockReturnValue(NOW);
+    const body = new TextEncoder().encode(JSON.stringify(fixture));
+    const send = (settings: Env) =>
+      handleRequest(
+        new Request('https://fleet.example.test' + REPORT_PATH, {
+          method: 'POST',
+          body,
+          headers: {
+            'content-type': 'application/json',
+            'x-fleet-key-id': REPORT_KEY_ID,
+            'x-fleet-signature': signBytes(previous, body),
+          },
+        }),
+        settings,
+      );
+    expect((await send({ ...env, REPORT_HMAC_KEY: '' })).status).toBe(503);
+    expect((await send(env)).status).toBe(200);
+    expect(JSON.parse(state.view(NOW))).toMatchObject({ receive_time: '2026-10-03T00:00:00Z' });
+  });
+
+  it('authenticates node reads and reports Fleet as the domain of a refused program binding', async () => {
+    const { env, state } = createFleetState({
+      ACCESS_OWNER: 'owner@example.test',
+      ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com',
+    });
+    const nodes = vi.spyOn(state, 'nodes');
+    const request = new Request('https://fleet.example.test/api/v1/nodes');
+    expect((await handleRequest(request, env)).status).toBe(401);
+    expect(nodes).not.toHaveBeenCalled();
+    const api = new FleetApi({ props: {} } as unknown as ExecutionContext, env);
+    const denied = await api.fetch(request);
+    expect(denied.status).toBe(401);
+    const result = await denied.json<{ error: { details: unknown[] } }>();
+    expect(result.error.details).toContainEqual(
+      expect.objectContaining({ domain: 'fleet.ziyixi.science', reason: 'UNAUTHORIZED' }),
+    );
+  });
 
   it('rejects malformed receipt methods, headers, unconfigured HMAC key, empty/invalid UTF-8/oversized bodies, and DO exceptions', async () => {
     const { env } = createFleetState();
@@ -359,18 +415,21 @@ describe('HTTP and receipt error surfaces (http.ts & receipt.ts)', () => {
     });
     expect(unconfiguredAuth.status).toBe(503);
 
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network_down')));
+    const unavailable = vi.fn().mockRejectedValue(new Error('network_down'));
+    vi.stubGlobal('fetch', unavailable);
+    const header = btoa(JSON.stringify({ alg: 'RS256', kid: 'synthetic' }));
     const keysUnavailableAuth = await handleRequest(
       new Request('https://fleet.example.test/api/v1/status', {
-        headers: { 'cf-access-jwt-assertion': 'eyJhbGciOiJSUzI1NiIsImtpZCI6ImxIn0.e30.sig' },
+        headers: { 'cf-access-jwt-assertion': `${header}.e30.AA` },
       }),
       {
         ...noBypassEnv,
-        ACCESS_ISSUER: 'https://issuer.example.test',
+        ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com',
         ACCESS_AUDIENCE: 'b'.repeat(64),
         ACCESS_OWNER: 'owner@example.test',
       },
     );
+    expect(unavailable).toHaveBeenCalledOnce();
     expect(keysUnavailableAuth.status).toBe(503);
     vi.unstubAllGlobals();
 

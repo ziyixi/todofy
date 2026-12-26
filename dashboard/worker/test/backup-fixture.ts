@@ -237,11 +237,6 @@ export function seed(database: DatabaseSync, runs = 1200): void {
     JSON.stringify({ note: "Synthetic “quoted” it's 汉字\nline", pad: 'x'.repeat(60_000) }),
     at,
   );
-  database
-    .prepare(
-      'INSERT INTO guard_applied (app, input, state, last_call_at, last_error, consecutive_failures) VALUES (?, ?, ?, ?, ?, ?)',
-    )
-    .run('mail-hero', null, '{"level":"normal"}', at, new Uint8Array([0, 1, 255]), 0);
   const run =
     database.prepare(`INSERT INTO canary_runs (run_id, kind, day, phase, outcome, stage, code, event_id, created_at, queued_at,
     delivered_at, completed_at, finished_at, deadline_at, doc) VALUES (?, 'manual', '2026-11-20', 'done', 'ok', NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`);

@@ -13,7 +13,7 @@
 // (-- api-linter: core::0127::http-annotation=disabled
 //     aip.dev/not-precedent: a Workers service binding, never HTTP. --)
 // (-- api-linter: core::0136::request-message-name=disabled
-//     aip.dev/not-precedent: ops.v1's naming (RunOpInput, as SetGuardInput). --)
+//     aip.dev/not-precedent: ops.v1's naming (RunOpInput, as StartCanaryInput). --)
 // (-- api-linter: core::0136::response-message-name=disabled
 //     aip.dev/not-precedent: one run message answers both methods. --)
 // (-- api-linter: core::0142::time-field-type=disabled

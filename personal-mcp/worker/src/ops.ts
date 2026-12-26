@@ -1,8 +1,7 @@
 /**
  * Ops (contracts/ops-v1): Home's view of Personal MCP through its service binding, never a public route. The status says
- * how the connection, its event sources, the backup and the restore drill do; with capability `guard` Home spaces the
- * background checks out while it sheds (guard.ts), and with `op_catalog` the same entrypoint answers ops.catalog.v1
- * (op-runs.ts) from the SubscriptionStore's run ledger.
+ * how the connection, its event sources, the backup and the restore drill do; with capability `op_catalog` the same
+ * entrypoint answers ops.catalog.v1 (op-runs.ts) from the SubscriptionStore's run ledger.
  */
 import { drillOps, verifyOps } from '@ziyixi/backup-kit';
 import { storeReport, type StoreReport } from '@ziyixi/backup-kit/store';
@@ -10,12 +9,11 @@ import { causeMetrics, joinParts, type SignalFacts, writeStatus } from '@ziyixi/
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { STORE_OBJECT, type Env } from './env.ts';
-import { guardOps, readGuardInput } from './guard.ts';
 import type { SubscriptionStore } from './store.ts';
 import { SIGNALS } from './signals.ts';
 
-/** What the status names while the store answers it: ops-v1's guard (guard.ts) and ops.catalog.v1 operation runs (op-runs.ts). */
-export const PERSONAL_MCP_CAPABILITIES = ['guard', 'op_catalog'] as const;
+/** What the status names while the store answers it: ops.catalog.v1 operation runs (op-runs.ts). */
+export const PERSONAL_MCP_CAPABILITIES = ['op_catalog'] as const;
 
 /** The backup of a store that has none. */
 const NO_BACKUP: StoreReport = { backup: null, verify: null, copy: null, restoring: false, unrestored: null };
@@ -80,17 +78,15 @@ export function buildOpsStatus(status?: ConnectionStatus, now = Date.now(), back
   };
   return writeStatus(frame, () => {
     if (!status) throw new Error('unavailable');
-    const guard = guardOps(status.guard, now);
     const parts = joinParts(
       connectionOps(status),
       storeReport(backup, now),
       verifyOps(backup.verify),
       drillOps(status.drill, now),
-      guard,
     );
     // A store that waits for its restore refuses every request: the app is in maintenance until it is done.
     const maintenance = backup.restoring;
-    return { modes: { maintenance }, guard: guard.guard, ...parts };
+    return { modes: { maintenance }, ...parts };
   });
 }
 
@@ -100,14 +96,13 @@ function store(env: Env): DurableObjectStub<SubscriptionStore> {
 
 /**
  * Home reads this private binding; it does not trigger tool calls or source refreshes. Every input is read strictly
- * before the store is reached. setGuard spaces out the Alarm's source and Watch feed checks while Home sheds (guard.ts).
+ * before the store is reached.
  */
 export const Ops = opsEntrypoint<Env>({
   status: (env) =>
     store(env)
       .getOpsStatus()
       .catch(() => buildOpsStatus()),
-  setGuard: (env, input) => store(env).setGuard(readGuardInput(input)),
   runs: {
     runOp: (env, input) => store(env).runOp(input),
     getOpRun: (env, runId) => store(env).getOpRun(runId),

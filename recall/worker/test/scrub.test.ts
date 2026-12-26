@@ -357,10 +357,11 @@ describe('hostile inputs run in linear time', () => {
   };
   for (const [name, input] of Object.entries(cases)) {
     it(name, () => {
-      const started = performance.now();
+      const started = process.threadCpuUsage();
       scrubText(input);
       scrubUrl(`https://example.com/${input.slice(0, 50_000)}?q=${input.slice(0, 50_000)}`);
-      expect(performance.now() - started).toBeLessThan(1500);
+      const { user, system } = process.threadCpuUsage(started);
+      expect((user + system) / 1000).toBeLessThan(1500);
     });
   }
 });

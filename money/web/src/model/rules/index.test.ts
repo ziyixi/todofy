@@ -4,7 +4,7 @@ import { flowGraph } from '../flow.ts';
 import { monthOf } from '../months.ts';
 import { moves } from '../savings.ts';
 import { worthMonths } from '../worth.ts';
-import { balancesOf } from '../../test/ledger.ts';
+import { balancesOf, holding } from '../../test/ledger.ts';
 import {
   accountKey,
   buildAccountKinds,
@@ -451,6 +451,24 @@ describe('classifyLedger pipeline (all 8 rules)', () => {
     ]);
     // 6. Zero spurious 待查 items!
     expect(classified.review).toEqual([]);
+
+    // Add an unquoted sale and a bond account to the same full payroll and transfer history.
+    const plan = 'Synthetic Employer Plan';
+    const combined = classifyLedger(
+      rawEntries,
+      [
+        ...balances,
+        ...balancesOf(plan, 'stock_plan', { '2026-01-07': 10_000, '2026-01-08': 3_010_000 }),
+        ...balancesOf('Example Treasury', 'investment', { '2026-01-01': 10_000_000, '2026-01-31': 10_042_000 }),
+      ],
+      [holding('2026-01-07', plan, 'EXMP', 1, 100), holding('2026-01-08', plan, 'SPAXX', 30_100, 1)],
+    );
+    expect(combined.review).toMatchObject([{ day: '2026-01-08', cents: 3_010_000 }]);
+    expect(combined.entries.filter((row) => row.account === plan)).toEqual([]);
+    expect(combined.entries.filter((row) => row.sourceKind === 'retirement' && row.kind === INCOME)).toEqual(k401Rows);
+    expect(combined.entries.filter((row) => row.rule === 'treasury-interest')).toMatchObject([
+      { amountCents: -42_000 },
+    ]);
 
     // End-to-end flowGraph conservation check over the full 3-month window
     const book = makeBook(rawEntries, { start: '2026-01-01', end: '2026-03-31', missing: [], balances });

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { FREE_QUOTA_RESOURCES } from '../../src/limits.ts';
+import { QUOTA_ORDER } from '../../src/limits.ts';
 import { type HomeView, type OpsView } from '../../src/api-types.ts';
 import { accessClaims, testIssuer, type TestIssuer } from '../../../../tools/worker-test/jwt.mts';
 import { COMPATIBILITY_DATE } from '../../../../tools/worker-test/worker-test.mts';
@@ -66,7 +66,7 @@ describe('Access end to end', () => {
     // A mutation needs the https origin of PUBLIC_HOST and a nonempty CSRF header.
     const jwt = await issuer.sign(accessClaims(ISSUER, AUDIENCE, 'owner@example.com'));
     const post = (origin: string, csrfToken = '1') =>
-      h?.fetch(PATHS.guard, {
+      h?.fetch(PATHS.refreshHome, {
         method: 'POST',
         headers: {
           'cf-access-jwt-assertion': jwt,
@@ -74,11 +74,10 @@ describe('Access end to end', () => {
           'x-csrf-token': csrfToken,
           'content-type': 'application/json',
         },
-        body: '{"level":"shed","app":"mail-hero"}',
+        body: '{}',
       });
     expect((await post('http://127.0.0.1'))?.status).toBe(403);
     expect((await post('https://home.example.com', ''))?.status).toBe(403);
-    await h.tick(NOW); // Load the service capability before a guard mutation.
     const accepted = await post('https://home.example.com');
     expect(accepted?.status).toBe(200);
     await accepted?.arrayBuffer();
@@ -180,7 +179,7 @@ describe('the ops and cloudflare views', () => {
     expect(after.ops.build).toBe('test');
     expect(after.overall.level).toBe('ok');
     expect(after.usage.status).toBe('ok');
-    expect(after.usage.rows.map((row) => row.id)).toEqual(FREE_QUOTA_RESOURCES);
+    expect(after.usage.rows.map((row) => row.id)).toEqual(QUOTA_ORDER);
     // The fake GraphQL answers `ai: []` like the live account: no AI calls today reads 0, not 无数据.
     expect(after.usage.rows.find((row) => row.id === 'ai_neurons')).toMatchObject({
       used: 0,
@@ -191,7 +190,6 @@ describe('the ops and cloudflare views', () => {
     for (const row of after.usage.rows) expect(row.source).toMatch(/^https:\/\/developers\.cloudflare\.com\//);
     expectValid('OpsStatus', after.apps['mail-hero'].status);
     expectValid('OpsStatus', after.apps.todofy.status);
-    expect(after.guard).toMatchObject({ thresholds: { shed_percent: 80, clear_percent: 70 }, override: null });
     expect(after.digest).toMatchObject({ enabled: false, items: [], last_sent_at: null, next_due_at: null });
     expect(after.refresh.last_tick_at).toBe(new Date(NOW - 60_000).toISOString());
     for (const item of after.digest.items) expectValid('OpsReportItem', item);

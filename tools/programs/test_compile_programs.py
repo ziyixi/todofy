@@ -59,6 +59,20 @@ def problems(source: str) -> list[str]:
 
 
 class CompileProgramsTest(unittest.TestCase):
+    def test_read_does_not_use_a_request_id_even_when_the_request_declares_one(self) -> None:
+        image = copy.deepcopy(IMAGE)
+        messages = {
+            message["name"]: message
+            for file in image["file"]
+            if file.get("package") == "watch.ui.v1"
+            for message in file.get("messageType", [])
+        }
+        request_id = next(field for field in messages["UpdateWatchRequest"]["field"] if field["name"] == "request_id")
+        messages["GetWatchRequest"]["field"].append(request_id)
+        [read] = table("watch.ui.v1=GetWatch", image=image, alone={}, access="read")["methods"]
+        self.assertEqual(read["effect"], "read")
+        self.assertFalse(read["takes_request_id"])
+
     def test_every_method_is_listed_with_its_effect_its_address_and_its_messages(self) -> None:
         compiled = table()
         methods = {item["method"].removeprefix(f"{WATCH}."): item for item in compiled["methods"]}

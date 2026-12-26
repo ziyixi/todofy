@@ -4,7 +4,6 @@ package(default_visibility = ["//mail-hero:__subpackages__"])
 
 worker_sources(
     deps = [
-        "//contracts:ops-v1/runtime",
         "//mail-hero/worker:node_modules/@noble/hashes",
         "//mail-hero/worker:node_modules/parse5",
         "//mail-hero/worker:node_modules/postal-mime",

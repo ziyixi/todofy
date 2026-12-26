@@ -15,6 +15,7 @@ final class Overlays {
         var anchor: CGRect
         var edge: Edge
         var content: AnyView
+        var takeDate: (() async -> Bool)?
     }
 
     struct Dialog: Identifiable {
@@ -104,6 +105,26 @@ final class Overlays {
         if let level { push(key, from: level, at: anchor, edge: edge, content: content) } else { show(key, at: anchor, edge: edge, content: content) }
     }
 
+    /// Only a form date panel registers a draft. Escape discards the popup and its callback together.
+    func typedDate(at level: Int?, take: (() async -> Bool)?) {
+        guard let level, popups.indices.contains(level) else { return }
+        popups[level].takeDate = take
+    }
+
+    /// A form must wait for the date preview before it can read its fields.
+    func takeTypedDate() async -> Bool {
+        guard let take = popups.last(where: { $0.takeDate != nil })?.takeDate else { return true }
+        return await take()
+    }
+
+    func clickOutside() {
+        if popups.contains(where: { $0.takeDate != nil }) {
+            Task { _ = await takeTypedDate() }
+        } else {
+            close()
+        }
+    }
+
     /// Closes what a control at `level` opened (everything when the control is not in a popup).
     func dismiss(from level: Int?) {
         if let level { closeAbove(level) } else { close() }
@@ -185,6 +206,8 @@ final class Overlays {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard event.keyCode == 53 else { return event }
             let handled = MainActor.assumeIsolated { () -> Bool in
+                // Let the input method cancel the current composition before Escape can close an overlay.
+                if (event.window?.firstResponder as? NSTextInputClient)?.hasMarkedText() == true { return false }
                 let overlays = Overlays.shared
                 if overlays.dialog != nil {
                     overlays.dismissDialog()
@@ -235,10 +258,10 @@ struct OverlayLayer: View {
                 KitModal(close: { overlays.closeSheet() }) { sheet.content }
             }
             if mine, !overlays.popups.isEmpty {
-                // A click outside closes every popup, as a menu does.
+                // A form with a pending date closes its panel only after the date was accepted.
                 Color.black.opacity(0.001)
                     .contentShape(Rectangle())
-                    .onTapGesture { overlays.close() }
+                    .onTapGesture { overlays.clickOutside() }
                 ForEach(Array(overlays.popups.enumerated()), id: \.element.id) { index, popup in
                     PopupPlacement(anchor: popup.anchor, edge: popup.edge).callAsFunction {
                         popup.content

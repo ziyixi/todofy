@@ -421,6 +421,20 @@ it('loads at most RESTORE_STEP_PARTS parts a step, reads rows back and fails a c
   expect(rows(other.db, "SELECT seq FROM sqlite_sequence WHERE name = 'items'")).toEqual([{ seq: 21 }]);
 });
 
+it('refuses two rows that collide under the target uniqueness constraint', async () => {
+  const config = { ...rowidConfig, noDataRows: {} };
+  const { bucket } = await backedUp(
+    config,
+    "CREATE TABLE codes (id INTEGER PRIMARY KEY,code TEXT); INSERT INTO codes VALUES (1,'a'),(2,'A');",
+  );
+  const { storage, db } = objectStorage('CREATE TABLE codes (id INTEGER PRIMARY KEY,code TEXT COLLATE NOCASE UNIQUE);');
+  const restore = sqlRestore(sqlBackup(config));
+  expect(await restore.startRestore(storage, bucket.bucket, PREFIX, NOW)).toMatchObject({ ok: true });
+  await restore.restoreStep(storage, bucket.bucket, NOW);
+  expect(restore.restoreState(storage)).toMatchObject({ error_code: 'insert_failed' });
+  expect(rows(db, 'SELECT * FROM codes')).toEqual([]);
+});
+
 it('fails a part with a row the live table refuses or keeps as another value, and leaves nothing of it', async () => {
   const codes = (type: string) => `CREATE TABLE codes (id TEXT PRIMARY KEY, code ${type});`;
   for (const config of [rowidConfig, keyConfig]) {

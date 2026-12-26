@@ -7,7 +7,6 @@ worker_tests(
     data = {
         "ops-golden.test.ts": [
             "golden/ops-v1.json",
-            "//contracts:ops-v1/fixtures/GuardState/shed-watch.json_data",
             "//contracts:ops-v1/fixtures/OpsStatus/watch-degraded.json_data",
             "//contracts:ops-v1/fixtures/OpsStatus/watch-ok.json_data",
             "//contracts:ops-v1/ops-v1.schema.json_data",

@@ -132,7 +132,6 @@ export interface Harness {
   named(name: string, call: boolean): Promise<{ status: number; alarm: number | null }>;
   /** ops-v1 over the Ops entrypoint, as the dashboard calls it (a rejection's message is its error code). */
   opsStatus(): Promise<unknown>;
-  opsSetGuard(input: unknown): Promise<unknown>;
   /** ops.catalog.v1 over the same entrypoint (a rejection's message is its error code). */
   opsRunOp(input: unknown): Promise<unknown>;
   opsGetOpRun(runId: unknown): Promise<unknown>;
@@ -166,6 +165,9 @@ export interface Harness {
   /** Steps from `now` while the next pass is due within `horizon` (a minute: what a budget left); returns the last clock. */
   run(now: number, horizon?: number, max?: number): Promise<number>;
   alarmAt(): Promise<number | null>;
+  failingPasses(now: number): Promise<unknown>;
+  lateAlarm(at: number): Promise<void>;
+  drillSql(query: string): Promise<unknown>;
   sql<T = Record<string, unknown>>(query: string, ...params: (string | number | null)[]): Promise<T[]>;
   /** One value of WatchState's KV storage, or null: the backup's state and its restore's (@ziyixi/backup-kit). */
   kv(key: string): Promise<unknown>;
@@ -317,6 +319,9 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
             const stub = env.WATCH.get(env.WATCH.idFromName('watch-v1'))
             const drill = env.WATCH.get(env.WATCH.idFromName('restore-drill-own'))
             try {
+              if (op === 'drill_sql') return Response.json({ ok: await drill.sqlForTests(args[0]) })
+              if (op === 'failing') return Response.json({ ok: await stub.failingPasses(args[0]) })
+              if (op === 'late') return Response.json({ ok: await stub.lateAlarm(args[0]) ?? null })
               if (op === 'drill_step') return Response.json({ ok: await drill.step(args[0]) })
               if (op === 'drill_state') return Response.json({ ok: await drill.drillState() })
               if (op === 'drill_clock') return Response.json({ ok: await drill.setClock(args[0]) ?? null })
@@ -327,7 +332,6 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
               if (op === 'kv') return Response.json({ ok: await stub.kvForTests(args[0]) })
               if (op === 'meter') return Response.json({ ok: await stub.takeRowMeter() })
               if (op === 'ops_status') return Response.json({ ok: await env.OPS.status() })
-              if (op === 'ops_guard') return Response.json({ ok: await env.OPS.setGuard(args[0]) })
               if (op === 'ops_run') return Response.json({ ok: await env.OPS.runOp(args[0]) })
               if (op === 'ops_get') return Response.json({ ok: await env.OPS.getOpRun(args[0]) })
               if (op === 'named') {
@@ -372,7 +376,6 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     fetch: fetchWatch,
     named: async (name, call) => (await probe('named', [name, call])) as { status: number; alarm: number | null },
     opsStatus: () => probe('ops_status', []),
-    opsSetGuard: (input) => probe('ops_guard', [input]),
     opsRunOp: (input) => probe('ops_run', [input]),
     opsGetOpRun: (runId) => probe('ops_get', [runId]),
     api: createHttpClient(WatchUiService, send),
@@ -410,6 +413,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
         at = Math.max(at, next);
       }
       throw new Error(`scheduler still busy after ${String(max)} passes`);
+    },
+    drillSql: (query) => probe('drill_sql', [query]),
+    failingPasses: (now) => probe('failing', [now]),
+    async lateAlarm(at) {
+      await probe('late', [at]);
     },
     async alarmAt() {
       return (await probe('alarm', [])) as number | null;

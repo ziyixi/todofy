@@ -1015,29 +1015,63 @@
           "fetched_at": "2026-09-29T16:30:02.000Z",
           "quota": [
             {
-              "used": 712,
-              "percent": 0.7,
-              "projected": 790,
-              "projected_percent": 0.8,
-              "guard_trigger": true,
+              "id": "workers_requests",
+              "period": "monthly",
+              "unit": "requests",
+              "limit": 10000000,
+              "used": 1046200,
+              "percent": 10.5,
+              "projected": 8710000,
+              "projected_percent": 87.1,
               "truncated": false,
               "breakdown": [
-                { "name": "mail-hero", "value": 268 },
-                { "name": "todofy", "value": 214 },
-                { "name": "new-worker", "value": 3 }
+                { "name": "home", "value": 402000 },
+                { "name": "mail-hero", "value": 236000 },
+                { "name": "model-router", "value": 171000 },
+                { "name": "todofy", "value": 96000 },
+                { "name": "recall", "value": 61000 }
               ],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "workers_requests",
-              "period": "daily",
-              "unit": "requests",
-              "limit": 100000
+              "source": "https://developers.cloudflare.com/workers/platform/limits/"
             },
             {
-              "used": 7142,
-              "percent": 0.1,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": true,
+              "id": "workers_cpu_ms",
+              "period": "monthly",
+              "unit": "milliseconds",
+              "limit": 30000000,
+              "used": 4810000,
+              "percent": 16.0,
+              "projected": 25300000,
+              "projected_percent": 84.3,
+              "truncated": false,
+              "breakdown": [
+                { "name": "home", "value": 2050000 },
+                { "name": "recall", "value": 890000 },
+                { "name": "mail-hero", "value": 640000 }
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/pricing/"
+            },
+            {
+              "id": "do_duration",
+              "period": "monthly",
+              "unit": "gb_seconds",
+              "limit": 400000,
+              "used": 38100,
+              "percent": 9.5,
+              "projected": 204000,
+              "projected_percent": 51.0,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+            },
+            {
+              "id": "d1_rows_read",
+              "period": "monthly",
+              "unit": "rows",
+              "limit": 25000000000,
+              "used": 2160000000,
+              "percent": 8.6,
+              "projected": 11800000000,
+              "projected_percent": 47.2,
               "truncated": false,
               "breakdown": [
                 {
@@ -1048,52 +1082,11 @@
                 },
                 { "name": "8f14e45f-ceea-467a-9575-0000000000aa", "value": 1932, "kind": "d1" }
               ],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "d1_rows_read",
-              "period": "daily",
-              "unit": "rows",
-              "limit": 5000000
-            },
-            {
-              "used": 300,
-              "percent": 3,
-              "projected": 423.5,
-              "projected_percent": 4.2,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [
-                { "name": "@cf/meta/llama-3.1-8b-instruct", "value": 225 },
-                { "name": "@cf/baai/bge-m3", "value": 75 }
-              ],
-              "source": "https://developers.cloudflare.com/workers-ai/platform/pricing/",
-              "id": "ai_neurons",
-              "period": "daily",
-              "unit": "neurons",
-              "limit": 10000
-            },
-            {
-              "used": 837000000,
-              "percent": 8.4,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [
-                { "name": "mail-hero-store", "value": 781000000, "kind": "r2", "resource": "mail-hero-store" },
-                { "name": "todofy-backups", "value": 52000000, "kind": "r2", "resource": "todofy-backups" },
-                { "name": "scratch-bucket", "value": 4000000, "kind": "r2" }
-              ],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "r2_storage",
-              "period": "storage",
-              "unit": "bytes",
-              "limit": 10000000000
+              "source": "https://developers.cloudflare.com/workers/platform/limits/"
             }
           ],
           "workers": 5,
           "errors_today": 3,
-          "guard_level": "normal",
-          "plan": "free",
           "billing_period_start": "2026-09-24",
           "billing_period_end": "2026-10-23"
         },
@@ -1900,7 +1893,6 @@
               "percent": 10.5,
               "projected": 8710000,
               "projected_percent": 87.1,
-              "guard_trigger": false,
               "truncated": false,
               "breakdown": [
                 { "name": "home", "value": 402000 },
@@ -1920,7 +1912,6 @@
               "percent": 16.0,
               "projected": 25300000,
               "projected_percent": 84.3,
-              "guard_trigger": false,
               "truncated": false,
               "breakdown": [
                 { "name": "home", "value": 2050000 },
@@ -1938,7 +1929,6 @@
               "percent": 8.6,
               "projected": 11800000000,
               "projected_percent": 47.2,
-              "guard_trigger": false,
               "truncated": false,
               "breakdown": [
                 {
@@ -1960,7 +1950,6 @@
               "percent": 2.8,
               "projected": 7400000,
               "projected_percent": 14.8,
-              "guard_trigger": false,
               "truncated": false,
               "breakdown": [],
               "source": "https://developers.cloudflare.com/workers/platform/limits/"
@@ -1974,7 +1963,6 @@
               "percent": 21.4,
               "projected": 1120000,
               "projected_percent": 112.0,
-              "guard_trigger": false,
               "truncated": false,
               "breakdown": [
                 { "name": "mail-hero", "value": 1020 },
@@ -1991,7 +1979,6 @@
               "percent": 9.5,
               "projected": 204000,
               "projected_percent": 51.0,
-              "guard_trigger": false,
               "truncated": false,
               "breakdown": [],
               "source": "https://developers.cloudflare.com/workers/platform/limits/"
@@ -2005,7 +1992,6 @@
               "percent": 13.2,
               "projected": 17100000000,
               "projected_percent": 68.4,
-              "guard_trigger": false,
               "truncated": false,
               "breakdown": [],
               "source": "https://developers.cloudflare.com/workers/platform/limits/"
@@ -2019,7 +2005,6 @@
               "percent": 7.9,
               "projected": 20300000,
               "projected_percent": 40.6,
-              "guard_trigger": false,
               "truncated": false,
               "breakdown": [
                 {
@@ -2048,7 +2033,6 @@
               "percent": 19.1,
               "projected": 2700,
               "projected_percent": 27.0,
-              "guard_trigger": false,
               "truncated": false,
               "breakdown": [
                 { "name": "@cf/meta/llama-3.1-8b-instruct", "value": 225 },
@@ -2065,7 +2049,6 @@
               "percent": 8.7,
               "projected": 90300,
               "projected_percent": 9.0,
-              "guard_trigger": false,
               "truncated": false,
               "breakdown": [],
               "source": "https://developers.cloudflare.com/workers/platform/limits/"
@@ -2079,7 +2062,6 @@
               "percent": 4.0,
               "projected": 415800,
               "projected_percent": 4.2,
-              "guard_trigger": false,
               "truncated": false,
               "breakdown": [],
               "source": "https://developers.cloudflare.com/workers/platform/limits/"
@@ -2093,7 +2075,6 @@
               "percent": 26.2,
               "projected": null,
               "projected_percent": null,
-              "guard_trigger": false,
               "truncated": false,
               "breakdown": [],
               "source": "https://developers.cloudflare.com/workers/platform/limits/"
@@ -2107,7 +2088,6 @@
               "percent": 7.8,
               "projected": null,
               "projected_percent": null,
-              "guard_trigger": false,
               "truncated": false,
               "breakdown": [],
               "source": "https://developers.cloudflare.com/workers/platform/limits/"
@@ -2121,7 +2101,6 @@
               "percent": 12.2,
               "projected": null,
               "projected_percent": null,
-              "guard_trigger": false,
               "truncated": false,
               "breakdown": [],
               "source": "https://developers.cloudflare.com/workers/platform/limits/",
@@ -2136,7 +2115,6 @@
               "percent": 69.2,
               "projected": null,
               "projected_percent": null,
-              "guard_trigger": false,
               "truncated": false,
               "breakdown": [
                 { "name": "mail-hero-store", "value": 781000000, "kind": "r2", "resource": "mail-hero-store" },
@@ -2149,241 +2127,6 @@
           ],
           "unclassified_r2_operations": 0,
           "plan": "paid",
-          "alternate_rows": [
-            {
-              "used": 712,
-              "percent": 0.7,
-              "projected": 790,
-              "projected_percent": 0.8,
-              "guard_trigger": true,
-              "truncated": false,
-              "breakdown": [
-                { "name": "mail-hero", "value": 268 },
-                { "name": "todofy", "value": 214 },
-                { "name": "new-worker", "value": 3 }
-              ],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "workers_requests",
-              "period": "daily",
-              "unit": "requests",
-              "limit": 100000
-            },
-            {
-              "used": 7142,
-              "percent": 0.1,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": true,
-              "truncated": false,
-              "breakdown": [
-                {
-                  "name": "3c59dc04-8b3a-4f1e-9d2c-0000000000cc",
-                  "value": 5210,
-                  "kind": "d1",
-                  "resource": "mail-hero-db"
-                },
-                { "name": "8f14e45f-ceea-467a-9575-0000000000aa", "value": 1932, "kind": "d1" }
-              ],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "d1_rows_read",
-              "period": "daily",
-              "unit": "rows",
-              "limit": 5000000
-            },
-            {
-              "used": 486,
-              "percent": 0.5,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": true,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "d1_rows_written",
-              "period": "daily",
-              "unit": "rows",
-              "limit": 100000
-            },
-            {
-              "used": 1380,
-              "percent": 1.4,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": true,
-              "truncated": false,
-              "breakdown": [
-                { "name": "mail-hero", "value": 1020 },
-                { "name": "todofy-core", "value": 360 }
-              ],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "do_requests",
-              "period": "daily",
-              "unit": "requests",
-              "limit": 100000
-            },
-            {
-              "used": 212,
-              "percent": 1.6,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": true,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "do_duration",
-              "period": "daily",
-              "unit": "gb_seconds",
-              "limit": 13000
-            },
-            {
-              "used": 21400,
-              "percent": 0.4,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": true,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "do_rows_read",
-              "period": "daily",
-              "unit": "rows",
-              "limit": 5000000
-            },
-            {
-              "used": 1920,
-              "percent": 1.9,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": true,
-              "truncated": false,
-              "breakdown": [
-                {
-                  "name": "a87ff679a2f3471d8c2b0000000000dd",
-                  "value": 1020,
-                  "kind": "do",
-                  "resource": "mail-coordinator"
-                },
-                {
-                  "name": "e4da3b7fbbce4a5c9f7e0000000000ee",
-                  "value": 610,
-                  "kind": "do",
-                  "resource": "todofy-core-do"
-                },
-                { "name": "1679091c5a884faf9fb50000000000ff", "value": 240, "kind": "do", "resource": "home-state" },
-                { "name": "0123456789abcdef0123456789abcdef", "value": 50, "kind": "do" }
-              ],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "do_rows_written",
-              "period": "daily",
-              "unit": "rows",
-              "limit": 100000
-            },
-            {
-              "used": 300,
-              "percent": 3,
-              "projected": 423.5,
-              "projected_percent": 4.2,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [
-                { "name": "@cf/meta/llama-3.1-8b-instruct", "value": 225 },
-                { "name": "@cf/baai/bge-m3", "value": 75 }
-              ],
-              "source": "https://developers.cloudflare.com/workers-ai/platform/pricing/",
-              "id": "ai_neurons",
-              "period": "daily",
-              "unit": "neurons",
-              "limit": 10000
-            },
-            {
-              "used": 18450,
-              "percent": 1.8,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": true,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "r2_class_a",
-              "period": "monthly",
-              "unit": "operations",
-              "limit": 1000000
-            },
-            {
-              "used": 61200,
-              "percent": 0.6,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": true,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "r2_class_b",
-              "period": "monthly",
-              "unit": "operations",
-              "limit": 10000000
-            },
-            {
-              "used": 46200000,
-              "percent": 0.9,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "d1_storage",
-              "period": "storage",
-              "unit": "bytes",
-              "limit": 5000000000
-            },
-            {
-              "used": 38900000,
-              "percent": 7.8,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "d1_database_max",
-              "period": "storage",
-              "unit": "bytes",
-              "limit": 500000000
-            },
-            {
-              "used": 12400000,
-              "percent": 0.2,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "do_storage",
-              "period": "storage",
-              "unit": "bytes",
-              "limit": 5000000000
-            },
-            {
-              "used": 837000000,
-              "percent": 8.4,
-              "projected": null,
-              "projected_percent": null,
-              "guard_trigger": false,
-              "truncated": false,
-              "breakdown": [
-                { "name": "mail-hero-store", "value": 781000000, "kind": "r2", "resource": "mail-hero-store" },
-                { "name": "todofy-backups", "value": 52000000, "kind": "r2", "resource": "todofy-backups" },
-                { "name": "scratch-bucket", "value": 4000000, "kind": "r2" }
-              ],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/",
-              "id": "r2_storage",
-              "period": "storage",
-              "unit": "bytes",
-              "limit": 10000000000
-            }
-          ],
           "billing_period_start": "2026-09-24",
           "billing_period_end": "2026-10-23"
         },
@@ -2699,24 +2442,7 @@
             "class_b": 5300
           }
         ],
-        "do_storage_bytes": 12400000,
-        "guard": {
-          "desired": { "level": "normal", "reason": "quota_normal", "until": null, "source": "auto" },
-          "override": null,
-          "thresholds": { "shed_percent": 80, "clear_percent": 70 },
-          "apps": {
-            "mail-hero": {
-              "state": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
-              "last_call_at": null,
-              "last_error": null
-            },
-            "todofy": {
-              "state": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
-              "last_call_at": null,
-              "last_error": null
-            }
-          }
-        }
+        "do_storage_bytes": 12400000
       }
     },
     "GET /api/v1/opsView": {
@@ -2748,23 +2474,6 @@
           "last_refresh_at": null,
           "next_refresh_at": "2026-09-29T16:31:04.000Z",
           "refreshed": false
-        },
-        "guard": {
-          "desired": { "level": "normal", "reason": "quota_normal", "until": null, "source": "auto" },
-          "override": null,
-          "thresholds": { "shed_percent": 80, "clear_percent": 70 },
-          "apps": {
-            "mail-hero": {
-              "state": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
-              "last_call_at": null,
-              "last_error": null
-            },
-            "todofy": {
-              "state": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
-              "last_call_at": null,
-              "last_error": null
-            }
-          }
         },
         "canary": {
           "id": "mail-todofy",
@@ -3120,7 +2829,6 @@
                 "forwarding": true,
                 "backup_active": false
               },
-              "guard": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
               "signals": [],
               "counters": {
                 "jobs_pending": 0,
@@ -3141,7 +2849,7 @@
               },
               "last_backup_at": "2026-09-29T03:10:00.000Z",
               "ui_url": "https://mail.example.com/",
-              "capabilities": ["canary_producer", "guard"]
+              "capabilities": ["canary_producer"]
             },
             "status_at": "2026-09-29T16:30:01.000Z"
           },
@@ -3157,7 +2865,6 @@
               "generated_at": "2026-09-29T16:30:01.000Z",
               "health": "ok",
               "modes": { "maintenance": false, "processing_paused": false, "backup_active": false },
-              "guard": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
               "signals": [],
               "counters": {
                 "active_events": 2,
@@ -3173,7 +2880,7 @@
               },
               "last_backup_at": "2026-09-27T10:00:02Z",
               "ui_url": "https://todofy.example.com/",
-              "capabilities": ["canary_consumer", "guard", "op_catalog"]
+              "capabilities": ["canary_consumer", "op_catalog"]
             },
             "status_at": "2026-09-29T16:30:01.000Z"
           },
@@ -3189,12 +2896,11 @@
               "generated_at": "2026-09-29T16:30:01.000Z",
               "health": "ok",
               "modes": { "maintenance": false, "backup_active": false },
-              "guard": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
               "signals": [],
               "counters": {},
               "last_backup_at": "2026-09-29T02:10:00.000Z",
               "ui_url": "https://links.example.com/",
-              "capabilities": ["guard"]
+              "capabilities": []
             },
             "status_at": "2026-09-29T16:30:01.000Z"
           },
@@ -3210,14 +2916,13 @@
               "generated_at": "2026-09-29T16:30:01.000Z",
               "health": "ok",
               "modes": { "maintenance": false, "backup_active": false },
-              "guard": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
               "signals": [
                 { "code": "backup_stale", "metrics": {}, "since": "2026-09-28T09:20:00.000Z" }
               ],
               "counters": {},
               "last_backup_at": "2026-09-27T03:00:00.000Z",
               "ui_url": "https://watch.example.com/",
-              "capabilities": ["guard"]
+              "capabilities": []
             },
             "status_at": "2026-09-29T16:30:01.000Z"
           },
@@ -3233,12 +2938,11 @@
               "generated_at": "2026-09-29T16:30:01.000Z",
               "health": "ok",
               "modes": { "maintenance": false, "backup_active": false },
-              "guard": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
               "signals": [],
               "counters": {},
               "last_backup_at": "2026-09-29T04:00:00.000Z",
               "ui_url": "https://mailsort.example.com/",
-              "capabilities": ["guard"]
+              "capabilities": []
             },
             "status_at": "2026-09-29T16:30:01.000Z"
           },
@@ -3254,12 +2958,11 @@
               "generated_at": "2026-09-29T16:30:01.000Z",
               "health": "ok",
               "modes": { "maintenance": false, "backup_active": false },
-              "guard": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
               "signals": [],
               "counters": {},
               "last_backup_at": "2026-09-29T06:30:00.000Z",
               "ui_url": "https://recall.example.com/",
-              "capabilities": ["guard"]
+              "capabilities": []
             },
             "status_at": "2026-09-29T16:30:01.000Z"
           },
@@ -3275,12 +2978,11 @@
               "generated_at": "2026-09-29T16:30:01.000Z",
               "health": "ok",
               "modes": { "maintenance": false, "backup_active": false },
-              "guard": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
               "signals": [],
               "counters": {},
               "last_backup_at": "2026-09-29T01:45:00.000Z",
               "ui_url": "https://tasks.example.com/",
-              "capabilities": ["guard"]
+              "capabilities": []
             },
             "status_at": "2026-09-29T16:30:01.000Z"
           },
@@ -3296,12 +2998,11 @@
               "generated_at": "2026-09-29T16:30:01.000Z",
               "health": "ok",
               "modes": { "maintenance": false, "backup_active": false },
-              "guard": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
               "signals": [],
               "counters": {},
               "last_backup_at": "2026-09-29T05:15:00.000Z",
               "ui_url": "https://model-router.example.com/",
-              "capabilities": ["guard"]
+              "capabilities": []
             },
             "status_at": "2026-09-29T16:30:01.000Z"
           },
@@ -3317,12 +3018,11 @@
               "generated_at": "2026-09-29T16:30:01.000Z",
               "health": "ok",
               "modes": { "maintenance": false, "backup_active": false },
-              "guard": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
               "signals": [],
               "counters": {},
               "last_backup_at": "2026-09-29T07:00:00.000Z",
               "ui_url": "https://storage.example.com/",
-              "capabilities": ["guard"]
+              "capabilities": []
             },
             "status_at": "2026-09-29T16:30:01.000Z"
           },
@@ -3338,12 +3038,11 @@
               "generated_at": "2026-09-29T16:30:01.000Z",
               "health": "ok",
               "modes": { "maintenance": false, "backup_active": false },
-              "guard": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
               "signals": [],
               "counters": {},
               "last_backup_at": "2026-09-28T22:00:00.000Z",
               "ui_url": "https://newsletter.example.com/",
-              "capabilities": ["guard"]
+              "capabilities": []
             },
             "status_at": "2026-09-29T16:30:01.000Z"
           },
@@ -3359,12 +3058,11 @@
               "generated_at": "2026-09-29T16:30:01.000Z",
               "health": "ok",
               "modes": { "maintenance": false, "backup_active": false },
-              "guard": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
               "signals": [],
               "counters": {},
               "last_backup_at": null,
               "ui_url": "https://fleet.example.com/",
-              "capabilities": ["guard"]
+              "capabilities": []
             },
             "status_at": "2026-09-29T16:30:01.000Z"
           },
@@ -3380,12 +3078,11 @@
               "generated_at": "2026-09-29T16:30:01.000Z",
               "health": "ok",
               "modes": { "maintenance": false, "backup_active": false },
-              "guard": { "level": "normal", "reason": null, "until": null, "set_at": null, "deferred": [] },
               "signals": [],
               "counters": {},
               "last_backup_at": "2026-09-29T03:30:00.000Z",
               "ui_url": "https://personal-mcp.example.com/",
-              "capabilities": ["guard"]
+              "capabilities": []
             },
             "status_at": "2026-09-29T16:30:01.000Z"
           }
@@ -4567,17 +4264,6 @@
         "name": "appRecords/mail-hero",
         "generated_at": "2026-09-29T17:00:00.000Z",
         "operations": [
-          {
-            "id": "shed",
-            "title": "延后后台任务",
-            "description": "到期前延后原件对账、保留期清理和金丝雀清理（各自距上次完整执行最长 48 小时）；收件、解析、投递及其重试照常，到期自动恢复。",
-            "tier": "T1",
-            "undo": "expires",
-            "until_max_hours": 36,
-            "per_utc_day": null,
-            "home_only": false,
-            "runs": []
-          },
           {
             "id": "backup_now",
             "title": "立即备份",
@@ -5970,7 +5656,6 @@
         "generated_at": "2026-09-29T17:00:00.000Z",
         "quota": "workers_requests",
         "first_day": "2026-08-30",
-        "plan": "paid",
         "forecast_at": "2026-09-29T16:30:00.000Z",
         "days": [
           {
@@ -6400,7 +6085,6 @@
         "generated_at": "2026-09-29T17:00:00.000Z",
         "quota": "do_requests",
         "first_day": "2026-08-30",
-        "plan": "paid",
         "forecast_at": "2026-09-29T16:30:00.000Z",
         "days": [
           {

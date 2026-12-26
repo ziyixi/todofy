@@ -43,7 +43,6 @@ import {
   QueryTaskTextResponseSchema,
   OpsInboxSchema,
   OpsItemSchema,
-  OverrideGuardResponseSchema,
   PasskeyStatusSchema,
   RemovePasskeyResponseSchema,
   RequestWebsiteSyncResponseSchema,
@@ -53,7 +52,6 @@ import {
   StartPasskeyAssertionRequestSchema,
   StartPasskeyAssertionResponseSchema,
   StartPasskeyRegistrationResponseSchema,
-  UndoOpsChangeResponseSchema,
   UsageHistorySchema,
   VerifyPasskeyAssertionResponseSchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
@@ -76,7 +74,6 @@ import type {
   SetOpsSwitchResponse,
   StartPasskeyAssertionResponse,
   StartPasskeyRegistrationResponse,
-  UndoOpsChangeResponse,
   UsageHistory,
   VerifyPasskeyAssertionResponse,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
@@ -97,7 +94,6 @@ import type { SystemOverview } from '@ziyixi/proto/dashboard/ui/v1/system_overvi
 import { HomeViewSchema } from '@ziyixi/proto/dashboard/ui/v1/home_view_pb';
 import { OpsViewSchema } from '@ziyixi/proto/dashboard/ui/v1/ops_view_pb';
 import { RegistrySchema } from '@ziyixi/proto/dashboard/ui/v1/registry_pb';
-import { QuotaPlan as QuotaPlanValue } from '@ziyixi/proto/dashboard/ui/v1/usage_pb';
 import {
   createHttpClient,
   HttpEncodeError,
@@ -105,18 +101,14 @@ import {
   RpcStatusError,
   type HttpCall,
 } from '@ziyixi/proto/http-client';
-import { GuardLevel as GuardLevelValue } from '@ziyixi/proto/ops/v1/ops_pb';
 import type { DescMessage, MessageShape } from '@ziyixi/proto/protobuf';
 import { fromWire, toWire, WireJsonError, type WireOf } from '@ziyixi/proto/wire-json';
 import type {
   CloudflareView,
   AttentionItem,
   FlowsView,
-  GuardLevel,
   HomeView,
   OpsView,
-  QuotaPlan,
-  OverrideGuardResponse,
   QuotaResource,
   Registry,
   RunCanaryResponse,
@@ -251,15 +243,6 @@ async function wire<D extends DescMessage>(schema: D, run: () => Promise<Message
   }
 }
 
-const GUARD_LEVELS: Readonly<Record<GuardLevel, GuardLevelValue>> = {
-  normal: GuardLevelValue.NORMAL,
-  shed: GuardLevelValue.SHED,
-};
-const QUOTA_PLANS: Readonly<Record<QuotaPlan, QuotaPlanValue>> = {
-  free: QuotaPlanValue.FREE,
-  paid: QuotaPlanValue.PAID,
-};
-
 /** A request_id (AIP-155) for one user action: a repeat of the same request is answered with the first answer. */
 export function newRequestId(): string {
   return crypto.randomUUID();
@@ -308,30 +291,8 @@ export const api = {
   /** Reads the GraphQL usage again (at most once a minute), then answers the Cloudflare view. */
   refreshCloudflare: (): Promise<CloudflareView> =>
     wire(CloudflareViewSchema, () => client.refreshCloudflareView({ name: 'cloudflareView' })),
-  /** Switches the active Cloudflare billing plan and returns the updated Cloudflare view. */
-  /** The active quota plan, with a passkey proof for exactly that plan (purpose `quota_plan`). */
-  switchQuotaPlan: (plan: QuotaPlan, proof: string, requestId: string = newRequestId()): Promise<CloudflareView> =>
-    wire(CloudflareViewSchema, () =>
-      client.switchQuotaPlan({ name: 'cloudflareView', plan: QUOTA_PLANS[plan], requestId, proof }),
-    ),
   startCanary: (canaryId: string, requestId: string = newRequestId()): Promise<RunCanaryResponse> =>
     wire(RunCanaryResponseSchema, () => client.runCanary({ name: `canaries/${canaryId}`, requestId })),
-  /** An app's guard override; `normal` with a passkey proof for exactly that app (purpose `guard_clear`). */
-  setGuard: (
-    level: GuardLevel,
-    app: string,
-    proof?: string,
-    requestId: string = newRequestId(),
-  ): Promise<OverrideGuardResponse> =>
-    wire(OverrideGuardResponseSchema, () =>
-      client.overrideGuard({
-        name: 'guard',
-        level: GUARD_LEVELS[level],
-        requestId,
-        app,
-        ...(proof === undefined ? {} : { proof }),
-      }),
-    ),
   requestWebsiteSync: (requestId: string): Promise<RequestWebsiteSyncResponse> =>
     wire(RequestWebsiteSyncResponseSchema, () => client.requestWebsiteSync({ name: 'websiteSync', requestId })),
   dismissAttention: (name: string, etag: string, requestId: string): Promise<AttentionItem> =>
@@ -379,11 +340,6 @@ export const api = {
   restoreStorageBatch: (batch: string, proof: string, requestId = newRequestId()) =>
     wire(RestoreStorageBatchResponseSchema, () =>
       client.restoreStorageBatch({ name: 'opsInbox', batch, proof, requestId }),
-    ),
-  /** Undoes a change in effect, with a passkey proof for exactly it (purpose `undo`). */
-  undoOpsChange: (name: string, proof?: string, requestId: string = newRequestId()): Promise<UndoOpsChangeResponse> =>
-    wire(UndoOpsChangeResponseSchema, () =>
-      client.undoOpsChange({ name, requestId, ...(proof === undefined ? {} : { proof }) }),
     ),
 
   // An app's page (docs/design.md "Home's pages"): its operations with their latest runs, and its items.

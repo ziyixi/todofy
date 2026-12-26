@@ -16,6 +16,9 @@ option java_package = "science.ziyixi.flows.ui.v1";
 // A flow: a few steps between the owner's apps, written in one file of the repository (flows/definitions). Nothing but
 // `paused` is kept beside the file.
 message Flow {
+  reserved 13;
+  reserved "month_cost_usd";
+
   option (google.api.resource) = {
     type: "flows.ziyixi.science/Flow"
     pattern: "flows/{flow}"
@@ -47,8 +50,8 @@ message Flow {
   int32 active_run_count = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When its newest run started, among the runs kept; unset for none.
   google.protobuf.Timestamp last_run_time = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The list price of its models this calendar month (UTC), in dollars.
-  double month_cost_usd = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The list price of model calls in the last 30 days, in dollars.
+  double cost_last_thirty_days_usd = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // How a run starts.
@@ -84,10 +87,13 @@ message FlowInput {
 
 // How much a flow may do.
 message FlowLimits {
+  reserved 2;
+  reserved "model_usd_per_month";
+
   // Runs that may start on one day (UTC).
   int32 runs_per_day = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Dollars its models may cost in one calendar month (UTC), at list price; its steps then go on without a model.
-  double model_usd_per_month = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Maximum list price over the last 30 days. Further steps continue without a model.
+  double model_usd_per_thirty_days = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // One step.

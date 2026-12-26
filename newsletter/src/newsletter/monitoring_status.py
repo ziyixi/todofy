@@ -36,7 +36,6 @@ class DailyRun(TypedDict):
 
 UNKNOWN_SOURCES = {
     "interrupted_activities": ("deployment_activities", "state='interrupted'"),
-    "packets": ("packets", "projection='unknown'"),
     "workflow_attempts": ("workflow_attempts", "state='unknown'"),
     "delivery": ("editions", "json_extract(body,'$.delivery_state')='unknown'"),
 }

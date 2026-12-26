@@ -40,6 +40,7 @@ import {
   RESTORE_RUNNING,
   drillRecord,
   homeBackup,
+  homeDrillDue,
   restoreState,
   restoreStep,
   type DrillRecord,
@@ -548,8 +549,6 @@ describe('HomeState while a restore is unfinished', () => {
       () => home.view('home', true, null, SLOT),
       () => home.view('cloudflare', true, null, SLOT),
       () => home.startCanary(SLOT),
-      () => home.setGuardOverride('mail-hero', 'shed', SLOT),
-      () => home.switchQuotaPlan('free', SLOT),
       () => home.releasesView(SLOT),
       () => home.requestWebsiteSync(request, SLOT),
       () => home.dismissAttention('attentionItems/k2', 'a1-2', request, SLOT),
@@ -570,7 +569,6 @@ describe('HomeState while a restore is unfinished', () => {
       () => home.appRecord('apps/mail-hero', SLOT),
       () => home.decideOpsItem({ name: 'items/M-1', request_id: request } as never, SLOT),
       () => home.setOpsSwitch('agent_mode', 'off', undefined, request, SLOT),
-      () => home.undoOpsChange('changes/op-00000000-0000-4000-8000-000000000001', undefined, request, SLOT),
       () => home.usageHistoryView('workers_requests', 7, SLOT),
       () => home.addUsageWindow({ hours: 2 } as never, request, SLOT),
       () => home.endUsageWindow('usageWindows/w1', request, SLOT),
@@ -794,6 +792,21 @@ describe('HomeState ticks', () => {
 });
 
 describe('the monthly restore drill', () => {
+  it('waits for a first complete backup and retries a failed drill on a new build', async () => {
+    const empty = homeStore();
+    expect(homeDrillDue(empty.storage, new MemoryBucket().bucket, SLOT, 'first')).toBe(Infinity);
+    const { source, bucket } = await backedUp(1);
+    const now = SLOT + 60_000;
+    source.storage.kv.put(DRILL_KEY, {
+      since: SLOT,
+      running: null,
+      last_passed_at: null,
+      last: { started_at: SLOT, finished_at: now, backup: PREFIX, code: 'missing', rows: 0, build: 'first' },
+    } satisfies DrillRecord);
+    expect(homeDrillDue(source.storage, bucket.bucket, now, 'first')).toBeGreaterThan(now);
+    expect(homeDrillDue(source.storage, bucket.bucket, now, 'second')).toBe(now);
+  });
+
   it("restores the newest backup into its scratch object with Home's own restore, which empties itself, and keeps the outcome", async () => {
     const { source, bucket } = await backedUp(5);
     const namespace = new Objects();
@@ -876,18 +889,17 @@ describe('GetBackupStatus', () => {
       state: 'running',
       start_time: wire(SLOT),
       backup_time: '2026-11-28T05:47:01Z',
-      part_count: 8,
+      part_count: 7,
     });
     await restoreAll(target, backed.bucket);
     const done = expectWire(BackupStatusSchema, statusOf(target, backed.bucket));
     expect(done).toMatchObject({
       state: 'never',
-      restore: { state: 'succeeded', loaded_part_count: 8, part_count: 8, end_time: wire(SLOT) },
+      restore: { state: 'succeeded', loaded_part_count: 7, part_count: 7, end_time: wire(SLOT) },
     });
     expect(done.restore?.tables?.map((table) => table.table)).toEqual([
       'attention_occurrences',
       'canary_runs',
-      'guard_applied',
       'item_since',
       'ops_audit',
       'ops_fix_locks',

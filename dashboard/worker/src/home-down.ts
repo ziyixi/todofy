@@ -29,7 +29,8 @@ const READ = 'SELECT name, body, updated_ms FROM settings WHERE name IN (?1, ?2,
 const CLAIM = `INSERT INTO settings (name, body, revision, updated_ms) VALUES (?1, ?2, '', ?3)
   ON CONFLICT (name) DO UPDATE SET body = excluded.body, updated_ms = excluded.updated_ms
   WHERE settings.updated_ms <= ?4 RETURNING updated_ms`;
-const GIVE_BACK = 'DELETE FROM settings WHERE name = ?1 AND updated_ms = ?2';
+const CLAIMED = 'SELECT body FROM settings WHERE name = ?1 AND updated_ms > ?2';
+const GIVE_BACK = 'DELETE FROM settings WHERE name = ?1 AND body = ?2';
 
 /** One statement on Home's D1: its rows, none while the table is missing. */
 export type SettingsQuery = (sql: string, params: string[]) => Promise<readonly Record<string, unknown>[]>;
@@ -49,6 +50,19 @@ export function wakeTask(policy: unknown): string | null {
     return isWakeTask(task) ? task : null;
   } catch {
     return null;
+  }
+}
+
+/** A lost D1 answer can still leave a claim. Only the observer with that claim may send the wake. */
+async function claimWake(query: SettingsQuery, now: number, since: number): Promise<string | null> {
+  const ticket = crypto.randomUUID();
+  try {
+    const claimed = await query(CLAIM, [WOKEN_ROW, ticket, String(now), String(since)]);
+    return claimed.length ? ticket : null;
+  } catch (error) {
+    const [claim] = await query(CLAIMED, [WOKEN_ROW, String(since)]);
+    if (!claim) throw error;
+    return claim.body === ticket ? ticket : null;
   }
 }
 
@@ -73,11 +87,11 @@ export async function wakeWhenStopped(
   if (task === null || !isWakeToken(token)) return 'wake_not_configured';
   // Written before it is sent, as nothing makes a second call harmless: the other side may look right now, and a database
   // that takes no writes leaves the round's row old while Home is well.
-  const claimed = await query(CLAIM, [WOKEN_ROW, new Date(now).toISOString(), String(now), String(since)]);
-  if (claimed.length === 0) return 'waits';
+  const ticket = await claimWake(query, now, since);
+  if (ticket === null) return 'waits';
   const code = await wakeRepair(task, token, TEXT, fetcher);
   if (code === 'ok') return 'woken';
   // Refused, so nothing started: the next look tries again.
-  if (code !== 'uncertain') await query(GIVE_BACK, [WOKEN_ROW, String(now)]);
+  if (code !== 'uncertain') await query(GIVE_BACK, [WOKEN_ROW, ticket]);
   return code;
 }

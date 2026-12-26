@@ -5,7 +5,7 @@
  */
 import type { OpsReportItem, OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { AppErrorCode, QuotaRow, WebsiteSyncStatus } from './api-types.ts';
-import type { ResourceUsage, UsageErrorCode } from './usage.ts';
+import type { DayRow, ResourceUsage, UsageErrorCode } from './usage.ts';
 
 /** `status:<entry>`: the last status() attempt of an ops_v1 entry (the entry id is its OpsApp). */
 export interface StatusDoc {
@@ -22,14 +22,15 @@ export interface StatusDoc {
   readonly website_sync?: WebsiteSyncStatus;
 }
 
-/** `usage`: the last GraphQL answer (quota rows, optional Paid monthly rows, and the per-resource rows). */
+/** `usage`: the last GraphQL answer (the day's measurements, the quota rows and the per-resource rows). */
 export interface UsageDoc {
   readonly fetched_at: number | null;
   readonly day: string | null;
   readonly month: string | null;
-  readonly rows: QuotaRow[];
-  /** Present when fetched after dual-plan support; absent in earlier stored documents. */
-  readonly paid_rows?: QuotaRow[];
+  /** The usage history's lines for `day` (R2's operations: for `month` so far). */
+  readonly rows: DayRow[];
+  /** Every quota row, against Workers Paid's allowances. */
+  readonly paid_rows: QuotaRow[];
   readonly billing_period_start?: string | null;
   readonly billing_period_end?: string | null;
   readonly unclassified_r2_operations: number;
@@ -55,15 +56,11 @@ export interface MetaDoc {
   readonly last_tick_scheduled: number | null;
   /** The last v1 overview refresh that fetched. */
   readonly last_refresh_at: number | null;
-  /** v2: bumped by every tick, refresh that fetched, guard override and manual canary start. */
+  /** v2: bumped by every tick, refresh that fetched and manual canary start. */
   readonly rev?: number;
   /** v2 refresh scopes (docs/design-v2.md §5): statuses + probes, and GraphQL. */
   readonly last_refresh_home_at?: number | null;
   readonly last_refresh_cloudflare_at?: number | null;
-  /** Active billing plan ('free' when absent). */
-  readonly quota_plan?: 'free' | 'paid';
-  /** UTC day-of-month (1-31) when Workers Paid renews; defaults to 24. */
-  readonly billing_anchor_day?: number;
 }
 
 /** `probe:<entry>`: the last public_http probe of an entry (status code, outcome and latency only). */
@@ -98,6 +95,7 @@ export const NO_USAGE: UsageDoc = {
   day: null,
   month: null,
   rows: [],
+  paid_rows: [],
   unclassified_r2_operations: 0,
   last_error: null,
   last_error_at: null,

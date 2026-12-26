@@ -30,7 +30,7 @@ import { rollupAttention, sortAttention } from './attention-rollup.ts';
 import { TICK_STALE_MS } from './digest.ts';
 import { errorLevel, errorPercent, todayOf, workerRows, type CfScriptsDoc } from './discovery.ts';
 import type { ProbeDoc, StatusDoc } from './docs.ts';
-import { usageFresh, type DesiredGuard } from './guard.ts';
+import { usageFresh } from './limits.ts';
 import { REGISTRY, entryProbe, stageScripts } from './registry.ts';
 import { cardOf, heldOf, LOSS_RANK, lossOf } from './signal-cards.ts';
 import { HOUR_MS, MINUTE_MS, isoOrNull } from './time.ts';
@@ -147,7 +147,7 @@ function signalVerdict(id: string, code: string, registry: RegistryDef): Verdict
 }
 
 function scriptsFresh(doc: CfScriptsDoc | null, now: number): doc is CfScriptsDoc {
-  return doc !== null && usageFresh({ fetched_at: doc.observed_at, day: doc.day, rows: [] }, now);
+  return doc !== null && usageFresh({ fetched_at: doc.observed_at, day: doc.day }, now);
 }
 
 interface Activity {
@@ -693,8 +693,6 @@ export interface AttentionInput {
   /** The digest items as of `now` (the tick state judged at `now`). */
   readonly items: readonly AttentionSource[];
   readonly canaryEnabled: boolean;
-  readonly desired: DesiredGuard;
-  readonly ownerShedApps?: readonly string[];
   readonly statuses: Readonly<Record<string, StatusDoc>>;
   /**
    * What the views evaluate (tiles, flow stages, Workers): levels worse than ok that no digest item
@@ -856,11 +854,10 @@ function observedWorkers(
   }
 }
 
-/** Adds the holds seen in the current statuses (the digest leaves out those the owner misses nothing by) and the owner's sheds. */
+/** Adds the holds seen in the current statuses (the digest leaves out those the owner misses nothing by). */
 function addStatusHolds(
   input: AttentionInput,
   registry: RegistryDef,
-  ownerShed: boolean,
   addHeld: (entry: string, code: string, target: Target) => void,
 ): void {
   for (const entry of registry.entries) {
@@ -870,17 +867,12 @@ function addStatusHolds(
       if (holds.has(signal.code)) addHeld(entry.id, signal.code, targetOf(entry.id, signal.code, registry));
     }
   }
-  if (input.ownerShedApps === undefined) {
-    if (ownerShed) addHeld('home', 'owner_shed', { view: 'ops' });
-  } else {
-    for (const app of input.ownerShedApps) addHeld(app, 'owner_shed', { view: 'ops', entry: app });
-  }
 }
 
 /**
  * The attention strip (design-v2 §1): v1's item set with a target each, plus the observed items
  * (observedItems) when `evaluation` is given. A hold signal of its entry (force-paused delivery, paused
- * processing, ...) and an owner's forced shed are shown as ‖ 已暂停 tags instead of alarms (not counted
+ * processing, ...) is shown as a ‖ 已暂停 tag instead of an alarm (not counted
  * in the level or the badges); maintenance stays critical. Badges count the warning, critical and
  * unknown items per target view.
  */
@@ -896,8 +888,7 @@ export function attentionView(
     heldKeys.add(key);
     held.push({ entry, code, target });
   };
-  const ownerShed = input.desired.level === 'shed' && input.desired.source === 'owner';
-  addStatusHolds(input, registry, ownerShed, addHeld);
+  addStatusHolds(input, registry, addHeld);
 
   const items: AttentionItem[] = [];
   for (const item of input.items) {

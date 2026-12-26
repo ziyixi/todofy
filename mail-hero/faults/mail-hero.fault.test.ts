@@ -18,7 +18,7 @@ import {
 } from '@ziyixi/service-test';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programFilesFaults, programsFaults } from '@ziyixi/service-test/programs';
-import { guardFaults, pauseFaults, status, statusFaults } from '@ziyixi/service-test/status';
+import { pauseFaults, status, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 import { DAY, MINUTES, delivered, env, forwarding, mail, opened, quiet, storage, target, work } from './mail.ts';
 
@@ -188,5 +188,4 @@ programFilesFaults('MailHeroUiApi', async (context) => {
 });
 statusFaults('mail-hero', ['DB'], storage, opened);
 /** After an hour without mail it asks Mailsort whether any arrived. */
-guardFaults(quiet, opened);
 pauseFaults('pause_sending', quiet, opened);

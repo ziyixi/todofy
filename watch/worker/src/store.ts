@@ -12,10 +12,9 @@
  * NOTIFICATIONS_KEPT_MS and at most NOTIFICATIONS_MAX; the hourly counts (activity.ts) for ACTIVITY_KEPT_MS;
  * operation runs for @ziyixi/ops-kit's retention, at most its MAX_RUNS started and MAX_REFUSED refused ones.
  *
- * Rows read are a budget too (Workers Free: 5,000,000 rows read and 100,000 written a day for the whole account's
- * SQLite Durable Objects, Mail Hero's included; docs/design.md §8). So the bounds are kept where they grow: after an
- * alarm, `pruneWatches` for the watches it checked, every query on an index that bounds what it visits (changes by
- * (watch_id, state, id)); the global tables at most once an hour and every watch once a UTC day (`pruneGlobal`). The
+ * Row budgets are shared across the account (docs/design.md §8). The store limits work where rows accumulate. After an
+ * alarm, `pruneWatches` covers the watches it checked. An index bounds what each query visits (changes by
+ * (watch_id, state, id)). `pruneGlobal` covers global tables hourly at most and every watch once a UTC day. The
  * store counts what it reads and writes (`meter`): the workerd tests hold each path to a row budget.
  *
  * Nothing here logs. Rows hold the owner's personal data (URLs, page text); they leave the object only through the
@@ -465,7 +464,7 @@ export class Store extends MeteredStore {
    * Watches due at `now`: active or broken ones, and paused ones the owner asked to check, earliest first. `requested`:
    * only those the owner asked to check (pause_checks holds every other check, op-runs.ts).
    */
-  dueWatches(now: number, limit: number, stretch: number | null = null, requested = false): WatchRow[] {
+  dueWatches(now: number, limit: number, requested = false): WatchRow[] {
     if (requested) {
       return this.all<WatchRow & Record<string, SqlStorageValue>>(
         `SELECT * FROM watches WHERE next_check_at IS NOT NULL AND next_check_at <= ? AND check_requested = 1 ORDER BY next_check_at, id LIMIT ?`,
@@ -473,27 +472,15 @@ export class Store extends MeteredStore {
         limit,
       );
     }
-    if (stretch === null) {
-      return this.all<WatchRow & Record<string, SqlStorageValue>>(
-        `SELECT * FROM watches WHERE next_check_at IS NOT NULL AND next_check_at <= ? AND (state != 'paused' OR check_requested = 1) ORDER BY next_check_at, id LIMIT ?`,
-        now,
-        limit,
-      );
-    }
-    // A shed (ops-status.ts): an owner's check and a pending change's confirmation as usual, a scheduled check only once
-    // the watch's last check is `stretch` old.
     return this.all<WatchRow & Record<string, SqlStorageValue>>(
-      `SELECT * FROM watches WHERE next_check_at IS NOT NULL AND next_check_at <= ? AND (state != 'paused' OR check_requested = 1)
-       AND (check_requested = 1 OR pending_change IS NOT NULL OR coalesce(last_check_at, 0) <= ?) ORDER BY next_check_at, id LIMIT ?`,
+      `SELECT * FROM watches WHERE next_check_at IS NOT NULL AND next_check_at <= ? AND (state != 'paused' OR check_requested = 1) ORDER BY next_check_at, id LIMIT ?`,
       now,
-      now - stretch,
       limit,
     );
   }
 
-  /** The earliest scheduled check of any watch that will be checked (under a shed's `stretch` or `requested` only, as
-   * dueWatches), or null. */
-  nextDue(stretch: number | null = null, requested = false): number | null {
+  /** The earliest scheduled check of any watch that will be checked (`requested` only, as dueWatches), or null. */
+  nextDue(requested = false): number | null {
     if (requested) {
       return (
         this.one<{ at: number | null }>(
@@ -501,18 +488,9 @@ export class Store extends MeteredStore {
         )?.at ?? null
       );
     }
-    if (stretch === null) {
-      return (
-        this.one<{ at: number | null }>(
-          `SELECT min(next_check_at) AS at FROM watches WHERE next_check_at IS NOT NULL AND (state != 'paused' OR check_requested = 1)`,
-        )?.at ?? null
-      );
-    }
     return (
       this.one<{ at: number | null }>(
-        `SELECT min(CASE WHEN check_requested = 1 OR pending_change IS NOT NULL THEN next_check_at ELSE max(next_check_at, coalesce(last_check_at, 0) + ?) END) AS at
-         FROM watches WHERE next_check_at IS NOT NULL AND (state != 'paused' OR check_requested = 1)`,
-        stretch,
+        `SELECT min(next_check_at) AS at FROM watches WHERE next_check_at IS NOT NULL AND (state != 'paused' OR check_requested = 1)`,
       )?.at ?? null
     );
   }
@@ -824,10 +802,9 @@ export class Store extends MeteredStore {
 
   /**
    * The global tables within their bounds, at most once per PRUNE_GLOBAL_EVERY_MS, and every watch's bounds once per
-   * UTC day (a watch's rows grow only when it is checked, and `pruneWatches` follows every check), unless `deferSweep`
-   * (a shed: the sweep waits for its end). Returns rows deleted.
+   * UTC day (a watch's rows grow only when it is checked, and `pruneWatches` follows every check). Returns rows deleted.
    */
-  pruneGlobal(now: number, deferSweep = false): number {
+  pruneGlobal(now: number): number {
     const last = Number(this.getMeta('pruned_at') ?? '0');
     if (now - last < PRUNE_GLOBAL_EVERY_MS && now >= last) return 0;
     let deleted = 0;
@@ -859,7 +836,7 @@ export class Store extends MeteredStore {
       now,
     );
     const day = new Date(now).toISOString().slice(0, 10);
-    if (!deferSweep && this.getMeta('swept_day') !== day) {
+    if (this.getMeta('swept_day') !== day) {
       deleted += this.pruneWatches(this.all<{ id: string }>(`SELECT id FROM watches`).map((row) => row.id));
       this.setMeta('swept_day', day);
     }

@@ -18,7 +18,7 @@
  *
  * The judgements, each on a line: a day's baseline is the median of the same weekday in the BASELINE_WEEKS weeks before
  * (all of them, or none); a complete day above ANOMALY_FACTOR times a baseline above zero is high, and an anomaly when
- * no window of the line (or of every line) overlaps it. The exhaustion forecast of a monthly row of the active plan
+ * no window of the line (or of every line) overlaps it. The exhaustion forecast of a monthly row
  * takes the use per day over the last RATE_DAYS complete days (at least RATE_MIN_DAYS of them), each without what the
  * windows expected that day, and compares what is left of the allowance, less what the windows still expect, with
  * what that rate uses until the period ends; the days left count each window's extra as it falls due.
@@ -38,17 +38,10 @@ import {
   WINDOW_PAST_DAYS,
   WINDOWS_OPEN_MAX,
 } from './api-types.ts';
-import type {
-  QuotaPlan,
-  QuotaRow,
-  UsageAnomaly,
-  UsageConsumer,
-  UsageDay,
-  UsageForecast,
-  UsageWindow,
-} from './api-types.ts';
+import type { QuotaRow, UsageAnomaly, UsageConsumer, UsageDay, UsageForecast, UsageWindow } from './api-types.ts';
 import type { UsageDoc } from './docs.ts';
 import { QUOTA_BREAKDOWN_MAX } from './idl.ts';
+import { DAY_LINES } from './limits.ts';
 import type { ReadRows } from './items/audit.ts';
 import { entryOfScript, resourceByMatch } from './registry.ts';
 import type { RegistryDef } from './registry-types.ts';
@@ -139,12 +132,11 @@ export interface Forecast extends UsageForecast {
   readonly period_days: number;
 }
 
-/** `usage_forecast` in HomeState's `state`: what the tick (or a change of a window or the plan) last computed. */
+/** `usage_forecast` in HomeState's `state`: what the tick (or a change of a window) last computed. */
 export interface ForecastDoc {
   readonly at: number;
   /** The UTC day it was computed on: its anomalies are of the day before. */
   readonly day: string;
-  readonly plan: QuotaPlan;
   readonly forecasts: readonly Forecast[];
   readonly anomalies: readonly UsageAnomaly[];
 }
@@ -165,21 +157,26 @@ function readLate(day: string, at: number): boolean {
 
 // ---- a day of a line ------------------------------------------------------------------------------------------
 
+type MeasuredRow = Pick<QuotaRow, 'id' | 'used' | 'breakdown'>;
+
 /** How a read measures a line: the day's own value, or a period's total (its first day); null when it does not. */
 interface Measured {
   readonly total: boolean;
-  readonly row: QuotaRow;
+  readonly row: MeasuredRow;
   readonly period: string | null;
 }
 
 function measured(doc: UsageDoc, line: QuotaLine): Measured | null {
-  const free = doc.rows.find((row) => row.id === line);
-  if (free?.period === 'daily') return { total: false, row: free, period: null };
-  if (free?.period === 'monthly') return doc.month === null ? null : { total: true, row: free, period: doc.month };
-  const paid = doc.paid_rows?.find((row) => row.id === line);
-  if (paid?.period === 'monthly' && doc.billing_period_start != null)
-    return { total: true, row: paid, period: doc.billing_period_start };
-  return null;
+  if (line in DAY_LINES) {
+    const row = doc.rows.find((candidate) => candidate.id === line);
+    if (row === undefined) return null;
+    if (DAY_LINES[row.id] === 'daily') return { total: false, row, period: null };
+    return doc.month === null ? null : { total: true, row, period: doc.month };
+  }
+  const row = doc.paid_rows.find((candidate) => candidate.id === line);
+  return row === undefined || doc.billing_period_start == null
+    ? null
+    : { total: true, row, period: doc.billing_period_start };
 }
 
 function keyOf(consumer: Consumer): string {
@@ -194,7 +191,11 @@ function ranked(consumers: Iterable<Consumer>, max: number): Consumer[] {
  * A row's breakdown by app: a storage key through its registered resource, a script through its registered Worker;
  * a Workers AI model, an unregistered key and `unknown` stay their measured key.
  */
-export function consumersOf(row: QuotaRow, registry: RegistryDef, max: number = QUOTA_BREAKDOWN_MAX): Consumer[] {
+export function consumersOf(
+  row: Pick<QuotaRow, 'id' | 'breakdown'>,
+  registry: RegistryDef,
+  max: number = QUOTA_BREAKDOWN_MAX,
+): Consumer[] {
   const kind = BREAKDOWN_RESOURCE_KIND[row.id];
   const sums = new Map<string, Consumer>();
   for (const item of row.breakdown) {
@@ -389,16 +390,10 @@ export function anomalyOf(
   return { quota: line, day, used, baseline, ratio: round1(used / baseline) };
 }
 
-/** The active plan's period of its monthly rows: Paid's billing period, Free's UTC month (R2); null without one. */
-export function periodOf(plan: QuotaPlan, usage: UsageDoc): { readonly start: number; readonly end: number } | null {
-  if (plan === 'paid') {
-    if (usage.billing_period_start == null || usage.billing_period_end == null) return null;
-    return { start: dayStart(usage.billing_period_start), end: dayStart(usage.billing_period_end) + DAY_MS };
-  }
-  if (usage.month === null) return null;
-  const start = dayStart(usage.month);
-  const date = new Date(start);
-  return { start, end: Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1) };
+/** The billing period of the monthly rows; null before the first read. */
+export function periodOf(usage: UsageDoc): { readonly start: number; readonly end: number } | null {
+  if (usage.billing_period_start == null || usage.billing_period_end == null) return null;
+  return { start: dayStart(usage.billing_period_start), end: dayStart(usage.billing_period_end) + DAY_MS };
 }
 
 /** What a forecast reads: the line's last complete days (newest first, `used` null where unknown) and its windows. */
@@ -408,7 +403,7 @@ export interface ForecastInputs {
 }
 
 /**
- * The forecast of `row` (a monthly row of the active plan, its period `period`) at `now`, from `recent`. Null without
+ * The forecast of `row` (a monthly row, its period `period`) at `now`, from `recent`. Null without
  * RATE_MIN_DAYS known days, a value or an allowance.
  */
 export function forecastOf(
@@ -659,9 +654,9 @@ export class UsageStore {
 
   /**
    * The forecasts and the anomalies at `now` (`usage_forecast`): yesterday's anomalies of every line, and, while the
-   * read is fresh, the forecast of each monthly row of the active plan's `rows`, Durable Object requests first.
+   * read is fresh, the forecast of each monthly quota row, Durable Object requests first.
    */
-  forecast(usage: UsageDoc, plan: QuotaPlan, rows: readonly QuotaRow[], fresh: boolean, now: number): ForecastDoc {
+  forecast(usage: UsageDoc, fresh: boolean, now: number): ForecastDoc {
     const today = utcDay(now);
     const yesterday = dayOffset(today, -1);
     const recentDays = Array.from({ length: RATE_DAYS }, (_, k) => dayOffset(today, -(k + 1)));
@@ -685,12 +680,12 @@ export class UsageStore {
       );
       return found === null || covered.has(`${line}:${yesterday}`) ? [] : [found];
     });
-    const period = periodOf(plan, usage);
+    const period = periodOf(usage);
     const forecasts =
       !fresh || period === null
         ? []
         : ordered.flatMap((line) => {
-            const row = rows.find((candidate) => candidate.id === line && candidate.period === 'monthly');
+            const row = usage.paid_rows.find((candidate) => candidate.id === line && candidate.period === 'monthly');
             const found =
               row === undefined
                 ? null
@@ -703,7 +698,7 @@ export class UsageStore {
                   );
             return found === null ? [] : [found];
           });
-    return { at: now, day: today, plan, forecasts, anomalies };
+    return { at: now, day: today, forecasts, anomalies };
   }
 
   /**

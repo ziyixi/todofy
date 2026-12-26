@@ -26,6 +26,7 @@ describe('isPageLoad', () => {
 
   it('is not a fetch, an iframe, a prefetch or prerender, another method, or a client without Fetch Metadata', () => {
     expect(isPageLoad(load(undefined, { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' }))).toBe(false);
+    expect(isPageLoad(load(undefined, { ...PAGE, 'sec-fetch-mode': 'cors' }))).toBe(false);
     expect(isPageLoad(load(undefined, { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' }))).toBe(false);
     expect(isPageLoad(load(undefined, { ...PAGE, 'sec-purpose': 'prefetch' }))).toBe(false);
     expect(isPageLoad(load(undefined, { ...PAGE, 'sec-purpose': 'prefetch;prerender' }))).toBe(false);
@@ -87,9 +88,10 @@ describe('accessRelogin', () => {
   });
 
   it('says so when no detail is known, and escapes what it echoes', async () => {
-    const request = load('https://home.example.org/a?q="><img>', { ...PAGE, cookie: `${RELOGIN_COOKIE}=1` });
+    const request = load('https://home.example.org/a?first=1&q="><img>', { ...PAGE, cookie: `${RELOGIN_COOKIE}=1` });
     const html = (await accessRelogin(request, { failure: 'invalid_token' }, '<id>')?.text()) ?? '';
     expect(html).toContain('原因：未知原因');
+    expect(html).toContain('first=1&#38;q=');
     expect(html).not.toContain('"><img>');
     expect(html).not.toContain('<id>');
     expect(html).toContain('&#60;id&#62;');

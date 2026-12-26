@@ -136,7 +136,7 @@ describe('the scheduled canary', () => {
 
   it('never starts a canary when Todofy lacks canary_consumer', async () => {
     h = await startFlows();
-    await h.answer('todofy', 'status', { value: await status('todofy', { capabilities: ['guard'] }) });
+    await h.answer('todofy', 'status', { value: await status('todofy', { capabilities: [] }) });
     await h.tick('2026-09-29T16:00:00Z');
     expect(await h.callsOf('mail-hero', 'startCanary')).toEqual([]);
     const snap = await h.snapshot();
@@ -171,7 +171,7 @@ describe('the scheduled canary', () => {
 describe('manual canary runs', () => {
   it('makes up for a day with several runs from older days, so that the strip still has 14', async () => {
     h = await startFlows();
-    await h.answer('mail-hero', 'status', { value: await status('mail-hero', { capabilities: ['guard'] }) });
+    await h.answer('mail-hero', 'status', { value: await status('mail-hero', { capabilities: [] }) });
     for (let before = 15; before > 0; before--) {
       const day = new Date(NOW - before * 86_400_000).toISOString().slice(0, 10);
       await h.tick(`${day}T16:00:00Z`);
@@ -209,7 +209,7 @@ describe('manual canary runs', () => {
   it('allows three manual runs per UTC day', async () => {
     h = await startFlows();
     // Mail Hero without canary_producer: each run ends (skipped) at once, freeing the next.
-    await h.answer('mail-hero', 'status', { value: await status('mail-hero', { capabilities: ['guard'] }) });
+    await h.answer('mail-hero', 'status', { value: await status('mail-hero', { capabilities: [] }) });
     const started: string[] = [];
     for (let i = 0; i < 3; i++) {
       const response = await h.post(PATHS.canary, {});

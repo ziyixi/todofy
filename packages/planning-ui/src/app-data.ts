@@ -133,14 +133,16 @@ export function usePlusData(options: PlusDataOptions) {
   // said, never what a write said was not saved, although both can have the same words.
   const [readError, setReadError] = useState('');
   const [timerError, setTimerError] = useState('');
+  const [weekError, setWeekError] = useState('');
   const setError = useCallback((next: string) => {
     setSaid(next);
+    setWeekError('');
     setReadError('');
     setTimerError('');
   }, []);
   // Confirmed completions stay visible but disabled until a re-read shows the result.
   const [completing, setCompleting] = useState<ReadonlySet<string>>(new Set());
-  const sinks = { setConfirmed, setError, setReadError, setTimerError, setCompleting, say };
+  const sinks = { setConfirmed, setError, setReadError, setTimerError, setWeekError, setCompleting, say };
   const reads = useReads(ledgerRef, { ...sinks, actions, onReady: options.onReady, stale: Boolean(snapshot) });
   const writes = useWriteQueue(ledgerRef, { ...sinks, setPending, language, revalidate: reads.revalidate });
   // A confirmed planning write on Saturday also changes next week's choices, which only ReadPlan lists.
@@ -164,7 +166,7 @@ export function usePlusData(options: PlusDataOptions) {
     confirmed,
     data,
     pendingCards,
-    error: said || readError || timerError,
+    error: said || weekError || readError || timerError,
     setError,
     completing,
     setCompleting,
@@ -178,9 +180,10 @@ export function usePlusData(options: PlusDataOptions) {
 /** The setters and copy a group of reads or writes reports through. */
 interface Sinks {
   setConfirmed: Setter<PlusData | undefined>;
-  /** Says what a write or a week's read failed with, or with '' nothing, in place of every other failure. */
+  /** A write can replace the current message. A successful week read clears only a week error. */
   setError: (message: string) => void;
   setReadError: Setter<string>;
+  setWeekError: Setter<string>;
   setTimerError: Setter<string>;
   setCompleting: Setter<ReadonlySet<string>>;
   /** What the page says of a failure. */
@@ -192,7 +195,7 @@ function useReads(
   ledgerRef: RefObject<Ledger>,
   sinks: Sinks & { actions: PlusActions; onReady: PlusDataOptions['onReady']; stale: boolean },
 ) {
-  const { actions, onReady, setConfirmed, setError, setReadError, setTimerError, setCompleting, say } = sinks;
+  const { actions, onReady, setConfirmed, setWeekError, setReadError, setTimerError, setCompleting, say } = sinks;
   // Shown data that needs a complete read before it is written: a remembered snapshot, which may predate a
   // completion or midnight.
   const [stale, setStale] = useState(sinks.stale);
@@ -219,6 +222,7 @@ function useReads(
             })
           : next,
       );
+      if (request === ledgerRef.current.weekRequest) setWeekError('');
       setStale(false);
       setCompleting(new Set());
       onReady?.(next.plan);
@@ -229,7 +233,7 @@ function useReads(
     } finally {
       if (request === ledgerRef.current.weekRequest) setWeekLoading(false);
     }
-  }, [actions, onReady, ledgerRef, setConfirmed, setCompleting]);
+  }, [actions, onReady, ledgerRef, setConfirmed, setCompleting, setWeekError]);
   const revalidate = useCallback(async () => {
     setReading((count) => count + 1);
     try {
@@ -252,7 +256,7 @@ function useReads(
     }
   }, [load, say, ledgerRef, setConfirmed, setReadError, setTimerError]);
   const readTimer = useTimerRead(ledgerRef, { actions, setConfirmed, setTimerError, say });
-  const changeWeek = useWeekChange(ledgerRef, { actions, setConfirmed, setError, say, setWeekLoading });
+  const changeWeek = useWeekChange(ledgerRef, { actions, setConfirmed, setWeekError, say, setWeekLoading });
   return { stale, setStale, weekLoading, reading, revalidate, readTimer, changeWeek };
 }
 
@@ -296,9 +300,12 @@ function useTimerRead(
 /** Shows another week: its queues replace the shown week's once read; Tasks' current week shows as empty. */
 function useWeekChange(
   ledgerRef: RefObject<Ledger>,
-  sinks: Pick<Sinks, 'setConfirmed' | 'setError' | 'say'> & { actions: PlusActions; setWeekLoading: Setter<boolean> },
+  sinks: Pick<Sinks, 'setConfirmed' | 'setWeekError' | 'say'> & {
+    actions: PlusActions;
+    setWeekLoading: Setter<boolean>;
+  },
 ) {
-  const { actions, setConfirmed, setError, say, setWeekLoading } = sinks;
+  const { actions, setConfirmed, setWeekError, say, setWeekLoading } = sinks;
   return function changeWeek(week: string): Promise<void> {
     const request = ++ledgerRef.current.weekRequest;
     const settled = ledgerRef.current.writes.settled;
@@ -311,11 +318,12 @@ function useWeekChange(
         // A write confirmed during the read may be missing from these queues.
         if (settled !== ledgerRef.current.writes.settled) return changeWeek(week);
         setConfirmed((current) => current && withWeek(current, range));
+        setWeekError('');
         setWeekLoading(false);
       },
       (failure) => {
         if (ledgerRef.current.weekRequest !== request) return;
-        setError(say(failure));
+        setWeekError(say(failure));
         setWeekLoading(false);
       },
     );

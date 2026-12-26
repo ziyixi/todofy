@@ -27,12 +27,16 @@ export interface DailyLook {
   readonly error_code: string | null;
 }
 
+// A run can leave a receipt before publishing fails. A run outside the page is still unknown.
+function successfulCheck(runs: readonly RunSummary[], check: Receipt): boolean {
+  return runs.every((run) => run.id !== check.runId || run.conclusion === 'success');
+}
+
 /** What GitHub's record says of the check that was due last. A run a code push started counts like any other. */
 export function dailyState(runs: readonly RunSummary[], checks: readonly Receipt[], now: number): DailyState {
   const slot = newestSlot(JOB, now) ?? now;
   const since = runs.filter((run) => Date.parse(run.createdAt) >= slot);
-  const green = (id: number) => runs.every((run) => run.id !== id || run.conclusion === 'success');
-  if (checks.some((check) => Date.parse(check.checkedAt ?? '') >= slot && green(check.runId))) return 'done';
+  if (checks.some((check) => Date.parse(check.checkedAt ?? '') >= slot && successfulCheck(runs, check))) return 'done';
   if (since.some((run) => ACTIVE_STATUSES.has(run.status))) return 'under_way';
   return since.length >= TRIES || now >= slot + JOB.giveUpHours * HOUR_MS ? 'given_up' : 'owed';
 }
@@ -50,7 +54,10 @@ function daySlot(runs: readonly RunSummary[], checks: readonly Receipt[], at: nu
   const until = (time: string | null) => Date.parse(time ?? '') < end;
   const [ranBy, checkedBy] = [runs.filter((run) => until(run.createdAt)), checks.filter((c) => until(c.checkedAt))];
   const state = SLOT_STATE[dailyState(ranBy, checkedBy, Math.min(now, end - 1))];
-  const checked = checkedBy.map((check) => Date.parse(check.checkedAt ?? '')).filter((time) => time >= at);
+  const checked = checkedBy
+    .filter((check) => successfulCheck(ranBy, check))
+    .map((check) => Date.parse(check.checkedAt ?? ''))
+    .filter((time) => time >= at);
   const done = state === 'done' ? Math.min(...checked) : Infinity;
   // A run after the day's check is a code push or a change of the content, not a try at this job.
   const tried = ranBy.map((run) => Date.parse(run.createdAt)).filter((time) => time >= at && time < done);
