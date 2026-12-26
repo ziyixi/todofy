@@ -202,7 +202,8 @@ async function session({ h, meter: worker, object }: SortIsolate, index: number)
     },
     1,
   );
-  if (index !== COLD_ISOLATES - 1) return [cold];
+  // A replacement for a timed-out isolate has a higher index and must run the full session too.
+  if (index < COLD_ISOLATES - 1) return [cold];
   const mutationHeaders = {
     ...headers,
     'content-type': 'application/json',
