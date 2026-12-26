@@ -13,6 +13,7 @@ import {
 } from '@ziyixi/proto/memory/ui/v1/dream_pb';
 import { Memory_Kind as Kind, Memory_State as State } from '@ziyixi/proto/memory/ui/v1/memory_pb';
 import { describe, expect, it } from 'vitest';
+import { addDays, ownerDay } from '../../src/days.ts';
 import { refusal, until, withMemory } from './harness.ts';
 
 const UUID_1 = '11111111-1111-4111-8111-111111111111';
@@ -26,14 +27,17 @@ describe('Memory Dream: invariants, idempotency, rollback, and backups', () => {
   it('T3: preserves quotes byte-for-byte, merges both quotes & dates, never invents quotes, and guards bounds', () =>
     withMemory(async (memory) => {
       const assistant = memory.assistant('synthetic-dream');
+      const today = ownerDay(Date.now());
+      const firstDay = addDays(today, -30);
+      const lastDay = addDays(today, 30);
       await memory.owner.saveMemory({
         memoryId: 'lamp-a',
         summary: '客厅的灯偏好暖光',
         topic: '家里',
         kind: Kind.PREFERENCE,
         quote: '客厅灯一定要 2700K 暖光',
-        firstDay: '2026-01-10',
-        lastDay: '2026-12-31',
+        firstDay,
+        lastDay: addDays(today, 10),
       });
       await memory.owner.saveMemory({
         memoryId: 'lamp-b',
@@ -41,8 +45,8 @@ describe('Memory Dream: invariants, idempotency, rollback, and backups', () => {
         topic: '家里',
         kind: Kind.PREFERENCE,
         quote: 'Warm light only in living room',
-        firstDay: '2026-02-05',
-        lastDay: '2027-06-01',
+        firstDay: addDays(today, -10),
+        lastDay,
         separate: true,
       });
       await memory.owner.saveMemory({
@@ -181,8 +185,8 @@ describe('Memory Dream: invariants, idempotency, rollback, and backups', () => {
 
       const lampA = await memory.owner.getMemory({ name: 'memories/lamp-a' });
       expect(lampA.quote).toBe('客厅灯一定要 2700K 暖光 / Warm light only in living room');
-      expect(lampA.firstDay).toBe('2026-01-10');
-      expect(lampA.lastDay).toBe('2027-06-01');
+      expect(lampA.firstDay).toBe(firstDay);
+      expect(lampA.lastDay).toBe(lastDay);
       expect(lampA.cues).toContain('暖光');
 
       const lampB = await memory.owner.getMemory({ name: 'memories/lamp-b' });
