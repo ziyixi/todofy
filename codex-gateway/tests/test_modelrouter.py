@@ -567,6 +567,26 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.executor(FakeSdk()).close(request.name))
         self.assertEqual(list(self.home.glob("*.sqlite3")), [])
 
+    async def test_shutdown_finishes_later_contexts_when_one_cannot_close(self):
+        other = FakeSdk()
+        executor = self.executor(other)
+        first = await self.create(executor)
+        second = await self.create(executor)
+        blocked = FakeSdk()
+        executor.contexts[first].client = blocked
+        blocked.close_raises = True
+        try:
+            with self.assertRaisesRegex(RuntimeError, "SDK cleanup failed"):
+                await executor.shutdown()
+        finally:
+            blocked.close_raises = False
+        self.assertTrue(other.closed)
+        self.assertNotIn(second, executor.contexts)
+        self.assertIn(first, executor.contexts)
+        await executor.shutdown()
+        self.assertTrue(blocked.closed)
+        self.assertFalse(executor.contexts)
+
     async def test_close_failure_never_acknowledges_or_discards_an_open_context(self):
         sdk = FakeSdk()
         executor = self.executor(sdk)
