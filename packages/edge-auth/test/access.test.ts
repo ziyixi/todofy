@@ -92,6 +92,36 @@ describe('a valid Access token', () => {
     expect(init?.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it('uses the configured certificate endpoint and requires its complete response', async () => {
+    certs.mockResolvedValueOnce(Response.json({ keys: jwks }, { status: 206 }));
+    const token = await jwt(MAIL_HERO_OWNER, { iss: 'https://another.example.test' });
+    expect(await mh(token)).toEqual(failure('keys_unavailable'));
+    expect(certs.mock.calls.map(([url]) => url)).toEqual([CERTS_URL]);
+  });
+
+  it('handles an unreadable request and a failed verification operation as refusals', async () => {
+    const request = get('https://mail.example.org');
+    Object.defineProperty(request, 'headers', {
+      get() {
+        throw new Error('unavailable');
+      },
+    });
+    expect(await verifier.verify(request, mailHeroPolicy())).toEqual(failure('invalid_token'));
+    const token = await jwt(MAIL_HERO_OWNER);
+    const verify = vi.spyOn(crypto.subtle, 'verify').mockRejectedValueOnce(new Error('unavailable'));
+    try {
+      expect(await mh(token)).toEqual(failure('invalid_token'));
+      expect(verify).toHaveBeenCalledOnce();
+    } finally {
+      verify.mockRestore();
+    }
+  });
+
+  it('matches the audience and the owner claim exactly', async () => {
+    expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: AUDIENCE + '-other' }))).toEqual(failure('invalid_token'));
+    expect(await mh(await jwt(' ' + MAIL_HERO_OWNER))).toEqual(failure('invalid_token'));
+  });
+
   it('accepts aud as a string or as an array containing the audience', async () => {
     expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: AUDIENCE }))).toEqual(OK_MH);
     expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: ['other', AUDIENCE] }))).toEqual(OK_MH);
@@ -173,12 +203,16 @@ describe('service tokens', () => {
     expect(await mh(await service(), listing('other.access'))).toEqual(failure('invalid_token'));
     expect(await mh(await service({ common_name: undefined }), listing(SERVICE))).toEqual(failure('invalid_token'));
     expect(await mh(await service({ sub: 7 }), listing(SERVICE))).toEqual(failure('invalid_token'));
+    for (const common_name of [SERVICE.slice(0, -1), SERVICE.toUpperCase()]) {
+      expect(await mh(await service({ common_name }), listing(SERVICE))).toEqual(failure('invalid_token'));
+    }
   });
 
   it('never lets a token with an email take the service path', async () => {
     expect(await mh(await service({ email: 'stranger@example.org' }), listing(SERVICE))).toEqual(
       failure('invalid_token'),
     );
+    expect(await mh(await service({ email: null }), listing(SERVICE))).toEqual(failure('invalid_token'));
     // The owner's own token stays an owner token, without serviceToken.
     expect(await mh(await jwt(MAIL_HERO_OWNER, { common_name: SERVICE }), listing(SERVICE))).toEqual(OK_MH);
   });
