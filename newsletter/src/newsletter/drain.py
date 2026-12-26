@@ -339,7 +339,6 @@ class DeploymentDrain:
             "interrupted_activities": self._count(
                 "deployment_activities", "state='interrupted'"
             ),
-            "packets": self._count("packets", "projection='unknown'"),
             "workflow_attempts": self._count(
                 "workflow_attempts", "state='unknown'"
             ),

@@ -66,7 +66,6 @@ def test_monitor_is_separate_and_stopping_process_remains_healthy(tmp_path):
             "unknown_by_kind": dict.fromkeys(
                 (
                     "interrupted_activities",
-                    "packets",
                     "workflow_attempts",
                     "delivery",
                 ),
@@ -226,23 +225,29 @@ def test_revision_tracks_new_records_not_counts(tmp_path):
     store = storage.Store(tmp_path / "state.sqlite", "production")
     store.db.execute(
         "INSERT INTO packets(id,principal,request_key,digest,body,projection) "
-        "VALUES('one','test','one','hash','{}','unknown')"
+        "VALUES('packet','test','one','hash','{}','unknown')"
+    )
+    initial = monitoring.snapshot(store)
+    assert "packets" not in initial["unknown_by_kind"]
+    assert initial["unknown_revision"] == 0
+    store.db.execute(
+        "INSERT INTO deployment_activities VALUES('one','model','interrupted')"
     )
     first = monitoring.snapshot(store)
     assert first["unknown_revision"] == 1
-    assert first["unknown_by_kind"]["packets"] == 1
+    assert first["unknown_by_kind"]["interrupted_activities"] == 1
     assert monitoring.snapshot(store) == first
-    store.db.execute("UPDATE packets SET projection='complete'")
+    store.db.execute("DELETE FROM deployment_activities WHERE id='one'")
     assert monitoring.snapshot(store)["unknown_revision"] == 1
     store.db.execute(
-        "INSERT INTO packets(id,principal,request_key,digest,body,projection) "
-        "VALUES('two','test','two','hash','{}','unknown')"
+        "INSERT INTO deployment_activities VALUES('two','model','interrupted')"
     )
-    assert monitoring.snapshot(store)["unknown_revision"] == 2
-    assert monitoring.snapshot(store)["unknown_by_kind"]["packets"] == 1
+    second = monitoring.snapshot(store)
+    assert second["unknown_revision"] == 2
+    assert second["unknown_by_kind"]["interrupted_activities"] == 1
     assert (
         store.db.execute(
-            "SELECT projection FROM packets WHERE id='two'"
+            "SELECT projection FROM packets WHERE id='packet'"
         ).fetchone()[0]
         == "unknown"
     )

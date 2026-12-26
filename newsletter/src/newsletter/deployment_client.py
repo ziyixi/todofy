@@ -92,7 +92,6 @@ def validate_response(value: object) -> dict[str, object]:
         value["unknown"],
         {
             "interrupted_activities",
-            "packets",
             "workflow_attempts",
             "delivery",
         },
