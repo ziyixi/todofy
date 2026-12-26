@@ -69,7 +69,6 @@ const INPUTS = {
     'command.app': "tighten, owner_question: the app's id. dashboard is Home.",
     'command.op': "tighten: the app's operation that holds something back for a while.",
     'command.hours': 'tighten, usage_window: how long. This or until.',
-    'command.change_id': 'undo: the id of an entry of changes in ops_brief.',
     'command.note': "owner_question: the owner's own words.",
   }),
 };
@@ -128,7 +127,7 @@ export function registerOpsOwnerTools(server: McpServer, env: OpsOwnerToolEnv, r
     {
       title: 'Ops command',
       description:
-        "Tighten something for the owner: switch (lower agent_mode or mcp_command), tighten (hold one app's work back for hours or until a time), undo (a change in effect), owner_question (have the repair run find something out) or usage_window (expect high usage for a while). Loosening is on Home only: give them the link home_path." +
+        "Tighten something for the owner: switch (lower agent_mode or mcp_command), tighten (hold one app's work back for hours or until a time), owner_question (have the repair run find something out) or usage_window (expect high usage for a while). Loosening is on Home only: give them the link home_path." +
         ' ' +
         OWNER_WORDS,
       inputSchema: INPUTS.command,

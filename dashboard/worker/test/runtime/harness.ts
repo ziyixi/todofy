@@ -167,35 +167,27 @@ export async function defaults(app: string): Promise<Record<string, unknown>> {
   if (app === 'mail-hero') {
     return {
       status: await fixture('OpsStatus/mail-hero-ok.json'),
-      setGuard: await fixture('GuardState/normal.json'),
       startCanary: await fixture('StartCanaryResult/queued.json'),
       canaryDelivery: await fixture('CanaryDelivery/delivered.json'),
     };
   }
   if (app === 'notion-publish')
     return { status: await fixture('OpsStatus/notion-publish-ok.json'), getSyncStatus: SYNTHETIC_SYNC };
-  // recall has no guard: its setGuard always refuses, and Home never calls it.
   if (app === 'tasks') return { status: await fixture('OpsStatus/tasks-ok.json') };
   if (app === 'model-router')
     return { status: JSON.parse(await readFile(join(ROOT, 'test/fixtures/model-router-ok.json'), 'utf8')) as unknown };
   if (app === 'personal-mcp')
     return { status: JSON.parse(await readFile(join(ROOT, 'test/fixtures/personal-mcp-ok.json'), 'utf8')) as unknown };
   if (app === 'recall') return { status: await fixture('OpsStatus/recall-ok.json') };
-  // The links app has no guard either: its setGuard always refuses.
   if (app === 'links') return { status: await fixture('OpsStatus/links-ok.json') };
-  // Neither do Storage and the Newsletter console (Home's own synthetic fixtures of their answers).
+  // Storage and the Newsletter console: Home's own synthetic fixtures of their answers.
   if (app === 'storage' || app === 'newsletter-console')
     return { status: JSON.parse(await readFile(join(ROOT, `test/fixtures/${app}-ok.json`), 'utf8')) as unknown };
-  if (app === 'fleet' || app === 'newsletter' || app === 'codex-gateway') {
-    return { status: await fixture(`OpsStatus/${app}-ok.json`), setGuard: await fixture('GuardState/normal.json') };
-  }
-  if (app === 'watch' || app === 'mailsort') {
-    return { status: await fixture(`OpsStatus/${app}-ok.json`), setGuard: await fixture('GuardState/normal.json') };
-  }
+  if (['fleet', 'newsletter', 'codex-gateway', 'watch', 'mailsort'].includes(app))
+    return { status: await fixture(`OpsStatus/${app}-ok.json`) };
   if (app === 'todofy') {
     return {
       status: await fixture('OpsStatus/todofy-ok.json'),
-      setGuard: await fixture('GuardState/normal.json'),
       canaryResult: await fixture('CanaryResult/ok.json'),
     };
   }
@@ -319,6 +311,10 @@ export interface QueueProbe {
   probeClock(at: number | null): Promise<void>;
   probeAlarm(now: number): Promise<void>;
   probeArmed(): Promise<number | null>;
+  probeRefresh(at: number): Promise<boolean>;
+  probeTick(at: number, fail?: boolean): Promise<{ ran: boolean; status: string | null }>;
+  probeInterruptedDrift(at: number): Promise<void>;
+  probeRetiredAlarm(at: number): Promise<number | null>;
   probeSelect<T = Record<string, unknown>>(query: string, ...bindings: unknown[]): Promise<T[]>;
   probeDoc<T = unknown>(key: string): Promise<T | null>;
   probeObserved(source: string, code: string, at: number): Promise<boolean>;
@@ -381,7 +377,7 @@ export interface Harness {
   /** Home's ops.catalog.v1 client's result (needs `catalogClient`). */
   catalog(call: CatalogClientCall): Promise<unknown>;
   /** HomeState's probe (needs `queueProbe`). */
-  queue(): Promise<QueueProbe>;
+  queue(name?: string): Promise<QueueProbe>;
   /** A request to the fake BackupObjects' own view (needs `copies`): GET /state, /object?key=, POST /fault, /preload?key=. */
   storage(path: string, init?: RequestInit): Promise<Response>;
   /** Calls `method` of "ops-agent-probe"'s binding `binding` (needs `opsAgent`): the value or the rejection's message. */
@@ -496,10 +492,10 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       const worker = await mf.getWorker('op-catalog-probe');
       return (await worker.fetch('http://probe/', { method: 'POST', body: JSON.stringify(call) })).json();
     },
-    async queue() {
+    async queue(name = 'home-v1') {
       if (options.queueProbe !== true) throw new Error('startHarness({ queueProbe: true }) runs the probe');
       const namespace = await mf.getDurableObjectNamespace('HOME', 'home');
-      return namespace.get(namespace.idFromName('home-v1')) as unknown as QueueProbe;
+      return namespace.get(namespace.idFromName(name)) as unknown as QueueProbe;
     },
     async storage(path, init) {
       if (options.copies !== true) throw new Error('startHarness({ copies: true }) adds the fake BackupObjects');

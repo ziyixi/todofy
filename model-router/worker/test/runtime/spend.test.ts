@@ -11,6 +11,7 @@ import {
   seedCost,
   testBudget,
 } from './harness.ts';
+import { millis } from '../../src/store.ts';
 import { batchReservationMicrousd } from '../../src/providers/pricing.ts';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 import { SPEND_PROVIDERS, budgetCallers, budgetCycle, callerBudget, providerStop } from '../../src/budget.ts';
@@ -41,7 +42,7 @@ describe('Spend limits and caller policies on the Router', () => {
     await seedCost(harness, 240000, { started });
     const summary = await harness.owner.getUsage({ days: 1, model: gemini, app: 'newsletter' });
     expect(summary.buckets).toEqual([]);
-    expect(summary.budgetMonth.split('/').map((at) => Date.parse(at))).toEqual([startMs, endMs]);
+    expect([millis(summary.cycleStartTime), millis(summary.cycleEndTime)]).toEqual([startMs, endMs]);
     expect(summary.providerBudgets.map((row) => row.key)).toEqual(SPEND_PROVIDERS);
     expect(summary.callerBudgets.map((row) => row.key)).toEqual(budgetCallers(testBudget));
     for (const provider of SPEND_PROVIDERS) {

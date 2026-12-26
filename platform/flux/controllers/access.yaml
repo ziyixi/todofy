@@ -136,3 +136,29 @@ subjects:
   - kind: ServiceAccount
     name: personal-cloud
     namespace: flux-system
+---
+# A stable target for validated settings. This bootstrap object owns no data keys.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: settings-newsletter
+  namespace: personal-cloud
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: settings-newsletter
+  namespace: flux-system
+automountServiceAccountToken: false
+---
+# Keep the role unbound until the signed source and its applier can be installed together.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: flux-newsletter-settings
+  namespace: personal-cloud
+rules:
+  - apiGroups: ['']
+    resources: [configmaps]
+    resourceNames: [settings-newsletter]
+    verbs: [get, patch]

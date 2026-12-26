@@ -261,7 +261,7 @@ message FinishedRun {
 
 // One release unit: what runs, and how it stands against main.
 message UnitRelease {
-  // The unit (an app directory, `platform`, `codex-gateway`, `kv-store`, `website` or `private`).
+  // The unit (an app directory, `platform`, `codex-gateway`, `website` or `private`).
   string unit = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "ReleaseUnit"

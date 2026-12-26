@@ -1,6 +1,6 @@
 /**
  * Traces' declared `Ops` (contracts/ops-v1, @ziyixi/ops-kit/entrypoint): Home's read-only view of the store through its
- * service binding, never a public route. status() writes nothing, and there is no guard to set.
+ * service binding, never a public route. status() writes nothing.
  */
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { traces, type Env } from './env.ts';

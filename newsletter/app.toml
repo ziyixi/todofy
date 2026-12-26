@@ -20,7 +20,6 @@ position = 9
 type = "ops_v1"
 provider = "fleet"
 binding = "NEWSLETTER"
-guard = false
 
 # The applications it asks (docs/service-kit.md), each with its longest limits (tests/test_dependencies_declared.py).
 [[dependencies]]

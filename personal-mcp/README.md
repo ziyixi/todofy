@@ -76,8 +76,8 @@ Access 应用把守，只认本应用的 audience。它们的工具只经各自�
 `agent`、`owner`），不直接调用任何应用；返回内容一律按数据对待。见[运维连接](docs/connection.md#operations-connections)。
 
 新账户先查找并恢复最新完整备份，客户端需重新订阅。定时任务保留频道和执行内容，旧的投递不重放。Home 可经 Ops 入口请求一次立即备份（`backup_now`，每个 UTC 日最多一次，
-单独保留最新一份，不暂停工具调用和投递），见[备份与恢复](docs/backup.md)；也可降载（`shed`，至多 36 小时、到期自动恢复）：
-期间事件来源和 Work 的 Watch 动态改为每 15 分钟检查一次（有积压时照常续读到追上），变化稍后送达、不丢，工具调用和回调投递照常。正常发布走 main Actions（分支通过 `CI gate` 后按[合并绿色分支](../docs/ci-cd.md#merging-a-green-branch)合入），在来源入口就绪后发布。扩展工具目录
+单独保留最新一份，不暂停工具调用和投递），见[备份与恢复](docs/backup.md)。
+正常发布走 main Actions（分支通过 `CI gate` 后按[合并绿色分支](../docs/ci-cd.md#merging-a-green-branch)合入），在来源入口就绪后发布。扩展工具目录
 后刷新现有私人插件，保留 App/OAuth 身份。连接路径与实际验收分别见：
 
 - [连接](docs/connection.md)、[助理的记录](docs/assistant-records.md)、[换一位助理](docs/assistant-switch.md)、[验收](docs/verification.md)

@@ -18,7 +18,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/` or the `private` pin; when Deploy state records another Router release; hourly; manual | Writes Model Router's monthly budget, and from the pinned private commit Home's ops policy and the cards of the private apps' errors (`private_signals`), into the D1 rows the Workers read, when they differ, and reads them back. It first moves the private `main` forward to the pinned commit when that is not there yet. It does not wait for main's CI and releases nothing: branch CI checked them ([Settings](#settings)) |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
-| [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the chosen administrator directory (the private release scope, such as a new application's namespace, the private settings Flux takes from that repository, or [Flux](../platform/flux/README.md)'s `platform/flux/controllers` and `platform/flux/releases`), and the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store) |
+| [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the chosen administrator directory (the private release scope, such as a new application's namespace, the private settings Flux takes from that repository, or [Flux](../platform/flux/README.md)'s `platform/flux/controllers` and `platform/flux/releases`), and the break-glass `k3s-restart` of one declared workload (Newsletter or the Codex gateway) |
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; when Deploy finds the private application behind; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)). Its other jobs keep the browsers' Ubuntu packages in the Actions cache for CI |
@@ -547,8 +547,9 @@ The lane starts when a `CI and deploy` push run on `main` succeeds (any other co
 or a fork's, skips every job), when Deploy starts it, daily at 07:23 PST / 08:23 PDT, and on a manual dispatch.
 Deploy holds the private application in the same desired state as every other unit: it should run `main`'s newest
 green commit and runs the one the lane last settled (`desired.json` unit `private`). While it is behind, each Deploy
-run (after every CI run on `main`, and hourly) starts the lane unless a lane run is queued or running, so a deferred
-or failed release is picked up within the hour; a failed lane run waits out the same backoff as a failed Worker release
+run (after every CI run on `main`, and hourly) starts the lane unless a lane run is queued or running. A unit
+that had to wait stays due even on the same commit. The next available Deploy retries it. GitHub can delay or
+skip scheduled runs. A failed lane run waits out the same backoff as a failed Worker release
 ([Desired state](../tools/deploy-state/README.md#desired-state)). It runs even when `main` has
 moved on since that CI run started: threads merge every few minutes while CI takes 15 to 25, so `main`'s head is rarely
 the commit whose CI just went green, and a lane that needed it to be skipped every run for hours. Runs on a ref share
@@ -629,12 +630,18 @@ Never use `Re-run failed jobs` on a lane run: it keeps the earlier `admit` answe
 skipped and `Private lane settled` fails. A red CI run does not start the lane; fix it by re-running its failed jobs,
 and its success starts the lane again.
 
-**A private application the release left alone.** The private release keeps an application on its running release while
-a `[[hold]]` in `config/deploy.toml` names it, and releases the others. Nothing else holds one back: a release does not
-wait for what an application is doing, and what it interrupts is run again afterwards. The record then says `deferred`,
-and the lane run settles. The daily run and a dispatch on `main` release what is owed, however far `main` has moved on
-and whatever their plan selects; the release reads the holds again, and defers the application again while one stands. A
-run after CI does not retry it, and once a verified record no longer says `deferred`, nothing extra runs.
+**When an application waits.** The release checks each selected application before building and again before
+recording the deployment. A busy application keeps its running version and is marked `deferred`. A manual
+`[[hold]]` in `config/deploy.toml` takes precedence and is marked `held`. The others can release and the lane
+can settle. The receipt's `deferred` flag asks a dispatch on `main` or the daily run to check again even if
+the plan found no change. Deploy retries any waiting unit without an active hold, including one whose hold
+expired or was removed. A wait adds no failure and does not by itself redeploy Home. The log's
+`private_release_admission` reports only the decision, observation status, exception flag and a fixed reason.
+
+For an urgent release, dispatch Private lane or Private operations (`operation=release`) on `main` with
+`through_busy_times=true` and a short, non-sensitive `bypass_reason` (3–64 lowercase ASCII letters, digits, spaces,
+underscores or hyphens, starting with a letter or digit). This applies only to the first attempt. It cannot override
+a hold, a source check or a release lock. Deploy's own option applies only to its Worker releases.
 
 **Recovery keeps Home's registry with the release.** Home generates its registration from the newest released private
 source, and Home deploys from the lane whenever the pinned source is not released yet. If the lane's release fails, Home
@@ -731,6 +738,12 @@ on that release's history), even when the live sources already match the pin. Th
 before that job); a deferral or failure likewise counts for the pin of its run's source. Short of that, a deferral of this pin
 (`PRIVATE_REVISION_RELEASE_DEFERRED`) and then a CI or lane run in flight on `main`
 (`PRIVATE_REVISION_RELEASE_IN_FLIGHT`) are warnings, and anything else fails with `PRIVATE_REVISION_RELEASE_PENDING`.
+A daily comparison may see an in-progress deployment while some applications still report their earlier versions.
+It reports the same in-flight warning only when the workflow created the record for the checked commit and pin, the
+publishing units identify a single active lane that passed admission for that source, and every reported endpoint
+matches the deployment map. Held and deferred units keep their earlier run IDs. An unverified record cannot prove
+a release. The comparison after the lane finishes still requires a successful receipt and a settled pin.
+
 The deferral warning lasts 36 hours from the pin's first deferral since the settled run, however recent its newest
 deferral is. Only a lane run at the pin that failed (or was cancelled after `admit` answered) after the pin's newest
 deferral ends it: the release was tried after it was last deferred and did not settle. A failure between two deferrals
@@ -960,21 +973,21 @@ it.
   commit and the archive CI built for that commit's tree, after the units it binds; Model Router also waits for the
   Codex gateway's release and the Newsletter console for Newsletter's (`ci_jobs.VPS_WAITS`). Home waits while
   its pinned private source is not released yet; the private lane then releases the private application and Home.
-- A VPS service (`newsletter`, `platform`, `codex-gateway`, `kv-store`, `books-convert`) rolls out the pinned image
+- A VPS service (`newsletter`, `platform`, `codex-gateway`, `books-convert`) rolls out the pinned image
   digest through [Flux](../platform/flux/README.md). CI publishes each image as
   `ghcr.io/ziyixi/todofy-<service>:service-<commit>`, or in the platform's package as `<service>-<commit>`
   (`books-convert`), with build provenance; the record resolves the tag to its digest (`DEPLOY_IMAGE_MISSING` when there
   is none) and checks that the provenance names this repository's CI on `main` at that commit
   (`DEPLOY_IMAGE_UNVERIFIED` otherwise), and keeps the pinned digest until the unit's desired commit moves.
-  For the four services outside Platform, only a revision-only rebuild with matching manifests, app declaration
+  For the three services outside Platform, only a revision-only rebuild with matching manifests, app declaration
   and runtime configuration can leave the running image in place. Changed Secret references count as changes.
   Use an explicit dispatch or the existing maintenance restart after rotating an installed Secret.
   Platform still runs its access and Secret synchronization. The unit's job checks that `main`'s CI passed at the source and that no newer verified release superseded it, pushes and attests
   the service's manifests at that commit, and waits until the cluster runs them; then it records the verified receipt
   ([flux-release](../tools/flux-release/README.md)). Nothing outside calls into the cluster to release, and Flux takes
   only what Deploy on `main` attested. The platform release follows Fleet, Model Router, the observer access and the
-  tunnel secret; Newsletter's follows Model Router, the Codex gateway's and the KV store's follow Fleet, and
-  `books-convert`'s follows Books. Each service has its own lock (`<unit>-production`) and holds no other. While
+  tunnel secret; Newsletter's follows Model Router, the Codex gateway's follows Fleet, and `books-convert`'s
+  follows Books. Each service has its own lock (`<unit>-production`) and holds no other. While
   `VPS_DEPLOY_ENABLED` is not `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and releases nothing there.
 - The website runs its own release workflow, which Deploy asks for unless one is already queued or running.
 - The private application (`private`) should run the newest folded green commit and runs the one the
@@ -1062,7 +1075,7 @@ reads production back. What differs is read from the app's own files
 an optional `[workers.release]` in `app.toml` (what Access must guard, hostnames that may move) and its own check
 `deploy/check.sh` or `check.mjs`. An app with two Workers, such as Todofy, releases the bound one first. The recipe
 names an app only for a step no other app has: Home's private registration, Model Router's owner connections and the
-trace store's destination. The five VPS images share `publish-image`.
+trace store's destination. The four VPS images share `publish-image`.
 
 Cloudflare access is split by purpose. Worker and website releases, their checks and repairs, and the account inventory
 comparison use only the production `CF_DEPLOY_TOKEN` (Workers, their trace destination, D1, R2 read, the zone's Worker

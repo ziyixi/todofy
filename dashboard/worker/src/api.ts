@@ -1,4 +1,3 @@
-import type { OpsApp } from './api-types.ts';
 /**
  * The owner API (proto/dashboard/ui/v1): one handler per rpc of DashboardUiService, served by the shared transcoder
  * (proto/ts/http-transcoder.ts) from src/http.ts after authentication. No business logic: every call is one RPC to
@@ -27,7 +26,6 @@ import {
   ListOpsItemsResponseSchema,
   OpsInboxSchema,
   OpsItemSchema,
-  OverrideGuardResponseSchema,
   PasskeyPurposeSchema,
   PasskeyStatusSchema,
   RemovePasskeyResponseSchema,
@@ -37,7 +35,6 @@ import {
   SetOpsSwitchResponseSchema,
   StartPasskeyAssertionResponseSchema,
   StartPasskeyRegistrationResponseSchema,
-  UndoOpsChangeResponseSchema,
   VerifyPasskeyAssertionResponseSchema,
   type DashboardUiService,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
@@ -45,15 +42,15 @@ import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb';
 import type { SchedulesView } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_wire';
 import type { RequestCounts, RequestWork } from '@ziyixi/proto/dashboard/ui/v1/requests_wire';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
-import { QuotaPlan, QuotaPlanSchema, QuotaResource, QuotaResourceSchema } from '@ziyixi/proto/dashboard/ui/v1/usage_pb';
+import { QuotaResource, QuotaResourceSchema } from '@ziyixi/proto/dashboard/ui/v1/usage_pb';
 import { PreEncoded, type ServiceHandlers, type ShapeOf } from '@ziyixi/proto/http-transcoder';
-import { GuardLevel, GuardLevelSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import type { DescMessage, MessageShape } from '@ziyixi/proto/protobuf';
 import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { fromWire, toWire, wireEnum } from '@ziyixi/proto/wire-json';
 import { RESTORE_REFUSALS } from '@ziyixi/backup-kit';
 import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
+import { COMMON_REASONS } from '@ziyixi/worker-kit/status';
 import { HISTORY_DAYS_DEFAULT, type ViewId } from './api-types.ts';
 import { readSchedules, readScheduleText } from './assistant-records.ts';
 import { buildSha, requestNow } from './config.ts';
@@ -70,14 +67,12 @@ import {
   HOME_OBJECT,
   type AttentionMutationOutcome,
   type FinishRegistrationOutcome,
-  type GuardOverrideOutcome,
   type HomeState,
   type RemovePasskeyOutcome,
   type RestoreBackupOutcome,
   type StartAssertionOutcome,
   type StartCanaryOutcome,
   type StartRegistrationOutcome,
-  type SwitchQuotaPlanOutcome,
   type UsageWindowOutcome,
   type VerifyAssertionOutcome,
   type WebsiteSyncOutcome,
@@ -108,40 +103,7 @@ export type Reason = Exclude<
  */
 export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly message: string; readonly zh: string }>> =
   {
-    UNAUTHORIZED: {
-      code: Code.UNAUTHENTICATED,
-      message: 'no valid Cloudflare Access login for the owner',
-      zh: '未登录或凭据无效',
-    },
-    ACCESS_NOT_CONFIGURED: {
-      code: Code.UNAVAILABLE,
-      message: 'the Access settings are incomplete',
-      zh: 'Cloudflare Access 配置不完整',
-    },
-    NOT_CONFIGURED: { code: Code.UNAVAILABLE, message: 'a required secret is missing', zh: '服务缺少必需的密钥配置' },
-    CSRF_FAILED: {
-      code: Code.PERMISSION_DENIED,
-      message: 'the Origin, the X-CSRF-Token header or the media type is not valid',
-      zh: '请求来源或格式无效，请刷新页面后重试',
-    },
-    REFRESH_REQUIRED: {
-      code: Code.FAILED_PRECONDITION,
-      message: 'refresh the page to select one app',
-      zh: '请刷新页面并选择要操作的服务',
-    },
-    BAD_REQUEST: { code: Code.INVALID_ARGUMENT, message: 'the request is not valid', zh: '请求格式不正确' },
-    NOT_FOUND: { code: Code.NOT_FOUND, message: 'no such resource', zh: '找不到该资源' },
-    METHOD_NOT_ALLOWED: {
-      code: Code.UNIMPLEMENTED,
-      message: 'this method is not allowed on this path',
-      zh: '不支持该请求方法',
-    },
-    UNAVAILABLE: {
-      code: Code.UNAVAILABLE,
-      message: 'the service is unavailable; repeat the request',
-      zh: '依赖服务暂时不可用，请稍后再试',
-    },
-    INTERNAL: { code: Code.INTERNAL, message: 'internal error', zh: '服务出错了，请稍后刷新页面' },
+    ...COMMON_REASONS,
     CANARY_ACTIVE: { code: Code.ABORTED, message: 'a canary run is in progress', zh: '已有金丝雀运行正在进行' },
     CANARY_DISABLED: {
       code: Code.FAILED_PRECONDITION,
@@ -311,8 +273,6 @@ function requiredRequestId(requestId: string): string {
 /** The canaries of the registry (RunCanary's `canaries/{canary}`): only the mail flow's. */
 export const CANARY_NAMES: readonly string[] = ['canaries/mail-todofy'];
 
-const GUARD_LEVELS = wireEnum(GuardLevelSchema, GuardLevel);
-const QUOTA_PLANS = wireEnum(QuotaPlanSchema, QuotaPlan);
 const QUOTA_RESOURCES = wireEnum(QuotaResourceSchema, QuotaResource);
 const USAGE_HISTORY = 'usageHistory';
 
@@ -457,48 +417,6 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     );
     if (!result.ok) throw dashboardError(result.code === 'attention_changed' ? 'ATTENTION_CHANGED' : 'BAD_REQUEST');
     return ownAnswer(AttentionItemSchema, result.item);
-  },
-
-  async overrideGuard(request, ctx) {
-    // The strict read refused a level outside the enum; non_null refused the zero value.
-    const level = GUARD_LEVELS.name(request.level);
-    if (level === null) throw dashboardError('BAD_REQUEST');
-    if (!request.app) throw dashboardError('REFRESH_REQUIRED');
-    const result = await callHome(
-      () =>
-        home(ctx.env).setGuardOverride(
-          request.app as OpsApp,
-          level,
-          requestNow(ctx.env),
-          requestIdOf(request.requestId),
-          request.proof ?? '',
-        ) as unknown as Promise<GuardOverrideOutcome>,
-    );
-    if (!result.ok) {
-      if (result.code === 'guard_unavailable') throw dashboardError('UNAVAILABLE');
-      throw result.code === 'request_id_reused' ? dashboardError('BAD_REQUEST') : passkeyError(result.code);
-    }
-    return ownAnswer(OverrideGuardResponseSchema, { guard: result.guard });
-  },
-
-  async switchQuotaPlan(request, ctx) {
-    if (request.name !== 'cloudflareView') throw dashboardError('NOT_FOUND');
-    const plan = QUOTA_PLANS.name(request.plan);
-    if (plan === null) throw dashboardError('BAD_REQUEST');
-    const anchorDay = request.billingAnchorDay ?? null;
-    const result = await callHome(
-      () =>
-        home(ctx.env).switchQuotaPlan(
-          plan,
-          requestNow(ctx.env),
-          requestIdOf(request.requestId),
-          anchorDay,
-          request.proof ?? '',
-        ) as unknown as Promise<SwitchQuotaPlanOutcome>,
-    );
-    if (!result.ok)
-      throw result.code === 'request_id_reused' ? dashboardError('BAD_REQUEST') : passkeyError(result.code);
-    return new PreEncoded(result.body, { etag: result.etag });
   },
 
   async getBackupOverview(request, ctx) {
@@ -734,17 +652,6 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
         >,
     );
     return opsAnswer(RestoreStorageBatchResponseSchema, result);
-  },
-
-  async undoOpsChange(request, ctx) {
-    const requestId = requiredRequestId(request.requestId);
-    const result = await callHome(
-      () =>
-        home(ctx.env).undoOpsChange(request.name, request.proof, requestId, requestNow(ctx.env)) as Promise<
-          HomeAnswer<unknown>
-        >,
-    );
-    return opsAnswer(UndoOpsChangeResponseSchema, result);
   },
 
   async getUsageHistory(request, ctx) {

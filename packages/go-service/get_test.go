@@ -42,7 +42,7 @@ func TestGetReadsThePathAndTheQuery(t *testing.T) {
 	server := runtime(t)
 	for path, want := range map[string]string{
 		"/api/v1/nodeStatus":                         `{"name":"nodeStatus"}`,
-		"/api/v1/workloads/kv-store":                 `{"name":"workloads/kv-store"}`,
+		"/api/v1/workloads/newsletter":               `{"name":"workloads/newsletter"}`,
 		"/api/v1/workloads":                          `{}`,
 		"/api/v1/workloads?page_size=4&page_token=a": `{"page_size":4,"page_token":"a"}`,
 	} {
@@ -103,7 +103,7 @@ func TestDependencyGetSendsTheFieldsBack(t *testing.T) {
 	workload, node := new(runtimev1.GetWorkloadRequest), new(runtimev1.GetNodeStatusRequest)
 	list := &runtimev1.ListWorkloadsRequest{PageSize: 3, PageToken: "a-b"}
 	for path, pair := range map[string][2]proto.Message{
-		"/api/v1/{name=workloads/*}": {&runtimev1.GetWorkloadRequest{Name: "workloads/kv-store"}, workload},
+		"/api/v1/{name=workloads/*}": {&runtimev1.GetWorkloadRequest{Name: "workloads/newsletter"}, workload},
 		"/api/v1/{name=nodeStatus}":  {&runtimev1.GetNodeStatusRequest{Name: "nodeStatus"}, node},
 		"/api/v1/workloads":          {list, new(runtimev1.ListWorkloadsRequest)},
 	} {
@@ -129,17 +129,17 @@ func TestOpenAtTakesAnOriginTheServiceRead(t *testing.T) {
 	spec := DependencySpec{ID: "storage", OriginVariable: "SERVICES", Attempt: time.Second, Deadline: time.Second, Attempts: 1}
 	t.Setenv("SERVICES", "http://{name}:8080")
 	upstream := &scripted{answers: []gojobkit.Response{{Status: 200}}}
-	dependency, err := spec.OpenAt("http://kv-store:8080/", "", upstream.wrap)
+	dependency, err := spec.OpenAt("http://newsletter:8080/", "", upstream.wrap)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := dependency.Do(context.Background(), Request{Method: http.MethodGet, Path: "/x"}); err != nil {
 		t.Error(err)
 	}
-	if upstream.sent[0].URL != "http://kv-store:8080/x" {
+	if upstream.sent[0].URL != "http://newsletter:8080/x" {
 		t.Errorf("sent %+v", upstream.sent)
 	}
-	if _, err := spec.OpenAt("kv-store", ""); err == nil || !strings.Contains(err.Error(), "SERVICES") {
+	if _, err := spec.OpenAt("newsletter", ""); err == nil || !strings.Contains(err.Error(), "SERVICES") {
 		t.Errorf("no origin: %v", err)
 	}
 }

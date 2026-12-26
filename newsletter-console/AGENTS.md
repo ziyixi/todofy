@@ -14,7 +14,7 @@ Follow root `AGENTS.md`. The console is a read-only owner view of Newsletter, no
   `MAX_ANSWER_BYTES`: each MiB costs up to about 1.5 ms of CPU (`worker/test/runtime/cpu.test.ts`).
 - Its `Ops` entrypoint (contracts/ops-v1) answers Home's service binding only, never a public route: `status()`
   reports the console's own availability from its configuration and static assets, reads nothing from Newsletter
-  (the engine's status is Fleet's), writes nothing and refuses `setGuard`.
+  (the engine's status is Fleet's) and writes nothing.
 - Model, feed and mail text is untrusted: render it as text, link only http and https URLs outside any frame, and
   show mail HTML only in a sandboxed frame with no scripts and no network. `dangerouslySetInnerHTML` is lint-banned.
 - Logs carry request IDs, method names, status classes and durations only: never a path value, query, body or token.

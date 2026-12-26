@@ -33,7 +33,6 @@ go_test(
     embed = [":go-service"],
     deps = [
         "//packages/go-jobkit",
-        "//proto/kvstore/v1:go",
         "//proto/platform/runtime/v1:go",
         "@org_golang_google_protobuf//proto",
     ],

@@ -4,8 +4,6 @@ import { Cleanup } from '../src/cleanup.ts';
 import { DRILL_KEY } from '../src/drill.ts';
 import { STATE_NAME, type Env } from '../src/env.ts';
 import { OWN_DRILL_OBJECT } from '../src/restore.ts';
-import { digest } from '../src/keys.ts';
-import { kvClient, KV_NAMESPACE } from '../src/kv-backup.ts';
 import { StorageState } from '../src/state.ts';
 import { backupJob, closeStores, MemoryBucket, seed, stateStore } from './backup-fixture.ts';
 
@@ -118,24 +116,9 @@ it('leaves a repeated plan and a different plan behind a running batch alone', a
   expect(cleanup.batch('sample', ID)).toMatchObject({ phase: 'trashed', run_id: 'first' });
 });
 
-it('does not start a committed KV cleanup outside the rolling namespaces', async () => {
-  const { state, cleanup } = await setup();
-  const key = 'sto_' + 'k'.repeat(43);
-  const client = await kvClient(key, await digest(key));
-  if (client === null) throw new Error('missing fixture client');
-  const header = JSON.stringify({
-    objects: [{ key: '.storage-cleanup/kv-rolling-20261213t113500z.json', size_bytes: 1, content_hash: 'h' }],
-    content_hash: 'h',
-  });
-  await state['noteFixedBatchCommit'](client, header);
-  expect(cleanup.active()).toBeNull();
-});
-
-it('retains the proven KV base and the manifest of a planned copy as required roots', async () => {
+it('retains the manifest of a planned copy as a required root', async () => {
   const { state, fixture } = await setup();
-  const base = 'manifests/2026-12-12T040000Z-base.json';
   const prefix = 'backups/2026-12-12T061300Z/';
-  fixture.kv.set(DRILL_KEY, { apps: { kv: { ok_backup: base }, home: { ok_backup: prefix } } });
-  expect(state['requiredRoot'](KV_NAMESPACE)).toBe(base);
+  fixture.kv.set(DRILL_KEY, { apps: { home: { ok_backup: prefix } } });
   expect(state['requiredRoot'](NS)).toBe(prefix + 'manifest.json');
 });

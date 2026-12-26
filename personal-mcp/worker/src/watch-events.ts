@@ -66,17 +66,14 @@ export class WorkWatchSource {
   }
 
   /**
-   * Reads the feed once its last read is `spacing` old. The store's Alarm gives its spacing (a minute, or the shed's
-   * while Home sheds, guard.ts) and reads one page. A Work tool gives none: it reads at the minute's and goes on to the
-   * feed's end, since its answer is what the caller acts on.
+   * Reads the feed once its last read is a minute old, `pages` at most. The store's Alarm reads one; a Work tool goes on
+   * to the feed's end, since its answer is what the caller acts on.
    */
-  async refresh(spacing?: number): Promise<void> {
+  async refresh(pages = READ_PAGES): Promise<void> {
     if (!this.hasLinks()) return;
-    this.refreshing ??= this.poll(spacing ?? WATCH_POLL_INTERVAL_MS, spacing === undefined ? READ_PAGES : 1).finally(
-      () => {
-        this.refreshing = undefined;
-      },
-    );
+    this.refreshing ??= this.poll(pages).finally(() => {
+      this.refreshing = undefined;
+    });
     await this.refreshing;
   }
 
@@ -151,7 +148,7 @@ export class WorkWatchSource {
   }
 
   /** Reads the page after the cursor into reports and moves the cursor past it; answers whether more events wait. */
-  private async readPage(row: SourceRow, spacing: number): Promise<boolean> {
+  private async readPage(row: SourceRow): Promise<boolean> {
     let page;
     try {
       page = await this.client.pollWatchEvents({ cursor: row.state, baseline: false, pageSize: PAGE_SIZE });
@@ -168,11 +165,11 @@ export class WorkWatchSource {
     for (const event of page.events) this.reportEvent(event);
     // Re-reading a page after a restart is safe: each report and its callback share a transaction,
     // and the source sequence is a stable report_id even if this cursor update was interrupted. A full page is
-    // followed a second later at the spacing it was read with, so a feed that has not caught up keeps going.
+    // followed a second later, so a feed that has not caught up keeps going.
     this.storage.sql.exec(
       'UPDATE event_sources SET state=?,checked_at=?,error_code=NULL WHERE name=? AND state=?',
       page.cursor,
-      Date.now() - (page.hasMore ? spacing - 1000 : 0),
+      Date.now() - (page.hasMore ? WATCH_POLL_INTERVAL_MS - 1000 : 0),
       WATCH_SOURCE_NAME,
       row.state,
     );
@@ -180,14 +177,14 @@ export class WorkWatchSource {
     return page.hasMore;
   }
 
-  private async poll(spacing: number, pages: number): Promise<void> {
+  private async poll(pages: number): Promise<void> {
     try {
       const previous = this.row();
-      if (previous && Date.now() - previous.checked_at < spacing) return;
+      if (previous && Date.now() - previous.checked_at < WATCH_POLL_INTERVAL_MS) return;
       await this.initialize();
       let row = this.row();
-      if (!row || Date.now() - row.checked_at < spacing) return;
-      for (let read = 1; row && (await this.readPage(row, spacing)) && read < pages; read++) row = this.row();
+      if (!row || Date.now() - row.checked_at < WATCH_POLL_INTERVAL_MS) return;
+      for (let read = 1; row && (await this.readPage(row)) && read < pages; read++) row = this.row();
     } catch {
       // A restored cursor keeps its mark until Watch answers it.
       this.storage.sql.exec(

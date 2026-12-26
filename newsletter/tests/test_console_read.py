@@ -416,7 +416,7 @@ def test_the_full_edition_numbers_references_as_the_email_does(world):
     assert rendering.render_hash == edition.render_hash
 
 
-def test_only_the_v1_overview_keeps_the_old_projection(world, tmp_path):
+def test_unknown_counts_match_monitoring_and_drain(world, tmp_path):
     overview = world.reader.overview(healthy=True)
     # The monitoring snapshot records what it saw; take it on a copy.
     copy = tmp_path / "copy.sqlite3"
@@ -432,8 +432,8 @@ def test_only_the_v1_overview_keeps_the_old_projection(world, tmp_path):
     counts = observed["unknown_by_kind"]
     assert "packets" not in counts
     assert drain["unknown"] == counts
-    assert overview.service.unknown_category_counts == counts | {"packets": 1}
-    assert overview.service.unknown_count == sum(counts.values()) + 1
+    assert overview.service.unknown_category_counts == counts
+    assert overview.service.unknown_count == sum(counts.values())
     assert overview.service.drain_state == (
         overview_pb.ServiceState_DrainState.ACTIVE
     )
@@ -478,7 +478,8 @@ def test_queued_and_in_flight_work_agree_with_the_gate(world):
     assert service.queued_count == sum(gate["queued"].values()) >= 2
     assert service.inflight_count == sum(gate["inflight"].values()) >= 5
     # Only the gate's totals are published.
-    assert (service.queued_run_count, service.running_run_count) == (0, 0)
+    assert not hasattr(service, "queued_run_count")
+    assert not hasattr(service, "running_run_count")
 
 
 def test_a_stopping_engine_still_answers(world):

@@ -42,12 +42,9 @@ unchanged. Introducing this hostname, or an application destination for it, chec
 Access inventories before applying the saved plan (the two managed applications that may hold it are not conflicts).
 The token's credentials leave only through the encrypted one-time handoff (`k3s-api-bootstrap`).
 
-The KV store's machine API (`/api/kv/v1/*`) has its own path application, service token and non-identity policy, and
-its credentials leave only through the encrypted one-time handoff (`kv-store-bootstrap`).
-
 One Tunnel serves the cluster (`platform_services`, CNAME on `platform_services_host`, credentials exported via
 `platform-services-bootstrap.hpke`): it runs as an in-cluster Deployment (`platform/k3s/platform/services-tunnel.yaml`) and routes
-`/api/codex/v1/*`, `/api/kv/v1/*`, and `/api/newsletter/v1/*` directly to their in-cluster Services with the same
+`/api/codex/v1/*` and `/api/newsletter/v1/*` directly to their in-cluster Services with the same
 application audiences, and those applications list only the data-plane host. The runtime host (the Platform daemon's
 status) and the Kubernetes API use the same Tunnel, each rule with its own application's audience. When
 the cluster's connector is down, the owner's separate SSH connector is the way in.
@@ -178,10 +175,10 @@ application data restoration is independent.
 ## Outputs
 
 [outputs.tf](outputs.tf) exposes public `access_aud`, `d1_database_ids` and `r2_bucket_names`; platform.tf adds the
-public `codex_gateway_client_digest` and `kv_store_client_digest` (the SHA-256 of each machine token's client ID, never
-the ID). The state driver prints each machine application's public `access_aud` and digest until `config/resources.toml`
-records them under `access_audiences` and `access_client_digests`, and fails a plan whose digest differs from a recorded
-one: the Codex gateway and KV store images bake the recorded values.
+public `codex_gateway_client_digest` (the SHA-256 of the machine token's client ID, never the ID). The state driver
+prints each machine application's public `access_aud` and digest until `config/resources.toml` records them under
+`access_audiences` and `access_client_digests`, and fails a plan whose digest differs from a recorded one: the Codex
+gateway's image bakes the recorded values.
 The state driver compares planned values with every production Wrangler configuration. Unknown identities are
 accepted only for a resource no deployed configuration names yet. After creation, bootstrap records real identities
 in `config/resources.toml` and regenerates configuration; resource IDs are not hand-copied into multiple files.

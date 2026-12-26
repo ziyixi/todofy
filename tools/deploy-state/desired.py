@@ -208,6 +208,15 @@ def unit_of(item: Mapping[str, str]) -> tuple[str, str]:
     return app, kind
 
 
+def _retired(item: Mapping[str, str]) -> bool:
+    """Whether an older run's plan releases the image of a VPS service main no longer has: nothing is released for it,
+    and the runs after it still count."""
+    if item["kind"] != "image" or item["app"] in VPS_UNITS or (ROOT / item["app"] / "app.toml").is_file():
+        return False
+    print("DEPLOY_PLAN_IMAGE_RETIRED", item["app"])
+    return True
+
+
 def _records(value: object) -> list[dict[str, str]]:
     """A plan list of string records (its catalog, releases or recipes); anything else is an invalid plan."""
     if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
@@ -225,7 +234,7 @@ def plan_units(plan: Mapping[str, object]) -> tuple[dict[str, str], set[str]]:
         checks = releases.recipe_checks(catalog, selected, recipes, release_all=release_all)
     except (KeyError, TypeError, StopIteration, ValueError):
         raise DesiredError("DEPLOY_PLAN_INVALID") from None
-    released = dict(unit_of(item) for item in selected)
+    released = dict(unit_of(item) for item in selected if not _retired(item))
     return released, {unit_of(item)[0] for item in checks} - set(released)
 
 
@@ -362,6 +371,14 @@ def fold(
     return desired, events, folded
 
 
+def _private_owed(receipt: dict, active: Mapping[str, Hold]) -> bool:
+    """A receipt can verify the right parent while leaving a unit behind. Only current holds still apply."""
+    return any(
+        row["action"] in {"deferred", "held"} and f"private:{opaque}" not in active
+        for opaque, row in receipt.get("private_units", {}).items()
+    )
+
+
 def judge(
     desired: dict, observed: Mapping[str, dict], holds: tuple[Hold, ...], ancestor: Ancestry, now: datetime
 ) -> dict:
@@ -382,6 +399,8 @@ def judge(
             verdict = "unknown"
         elif hold is not None and hold.source:
             verdict = "held" if running == hold.source else "due"
+        elif unit == PRIVATE and hold is None and _private_owed(observed[unit], active):
+            verdict = "due"
         elif target is None or target == running or ancestor(target, running):
             after = desired["units"].get(unit, {}).get("after")
             verified = observed[unit].get("verified_at")

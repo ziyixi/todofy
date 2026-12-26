@@ -3,19 +3,15 @@
  * v2 views assembled from the tables.
  */
 
-import { HomeStore, GUARD_APPS, USAGE_FORECAST_KEY } from './state-store.ts';
+import { HomeStore, USAGE_FORECAST_KEY } from './state-store.ts';
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 import {
   CANARY_MANUAL_PER_DAY,
-  GUARD_CLEAR_PERCENT,
-  GUARD_SHED_PERCENT,
   REFRESH_MIN_INTERVAL_SECONDS,
   type OpsApp,
   type CanaryState,
   type Digest,
-  type GuardAppView,
-  type GuardView,
   type Usage,
 } from './api-types.ts';
 import {
@@ -36,17 +32,8 @@ import {
 } from './digest.ts';
 import { nextWatch, storedWatch, type CapabilityWatch } from './capability-report.ts';
 import { drillRecord } from './restore.ts';
-import {
-  NO_DIGEST,
-  NO_META,
-  NO_USAGE,
-  type DigestDoc,
-  type MetaDoc,
-  type ProbeDoc,
-  type StatusDoc,
-  type UsageDoc,
-} from './docs.ts';
-import { activeOverride, usageFresh, type GuardOverrideDoc } from './guard.ts';
+import { NO_DIGEST, NO_META, type DigestDoc, type MetaDoc, type ProbeDoc, type StatusDoc } from './docs.ts';
+import { usageFresh } from './limits.ts';
 import { workerRows, type CfScriptsDoc } from './discovery.ts';
 import { awaitsComparison, configurationFindings, driftView, storedDrift, type DriftDoc } from './drift.ts';
 import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate.ts';
@@ -62,7 +49,7 @@ import type { Attention, AttentionItem, Badges } from './api-types.ts';
 import { OPS_APPS } from './ops-client.ts';
 import { PROBE_ERRORS } from './probe.ts';
 import { storesOverLimit } from './store-limits.ts';
-import { HOUR_MS, MINUTE_MS, billingPeriod, iso, isoOrNull, utcDay } from './time.ts';
+import { HOUR_MS, MINUTE_MS, PAID_BILLING_ANCHOR_DAY, billingPeriod, iso, isoOrNull, utcDay } from './time.ts';
 import { cloudflareResponse, flowsResponse, homeResponse, opsResponse, shell } from './views.ts';
 
 /** One value per ops-v1 app (OPS_APPS), so a new app cannot be forgotten in a literal. */
@@ -113,7 +100,7 @@ export abstract class HomeViews extends HomeStore {
 
   /** This tick's conditions; a digest run (`refreshWatch`) first moves the capabilities' clocks on the same statuses. */
   protected digestCandidates(now: number, lastTickAt: number | null, refreshWatch = false): Candidate[] {
-    const usage = this.doc<UsageDoc>('usage') ?? NO_USAGE;
+    const usage = this.usageDoc();
     const apps = perApp((app) => this.statusDoc(app));
     const probed = this.probedStatuses();
     const stored = storedWatch(this.doc<unknown>(CAPABILITY_WATCH_KEY));
@@ -122,14 +109,12 @@ export abstract class HomeViews extends HomeStore {
       usage: {
         configured: analyticsConfigured(this.env),
         fresh: usageFresh(usage, now),
-        rows: this.activeRows(usage),
+        rows: usage.paid_rows,
         fetched_at: usage.fetched_at,
         consecutive_failures: usage.consecutive_failures,
         last_http_status: usage.last_http_status,
-        plan: this.activePlan(),
         stores_over_limit: storesOverLimit(usage.resources, this.registry),
       },
-      guardFailures: perApp((app) => this.applied(app).consecutive_failures),
       latestFinished: this.latestFinished(),
       lastTickAt,
       apps,
@@ -162,16 +147,11 @@ export abstract class HomeViews extends HomeStore {
 
   /**
    * The usage history's judgements at `now` (usage-history.ts): yesterday's anomalies of every line and, on a fresh read,
-   * the forecasts of the active plan's monthly rows; stored for the digest, the brief and the reads of the day.
+   * the forecasts of the monthly rows; stored for the digest, the brief and the reads of the day.
    */
   protected refreshForecast(now: number): void {
-    const usage = this.doc<UsageDoc>('usage') ?? NO_USAGE;
-    const plan = this.activePlan();
-    this.putDoc(
-      USAGE_FORECAST_KEY,
-      this.usageHistory.forecast(usage, plan, this.activeRows(usage), usageFresh(usage, now), now),
-      now,
-    );
+    const usage = this.usageDoc();
+    this.putDoc(USAGE_FORECAST_KEY, this.usageHistory.forecast(usage, usageFresh(usage, now), now), now);
   }
 
   // ---- v2 views -----------------------------------------------------------------------------------
@@ -240,11 +220,6 @@ export abstract class HomeViews extends HomeStore {
         neverRan,
         items,
         canaryEnabled: canaryEnabled(this.env),
-        desired: this.summaryDesired(now),
-        ownerShedApps: GUARD_APPS.filter((app) => {
-          const target = this.currentDesired(now, app);
-          return this.canGuard(app) && target.level === 'shed' && target.source === 'owner';
-        }),
         statuses: evaluation.statuses,
         ...(neverRan ? {} : { evaluation }),
       },
@@ -283,7 +258,7 @@ export abstract class HomeViews extends HomeStore {
     const code = condition.code === 'unreachable' ? 'app_unreachable' : condition.code;
     const scriptsFresh =
       evaluation.scripts !== null &&
-      usageFresh({ fetched_at: evaluation.scripts.observed_at, day: evaluation.scripts.day, rows: [] }, now);
+      usageFresh({ fetched_at: evaluation.scripts.observed_at, day: evaluation.scripts.day }, now);
     if (condition.target.script !== undefined) {
       return (
         scriptsFresh &&
@@ -312,8 +287,6 @@ export abstract class HomeViews extends HomeStore {
     // Stable batches retain their disposition even through a temporary zero count.
     if (NEWSLETTER_BATCH_CODES.includes(code))
       return status.counters.unknown_revision === undefined && status.counters.unknown_count === 0;
-    if (code === 'guard_apply_failed')
-      return this.applied(app).last_call_at !== null && this.applied(app).consecutive_failures === 0;
     if (
       status.health === 'down' ||
       status.signals.some(
@@ -344,7 +317,7 @@ export abstract class HomeViews extends HomeStore {
       );
     }
     if (condition.source === 'cloudflare' || condition.code.startsWith('usage_')) {
-      const usage = this.doc<UsageDoc>('usage') ?? NO_USAGE;
+      const usage = this.usageDoc();
       return usage.consecutive_failures === 0 && usageFresh(usage, now);
     }
     if (condition.source === 'dashboard' && ACTIONS_CODES.includes(condition.code))
@@ -383,7 +356,7 @@ export abstract class HomeViews extends HomeStore {
       nextRefreshAt = Math.max(Math.min(...dues), homeAt === null ? now : homeAt + REFRESH_MIN_MS);
     } else if (view === 'cloudflare') {
       lastRefreshAt = cloudflareAt;
-      const attempt = (this.doc<UsageDoc>('usage') ?? NO_USAGE).last_attempt_at;
+      const attempt = this.usageDoc().last_attempt_at;
       nextRefreshAt = Math.max(
         attempt === null ? now : attempt + CLOUDFLARE_REFRESH_MIN_MS,
         cloudflareAt === null ? now : cloudflareAt + CLOUDFLARE_REFRESH_MIN_MS,
@@ -412,7 +385,7 @@ export abstract class HomeViews extends HomeStore {
       const base = this.shellFor(view, now, refreshed);
       switch (view) {
         case 'home':
-          return homeResponse(base, this.evalInput(now), this.usageView(now), this.summaryDesired(now), this.registry);
+          return homeResponse(base, this.evalInput(now), this.usageView(now), this.registry);
         case 'flows':
           return flowsResponse(base, this.evalInput(now), this.canaryView(now), this.registry);
         case 'cloudflare':
@@ -421,9 +394,8 @@ export abstract class HomeViews extends HomeStore {
             now,
             {
               usage: this.usageView(now),
-              usageDoc: this.doc<UsageDoc>('usage') ?? NO_USAGE,
+              usageDoc: this.usageDoc(),
               scripts: this.doc<CfScriptsDoc>('cf_scripts'),
-              guard: this.guardView(now),
               drift: driftView(
                 storedDrift(this.doc<DriftDoc>('drift')),
                 analyticsConfigured(this.env),
@@ -439,7 +411,6 @@ export abstract class HomeViews extends HomeStore {
           return opsResponse(
             base,
             {
-              guard: this.guardView(now),
               canary: this.canaryView(now),
               digest: this.digestView(digest),
               statuses: this.statusDocs(),
@@ -456,11 +427,8 @@ export abstract class HomeViews extends HomeStore {
   // ---- parts of the v2 views ----------------------------------------------------------------------
 
   protected usageView(now: number): Usage {
-    const usage = this.doc<UsageDoc>('usage') ?? NO_USAGE;
-    const plan = this.activePlan();
-    const rows = this.activeRows(usage);
-    const alternateRows = plan === 'paid' ? usage.rows : (usage.paid_rows ?? []);
-    const period = billingPeriod(now, this.billingAnchorDay());
+    const usage = this.usageDoc();
+    const period = billingPeriod(now, PAID_BILLING_ANCHOR_DAY);
     const status: Usage['status'] = !analyticsConfigured(this.env)
       ? 'not_configured'
       : usage.fetched_at === null
@@ -476,48 +444,11 @@ export abstract class HomeViews extends HomeStore {
       last_error: usage.last_error,
       last_error_at: isoOrNull(usage.last_error_at),
       consecutive_failures: usage.consecutive_failures,
-      rows,
+      rows: usage.paid_rows,
       unclassified_r2_operations: usage.unclassified_r2_operations,
-      plan,
-      ...(alternateRows.length > 0 ? { alternate_rows: alternateRows } : {}),
+      plan: 'paid',
       billing_period_start: usage.billing_period_start ?? period.startDay,
       billing_period_end: usage.billing_period_end ?? period.endDay,
-    };
-  }
-
-  protected guardView(now: number): GuardView {
-    const desired = this.autoDesired(now);
-    const appView = (app: OpsApp): GuardAppView => {
-      const applied = this.applied(app);
-      const status = this.statusDoc(app);
-      const seen = status.status;
-      const fromStatus =
-        seen !== null &&
-        status.status_at !== null &&
-        (applied.last_call_at === null || status.status_at > applied.last_call_at);
-      const owner = activeOverride(this.doc<GuardOverrideDoc>(`guard_override:${app}`), now);
-      const wanted = this.currentDesired(now, app);
-      return {
-        state: fromStatus ? seen.guard : applied.state,
-        last_call_at: isoOrNull(applied.last_call_at),
-        last_error: applied.last_error,
-        desired: { level: wanted.level, reason: wanted.reason, until: isoOrNull(wanted.until), source: wanted.source },
-        ...(owner === null
-          ? {}
-          : { override: { level: owner.level, until: iso(owner.until), set_at: iso(owner.set_at) } }),
-      };
-    };
-    return {
-      desired: {
-        level: desired.level,
-        reason: desired.reason,
-        until: isoOrNull(desired.until),
-        source: desired.source,
-      },
-      // Deprecated: overrides are per app (apps[].override) since 2026-10-04, so there is no global one.
-      override: null,
-      thresholds: { shed_percent: GUARD_SHED_PERCENT, clear_percent: GUARD_CLEAR_PERCENT },
-      apps: Object.fromEntries(GUARD_APPS.filter((app) => this.canGuard(app)).map((app) => [app, appView(app)])),
     };
   }
 

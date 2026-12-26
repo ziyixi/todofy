@@ -1,8 +1,7 @@
 """Storage's VPS machine routes for the clean-host drill, over a local directory (storage/docs/vps-backup.md).
 
 The three routes the VPS's backup job and its restore use (platform/go/backup), with the
-same bearer key, on 127.0.0.1 or, over HTTPS with the run's certificate, on the node address. As in Storage, each key
-opens one namespace; a second one holds the KV store's copies:
+same bearer key, on 127.0.0.1 or, over HTTPS with the run's certificate, on the node address:
 
 - POST /api/storage/v1/list {prefix, cursor, page_size}: {objects: [{key}], next_cursor} in key order;
 - GET /api/storage/v1/content?key=: one object's bytes;
@@ -91,7 +90,7 @@ class Storage:
         return HTTPStatus.OK
 
 
-def handler(*storages: Storage) -> type[BaseHTTPRequestHandler]:
+def handler(storage: Storage) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -100,17 +99,15 @@ def handler(*storages: Storage) -> type[BaseHTTPRequestHandler]:
 
         def answer(self, status: HTTPStatus, body: bytes = b"", kind: str = "application/json") -> None:
             if status != HTTPStatus.OK:
-                (self.opened() or storages[0]).count("refused")
+                storage.count("refused")
             self.send_response(status)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
 
-        def opened(self) -> Storage | None:
-            """The namespace the request's key opens."""
-            bearer = self.headers.get("Authorization", "")
-            return next((storage for storage in storages if bearer == "Bearer " + storage.key), None)
+        def allowed(self) -> bool:
+            return self.headers.get("Authorization", "") == "Bearer " + storage.key
 
         def body(self) -> bytes | None:
             length = self.headers.get("Content-Length", "")
@@ -119,8 +116,8 @@ def handler(*storages: Storage) -> type[BaseHTTPRequestHandler]:
             return self.rfile.read(int(length))
 
         def do_GET(self) -> None:
-            url, storage = urllib.parse.urlsplit(self.path), self.opened()
-            if storage is None:
+            url = urllib.parse.urlsplit(self.path)
+            if not self.allowed():
                 return self.answer(HTTPStatus.UNAUTHORIZED)
             if url.path != "/api/storage/v1/content":
                 return self.answer(HTTPStatus.NOT_FOUND)
@@ -132,8 +129,7 @@ def handler(*storages: Storage) -> type[BaseHTTPRequestHandler]:
             return self.answer(HTTPStatus.OK, data, "application/octet-stream")
 
         def do_POST(self) -> None:
-            storage = self.opened()
-            if storage is None:
+            if not self.allowed():
                 return self.answer(HTTPStatus.UNAUTHORIZED)
             body = self.body()
             if body is None:
@@ -167,10 +163,10 @@ def handler(*storages: Storage) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def serve(*storages: Storage, port: int = 0, tls: tuple[Path, Path] | None = None) -> ThreadingHTTPServer:
+def serve(storage: Storage, port: int = 0, tls: tuple[Path, Path] | None = None) -> ThreadingHTTPServer:
     """Serves from a daemon thread until the server is shut down: plain HTTP on 127.0.0.1:`port`, or with `tls`
     (certificate, key) HTTPS on every address, which a pod reaches at the node address."""
-    server = ThreadingHTTPServer(("0.0.0.0" if tls else "127.0.0.1", port), handler(*storages))
+    server = ThreadingHTTPServer(("0.0.0.0" if tls else "127.0.0.1", port), handler(storage))
     server.daemon_threads = True
     if tls:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

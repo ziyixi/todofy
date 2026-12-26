@@ -13,8 +13,7 @@
  * most MAX_PASSKEYS.
  *
  * Assertion. StartPasskeyAssertion issues a challenge bound to a purpose (PasskeyPurpose: a decision on an item, a switch
- * to a value, a passkey's registration or removal, a quota plan, the clearing of an app's shed, a batch of Storage's
- * trash, the undo of a change), only for a purpose its action can take now (PasskeyHooks.actionable).
+ * to a value, a passkey's registration or removal, a batch of Storage's trash), only for a purpose its action can take now (PasskeyHooks.actionable).
  * VerifyPasskeyAssertion checks the authenticator's signature with a registered credential (UP, UV, a sign count that
  * never goes back) and answers a proof: 32 random bytes bound to the challenge's purpose, valid for PROOF_TTL_MS and
  * once. Whoever acts on the purpose consumes the proof (PasskeyProofs), so the action and its passkey are two requests
@@ -31,7 +30,7 @@
  */
 import { PasskeyPurposeSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import { formatMatches } from '@ziyixi/proto/wire-json';
-import { isCode, isId, isSource, parseItemId, type Scalar } from './items/schema.ts';
+import { isCode, parseItemId, type Scalar } from './items/schema.ts';
 import { iso, isoOrNull, MINUTE_MS, parseTimestamp } from './time.ts';
 import {
   CHALLENGE_BYTES,
@@ -113,14 +112,8 @@ export type PasskeyPurpose =
   | { readonly kind: 'remove_passkey'; readonly passkey: string }
   /** Another passkey's registration (StartPasskeyRegistration). */
   | { readonly kind: 'register_passkey' }
-  /** A switch of the active quota plan to `value` (`free`, `paid`). */
-  | { readonly kind: 'quota_plan'; readonly value: string }
   /** A single namespace and manifest in Storage's trash. */
   | { readonly kind: 'restore_trash'; readonly batch: string }
-  /** The guard override that clears an app's shed (OverrideGuard, level normal). */
-  | { readonly kind: 'guard_clear'; readonly app: string }
-  /** The undo of a change in effect, by its run id (guardrails/gate.ts undoChange). */
-  | { readonly kind: 'undo'; readonly change: string }
   /** A decision on an item that only Home takes (guardrails/gate-owner.ts proofDecision): a yes, a close or a shelve. */
   | { readonly kind: 'decide'; readonly item: string; readonly decision: ProofDecision };
 /** What a proof of the purpose `decide` allows: the yes to a question, or an error's close or shelve. */
@@ -156,7 +149,7 @@ export type PasskeyOutcome<T extends object> =
 
 /**
  * The check of the owner's passkey by an action on Home that needs it (guardrails/gate.ts: a decision on an item, a
- * switch raised, a change undone): it takes the proof from its request, hashes it before its transaction (hashProof:
+ * switch raised): it takes the proof from its request, hashes it before its transaction (hashProof:
  * WebCrypto is asynchronous) and, inside the transaction, calls consumeProof with the purpose built from what the action acts on, never from the proof.
  * `ok`, or a ProofRefusal it answers as its own refusal. A proof is spent by its first check, a mismatched one too.
  */
@@ -320,10 +313,7 @@ const PURPOSE_FIELDS: Readonly<Record<PasskeyPurpose['kind'], readonly (readonly
   ],
   remove_passkey: [['passkey', matches(PASSKEY_NAME)]],
   register_passkey: [],
-  quota_plan: [['value', isCode]],
   restore_trash: [['batch', isStorageBatch]],
-  guard_clear: [['app', isSource]],
-  undo: [['change', isId]],
   decide: [
     ['item', isItem],
     ['decision', (value) => (PROOF_DECISIONS as readonly unknown[]).includes(value)],
@@ -332,7 +322,7 @@ const PURPOSE_FIELDS: Readonly<Record<PasskeyPurpose['kind'], readonly (readonly
 
 /**
  * The canonical text of a purpose, as its challenge stores it and a proof's consumer compares it; null when a field is
- * missing, extra or not of its format (an item `M-<n>`, codes, a passkey's name, an app, a run id, a decision).
+ * missing, extra or not of its format (an item `M-<n>`, codes, a passkey's name, a batch, a decision).
  */
 export function purposeKey(purpose: unknown): string | null {
   if (typeof purpose !== 'object' || purpose === null || Array.isArray(purpose)) return null;

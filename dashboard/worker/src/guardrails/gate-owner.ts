@@ -1,6 +1,6 @@
 /**
  * GuardOwner (see gate-base.ts for the layers of Guardrails): the owner's item read and decisions (`/ops-owner` and
- * Home), and `/ops-owner`'s commands: tightening, the undo of a change in effect and an owner's question.
+ * Home), and `/ops-owner`'s commands: tightening and an owner's question.
  */
 
 import type { AuditRef } from '../items/audit.ts';
@@ -255,8 +255,6 @@ export abstract class GuardOwner extends GuardRepair {
         );
       case 'owner_question':
         return this.ownerQuestion(ref, requestId, command, now);
-      case 'undo':
-        return this.undo(ref, requestId, command.change_id, now, null);
       case 'tighten':
         return this.tighten(ref, requestId, policy, command, now);
     }
@@ -307,7 +305,6 @@ export abstract class GuardOwner extends GuardRepair {
       lease_id: null,
       request_id: requestId,
       item: null,
-      kind: 'run',
       app,
       op: command.op,
       tier: found.op.policy.tier,
@@ -315,59 +312,9 @@ export abstract class GuardOwner extends GuardRepair {
       target: null,
       until,
       params: { until },
-      undo_of: null,
     });
     this.audit(call, { run_id: runId, until }, 'ok');
     return { ok: true, applied: command.op, until, run_id: runId };
-  }
-
-  /** The undo of a change in effect: through `/ops-owner`'s ops_command, or on Home (undoChange), which also undoes Home's own. */
-  protected undo(
-    ref: AuditRef,
-    requestId: string,
-    changeId: string,
-    now: number,
-    proof: ProofInput,
-  ): Outcome<{ applied: string; run_id: string }> {
-    const call: AuditCall = { ref, item: null, op: 'undo', now };
-    const change = this.ledger.get(changeId);
-    if (change === null || !this.ledger.holds(change, now)) return this.refuse(call, 'change_not_found');
-    // A change made on Home is undone on Home.
-    if (change.via === 'home' && ref.via !== 'home') {
-      this.forbidden('mcp_command', now);
-      return this.refuse(call, 'home_only', true);
-    }
-    // Only the guard's shed has an undo the queue can run (its override removed); ops.catalog.v1 has none yet.
-    const def = this.registry.operations.find(
-      (operation) => operation.entry === change.app && operation.id === change.op,
-    );
-    if (def?.method !== 'set_guard') return this.refuse(call, 'not_yet_available');
-    // Undoing the shed relaxes the guard: on Home it takes the owner's passkey proof for exactly this change, spent last.
-    if (ref.via === 'home') {
-      const denied = this.proofDenied(proof, { kind: 'undo', change: change.run_id }, now);
-      if (denied !== null) return this.refuse(call, denied);
-    }
-    const runId = newId('op');
-    this.ledger.record({
-      run_id: runId,
-      at: now,
-      via: ref.via,
-      lease_id: null,
-      request_id: requestId,
-      item: change.item,
-      kind: 'undo',
-      app: change.app,
-      op: change.op,
-      tier: change.tier,
-      undo: change.undo,
-      target: change.target,
-      until: null,
-      params: {},
-      undo_of: change.run_id,
-    });
-    this.ledger.markUndone(change.run_id, now);
-    this.audit({ ...call, item: change.item }, { run_id: runId, undo_of: change.run_id }, 'ok');
-    return { ok: true, applied: 'undo', run_id: runId };
   }
 
   private ownerQuestion(

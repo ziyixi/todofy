@@ -3,7 +3,7 @@
  * and the guardrails over it, a synthetic policy compiled from the policy fixture, and synthetic operations and error
  * cards beside the registry's (none of the values is the private policy's). The policy's bounds the tests lean on: two
  * operations an app and nine T1 a day (UTC days), seven owner writes a day with four closes or shelves among them, one
- * merge a day under a lock of 95 minutes, six days of shelving, 30 hours before an undone operation runs again. The
+ * merge a day under a lock of 95 minutes, six days of shelving, 30 hours before an operation whose run the owner ended early runs again. The
  * owner's passkey proofs are a stand-in (FakeProofs) with src/passkeys.ts's rules: one purpose, spent at the first
  * check, expiring.
  */
@@ -39,7 +39,6 @@ const declared = (def: SyntheticOp): OperationDef => ({
   title: '合成操作',
   description: '测试用的合成操作。',
   method: 'run_op',
-  effect_mode: null,
   per_utc_day: null,
   via: null,
   cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
@@ -65,6 +64,7 @@ const OPERATIONS: readonly OperationDef[] = [
     undo: 'expires',
     until_max_hours: 16,
     target: null,
+    expected_signals: [{ source: 'mail-hero', code: 'synthetic_holding' }],
   }),
   declared({
     entry: 'mail-hero',
@@ -109,9 +109,9 @@ const CARDS: readonly SignalCard[] = [
   card('synthetic_down', { loss: 'now', loss_text: '合成：现在少一样东西' }),
   card('synthetic_slow'),
   card('synthetic_echo', { caused_by: [{ source: '*', code: 'synthetic_down' }] }),
-  // A ready operation's: Mail Hero's own, its shed, and Home's refresh, named by a card for any app and by Mail Hero's.
+  // A ready operation's: Mail Hero's own, a timed one, and Home's refresh, named by a card for any app and by Mail Hero's.
   card('synthetic_late', { repair: 'op', op: 'backup_now' }),
-  card('synthetic_load', { repair: 'op', op: 'shed', loss: 'now' }),
+  card('synthetic_load', { repair: 'op', op: 'synthetic_hold', loss: 'now' }),
   card('synthetic_unread', { source: '*', repair: 'op', op: 'refresh' }),
   card('synthetic_stale', {
     repair: 'op',
@@ -156,7 +156,14 @@ export function basePolicy(value: JsonObject): void {
   listAt(value, 'ops').push(
     { ...t1, app: 'home', op: 'refresh', undo: 'idempotent' },
     { ...t1, app: 'home', op: 'usage_window', undo: 'expires', until_max_hours: 72 },
-    { ...t1, app: 'mail-hero', op: 'synthetic_hold', undo: 'expires', until_max_hours: 16 },
+    {
+      ...t1,
+      app: 'mail-hero',
+      expected_signals: [{ code: 'synthetic_holding', source: 'mail-hero' }],
+      op: 'synthetic_hold',
+      undo: 'expires',
+      until_max_hours: 16,
+    },
     { ...t1, app: 'mail-hero', op: 'synthetic_mute', undo: 'expires', until_max_hours: 5 },
     { ...t1, app: 'mail-hero', op: 'synthetic_retry', undo: 'idempotent' },
     {

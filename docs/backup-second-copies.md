@@ -31,7 +31,6 @@ What each stateful public app declares (generated from its `[platform]` by
 | `books` | binding `BACKUPS` | `books-copies` | by storage |
 | `dashboard` | binding `BACKUPS` | `home-copies` | by storage |
 | `flows` | binding `BACKUPS` | `flows-copies` | by storage |
-| `kv-store` | job `kv-store-backup` | by storage | by storage |
 | `links` | binding `BACKUPS` | `links-copies` | by storage |
 | `mail-hero` | binding `BACKUP_STORE` | `mail-hero-copies` | by storage |
 | `mailsort` | binding `BACKUPS` | `mailsort-copies` | by self |
@@ -227,8 +226,8 @@ month of changes, not its age. No application does this yet.
 ## Rolling retention
 
 Old copies leave every namespace that Storage's `BACKUP_ROLLING_RETENTION` lists by rule, with no approval per run
-(owner 2026-12-10 for Mail Hero, 2026-12-13 for the KV store, 2026-12-14 for every other copy): each app's second copy
-but the private application's, `kv-copies`, `vps-copies` and the code backup's `code-copies`. Each batch goes through the same
+(owner 2026-12-10 for Mail Hero, 2026-12-14 for every other copy): each app's second copy but the private
+application's, `vps-copies` and the code backup's `code-copies`. Each batch goes through the same
 [manifest cleanup](../storage/README.md#manifest-cleanup): every root and entry checked again, the entries moved into
 the namespace's trash and deleted after the 14-day grace period; until then Home's `restore_trash` moves it back. A
 restore pauses the namespace's retention until the owner switches its cleanup on again in Storage's console.
@@ -298,14 +297,3 @@ Storage's monthly drill takes the newest complete snapshot in `mail-hero-copies`
 names, the object files at their shared path, against its size and SHA-256
 ([restore drills](../storage/docs/restore-drill.md#native-snapshots)). The drill verifies the copy at file level.
 Storage keeps the successful prefix across failed drills. Mail Hero's restore code has separate tests.
-
-The VPS `kv-store` backup (`kv-copies`, owner 2026-12-13; `kv-store/go/sync/retention.go`) plans its own too: immediately
-after committing a daily base manifest, in the same [job](jobs.md)
-(so zero concurrent upload is in flight: its two jobs exclude each other), `kv-store` reads any drill-proven base manifest key from Storage's
-`x-storage-proven-backup` list response header, keeps the newest seven complete base manifests plus the drill-proven
-base, their deltas and all referenced `objects/<sha256>`, and commits `.storage-cleanup/kv-rolling-<UTC time>.json`
-(at most 1,000 entries per batch, rooted at the newest and drill-proven base manifests). An incomplete manifest leaves
-only once its key's time is two days old, and an unreferenced object only once every plan for two days found it
-unreferenced (first-seen times kept beside the database, since a listing carries none). Storage verifies that any
-existing drill-proven base is rooted (`proven_root_missing`) before moving entries into `.storage-trash/` for the
-14-day grace period, while `kv-copy.ts` keeps the matching deduplicated R2 second copy under `storage-backups/kv-copies/`.

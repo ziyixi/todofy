@@ -102,12 +102,15 @@ describe('the compiled form', () => {
     expect(policy.policy.fix_run).toEqual({ item_lock_max_minutes: 95, merges_per_day: 1 });
     expect(policy.ops.map((entry) => [entry.app, entry.op, entry.until_max_hours, entry.planned])).toEqual([
       ['mail-hero', 'backup_now', null, false],
-      ['mail-hero', 'shed', 36, false],
+      ['mail-hero', 'pause_sending', 24, false],
       ['storage', 'restore_trash', null, false],
       ['home', 'synthetic_refresh', null, true],
       ['synthetic-infra', 'synthetic_repair', null, true],
     ]);
-    expect(policy.ops[1]?.expected_signals).toEqual([{ source: 'mail-hero', code: 'guard_shed' }]);
+    expect(policy.ops[1]?.expected_signals).toEqual([
+      { source: 'mail-hero', code: 'op_paused' },
+      { source: 'mail-hero', code: 'pending_stale' },
+    ]);
     // Python wrote 72.5 and 5e-05; Home writes both again the same way.
     expect(canonicalJson(JSON.parse(POLICY_RAW))).toBe(POLICY_RAW);
   });
@@ -359,12 +362,10 @@ describe("the daily report's instructions", () => {
 });
 
 describe('the cross-check with the registry', () => {
-  it("refuses a declared operation whose tier, undo or timed bound is not the app's, and a shed that is not the guard", async () => {
+  it("refuses a declared operation whose tier, undo or timed bound is not the app's", async () => {
     await refused(POLICY_RAW, registryWith('mail-hero', 'backup_now', { tier: 'T2' }));
     await refused(POLICY_RAW, registryWith('mail-hero', 'backup_now', { undo: 'manual' }));
-    await refused(POLICY_RAW, registryWith('mail-hero', 'shed', { until_max_hours: 12 }));
-    await refused(POLICY_RAW, registryWith('mail-hero', 'shed', { method: 'run_op' }));
-    await refused(POLICY_RAW, registryWith('mail-hero', 'backup_now', { method: 'set_guard' }));
+    await refused(POLICY_RAW, registryWith('mail-hero', 'pause_sending', { until_max_hours: 12 }));
     await eachRefused([[['ops', 2, 'tier'], 'T1']]);
     // A planned operation the registry declares is held to the declaration too.
     const planned: Put = [['ops', 0, 'planned'], true];
@@ -392,7 +393,7 @@ describe('the cross-check with the registry', () => {
 
   it("refuses an operation in the owner's or the Home-only list that is none of the policy's", async () => {
     await eachRefused([
-      [['policy', 'ops_command', 'ops', '+'], { app: 'watch', op: 'shed' }],
+      [['policy', 'ops_command', 'ops', '+'], { app: 'watch', op: 'pause_checks' }],
       [['policy', 'home_only', 'ops', '+'], { app: 'storage', op: 'scan_sizes' }],
     ]);
   });

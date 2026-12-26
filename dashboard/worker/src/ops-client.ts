@@ -13,9 +13,7 @@ import {
   ErrorCode,
   ErrorCodeSchema,
   file_ops_v1_ops,
-  GuardStateSchema,
   OpsReportItemSchema,
-  OpsService,
   OpsStatusSchema,
   StartCanaryResultSchema,
 } from '@ziyixi/proto/ops/v1/ops_pb';
@@ -41,7 +39,7 @@ export const OPS_MAX_JSON_CHARS = 32_768;
 
 // ---- the contract's values, read from the IDL ------------------------------------------------------
 
-/** An ops_v1 entry's status source: its binding and whether it takes setGuard. */
+/** An ops_v1 entry's status source, with its binding. */
 type OpsSource = Extract<StatusSource, { type: 'ops_v1' }>;
 /** The registry's ops_v1 entries by app: the one map of what Home calls, and through which binding. */
 const OPS_SOURCES: ReadonlyMap<string, OpsSource> = new Map(
@@ -144,13 +142,25 @@ const conformer =
   (value) =>
     conform(schema, value);
 
-export const asGuardState: Conformer<ops.GuardState> = conformer(GuardStateSchema);
 export const asStartCanaryResult: Conformer<ops.StartCanaryResult> = conformer(StartCanaryResultSchema);
 export const asCanaryDelivery: Conformer<ops.CanaryDelivery> = conformer(CanaryDeliverySchema);
 export const asCanaryResult: Conformer<ops.CanaryResult> = conformer(CanaryResultSchema);
 
+/**
+ * The level every app still answers for one release, which nothing reads. Home takes a status without it, so the apps
+ * may stop sending it in the next release.
+ */
+const NO_GUARD: ops.GuardState = {
+  level: 'normal',
+  reason: null,
+  until: null,
+  set_at: null,
+  deferred: [],
+};
+
 /** An OpsStatus of any app: a probe's body (probe.ts), whose app Home does not bind. */
-export const asEntryStatus: Conformer<ops.OpsStatus> = conformer(OpsStatusSchema);
+export const asEntryStatus: Conformer<ops.OpsStatus> = (value) =>
+  conform(OpsStatusSchema, typeof value === 'object' && value !== null ? { guard: NO_GUARD, ...value } : value);
 
 /** An OpsStatus of `app`, which Home binds (the contract allows every app). */
 export function asStatus(app: OpsApp): Conformer<ops.OpsStatus> {
@@ -187,26 +197,26 @@ const refused: OpsCall<never> = { ok: false, code: 'invalid_input' };
  * OpsService alone (calledMethods), as the one tools/new_app.py makes does.
  */
 export const CALLED_METHODS: { readonly [App in OpsApp]?: readonly string[] } = {
-  'mail-hero': ['status', 'setGuard', 'startCanary', 'canaryDelivery', 'runOp', 'getOpRun'],
-  todofy: ['status', 'setGuard', 'canaryResult', 'runOp', 'getOpRun'],
-  watch: ['status', 'setGuard', 'runOp', 'getOpRun'],
-  fleet: ['status', 'setGuard'],
-  newsletter: ['status', 'setGuard'],
-  'codex-gateway': ['status', 'setGuard'],
-  'notion-publish': ['status', 'setGuard', 'getSyncStatus', 'requestSync', 'getSyncRequest'],
-  mailsort: ['status', 'setGuard', 'runOp', 'getOpRun'],
-  recall: ['status', 'setGuard', 'runOp', 'getOpRun'],
-  tasks: ['status', 'setGuard', 'runOp', 'getOpRun'],
-  'personal-mcp': ['status', 'setGuard', 'runOp', 'getOpRun'],
-  'model-router': ['status', 'setGuard', 'runOp', 'getOpRun', 'listSettings'],
-  links: ['status', 'setGuard', 'runOp', 'getOpRun'],
-  storage: ['status', 'setGuard', 'runOp', 'getOpRun'],
-  'newsletter-console': ['status', 'setGuard'],
+  'mail-hero': ['status', 'startCanary', 'canaryDelivery', 'runOp', 'getOpRun'],
+  todofy: ['status', 'canaryResult', 'runOp', 'getOpRun'],
+  watch: ['status', 'runOp', 'getOpRun'],
+  fleet: ['status'],
+  newsletter: ['status'],
+  'codex-gateway': ['status'],
+  'notion-publish': ['status', 'getSyncStatus', 'requestSync', 'getSyncRequest'],
+  mailsort: ['status', 'runOp', 'getOpRun'],
+  recall: ['status', 'runOp', 'getOpRun'],
+  tasks: ['status', 'runOp', 'getOpRun'],
+  'personal-mcp': ['status', 'runOp', 'getOpRun'],
+  'model-router': ['status', 'runOp', 'getOpRun', 'listSettings'],
+  links: ['status', 'runOp', 'getOpRun'],
+  storage: ['status', 'runOp', 'getOpRun'],
+  'newsletter-console': ['status'],
 };
 
 /** `app`'s methods: its row of CALLED_METHODS, or OpsService's. */
 export function calledMethods(app: OpsApp): readonly string[] {
-  return CALLED_METHODS[app] ?? ['status', 'setGuard'];
+  return CALLED_METHODS[app] ?? ['status'];
 }
 
 export type Bindings = Pick<Env, OpsSource['binding']>;
@@ -224,19 +234,6 @@ export function opsBinding(env: Bindings, app: OpsApp): ops.OpsService | undefin
 
 export function opsStatus(env: Bindings, app: OpsApp): Promise<OpsCall<ops.OpsStatus>> {
   return callOps(() => opsBinding(env, app)?.status() ?? missing(), asStatus(app));
-}
-
-/** setGuard only on an entry the registry guards (`status.guard`); any other is refused before a call. */
-export async function opsSetGuard(
-  env: Bindings,
-  app: OpsApp,
-  input: ops.SetGuardInput,
-): Promise<OpsCall<ops.GuardState>> {
-  if (OPS_SOURCES.get(app)?.guard !== true) return refused;
-  const args = encode(OpsService.method.setGuard, [input]);
-  if (args === null) return refused;
-  const sent = args[0] as ops.SetGuardInput;
-  return callOps(() => opsBinding(env, app)?.setGuard(sent) ?? missing(), asGuardState);
 }
 
 export async function opsStartCanary(

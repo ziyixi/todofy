@@ -14,7 +14,6 @@ import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 
 export const Ops = opsEntrypoint<Env>({
   status: (env) => state(env).opsStatus(), // written with writeStatus
-  setGuard: (env, input) => state(env).opsSetGuard(input), // optional: without it every input is refused
   runs: {
     // optional: capability op_catalog
     runOp: (env, input) => state(env).runOp(input),
@@ -42,9 +41,9 @@ binding's props as the second argument of `status`; `degrades(signal)` names the
 ## What it holds
 
 - **Entrypoint** (`src/entrypoint.ts`, `@ziyixi/ops-kit/entrypoint`, apart because it imports `cloudflare:workers`):
-  `opsEntrypoint(declaration)` is the class behind that declaration. It adds the credentials' fingerprints, reads
-  runOp's and getOpRun's input strictly before the app is asked, takes an answer as it is or as an outcome
-  (`{ ok }` or `{ error: code }`), and rejects only with ops-v1's codes; a status that fails is `unavailable`.
+  `opsEntrypoint(declaration)` is the class behind that declaration. It reads runOp's and getOpRun's input strictly
+  before the app is asked, takes an answer as it is or as an outcome (`{ ok }` or `{ error: code }`), and rejects only
+  with ops-v1's codes; a status that fails is `unavailable`.
 - **Wire** (`src/wire.ts`): `parseRunOpInput` and `parseRunId` read inputs strictly with the contract's rules and throw
   `InvalidInput` (message `invalid_input`); `opRunAnswer` writes an OpRun in wire JSON; `isCatalogCode`, `opsError`,
   `opsCall`, `OPS_ERROR_CODES` and `OP_CATALOG_ERROR_CODES` keep rejections to ops-v1 codes.
@@ -71,28 +70,23 @@ binding's props as the second argument of `status`; `degrades(signal)` names the
   Worker before the object is reached. `answerRunOp` and `answerGetOpRun` serve an object that throws its rejection
   (`not_found` for a run getOpRun does not know); `runOutcome` and `readOutcome` build an `OpRunOutcome` in an object
   that answers one (InvalidInput is `invalid_input`, LedgerFull is `unavailable`).
-- **Status** (`src/status.ts`): ops-v1 `status()` and `setGuard()` for an app whose state lives in one SQLite object.
-  `writeStatus(frame, read)` writes the store's modes, signals (in the contract's order, at most as many as it allows),
-  counters and last backup, its health from its signals, and a down status with the frame's known modes and
-  `status_unavailable` when the read throws or breaks the contract. A signal is a code with its numbers and never says
-  how bad it is: `frame.cards` is the app's generated `src/signals.ts`, each code it may report with what it costs the
-  owner (its card's `loss`, [Signals](../../docs/service-catalog.md#signals)), and the order and the health come from
-  there. A code without a card does not compile. `causeMetrics` writes why into the numbers, `cause_<code>`:
-  the eight most frequent error codes with their counts. `joinParts`, `statusTime`,
+- **Status** (`src/status.ts`): ops-v1 `status()`. `writeStatus(frame, read)` writes the store's modes, signals (in the
+  contract's order, at most as many as it allows), counters and last backup, its health from its signals, and a down
+  status with the frame's known modes and `status_unavailable` when the read throws or breaks the contract. A signal is
+  a code with its numbers and never says how bad it is: `frame.cards` is the app's generated `src/signals.ts`, each code
+  it may report with what it costs the owner (its card's `loss`, [Signals](../../docs/service-catalog.md#signals)), and
+  the order and the health come from there. A code without a card does not compile. `causeMetrics` writes why into the
+  numbers, `cause_<code>`: the eight most frequent error codes with their counts. `joinParts`, `statusTime`,
   `statusSignal`, `accessSignals` (`access_not_configured` with the settings that are wrong, from
-  `ownerService(...).accessProblems(env)`) and `uiUrl` are its pieces. The guard is three meta rows (`GUARD_KEYS`): `setGuardRows(meta, input,
-  now, shed, write)` reads the input strictly, and `ShedRules` (the jobs a shed defers and how far ahead its until may
-  lie, contracts/ops-v1 `OPS_LIMITS.guardMaxAheadSeconds`, passed in by the app) is shed support; without it (`null`)
-  a shed is `invalid_input` and the guard always reads normal. `activeShed`, `guardInForce`, `guardAnswer` and
-  `normalGuard` read it.
+  `ownerService(...).accessProblems(env)`) and `uiUrl` are its pieces.
 
 ## What stays in the app
 
 The operation table (its rows generated from app.toml), each operation's own reasons and side effects, the backup job
 and the facts it reads, and what its `Ops` declaration names.
-Its status keeps its own signals, counters and modes, and what a shed defers; its restore, ids, auth and HTTP stay
-too. An app's `op-runs.ts` (`ops-catalog.ts` in some) holds the table and the hosts of its other operations, which
-`backupHost` runs in the same ledger.
+Its status keeps its own signals, counters and modes; its restore, ids, auth and HTTP stay too. An app's `op-runs.ts`
+(`ops-catalog.ts` in some) holds the table and the hosts of its other operations, which `backupHost` runs in the same
+ledger.
 
 ## Users
 
@@ -104,13 +98,12 @@ Recall, Mail Hero and Todofy keep their own ledger tables and passes (Mail Hero'
 (`tools/service-catalog/catalog.py`, region `operation-table`).
 
 They declare their `Ops` with `opsEntrypoint` and write status with `writeStatus` (`statelessStatus` in the Newsletter
-console and the component gallery); Mail Hero writes its own class. Watch's guard sheds (`scheduled_checks`,
-`daily_sweep`) and Mailsort's has no shed support; Mail Hero, Todofy and Personal MCP (a KV key) keep their own guards,
-and the others have none. Home has no `Ops` and takes only backup_verify's refusal.
+console and the component gallery); Mail Hero writes its own class. Home has no `Ops` and takes only backup_verify's
+refusal.
 
 ## Checks
 
 `bazel test //packages/ops-kit:check`: the ledger on real SQLite (`node:sqlite`) with synthetic operations, the
 refusal orders, the pause rows, the strict wire reading, the job host in a ledger, the declared entrypoint and its answers
-in both shapes, the status writer and the guard with and without shed support, and the credentials' fingerprints against the
-contract's cases. Each app's own tests (its ops-golden fixtures among them) still hold its answers byte for byte.
+in both shapes, and the status writer. Each app's own tests (its ops-golden fixtures among them) still hold its answers
+byte for byte.

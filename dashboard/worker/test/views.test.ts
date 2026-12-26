@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import design from '../../docs/design.md?raw';
 import apiTypesSource from '../src/api-types.ts?raw';
 import type { OpsReportItem, OpsSignal } from '../src/api-types.ts';
-import { CANARY_MANUAL_PER_DAY, type CanaryState, type Digest, type GuardView } from '../src/api-types.ts';
+import { CANARY_MANUAL_PER_DAY, type CanaryState, type Digest } from '../src/api-types.ts';
 import {
   CF_SCRIPTS_MAX,
   HOME_QUOTA_IDS,
@@ -17,6 +17,7 @@ import { NO_DRIFT, countFindings, driftView } from '../src/drift.ts';
 import { attentionView, type EvalInput } from '../src/evaluate.ts';
 import { etagMatches } from '../src/view-body.ts';
 import { REGISTRY, viewBodyBudget } from '../src/registry.ts';
+import { QUOTA_ORDER } from '../src/limits.ts';
 import {
   capWorkers,
   cloudflareResponse,
@@ -55,8 +56,6 @@ import {
   withLinkOnly,
 } from './v2-fixtures.ts';
 
-const DESIRED = { level: 'normal', reason: 'quota_normal', until: null, source: 'auto' } as const;
-
 function base(
   patch: Partial<Parameters<typeof shell>[0]> = {},
   attentionItems: readonly OpsReportItem[] = [],
@@ -66,7 +65,6 @@ function base(
     neverRan: false,
     items: attentionItems,
     canaryEnabled: true,
-    desired: DESIRED,
     statuses: input().statuses,
   });
   return shell({
@@ -95,29 +93,6 @@ function canaryView(ev: EvalInput): CanaryState {
     manual_limit: CANARY_MANUAL_PER_DAY,
   };
 }
-
-const GUARD: GuardView = {
-  desired: { level: 'normal', reason: 'quota_normal', until: null, source: 'auto' },
-  override: null,
-  thresholds: { shed_percent: 80, clear_percent: 70 },
-  apps: {
-    'mail-hero': {
-      state: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
-      last_call_at: null,
-      last_error: null,
-    },
-    todofy: {
-      state: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
-      last_call_at: null,
-      last_error: null,
-    },
-    watch: {
-      state: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
-      last_call_at: null,
-      last_error: null,
-    },
-  },
-};
 
 function digestView(items: readonly OpsReportItem[]): Digest {
   // HomeState's digest: the items, and the retired daily task's fields neutral.
@@ -254,7 +229,7 @@ describe('serialization and the ETag', () => {
 describe('the views', () => {
   it('home: every tile but the hidden one, one line per flow, four mini bars without contributors', () => {
     const ev = input();
-    const home = homeView(base(), ev, usageView(), DESIRED);
+    const home = homeView(base(), ev, usageView());
     const tiles = [
       'mail-hero',
       'todofy',
@@ -291,9 +266,7 @@ describe('the views', () => {
       metric: null,
     });
     // A link-only entry (synthetic: the registry has none) is a tile at level link, never probed.
-    const linked = homeView(base(), ev, usageView(), DESIRED, withLinkOnly()).entries.find(
-      (e) => e.id === LINK_ONLY_ENTRY.id,
-    );
+    const linked = homeView(base(), ev, usageView(), withLinkOnly()).entries.find((e) => e.id === LINK_ONLY_ENTRY.id);
     expect(linked).toMatchObject({ level: 'link', reason: null, metric: null, checked_at: null });
     expect(home.flows.map((f) => f.id)).toEqual([
       'mail-to-task',
@@ -305,7 +278,7 @@ describe('the views', () => {
     expect(home.flows[0]).not.toHaveProperty('stages');
     expect(home.cloudflare.quota.map((q) => q.id)).toEqual(HOME_QUOTA_IDS);
     expect(home.cloudflare.quota.every((q) => q.breakdown.length === 0)).toBe(true);
-    expect(home.cloudflare).toMatchObject({ usage_status: 'ok', workers: 5, errors_today: 3, guard_level: 'normal' });
+    expect(home.cloudflare).toMatchObject({ usage_status: 'ok', workers: 5, errors_today: 3 });
     // Home creates no daily task in Tasks: the retired summary stays neutral.
     expect(home.digest).toEqual({ last_sent_at: null, accepted: null });
     // Application URLs come from the registry; the exact Actions run is status evidence. only.
@@ -338,11 +311,10 @@ describe('the views', () => {
       usage: usageView(usage),
       usageDoc: doc,
       scripts: count === 0 ? null : scripts(usage),
-      guard: GUARD,
       drift: DRIFT_OK,
     });
     expect(view.workers).toHaveLength(count);
-    expect(view.usage.rows).toHaveLength(14);
+    expect(view.usage.rows).toHaveLength(QUOTA_ORDER.length);
     expect(view.resources.map((r) => r.kind)).toEqual(['d1', 'd1', 'do', 'do', 'do', 'r2', 'r2']);
     // The stored rows carry raw keys; the view joins the D1/DO/R2 ones to the registry.
     expect(doc.rows.flatMap((r) => r.breakdown).some((item) => 'kind' in item)).toBe(false);
@@ -388,17 +360,15 @@ describe('the views', () => {
         usage: usageView(usage),
         usageDoc: doc,
         scripts: withStatuses,
-        guard: GUARD,
         drift: DRIFT_OK,
       });
       expect(cfWithStatus.workers.some((w) => w.exceeded_resources === 2 && w.do_client_disconnected === 4)).toBe(true);
     }
   });
 
-  it('ops: guard, the canary with its id, the digest and every ops-v1 app in registry order', () => {
+  it('ops: the canary with its id, the digest and every ops-v1 app in registry order', () => {
     const ev = input();
     const ops = opsView(base(), {
-      guard: GUARD,
       canary: canaryView(ev),
       digest: digestView([]),
       statuses: ev.statuses,
@@ -436,7 +406,6 @@ describe('the views', () => {
       status: { app: 'mail-hero' },
     });
     expect(ops.canary.id).toBe('mail-todofy');
-    expect(ops.guard.apps).toHaveProperty('todofy');
     // An entry Home only probes gets a card when its probe answers an OpsStatus (synthetic: the public registry has none).
     const probed = {
       ...LINK_ONLY_ENTRY,
@@ -460,7 +429,6 @@ describe('the views', () => {
     const cards = opsView(
       base(),
       {
-        guard: GUARD,
         canary: canaryView(ev),
         digest: digestView([]),
         statuses: { ...ev.statuses, 'probe-demo': answered },
@@ -494,20 +462,17 @@ describe('the views', () => {
     };
     const day = base({}, [item]);
     const sizes = {
-      home: bytes(homeView(day, ev, usageView(REALISTIC_USAGE), DESIRED)),
+      home: bytes(homeView(day, ev, usageView(REALISTIC_USAGE))),
       flows: bytes(flowsView(day, ev, canaryView(ev))),
       cloudflare: bytes(
         cloudflareView(day, NOW, {
           usage: usageView(REALISTIC_USAGE),
           usageDoc: usageDoc(REALISTIC_USAGE),
           scripts: ev.scripts,
-          guard: GUARD,
           drift: DRIFT_OK,
         }),
       ),
-      ops: bytes(
-        opsView(day, { guard: GUARD, canary: canaryView(ev), digest: digestView([item]), statuses: ev.statuses }),
-      ),
+      ops: bytes(opsView(day, { canary: canaryView(ev), digest: digestView([item]), statuses: ev.statuses })),
     };
     for (const view of ['home', 'flows', 'cloudflare', 'ops'] as const)
       expect({ view, bytes: sizes[view] }).toEqual({ view, bytes: Math.min(sizes[view], viewBodyBudget(view)) });
@@ -517,20 +482,18 @@ describe('the views', () => {
     const ev = heavyInput();
     const shellHeavy = base({}, HEAVY_ITEMS);
     const sizes = {
-      home: bytes(homeView(shellHeavy, ev, usageView(usageWithScripts(20)), DESIRED)),
+      home: bytes(homeView(shellHeavy, ev, usageView(usageWithScripts(20)))),
       flows: bytes(flowsView(shellHeavy, ev, canaryView(ev))),
       cloudflare: bytes(
         cloudflareView(shellHeavy, NOW, {
           usage: usageView(usageWithScripts(20)),
           usageDoc: usageDoc(usageWithScripts(20)),
           scripts: ev.scripts,
-          guard: GUARD,
           drift: DRIFT_HEAVY,
         }),
       ),
       ops: bytes(
         opsView(shellHeavy, {
-          guard: GUARD,
           canary: canaryView(ev),
           digest: digestView(HEAVY_ITEMS),
           statuses: ev.statuses,
@@ -583,7 +546,6 @@ describe('the views', () => {
       usage: usageView(usageWithScripts(20)),
       usageDoc: usageDoc(usageWithScripts(20)),
       scripts: doc,
-      guard: GUARD,
       drift: DRIFT_HEAVY,
     });
     expect(view.drift.findings).toHaveLength(DRIFT_VIEW_FINDINGS_MAX);

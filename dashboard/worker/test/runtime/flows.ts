@@ -5,14 +5,14 @@
  * validated against the schema.
  *
  * Time never comes from the wall clock: cron ticks run at the instants a test passes to tick(), and owner
- * requests (views, refreshes, manual canary, guard override) at DEV_NOW, which is NOW unless a test's
+ * requests (views, refreshes, manual canary) at DEV_NOW, which is NOW unless a test's
  * bindings set another. The eslint config keeps Date.now() and an argument-less new Date() out of test/runtime.
  *
  * An owner request that takes a passkey proof gets one from prove(): a synthetic passkey registered on first use, in
  * the registration window the harness keeps open unless a test binds another.
  */
 import { expect } from 'vitest';
-import type { GuardState, OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
+import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { CanaryRun, OverallLevel, Usage, ViewId } from '../../src/api-types.ts';
 import type { AppDetail, CloudflareView, OpsView } from '../../src/api-types.ts';
 import { CAPABILITY_REPORTS } from '../../src/capability-report.ts';
@@ -66,7 +66,6 @@ export const PATHS = {
   ops: '/api/v1/opsView',
   refreshHome: '/api/v1/homeView:refresh',
   refreshCloudflare: '/api/v1/cloudflareView:refresh',
-  guard: '/api/v1/guard:override',
   canary: '/api/v1/canaries/mail-todofy:run',
   backupStatus: '/api/v1/backupStatus',
   backupOverview: '/api/v1/backupOverview',
@@ -84,7 +83,7 @@ export interface ViewAnswer<T> {
 }
 
 /**
- * What the flow tests read, assembled from GetOpsView (guard, canary, digest, app details, the shared
+ * What the flow tests read, assembled from GetOpsView (canary, digest, app details, the shared
  * shell) and GetCloudflareView (usage). `overall` is the attention strip as v1's banner
  * was: the digest's items, what is missed now first, then the page-only info items, as {source,
  * code, loss}, with their level; `observed` lists the strip's observed items (tiles, stages,
@@ -99,7 +98,6 @@ export interface Snapshot {
   readonly observed: readonly { source: string; code: string; level: string }[];
   readonly apps: Readonly<Record<StubApp, AppDetail>>;
   readonly usage: Usage;
-  readonly guard: OpsView['guard'];
   readonly canary: OpsView['canary'];
   readonly digest: OpsView['digest'];
   readonly refresh: OpsView['refresh'];
@@ -301,7 +299,6 @@ export async function startFlows(
         ),
         apps: perStubApp(app),
         usage: cloudflare.usage,
-        guard: ops.guard,
         canary: ops.canary,
         digest: ops.digest,
         refresh: ops.refresh,
@@ -380,17 +377,6 @@ export async function reportingStatus(app: StubApp): Promise<OpsStatus> {
   return status(app, { counters, ...(backup ? { last_backup_at: base.generated_at } : {}) });
 }
 
-/** A GuardState checked with the contract's rules. */
-export function guardState(value: GuardState): GuardState {
-  expect(contractErrors('GuardState', value)).toEqual([]);
-  return value;
-}
-
-/** The shed GuardState an app returns for `input`. */
-export function shedState(until: string, reason: string, setAt: string): GuardState {
-  return guardState({ level: 'shed', reason, until, set_at: setAt, deferred: ['raw_reconcile'] });
-}
-
 export function expectValid(name: ContractName, value: unknown): void {
   expect(contractErrors(name, value)).toEqual([]);
 }
@@ -401,9 +387,9 @@ export function latest(snapshot: Snapshot): CanaryRun {
   return run;
 }
 
-/** Usage at `percent` of the D1 rows-read allowance (5,000,000/day). */
+/** Usage at `percent` of the D1 rows-read allowance (25 billion a billing period). */
 export function d1Reads(percent: number): SyntheticUsage {
-  return { d1RowsRead: Math.round(50_000 * percent) };
+  return { d1RowsRead: 250_000_000 * percent };
 }
 
 export { SYNTHETIC_BINDINGS };

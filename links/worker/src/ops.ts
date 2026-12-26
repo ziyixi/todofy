@@ -2,7 +2,7 @@
  * Ops (contracts/ops-v1): Home's view of the links app through its service binding, never a public route.
  * One D1 read of at most one row shows the database answers, and the LinksBackup object (backup-object.ts) gives the
  * daily backup's facts, arming its Alarm as it does (ops-status.ts builds the answer). A read that does not answer in
- * STATUS_READ_MS counts as failed, so Home hears what is wrong before it stops waiting. There is no guard.
+ * STATUS_READ_MS counts as failed, so Home hears what is wrong before it stops waiting.
  * With capability `op_catalog` the same entrypoint answers ops.catalog.v1 (proto/ops/catalog/v1): runOp and getOpRun,
  * answered by the object's run ledger, which runs backup_now (ops-catalog.ts).
  */

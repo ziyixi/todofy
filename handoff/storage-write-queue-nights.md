@@ -10,7 +10,7 @@ Check: agent: read in Storage's logs that Dropbox refused at most three writes a
   `storage_write_refused` in its logs. Do not start a backup, a scan or a restore check to provoke traffic.
 - More than three a day means a writer outside the line: compare the times with the application key's own writes before
   changing anything, and leave that path as it is.
-- The next complete copies of the VPS, the KV store and the private applications must also be there, with their usual
+- The next complete copies of the VPS and the private applications must also be there, with their usual
   duration. On 2026-12-22 a copy of thousands of small files took more than five times as long, because each file waited
   for a commit of its own; files that wait together have shared one commit since. It should be back near its usual time.
 - Mail Hero's bucket backup keeps each mail file once since 2026-12-22. Its next daily snapshot (04:17 UTC) must be

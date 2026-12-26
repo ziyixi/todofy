@@ -96,14 +96,19 @@ describe("the assistant's brief", () => {
     const started = open(ops, 'demo_key', { state: 'in_progress', handler: 'home', active: false });
     ops.inbox.systemStep(started, { kind: 'op_done' }, HOME, NOW - 4 * HOUR);
     ops.ledger.record(
-      run(null, { run_id: 'op-shed-1', op: 'shed', undo: 'expires', until: NOW + 3 * HOUR, via: 'ops_owner' }),
+      run(null, {
+        run_id: 'op-pause-1',
+        op: 'pause_sending',
+        undo: 'expires',
+        until: NOW + 3 * HOUR,
+        via: 'ops_owner',
+      }),
     );
     putDoc(ops, 'meta', { last_tick_at: NOW - 10 * MINUTE, last_tick_scheduled: null, last_refresh_at: null });
     putDoc(ops, WAKE_KEY, { day: 0, count: 0, sent_at: null, sends: 0, answered: false, seen_at: NOW - 5 * HOUR });
     putDoc(ops, USAGE_FORECAST_KEY, {
       at: NOW,
       day: '2026-11-28',
-      plan: 'paid',
       forecasts: [{ quota: 'do_requests', runs_out: true, days_left: 6.24, rate: 1, limit: 7, period_days: 30 }],
       anomalies: [],
     });
@@ -184,7 +189,9 @@ describe("the assistant's brief", () => {
       },
       others: 2,
       changes: {
-        entries: [{ id: 'op-shed-1', app: 'mail-hero', op: 'shed', until: iso(NOW + 3 * HOUR), undo: 'expires' }],
+        entries: [
+          { id: 'op-pause-1', app: 'mail-hero', op: 'pause_sending', until: iso(NOW + 3 * HOUR), undo: 'expires' },
+        ],
         omitted: 0,
       },
       health: {

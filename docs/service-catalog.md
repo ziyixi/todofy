@@ -146,7 +146,7 @@ Each entry has one status kind:
 
 | Kind | Fields and meaning |
 | --- | --- |
-| `ops_v1` | `binding`, `guard`; Home's binding to the same Worker's `Ops` entrypoint is generated from it (`dashboard/wrangler.toml` region `ops-bindings`, and Home's `OpsApp` type, `dashboard/worker/src/api-types.ts` region `ops-apps`). A VPS app's status comes from Fleet (`provider = "fleet"`, no guard, the entry id is the app id): Home binds Fleet's one `VpsOps` entrypoint with `props = { app = "<id>" }`, and Fleet's list of such apps is generated too (the keys of `fleet/worker/src/signals.ts`, with each app's own errors), so a new VPS app needs no code in Fleet or Home. Optional `[entries.status.probe]` with `public_http`'s fields but `enabled`: a probe of the app's own Worker beside its Ops answer; the tile shows the worse of the two. |
+| `ops_v1` | `binding`; Home's binding to the same Worker's `Ops` entrypoint is generated from it (`dashboard/wrangler.toml` region `ops-bindings`, and Home's `OpsApp` type, `dashboard/worker/src/api-types.ts` region `ops-apps`). A VPS app's status comes from Fleet (`provider = "fleet"`, the entry id is the app id): Home binds Fleet's one `VpsOps` entrypoint with `props = { app = "<id>" }`, and Fleet's list of such apps is generated too (the keys of `fleet/worker/src/signals.ts`, with each app's own errors), so a new VPS app needs no code in Fleet or Home. Optional `[entries.status.probe]` with `public_http`'s fields but `enabled`: a probe of the app's own Worker beside its Ops answer; the tile shows the worse of the two. |
 | `public_http` | `path`, nonempty 2xx `expect`, boolean `enabled`; optional `content_type`, `outside_access`, `error_rate`; Home also reads `body = "ops_v1"` (the answer is the app's `OpsStatus`), which only the private catalogue uses today ([setup](../dashboard/docs/setup.md)) |
 | `self` | Home's own status |
 | `none` | No direct Home status method for this entry; it must not imply health. Always declared: `reason` and a Chinese one-line `note` of at most 40 characters. `binding_pending`: the app answers its own `Ops` entrypoint and a later Home release binds it (the only `none` that may declare operations; Home reaches them once bound); `via_fleet`: a VPS application whose state Fleet's status shows |
@@ -163,10 +163,10 @@ Optional `tile_metric` is `counter` plus a counter `name`, `latency`, or `last_a
 tile with the Worker's error rate and the probe's latency.
 
 Newsletter uses `target = "vps"`, its image repository and no `workers` or `access`. Its Home entry (「Newsletter 引擎」)
-uses `ops_v1` through the exact Fleet provider/binding above, with `guard = false`. This reports the latest
+uses `ops_v1` through the exact Fleet provider/binding above. This reports the latest
 bounded Newsletter business snapshot without Home reaching the VPS or storing a second business ledger. Its owner pages
 are a separate Cloudflare app, the Newsletter console (`newsletter-console`, an `apps` tile with `ops_v1` through
-`NEWSLETTER_CONSOLE`, `guard = false`: its `Ops` entrypoint reports the console's own availability), which reads the
+`NEWSLETTER_CONSOLE`: its `Ops` entrypoint reports the console's own availability), which reads the
 engine's own records; Home's engine row opens it.
 Platform is a separate VPS image application with a hidden `platform-runtime` entry and `status.type = "none"`
 (`via_fleet`); Fleet displays the shared runtime node/workload/release status. Both image fields identify repositories,
@@ -191,7 +191,7 @@ is required, in the private applications' `app.toml` too, and an app without one
 | `mail` | 邮件 | `mail-hero`, `mailsort`, `todofy` |
 | `info` | 信息 | `books`, `books-convert`, `newsletter`, `newsletter-console`, `piano`, `recall`, `watch` |
 | `money` | 钱 | `money` |
-| `platform` | 平台 | `api`, `codex-gateway`, `dashboard`, `fleet`, `kv-store`, `links`, `memory`, `model-router`, `personal-mcp`, `platform`, `storage`, `traces`, `ui`, `website`, `website-relay` |
+| `platform` | 平台 | `api`, `codex-gateway`, `dashboard`, `fleet`, `links`, `memory`, `model-router`, `personal-mcp`, `platform`, `storage`, `traces`, `ui`, `website`, `website-relay` |
 <!-- END service-catalog domain-table -->
 
 The owner's pages show the apps by these groups, in this order: the app switcher (the order of its rows), and in
@@ -221,7 +221,7 @@ entry, `python3 tools/service-catalog/domains.py --write-baseline` drops it, and
 
 | Entry | Why it breaks a rule | What removes it |
 | --- | --- | --- |
-| `platform -> newsletter (volume newsletter-data)` | The platform's backup job opens Newsletter's database | Newsletter writes its own backup, as the KV store's own job does |
+| `platform -> newsletter (volume newsletter-data)` | The platform's backup job opens Newsletter's database | Newsletter writes its own backup in a job of its own |
 | `platform -> newsletter (http newsletter)` | The status API and the observer read Newsletter's own monitoring routes | Newsletter answers a contract the platform owns (`ops.v1`) |
 | `newsletter -> todofy (http todofy)` | The engine reaches the reports and the owner's notes on paths other systems use too, with JSON of their own (`no_proto`) | Todofy's machine routes become a proto service |
 | `storage BackupObjects`, `dashboard ShellApps`, `personal-mcp NewsletterBridge`, `personal-mcp PrivateActionBridge` | An entrypoint with a TypeScript signature only | A proto service for it |
@@ -243,7 +243,7 @@ operations_test = "example/worker/test/ops.test.ts"   # the test that compares t
 id = "sync_now"                # ops.catalog.v1 `Code`, unique within the application
 title = "立即同步"              # Chinese, at most 16 characters
 description = "立即同步一次……"   # Chinese, one line, at most 160 characters
-method = "run_op"              # run_op: ops.catalog.v1 runOp; set_guard: ops-v1 setGuard (the guard's shed); home: Home's own
+method = "run_op"              # run_op: ops.catalog.v1 runOp; home: Home's own
 tier = "T1"                    # T1 or T2
 undo = "idempotent"            # idempotent, expires (with until_max_hours) or manual
 per_utc_day = 1                # optional: the application's own limit of runs per UTC day
@@ -255,10 +255,9 @@ expected_signals = [{ source = "example", code = "sync_active" }]
 | --- | --- |
 | `id` | The operation id Home sends (`RunOpInput.op`) |
 | `title`, `description` | The same text for people and agents, written with the code that implements it and never by an agent: what the operation does, what it pauses and what it refuses |
-| `method` | How Home reaches it: `run_op` over ops.catalog.v1 (`proto/ops/catalog/v1/op_catalog.proto`), `set_guard`, ops-v1's guard, or `home`, Home's own code. `set_guard` is only the operation `shed`: T1, `expires` within the contract's 36 hours, no target, caller restriction or daily limit, on an `ops_v1` entry with `guard = true`; every such entry declares it. `home` is only on Home's own entry (status `self`), which no binding reaches. A VPS app declares none: Home has no command path to the VPS |
+| `method` | How Home reaches it: `run_op` over ops.catalog.v1 (`proto/ops/catalog/v1/op_catalog.proto`) or `home`, Home's own code. `home` is only on Home's own entry (status `self`), which no binding reaches. A VPS app declares none: Home has no command path to the VPS |
 | `tier` | Home starts a `T1` operation itself, when an error's card names it: it must undo itself (`idempotent` or `expires`) and accept the caller `agent`. Only the owner starts a `T2` one, in the application or on Home, or through the assistant when it only tightens ([Home's design](../dashboard/docs/design.md#12-operation-catalog)). Security settings, permanent deletion, spending beyond a cap, outside messages and credentials (T3) never enter the catalog |
-| `undo` | `idempotent`: repeating it is harmless; `expires`: its effect ends by itself, at most `until_max_hours` (1 to 720, while the app still keeps the run) after the run; `manual`: undone by hand or by another operation |
-| `effect_mode` | Optional, only with `undo = "manual"` on an entry with an `ops_v1` status: the mode of that status which is true while the run's change holds (Mailsort's `sorting_off` for `mode_off`). Home lists the run as a change in effect until it reads that mode false, whoever put the change back. Without it a run leaves nothing to put back once it ended (a batch restored, a plan switched, an application set to how it normally runs) and is never listed |
+| `undo` | `idempotent`: repeating it is harmless; `expires`: its effect ends by itself, at most `until_max_hours` (1 to 720, while the app still keeps the run) after the run; `manual`: undone by hand or by another operation (a batch restored, an application set to how it normally runs), so it leaves nothing for Home to list as in effect |
 | `target` | Optional: the kind of the application's own object a run acts on, as a `Code` (Storage's `manifest`); the value Home sends is an ops.catalog.v1 `Target`. Absent: the operation takes none |
 | `per_utc_day` | Optional: the limit the application itself enforces (1 to 100); absent when it has none |
 | `via` | Optional: the callers the application accepts, from `RunOpInput.via` (`home`, `agent`, `owner_mcp`, `owner_home`), when it refuses the others. It mirrors the application's own refusal; absent: anyone |
@@ -397,7 +396,7 @@ binding = "BACKUPS"            # an R2 binding of its Workers; or job = "<k3s Cr
 [platform.second_copy]
 namespace = "watch-copies"     # its Storage BackupObjects binding's props, paired in BACKUP_OBJECT_CALLERS; or
                                # by = "storage": Storage copies the VPS backup job's backups into its R2 bucket
-                               # (platform-backup's vps-copies, kv-store-backup's kv-copies)
+                               # (platform-backup's vps-copies)
 
 [platform.restore_drill]
 by = "storage"                 # Storage's monthly drill (needs that copy, or the VPS backup job); self: its own drill
@@ -443,7 +442,6 @@ profile or state does not need):
 | `dashboard` | owner-app | stateful | binding `BACKUPS` | `home-copies` | by storage | 1 | — |
 | `fleet` | owner-app | stateless | — | — | — | 2 | — |
 | `flows` | owner-app | stateful | binding `BACKUPS` | `flows-copies` | by storage | 2 (更多) | — |
-| `kv-store` | vps-service | stateful | job `kv-store-backup` | by storage | by storage | — | `kv-store-data` |
 | `links` | owner-app | stateful | binding `BACKUPS` | `links-copies` | by storage | 8 (更多) | — |
 | `mail-hero` | owner-app | stateful | binding `BACKUP_STORE` | `mail-hero-copies` | by storage | 2 | — |
 | `mailsort` | owner-app | stateful | binding `BACKUPS` | `mailsort-copies` | by self | 4 | — |
@@ -454,7 +452,7 @@ profile or state does not need):
 | `newsletter-console` | owner-app | stateless | — | — | — | 1 | — |
 | `personal-mcp` | service | stateful | binding `BACKUPS` | `personal-mcp-copies` | by self | — | — |
 | `piano` | owner-app | stateful | binding `BACKUPS` | `piano-copies` | by storage | 9 (更多) | — |
-| `platform` | vps-service | stateless | — | — | — | — | `observer-state`, `platform-state` |
+| `platform` | vps-service | stateless | — | — | — | — | `kv-store-data`, `observer-state`, `platform-state` |
 | `recall` | owner-app | stateful | archive `recall-archive-v1` | one copy by design | by self | 6 | — |
 | `storage` | owner-app | stateful | binding `STORAGE_BACKUPS` | `storage-copies` | by self | 4 | — |
 | `tasks` | owner-app | stateful | binding `BACKUPS` | `tasks-copies` | by storage | 1 | — |
@@ -509,7 +507,6 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `fleet` | 服务器上报、历史与指标 | Durable Object `FleetState` | expires | 0.2 GB |
 | `flows` | 每次运行的记录，和看过的变化 | Durable Object `FlowsState` | irreplaceable | 1 GB |
 | `flows` | 自动化的备份 | R2 `flows-backups` | rebuildable | 0.5 GB |
-| `kv-store` | KV、文件与全文索引 | volume `kv-store-data` | irreplaceable | 20 GB |
 | `links` | links 短链接库 | D1 `links` | irreplaceable | 0.1 GB |
 | `links` | links 备份 | R2 `links-backups` | rebuildable | 0.1 GB |
 | `links` | links 备份进度 | Durable Object `LinksBackup` | rebuildable | 0.1 GB |
@@ -535,6 +532,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `piano` | 乐谱原文件与谱架备份 | R2 `piano-backups` | irreplaceable | 20 GB |
 | `platform` | VPS 备份任务进度 | volume `platform-state` | rebuildable | 21 GB |
 | `platform` | VPS 观测上报状态 | volume `observer-state` | rebuildable | 0.0625 GB |
+| `platform` | 已撤下的存储服务的旧数据 | volume `kv-store-data` | rebuildable | 20 GB |
 | `recall` | recall 浏览记录与索引 | Durable Object `RecallState` | irreplaceable | 1 GB |
 | `recall` | recall 正文存储 | R2 `recall-store` | irreplaceable | 1.5 GB |
 | `storage` | Storage 文件目录 | Durable Object `StorageState` | irreplaceable | 0.5 GB |
@@ -698,7 +696,7 @@ each declared backup, second copy and restore drill, the status that reports its
 (`by = "self"`; Storage's own is `drill_storage_age_hours`), or Storage's `<name>_backup_age_hours` (a `job` backup),
 `<name>_copy_age_hours` (`by = "storage"`) and `drill_<caller>_age_hours` (a drill `by = "storage"`, the caller being the
 copy's `BackupObjects` app, or `<name>` for a VPS backup's), `<name>` being the job's client in Storage: `vps` for
-`platform-backup`, `kv` for `kv-store-backup`. Home's own backup, second copy and drill are its own
+`platform-backup`. Home's own backup, second copy and drill are its own
 conditions, and an `archive` backup reports nothing Home reads. Generation refuses a declared capability whose evidence no status Home keeps
 can report. Home's digest raises `capability_unreported` for a source whose fresh status has not reported a declared
 capability for longer than its deadline (a backup 26 hours, a second copy 3 days, a drill 35 days;

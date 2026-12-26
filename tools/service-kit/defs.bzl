@@ -3,14 +3,14 @@ turns one test file plus that service into a test of the really running program 
 
     vps_service(
         name = "service",
-        binary = "//kv-store/go/cmd/kv-store",
+        binary = "//platform/go/cmd/platform",
         ...
     )
 
     service_test(
         name = "fault_test",
         service = ":service",
-        srcs = ["kv-store.fault.test.ts"],
+        srcs = ["observation.fault.test.ts"],
     )
 
 docs/service-kit.md says what the pieces are and how to write a test.

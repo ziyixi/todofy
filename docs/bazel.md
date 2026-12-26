@@ -264,7 +264,7 @@ on that `main`. [CI/CD](ci-cd.md#a-private-change) describes the steps, and
 | Target | Result |
 | --- | --- |
 | `//tasks`, `//mailsort`, other Worker app roots | Compiled Worker, assets and deployment inputs in a release archive |
-| `//newsletter`, `//platform`, `//codex-gateway`, `//kv-store`, `//books-convert` | Independent Linux OCI image archives |
+| `//newsletter`, `//platform`, `//codex-gateway`, `//books-convert` | Independent Linux OCI image archives |
 | `//recall:recall` | Recall Worker/owner UI archive |
 | `//recall:extension_artifact` | Chrome and Orion builds and their ZIPs |
 | `//website` | Static export from an explicitly supplied prepared-content repository |

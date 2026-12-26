@@ -7,8 +7,7 @@
  *
  * Every table is included but SQLite's own, Cloudflare's (`_cf_*`), DERIVED_TABLES, which a restore rebuilds, and
  * PUSH_TABLES and SEEN_TABLES, which a restore leaves empty; every KV key but STATE_KEYS, which describe the backup, its
- * verification, its second copy and the restore themselves, or hold ops-v1's guard (guard.ts), which ops-v1 keeps out of
- * backups. A table added later is backed up without a change here. The operation run ledger (`op_runs`) is backed up
+ * verification, its second copy and the restore themselves. A table added later is backed up without a change here. The operation run ledger (`op_runs`) is backed up
  * too, but a refused run is no data (NO_DATA_ROWS): it never makes a store non-empty, and a restore deletes it before it
  * loads.
  */
@@ -48,11 +47,9 @@ export const VERIFY_KEY = 'verify';
 export const SECOND_COPY_KEY = 'second_copy';
 /** The second copy's pull-back check (@ziyixi/backup-copy's PULL_KEY): the store's own, like the copy's. */
 export const SECOND_COPY_PULL_KEY = 'second_copy_pull';
-/** ops-v1's guard (guard.ts): Home's shed, which ops-v1 keeps out of backups. */
-export const GUARD_KEY = 'guard';
 /** The monthly restore drill's record (restore.ts; @ziyixi/backup-kit drill.ts): this object's own, like the copy's. */
 export { DRILL_KEY };
-/** KV keys about the backup, its verification, its second copy, the restore, its drill and the guard, not the app's data. */
+/** KV keys about the backup, its verification, its second copy, the restore and its drill, not the app's data. */
 export const STATE_KEYS: readonly string[] = [
   BACKUP_KEY,
   RESTORE_KEY,
@@ -60,7 +57,6 @@ export const STATE_KEYS: readonly string[] = [
   SECOND_COPY_KEY,
   SECOND_COPY_PULL_KEY,
   DRILL_KEY,
-  GUARD_KEY,
   jobKey(JOBS['personal-mcp-backup']),
 ];
 /** delivery_totals counts deliveries by state; the deliveries triggers rebuild it as rows go in. */

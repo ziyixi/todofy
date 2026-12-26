@@ -1,14 +1,13 @@
 /**
- * HomeTick (see state-store.ts for the layers of HomeState): the tick's steps (status, usage, drift, guard, canary,
- * probes, digest and inbox) and what the queue runs in Home (op-queue.ts).
+ * HomeTick (see state-store.ts for the layers of HomeState): the tick's steps (status, usage, drift, canary, probes,
+ * digest and inbox) and what the queue runs in Home (op-queue.ts).
  */
 
 import { HomeOverview } from './state-overview.ts';
 import { perApp, STATUS_REFRESH_MS, REFRESH_MIN_MS, CLOUDFLARE_REFRESH_MIN_MS } from './state-views.ts';
-import { GUARD_APPS, type CanaryRow, QUEUE_RUN_PREFIX, fromRow } from './state-store.ts';
-import type { GuardState, OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
-import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
-import type { OpsApp, QuotaPlan } from './api-types.ts';
+import { type CanaryRow, QUEUE_RUN_PREFIX, fromRow } from './state-store.ts';
+import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
+import type { OpsApp } from './api-types.ts';
 import {
   applyDeadline,
   applyDelivery,
@@ -26,25 +25,7 @@ import { analyticsConfigured, canaryEnabled, canaryHour } from './config.ts';
 import { configurationDrift, finalizeItems, itemKey } from './digest.ts';
 import { backupVerifyOutcome, startBackupVerify } from './backup-verify.ts';
 import { backupOverview } from './backup-overview.ts';
-import {
-  NO_META,
-  NO_USAGE,
-  type DigestDoc,
-  type MetaDoc,
-  type ProbeDoc,
-  type StatusDoc,
-  type UsageDoc,
-} from './docs.ts';
-import {
-  activeOverride,
-  evaluateAuto,
-  guardInput,
-  needsApply,
-  settled,
-  type AutoGuard,
-  type DesiredGuard,
-  type GuardOverrideDoc,
-} from './guard.ts';
+import { NO_META, type DigestDoc, type MetaDoc, type ProbeDoc, type StatusDoc, type UsageDoc } from './docs.ts';
 import { mergeScripts, withLiveInventory, type CfScriptsDoc } from './discovery.ts';
 import {
   advanceRun,
@@ -72,7 +53,6 @@ import { pollRefused, withRefusedIds, type RefusedDoc } from './refused-settings
 import { refusedConditions, SETTING_REFUSED_CODE } from './settings.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import { quietErrors } from './items/quiet.ts';
-import type { Via } from './items/schema.ts';
 import { GUARD_CODES, guardConditions } from './guardrails/conditions.ts';
 import { VERIFY_DUE_CODE, verifyDueConditions } from './verify-due.ts';
 import { RENEWAL_CODE, renewalConditions } from './connection-renewal.ts';
@@ -88,7 +68,6 @@ import {
   OPS_APPS,
   opsCanaryDelivery,
   opsCanaryResult,
-  opsSetGuard,
   opsStartCanary,
   opsStatus,
 } from './ops-client.ts';
@@ -147,8 +126,6 @@ export abstract class HomeTick extends HomeOverview {
         return this.startCanaryRun(run, now);
       case 'website_sync':
         return this.websiteRun(run, now);
-      case 'switch_quota_plan':
-        return this.switchPlanRun(now);
       case 'usage_window':
         return this.usageWindowRun(run, now);
       case 'backup_verify':
@@ -175,7 +152,6 @@ export abstract class HomeTick extends HomeOverview {
         // Running, ended, or lost (`run_lost`) when its start never recorded it: never a second start.
         return backupVerifyOutcome(this.ctx.storage, run.run_id);
       case 'refresh':
-      case 'switch_quota_plan':
         return { state: 'lost', code: 'interrupted' };
     }
   }
@@ -252,93 +228,6 @@ export abstract class HomeTick extends HomeOverview {
     };
   }
 
-  /** SwitchQuotaPlan's work toward the other plan (the anchor day unchanged): the guard and the digest judged again. */
-  private async switchPlanRun(now: number): Promise<RunOutcome> {
-    const meta = this.doc<MetaDoc>('meta') ?? NO_META;
-    const plan: QuotaPlan = this.activePlan() === 'paid' ? 'free' : 'paid';
-    this.putDoc('meta', { ...meta, quota_plan: plan, rev: (meta.rev ?? 0) + 1 }, now);
-    await this.runGuard(
-      now,
-      perApp((app) => this.statusDoc(app).status),
-    );
-    this.refreshForecast(now);
-    this.runDigest(now, meta.last_tick_at);
-    return { state: 'succeeded', counters: { paid: plan === 'paid' ? 1 : 0 } };
-  }
-
-  /**
-   * The guard's shed of `run` (`shed`): the app's override until the run's end (within ops-v1's bound), applied through
-   * the guard's own setGuard path, as the owner's OverrideGuard is. It takes another override's place only as
-   * shedReplaces allows (else `override_active`); the one it replaces through a connection is then no longer in effect.
-   * A shed the call did not apply is removed again and the override it replaced put back, so Home keeps no shed the run
-   * reports as failed and loses none that was in effect. Repeating it is harmless.
-   */
-  protected override async shedRun(run: LedgerRow, now: number): Promise<RunOutcome> {
-    const app = run.app as OpsApp;
-    if (!this.canGuard(app) || this.statusDoc(app).status === null)
-      return { state: 'refused', code: 'guard_unavailable' };
-    const until = Math.min(run.until ?? now, now + OPS_LIMITS.guardMaxAheadSeconds * 1000);
-    if (until <= now) return { state: 'refused', code: 'dispatch_expired' };
-    const key = `guard_override:${app}`;
-    const current = activeOverride(this.doc<GuardOverrideDoc>(key), now);
-    const replaced = current?.run_id === run.run_id ? null : current;
-    if (replaced !== null) {
-      if (!this.shedReplaces(replaced, run, until)) return { state: 'refused', code: 'override_active' };
-      if (replaced.run_id !== undefined) this.queue.ledger.markUndone(replaced.run_id, now);
-    }
-    const override: GuardOverrideDoc = {
-      level: 'shed',
-      until,
-      set_at: current?.run_id === run.run_id ? current.set_at : now,
-      run_id: run.run_id,
-    };
-    this.putDoc(key, override, now);
-    await this.applyGuard(
-      now,
-      perApp((id) => this.statusDoc(id).status?.guard ?? null),
-      app,
-    );
-    this.bumpRev(now);
-    const applied = this.applied(app);
-    if (applied.last_call_at === now && applied.consecutive_failures > 0) {
-      if (replaced === null) this.deleteDoc(key);
-      else this.putDoc(key, replaced, now);
-      if (replaced?.run_id !== undefined) this.queue.ledger.markNotUndone(replaced.run_id);
-      return { state: 'failed', code: applied.last_error ?? 'guard_apply_failed' };
-    }
-    return { state: 'succeeded', started_at: override.set_at, effect_until: until };
-  }
-
-  /**
-   * Whether the shed `run` until `until` may take the place of the app's override `current` (docs/design.md §15): the
-   * agent's shed never replaces an override of the owner's, set on Home or through a connection; a stop the owner set
-   * on Home changes only on Home; and no shed is ever shortened. So the owner's command may shed over a Home `normal`,
-   * and a longer shed replaces a shorter one made through a connection.
-   */
-  private shedReplaces(current: GuardOverrideDoc, run: LedgerRow, until: number): boolean {
-    // Who set it: the owner on Home (no run id), else that run's connection; a run the ledger no longer holds counts as Home's.
-    const by: Via = current.run_id === undefined ? 'home' : (this.queue.ledger.get(current.run_id)?.via ?? 'home');
-    if (run.via === 'ops' && by !== 'ops') return false;
-    if (current.level !== 'shed') return true;
-    return (by !== 'home' || run.via === 'home') && current.until < until;
-  }
-
-  /** The undo of the shed `of`: its override removed while it is still the app's, the guard applied again. */
-  protected override async unshedRun(of: LedgerRow | null, now: number): Promise<RunOutcome> {
-    if (of === null) return { state: 'succeeded', counters: { changed: 0 } };
-    const app = of.app as OpsApp;
-    const key = `guard_override:${app}`;
-    if (this.doc<GuardOverrideDoc>(key)?.run_id !== of.run_id) return { state: 'succeeded', counters: { changed: 0 } };
-    this.deleteDoc(key);
-    await this.applyGuard(
-      now,
-      perApp((id) => this.statusDoc(id).status?.guard ?? null),
-      app,
-    );
-    this.bumpRev(now);
-    return { state: 'succeeded', counters: { changed: 1 } };
-  }
-
   // ---- the tick's steps -------------------------------------------------------------------------
 
   /**
@@ -369,10 +258,7 @@ export abstract class HomeTick extends HomeOverview {
         doc = { ...doc, ...(evidence ? { website_sync: evidence } : {}) };
       }
       this.putDoc(`status:${app}`, doc, now);
-      if (!result.ok) continue;
-      observed[app] = result.value;
-      // A change the app no longer shows was put back, there or by another operation: no longer one in effect.
-      this.queue.ledger.restored(app, result.value.modes, Date.parse(result.value.generated_at), now);
+      if (result.ok) observed[app] = result.value;
     }
     return observed;
   }
@@ -393,9 +279,8 @@ export abstract class HomeTick extends HomeOverview {
 
   /** One GraphQL request (or none without a token); returns the error code, null on success. */
   protected async pollUsage(now: number): Promise<UsageErrorCode | null> {
-    const previous = this.doc<UsageDoc>('usage') ?? NO_USAGE;
+    const previous = this.usageDoc();
     const result = await fetchUsage(this.env.CF_ANALYTICS_TOKEN, this.env.ACCOUNT_ID, now, undefined, {
-      anchorDay: this.billingAnchorDay(),
       ownedDoNamespaces: this.ownedDo,
     });
     let doc: UsageDoc;
@@ -599,64 +484,6 @@ export abstract class HomeTick extends HomeOverview {
     }
     this.putDoc('drift', doc, now);
     return { doc, outcome };
-  }
-
-  protected async runGuard(
-    now: number,
-    observed: Record<OpsApp, OpsStatus | null>,
-  ): Promise<{ desired: DesiredGuard; calls: number }> {
-    const usage = this.doc<UsageDoc>('usage');
-    const auto = evaluateAuto(now, usage === null ? null : this.activeUsage(usage), this.doc<AutoGuard>('guard'));
-    this.putDoc('guard', auto, now);
-    const calls = await this.applyGuard(
-      now,
-      perApp((app) => observed[app]?.guard ?? null),
-    );
-    return { desired: this.autoDesired(now), calls };
-  }
-
-  /** setGuard on each guarded app that supports it and needs it (§5.3 "Applying"), in parallel. */
-  protected async applyGuard(
-    now: number,
-    observed: Record<OpsApp, GuardState | null>,
-    only: OpsApp | null = null,
-  ): Promise<number> {
-    const inputs = perApp((app) => guardInput(this.currentDesired(now, app), now));
-    const targets = GUARD_APPS.filter((app) => {
-      const status = this.statusDoc(app).status;
-      return (
-        (only === null || only === app) &&
-        status !== null &&
-        status.capabilities.includes('guard') &&
-        needsApply(inputs[app], this.applied(app), observed[app])
-      );
-    });
-    // An app that needs no call has nothing pending: earlier failures (for a level no longer wanted,
-    // or already in place) stop counting.
-    for (const app of OPS_APPS) {
-      if (targets.includes(app) || (only !== null && app !== only)) continue;
-      const applied = this.applied(app);
-      const next = settled(applied);
-      if (next !== applied) this.saveApplied(app, next);
-    }
-    const results = await Promise.all(
-      targets.map(async (app) => [app, await opsSetGuard(this.env, app, inputs[app])] as const),
-    );
-    for (const [app, result] of results) {
-      const previous = this.applied(app);
-      this.saveApplied(
-        app,
-        result.ok
-          ? { input: inputs[app], state: result.value, last_call_at: now, last_error: null, consecutive_failures: 0 }
-          : {
-              ...previous,
-              last_call_at: now,
-              last_error: result.code,
-              consecutive_failures: previous.consecutive_failures + 1,
-            },
-      );
-    }
-    return targets.length;
   }
 
   /**
@@ -864,7 +691,7 @@ export abstract class HomeTick extends HomeOverview {
   }
 
   private async refreshCloudflare(now: number): Promise<boolean> {
-    const usage = this.doc<UsageDoc>('usage') ?? NO_USAGE;
+    const usage = this.usageDoc();
     const due =
       analyticsConfigured(this.env) &&
       (usage.last_attempt_at === null ||

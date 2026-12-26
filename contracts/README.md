@@ -47,9 +47,9 @@ evidence: do not regenerate, reformat or delete them. Each contract states its u
   Legacy fixture SHA-256 values are pinned on both sides. Every fixture has unique `event_id` and `message.id`;
   retries retain their original identity and bytes. Mail fixtures have no trailing newline, protected by
   `.gitattributes`.
-- Ops fixtures pin strict/lenient codec behavior, closed enums, clock-dependent limits and generated/legacy Schema
-  agreement. Producer and Home golden tests protect the bytes each side sends and stores. See the
-  [adapter reference](ops-v1/IMPLEMENTATION.md) for query and deferral bounds.
+- Ops fixtures pin strict/lenient codec behavior, closed enums and generated/legacy Schema agreement. Producer
+  and Home golden tests protect the bytes each side sends and stores. See the
+  [adapter reference](ops-v1/IMPLEMENTATION.md) for query bounds.
 - Recall fixtures protect record envelopes, unknown kinds, blob digests, tombstones and the complete archive layout.
   Its writer and workerd/smoke tests rebuild the archive using a loopback fake store.
 - Newsletter fixtures are reader output from a synthetic SQLite world. Python and TypeScript round-trip the same

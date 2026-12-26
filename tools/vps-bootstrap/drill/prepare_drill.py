@@ -9,8 +9,8 @@ work DIR:
   where clean_host.py serves its stand-in (fake_router.py).
 - storage/: what Storage's `vps-copies` namespace would hold, written by the platform program's own backup job: an older
   complete backup with other rows, the expected backup, and a newer one without its manifest (incomplete).
-- storage.key and kv-storage.key (0600): the Storage keys of the backup job and of the KV store, derived from the
-  synthetic Fleet key, which the fake Storage requires.
+- storage.key (0600): the backup job's Storage key, derived from the synthetic Fleet key, which the fake Storage
+  requires.
 - expected.json: the expected backup's time and its drill table's row count and digest.
 - images.json: the reference of each service's image, from the repository its release file names and its OCI layout's
   manifest digest.
@@ -41,8 +41,6 @@ from jobkit import storage_key  # noqa: E402
 # The program of the platform's image (//platform/go/cmd/platform), relative to where Bazel starts this.
 PLATFORM_PROGRAM = Path(os.environ.get("PLATFORM_PROGRAM", "platform")).absolute()
 STORAGE_INFO = "todofy storage vps-backup v1"
-# The KV store's own (kv-store/go/sync/sync.go).
-KV_STORAGE_INFO = "todofy storage kv-backup v1"
 MANIFEST = "/manifest.json"
 EXPECTED_ROWS = 240
 INVALID = ".invalid"
@@ -187,9 +185,7 @@ def prepare(work: Path, layouts: dict[str, Path], root: Path = ROOT) -> dict:
     private_write(work / "credentials.json", json.dumps(private, indent=2) + "\n")
     key = storage_key(private["fleet_key"], STORAGE_INFO)
     private_write(work / "storage.key", key)
-    private_write(work / "kv-storage.key", storage_key(private["fleet_key"], KV_STORAGE_INFO))
-    for namespace in ("storage", "kv-storage"):
-        (work / namespace).mkdir()
+    (work / "storage").mkdir()
     expected = backups(work, fake_storage.Storage(work / "storage", key), private["fleet_key"])
     (work / "expected.json").write_text(json.dumps(expected, indent=2) + "\n")
     (work / "images.json").write_text(json.dumps(images(layouts, root), indent=2) + "\n")

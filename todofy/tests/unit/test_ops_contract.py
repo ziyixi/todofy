@@ -106,7 +106,6 @@ def test_fixtures_exist_for_every_method_input_and_output():
         "GuardState",
         "OpsReportReceipt",
         "OpsStatus",
-        "SetGuardInput",
         "StartCanaryInput",
         "StartCanaryResult",
     }

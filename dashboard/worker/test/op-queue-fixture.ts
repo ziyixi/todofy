@@ -18,7 +18,7 @@ import { edited, listAt, type JsonObject } from './ops-policy-fixture.ts';
 
 export const MINUTE = 60_000;
 export const HOUR = 3_600_000;
-export const STATUS = { capabilities: ['canary_producer', 'guard', 'op_catalog'] };
+export const STATUS = { capabilities: ['canary_producer', 'op_catalog'] };
 
 /** Synthetic declarations beside the real registry's: a timed pause of Mail Hero's. */
 export const REG: RegistryDef = {
@@ -34,7 +34,6 @@ export const REG: RegistryDef = {
       tier: 'T2',
       undo: 'expires',
       until_max_hours: 20,
-      effect_mode: null,
       target: null,
       per_utc_day: null,
       via: null,
@@ -92,8 +91,8 @@ export function app(runOp: Answer[] = [], getOpRun: Answer[] = []) {
 }
 
 /** HomeState's part as a fake: what it was asked, and what it answers. */
-export function home(answers: Partial<Record<'start' | 'resume' | 'shed' | 'unshed', RunOutcome>> = {}) {
-  const asked: { method: string; op?: HomeOperation; run: string; of?: string | null }[] = [];
+export function home(answers: Partial<Record<'start' | 'resume', RunOutcome>> = {}) {
+  const asked: { method: string; op: HomeOperation; run: string }[] = [];
   const ops: HomeOperations = {
     start: (op, run) => {
       asked.push({ method: 'start', op, run: run.run_id });
@@ -102,14 +101,6 @@ export function home(answers: Partial<Record<'start' | 'resume' | 'shed' | 'unsh
     resume: (op, run) => {
       asked.push({ method: 'resume', op, run: run.run_id });
       return Promise.resolve(answers.resume ?? { state: 'lost', code: 'interrupted' });
-    },
-    shed: (run) => {
-      asked.push({ method: 'shed', run: run.run_id });
-      return Promise.resolve(answers.shed ?? { state: 'succeeded', effect_until: run.until });
-    },
-    unshed: (run, of) => {
-      asked.push({ method: 'unshed', run: run.run_id, of: of?.run_id ?? null });
-      return Promise.resolve(answers.unshed ?? { state: 'succeeded' });
     },
   };
   return { asked, ops };
@@ -148,7 +139,7 @@ export function setup(
     policy: () => policy,
     switches,
   });
-  const ledger = new Ledger(store.storage.sql, readRows, REG);
+  const ledger = new Ledger(store.storage.sql, readRows);
   /** The agent mode as the owner's command or Home's trigger leaves it. */
   const lowerAgent = (value: 'off' | 'read_only') => {
     docs.set(SWITCHES_KEY, { agent_mode: { value, at: NOW, via: 'ops_owner', reason: 'command' } });
@@ -170,7 +161,6 @@ export function queued(t: Setup, fields: Partial<NewLedgerRow> = {}): LedgerRow 
     lease_id: null,
     request_id: 'h-1',
     item: null,
-    kind: 'run',
     app: 'mail-hero',
     op: 'backup_now',
     tier: 'T1',
@@ -178,7 +168,6 @@ export function queued(t: Setup, fields: Partial<NewLedgerRow> = {}): LedgerRow 
     target: null,
     until: null,
     params: {},
-    undo_of: null,
     ...fields,
   });
 }

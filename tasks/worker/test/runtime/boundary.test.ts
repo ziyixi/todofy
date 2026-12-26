@@ -166,7 +166,6 @@ test('Home sees database readiness without activity warnings or a public machine
     expect(status.signals).toEqual([]);
     expect(status.capabilities).toEqual(['op_catalog']);
     expect(status.counters.database_ready).toBe(1);
-    expect((await client.fetch('https://tasks-ops.internal/guard')).status).toBe(400);
     // Without the backup bucket there is no backup at all: backup_now is refused, and the refusal is recorded.
     const input = {
       run_id: 'op-2026-11-28-0000a001',

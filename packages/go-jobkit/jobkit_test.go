@@ -84,23 +84,21 @@ func loadVectors(t *testing.T) jobkitVectors {
 }
 
 type fakeStorage struct {
-	statuses     []int
-	page         int
-	provenBackup string
-	objects      map[string][]byte
-	batches      [][]string
-	headers      []map[string]string
+	statuses []int
+	page     int
+	objects  map[string][]byte
+	batches  [][]string
+	headers  []map[string]string
 }
 
-func newFakeStorage(statuses []int, page int, proven string) *fakeStorage {
+func newFakeStorage(statuses []int, page int) *fakeStorage {
 	if page <= 0 {
 		page = 3
 	}
 	return &fakeStorage{
-		statuses:     slices.Clone(statuses),
-		page:         page,
-		provenBackup: proven,
-		objects:      make(map[string][]byte),
+		statuses: slices.Clone(statuses),
+		page:     page,
+		objects:  make(map[string][]byte),
 	}
 }
 
@@ -194,11 +192,7 @@ func (f *fakeStorage) handleList(reqBody []byte) gojobkit.Response {
 		nextCursor = strconv.Itoa(end)
 	}
 	body, _ := json.Marshal(map[string]any{"objects": objs, "next_cursor": nextCursor})
-	hdr := map[string]string{}
-	if f.provenBackup != "" {
-		hdr["x-storage-proven-backup"] = f.provenBackup
-	}
-	return gojobkit.Response{Status: 200, Headers: hdr, Body: body}
+	return gojobkit.Response{Status: 200, Body: body}
 }
 
 func (f *fakeStorage) handleGetContent(key string, limit int) gojobkit.Response {
@@ -266,7 +260,7 @@ func TestSharedJobkitVectors(t *testing.T) {
 
 	t.Run("storage_errors", func(t *testing.T) {
 		for _, tc := range vec.StorageErrors {
-			fake := newFakeStorage(tc.Statuses, 3, "")
+			fake := newFakeStorage(tc.Statuses, 3)
 			store, err := gojobkit.NewStorageObjects(testOrigin, testKey, gojobkit.StorageOptions{
 				Transport: fake.transport,
 				Sleep:     noopSleep,
@@ -294,7 +288,7 @@ func TestSharedJobkitVectors(t *testing.T) {
 }
 
 func TestStorageBatching(t *testing.T) {
-	fake := newFakeStorage(nil, 2, "manifests/2026-12-01T040000Z-base.json")
+	fake := newFakeStorage(nil, 2)
 	store, err := gojobkit.NewStorageObjects(testOrigin, testKey, gojobkit.StorageOptions{
 		Transport: fake.transport,
 		Sleep:     func(time.Duration) {},
@@ -330,8 +324,8 @@ func TestStorageBatching(t *testing.T) {
 	}
 }
 
-func TestStorageListReadAndCleanup(t *testing.T) {
-	fake := newFakeStorage(nil, 2, "manifests/2026-12-01T040000Z-base.json")
+func TestStorageListAndRead(t *testing.T) {
+	fake := newFakeStorage(nil, 2)
 	store, err := gojobkit.NewStorageObjects(testOrigin, testKey, gojobkit.StorageOptions{
 		Transport: fake.transport,
 		Sleep:     func(time.Duration) {},
@@ -346,29 +340,12 @@ func TestStorageListReadAndCleanup(t *testing.T) {
 	if err != nil || !slices.Equal(keys, []string{"b/manifest.json"}) {
 		t.Fatalf("Keys=%v err=%v", keys, err)
 	}
-	if store.ProvenBackup != "manifests/2026-12-01T040000Z-base.json" {
-		t.Fatalf("ProvenBackup=%q", store.ProvenBackup)
-	}
-	metas, err := store.ListObjects("b/manifest")
-	if err != nil || len(metas) != 1 || metas[0].SizeBytes != 2 {
-		t.Fatalf("ListObjects=%v err=%v", metas, err)
-	}
 	data, err := store.Read("b/manifest.json", 10)
 	if err != nil || string(data) != "{}" {
 		t.Fatalf("Read=%q err=%v", data, err)
 	}
 	if _, err := store.Read("b/manifest.json", 1); err == nil || err.Error() != "object_too_large" {
 		t.Fatalf("expected object_too_large, got %v", err)
-	}
-	cleanupKey, err := store.SubmitCleanupManifest(gojobkit.CleanupManifest{
-		ManifestID: "kv-rolling-20261214t000000z",
-		Namespace:  "kv-copies",
-		CreatedAt:  "2026-12-14T00:00:00Z",
-		Roots:      []gojobkit.CleanupRoot{{Namespace: "kv-copies", Key: "b/manifest.json", Revision: "rev0"}},
-		Entries:    metas,
-	})
-	if err != nil || cleanupKey != ".storage-cleanup/kv-rolling-20261214t000000z.json" {
-		t.Fatalf("SubmitCleanupManifest=%q err=%v", cleanupKey, err)
 	}
 }
 

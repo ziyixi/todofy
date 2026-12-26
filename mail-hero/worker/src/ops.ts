@@ -14,7 +14,6 @@ import {
   opsCall,
   opsGetOpRun,
   opsRunOp,
-  opsSetGuard,
   opsStatus,
   startCanary,
 } from './ops-core.ts';
@@ -26,9 +25,6 @@ export class Ops
   private readonly bindings = withDependencies(this.env);
   status(): Promise<wire.OpsStatus> {
     return opsCall(() => opsStatus(this.bindings));
-  }
-  setGuard(input: wire.SetGuardInput): Promise<wire.GuardState> {
-    return opsCall(() => opsSetGuard(this.bindings, input));
   }
   startCanary(input: wire.StartCanaryInput): Promise<wire.StartCanaryResult> {
     return opsCall(() => startCanary(this.bindings, input));

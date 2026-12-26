@@ -34,7 +34,6 @@ export async function harness(
   options: {
     readonly drills?: boolean;
     readonly vpsKey?: string;
-    readonly kvKey?: string;
     readonly codeKey?: string;
     readonly previousCodeKey?: string;
     readonly retention?: string;
@@ -100,7 +99,6 @@ export async function harness(
               ...(options.ownCopy === true ? { STORAGE_COPY_NAMESPACE: 'storage-copies' } : {}),
               ...(options.drills === true ? { RESTORE_DRILLS: 'on' } : {}),
               ...(options.vpsKey === undefined ? {} : { VPS_BACKUP_KEY: options.vpsKey }),
-              ...(options.kvKey === undefined ? {} : { KV_BACKUP_KEY: options.kvKey }),
               ...(options.codeKey === undefined ? {} : { CODE_BACKUP_KEY: options.codeKey }),
               ...(options.previousCodeKey === undefined ? {} : { CODE_BACKUP_KEY_PREVIOUS: options.previousCodeKey }),
               ...(options.retention === undefined ? {} : { BACKUP_ROLLING_RETENTION: options.retention }),

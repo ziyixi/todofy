@@ -1,6 +1,6 @@
 """Fill in the release Flux is about to take (platform/flux/README.md): the last checks before Deploy publishes it.
 
-    prepare_release.py --unit kv-store --source <commit> --image <image@digest> --directory <the commit's manifests>
+    prepare_release.py --unit codex-gateway --source <sha> --image <image@digest> --directory <the commit's manifests>
 
 The commit is on main, main's CI passed at it and no newer commit of the unit was released; the image is the unit's
 own, pinned by digest. Then the directory's `release.properties` names the release, which is all Deploy adds to the

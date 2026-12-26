@@ -48,13 +48,6 @@ it('answers ops-v1 status and runs scan_sizes once a UTC day from the Alarm, whi
     counters: { total_bytes: 0, namespace_count: 0 },
   });
   expect(unavailable.signals.map((signal) => signal.code)).toEqual(['provider_not_connected']);
-  expect(
-    await current.ops('setGuard', {
-      level: 'shed',
-      reason: 'synthetic',
-      until: new Date(Date.now() + 3_600_000).toISOString(),
-    }),
-  ).toEqual({ error: 'invalid_input' });
   expect(value<catalog.OpRun>(await current.ops('runOp', run('00000001')), OpRunSchema)).toMatchObject({
     state: 'refused',
     code: 'not_configured',

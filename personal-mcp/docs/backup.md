@@ -18,20 +18,20 @@ no cron, secret, service or binding to another app; "Infra apply" created the bu
 - **Everything the store keeps but the push path.** Every table: `test_events`, `step_batches`, `own_changes`,
   `event_sources`, `work`, `work_entries`, `work_links`, `op_runs` (the operation run ledger, below), the private action
   and newsletter tables, the scheduled runs' reports `run_reports`, the coordination inbox `agent_inbox`, the
-  assistant's schedule registry (`scheduled_tasks`, `scheduled_runs`, `task_texts`, `task_trials`, `channel_slots`) and which assistant is
-  in charge (`assistant_terms`), with each row's rowid (also `agreements`, `agreement_versions` and `agreement_reviews`
-  in the store that held them until December 2026: nothing reads them, and a restore leaves them out); and every KV key (`last_tool_at`, `last_older_protocol_at`,
-  `last_refused_request`, `last_subscription_at`, `last_subscription_request`,
-  `newsletter_reminders`). A table added later is backed up without a change to the backup. A refused operation run is a
-  row too, but no data: it never makes a store non-empty. Left out: the push path's `subscriptions` (each callback URL
-  and signing secret) and `deliveries` (the bodies frozen for them), which a restore leaves empty (see
-  [after a restore](#after-a-restore-subscriptions-and-reports)); and, because a restore rebuilds them or they are not the app's
-  data, `delivery_totals` (counts of deliveries by state), `assistant_clients` (which clients reached which connection:
-  each one's next call writes it again), `assistant_tool_counts` (daily usage counters), `sqlite_sequence` (SQLite's own; the restore sets the `work_entries` sequence,
-  see below), Cloudflare's `_cf_*` tables, and the KV keys `backup`, `job:personal-mcp-backup`, `restore` and `verify`
-  (this job's, its clock's, a restore's and a verification's own state), `second_copy` and `second_copy_pull` (below),
-  `own_restore_drill` (the [restore drill](#restore-drill)'s record) and `guard` (Home's shed, which ops-v1 keeps out of
-  backups). The Alarm is not data: a restored store sets its own.
+  assistant's schedule registry (`scheduled_tasks`, `scheduled_runs`, `task_texts`, `task_trials`, `channel_slots`) and
+  which assistant is in charge (`assistant_terms`), with each row's rowid (also `agreements`, `agreement_versions` and
+  `agreement_reviews` in the store that held them until December 2026: nothing reads them, and a restore leaves them
+  out); and every KV key (`last_tool_at`, `last_older_protocol_at`, `last_refused_request`, `last_subscription_at`,
+  `last_subscription_request`, `newsletter_reminders`). A table added later is backed up without a change to the backup.
+  A refused operation run is a row too, but no data: it never makes a store non-empty. Left out: the push path's
+  `subscriptions` (each callback URL and signing secret) and `deliveries` (the bodies frozen for them), which a restore
+  leaves empty (see [after a restore](#after-a-restore-subscriptions-and-reports)); and, because a restore rebuilds them
+  or they are not the app's data, `delivery_totals` (counts of deliveries by state), `assistant_clients` (which clients
+  reached which connection: each one's next call writes it again), `assistant_tool_counts` (daily usage counters),
+  `sqlite_sequence` (SQLite's own; the restore sets the `work_entries` sequence, see below), Cloudflare's `_cf_*`
+  tables, and the KV keys `backup`, `job:personal-mcp-backup`, `restore` and `verify` (this job's, its clock's, a
+  restore's and a verification's own state), `second_copy` and `second_copy_pull` (below) and `own_restore_drill` (the
+  [restore drill](#restore-drill)'s record). The Alarm is not data: a restored store sets its own.
 - **Layout.** Each job writes under its own prefix, named after the second it started:
   `backups/<job start>/tables/<table>/<n>.ndjson.gz` (one JSON array per row: rowid, then the columns; a blob as
   `{"blob": "<base64>"}`), `backups/<job start>/kv/<n>.ndjson.gz` (one `[key, value]` per line), then

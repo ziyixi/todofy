@@ -56,7 +56,10 @@ it("adds up each provider's cycle exactly, from its partial index", async () => 
     ['gemini', "model GLOB 'gemini-*'", 'requests_gemini_started', 888],
   ] as const) {
     expect(await store.cycleCost(provider, cycle), provider).toBe(expected);
+    expect(await store.cycleCallerCost('newsletter', provider, cycle), provider).toBe(expected);
     const plan = db.sql.prepare(`EXPLAIN QUERY PLAN ${limitedCostSql(models)}`).all(cycle.startMs, cycle.endMs);
     expect(plan.map((step) => String(step.detail)).join('\n'), provider).toContain(index);
   }
+  expect(await store.cycleCallerTotal('newsletter', cycle)).toBe(2_005_488);
+  expect(await store.cycleCallerTotal('other', cycle)).toBe(0);
 });

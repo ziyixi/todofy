@@ -264,7 +264,7 @@ def documents(text: str) -> list[Json]:
 
 
 def rendered_json(kubectl: Kubectl) -> list[Json]:
-    """This commit's platform workloads, codex-gateway and kv-store among them (the drill bundle has neither), as
+    """This commit's platform workloads, codex-gateway and books-convert among them (the drill bundle has neither), as
     JSON: kubectl renders each kustomization and converts it in a client-side dry run, so no YAML parser is needed."""
     found: list[Json] = []
     for name in KUSTOMIZATIONS:

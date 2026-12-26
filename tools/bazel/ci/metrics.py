@@ -61,7 +61,7 @@ sys.path.insert(0, str(ROOT / "tools/cloud-config"))
 from cloud_profile import vps_services  # noqa: E402
 
 # The VPS services' image and deploy jobs, under their names since 2026-12-22 and the ones older runs have.
-VPS_NAMES = "|".join(["Newsletter", "Platform", "Codex gateway", "KV store", *vps_services(ROOT)])
+VPS_NAMES = "|".join(["Newsletter", "Platform", "Codex gateway", "KV store", "kv-store", *vps_services(ROOT)])
 IMAGE_JOB = re.compile(rf"^(Newsletter image publish|({VPS_NAMES}) image)$")
 
 # Ordered: the first matching rule names a job's category. Skipped matrices keep their template names.

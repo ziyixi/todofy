@@ -24,18 +24,9 @@
 import { readCapped } from '@ziyixi/proto/read-capped';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { evidenceFiles } from './drill-evidence.ts';
-import {
-  fileNames,
-  folderNames,
-  isCount,
-  isRecord,
-  newestSnapshot,
-  SNAPSHOT_FORMAT,
-  snapshotFiles,
-} from './drill-snapshot.ts';
+import { folderNames, isCount, isRecord, newestSnapshot, SNAPSHOT_FORMAT, snapshotFiles } from './drill-snapshot.ts';
 import { inTime, type Dropbox } from './dropbox.ts';
 import { providerPath, providerRoot } from './keys.ts';
-import { KV_BASE_MANIFEST, KV_MANIFEST_FORMAT, parseKvManifest } from './kv-backup.ts';
 import { SIGNALS } from './signals.ts';
 import type { SignalFacts } from '@ziyixi/ops-kit';
 
@@ -90,10 +81,10 @@ const NEWEST_TRIES = 3;
 /** A part's table for a file a drill only checks (size and SHA-256), loading nothing: a snapshot's, or a shared one. */
 export const CHECK_ONLY = -1;
 /**
- * Only this many apps get their own counter: with the status's 15 others (ops-status.ts) that is ops-v1's 32. Home reads
+ * Only this many apps get their own counter: with the status's 13 others (ops-status.ts) that is ops-v1's 32. Home reads
  * each app's age as the proof that its drill runs, so a test keeps the deployed copies within it.
  */
-export const MAX_APP_COUNTERS = 17;
+export const MAX_APP_COUNTERS = 19;
 
 export type DrillReason =
   | 'no_backup'
@@ -330,10 +321,9 @@ export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]
   return plan;
 }
 
-/** A native snapshot's or kv-backup-v1's check-only files, or the shared shape's tables and files. */
+/** A native snapshot's check-only files, or the shared shape's tables and files. */
 function formatPlan(manifest: unknown, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
   if (isRecord(manifest) && manifest.format === SNAPSHOT_FORMAT) return snapshotPlan(manifest, backup);
-  if (isRecord(manifest) && manifest.format === KV_MANIFEST_FORMAT) return kvPlan(manifest, backup);
   const plan = tablesPlan(manifest, backup);
   return { tables: plan.tables, parts: [...plan.parts, ...evidencePlan(manifest, MAX_PARTS - plan.parts.length)] };
 }
@@ -384,16 +374,6 @@ function snapshotPlan(manifest: Record<string, unknown>, backup: string): { tabl
   if (files.length > MAX_PARTS || files.some((file) => file.bytes > MAX_PART_BYTES))
     throw new DrillFailure('too_large');
   return { tables: [], parts: files.map((file) => ({ table: CHECK_ONLY, rows: 0, ...file })) };
-}
-
-/** A KV store base backup's plan (kv-backup.ts): no tables, and every content-addressed object a CHECK_ONLY part. */
-function kvPlan(manifest: Record<string, unknown>, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
-  const parsed = parseKvManifest(manifest);
-  if (parsed === null || parsed.kind !== 'base' || !KV_BASE_MANIFEST.test(backup))
-    throw new DrillFailure('manifest_invalid');
-  if (parsed.objects.length > MAX_PARTS || parsed.objects.some((item) => item.bytes > MAX_PART_BYTES))
-    throw new DrillFailure('too_large');
-  return { tables: [], parts: parsed.objects.map((item) => ({ table: CHECK_ONLY, rows: 0, ...item })) };
 }
 
 /** A manifest's bytes, parsed and planned (planOf); DrillFailure `manifest_invalid` when they are no JSON. */
@@ -980,18 +960,9 @@ export function dropboxSource(dropbox: Pick<Dropbox, 'json' | 'download'>, names
     }
     return null;
   };
-  const newestKvBase = async (): Promise<{ backup: string; manifest: Uint8Array } | null> => {
-    const names = (await fileNames(dropbox, providerRoot(namespace) + '/manifests')) ?? [];
-    const bases = names.map((name) => 'manifests/' + name).filter((key) => KV_BASE_MANIFEST.test(key));
-    for (const backup of bases.sort().reverse().slice(0, NEWEST_TRIES)) {
-      const manifest = await read(backup);
-      if (manifest !== null) return { backup, manifest };
-    }
-    return null;
-  };
   return {
     async newest() {
-      return (await newestBackup()) ?? (await newestSnapshot(dropbox, namespace, read)) ?? (await newestKvBase());
+      return (await newestBackup()) ?? (await newestSnapshot(dropbox, namespace, read));
     },
     open,
   };

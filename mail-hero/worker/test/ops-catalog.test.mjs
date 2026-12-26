@@ -10,7 +10,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { parse } from 'smol-toml';
-import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 import {
   backupNowRefusal,
   MAX_REFUSED,
@@ -25,7 +24,6 @@ import {
   RUN_RETENTION_MS,
 } from '../src/ops-catalog.ts';
 import { MAIL_HERO_CAPABILITIES, OP_CATALOG_ERROR_CODES, opsCall, opsGetOpRun, opsRunOp } from '../src/ops-core.ts';
-import { parseGuardInput } from '../src/ops-guard.ts';
 import { MailCoordinator } from '../src/coordinator.ts';
 import {
   DAY,
@@ -45,10 +43,10 @@ import {
 test('app.toml declares exactly the operations this code runs, with the facts it enforces (capability op_catalog)', async () => {
   const manifest = parse(readFileSync(new URL('../../app.toml', import.meta.url), 'utf8'));
   assert.equal(manifest.operations_test, 'mail-hero/worker/test/ops-catalog.test.mjs', 'the catalog names this test');
-  const runs = manifest.operations.filter((op) => op.method === 'run_op');
+  const runs = manifest.operations;
   assert.deepEqual(
-    runs.map((op) => op.id),
-    OPERATIONS,
+    runs.map((op) => [op.id, op.method]),
+    OPERATIONS.map((id) => [id, 'run_op']),
   );
   assert.ok(MAIL_HERO_CAPABILITIES.includes('op_catalog'), 'Home calls only an app whose status has op_catalog');
   for (const op of runs) {
@@ -96,19 +94,6 @@ test('app.toml declares exactly the operations this code runs, with the facts it
       'succeeded',
       'no daily limit',
     );
-  // ops-v1's guard is the operation shed, declared exactly when this release has the guard, with the bound it enforces.
-  const shed = manifest.operations.filter((op) => op.method === 'set_guard');
-  assert.deepEqual(
-    shed.map((op) => op.id),
-    MAIL_HERO_CAPABILITIES.includes('guard') ? ['shed'] : [],
-  );
-  const bound = shed[0].until_max_hours * HOUR;
-  assert.equal(bound, OPS_LIMITS.guardMaxAheadSeconds * 1000);
-  assert.equal(parseGuardInput({ level: 'shed', reason: 'quota_high', until: iso(bound) }, NOW).until, NOW + bound);
-  assert.throws(
-    () => parseGuardInput({ level: 'shed', reason: 'quota_high', until: iso(bound + 1000) }, NOW),
-    /^Error: invalid_input$/,
-  );
 });
 
 test('backup_now refusals, in order', () => {

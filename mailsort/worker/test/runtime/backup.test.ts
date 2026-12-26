@@ -160,8 +160,6 @@ async function populate(h: Harness): Promise<void> {
     `INSERT INTO label_merge_items (job_id, message_id, source_id, target_id, source_gmail_id, target_gmail_id, state) VALUES ('merge1', 'm-mi1', 'old-p2', 'p2', 'Label_1', 'Label_2', 'done')`,
     `INSERT INTO label_merge_hides (job_id, gmail_id, state) VALUES ('merge1', 'Label_1', 'done')`,
     `INSERT INTO unread_batch (message_id, state, ledger_id) VALUES ('m-u1', 'skipped', NULL)`,
-    // A guard an older release stored: Ops' normal request clears it, but never while a restore loads it.
-    `INSERT INTO meta (key, value) VALUES ('guard_reason', 'usage_80')`,
     `INSERT INTO codex_usage (day, requests, successes, failures, usage_reported, input_tokens, output_tokens) VALUES ('2026-09-30', 3, 2, 1, 1, 9007199254740991, -7)`,
     // Home's operation runs (op-runs.ts): a manual backup that succeeded, and a refusal.
     `INSERT INTO op_runs (run_id, input, op, day, started_at, outcome, code, finished_at, counters) VALUES
@@ -280,12 +278,9 @@ describe('a populated store backs itself up and restores into an empty one', () 
         await rejection(target.api.updateSettings({ settings, updateMask: { paths: ['mode'] }, requestId: op() })),
       ),
     ).toBe('RESTORE_RUNNING');
-    // Neither a pass nor a backup runs meanwhile, and Ops' normal guard request changes no restored row.
+    // Neither a pass nor a backup runs meanwhile.
     expect(await target.step(AT)).toMatchObject({ code: 'restoring' });
     expect((await target.tick(AT)).code).toBe('restore');
-    expect(await target.opsSetGuard({ level: 'normal', reason: 'quota_recovered', until: null })).toMatchObject({
-      level: 'normal',
-    });
     const { last } = await settle(target, AT + SECOND, 'restore');
     // Its last step asks for the next alarm at once: the new backup and the pipeline start without waiting for a call.
     expect(last).toEqual({ next: 0, code: 'restore' });

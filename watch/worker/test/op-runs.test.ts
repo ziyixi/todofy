@@ -73,13 +73,12 @@ describe('the operations watch/app.toml declares', () => {
 
   it('are the ones this code runs, with the facts it enforces, and the capabilities its status names', () => {
     expect(manifest.operations_test).toBe('watch/worker/test/op-runs.test.ts');
-    // The guard is ops-v1's setGuard (capability guard); every other operation is a run of this code's table.
-    expect(manifest.operations.filter((op) => op.method === 'set_guard').map((op) => op.id)).toEqual(['shed']);
-    expect(manifest.operations.filter((op) => op.method === 'run_op').map((op) => op.id)).toEqual(
-      Object.keys(OPERATION_TABLE),
+    // Every operation is a run of this code's table.
+    expect(manifest.operations.map((op) => [op.id, op.method])).toEqual(
+      Object.keys(OPERATION_TABLE).map((id) => [id, 'run_op']),
     );
-    expect([...WATCH_CAPABILITIES]).toEqual(['guard', 'op_catalog']);
-    for (const op of manifest.operations.filter((declared) => declared.method === 'run_op')) {
+    expect([...WATCH_CAPABILITIES]).toEqual(['op_catalog']);
+    for (const op of manifest.operations) {
       expect(
         {
           tier: op.tier,
@@ -161,7 +160,7 @@ describe('pause_checks', () => {
 
   it("holds every scheduled check but the owner's, and its end needs no caller", () => {
     const { runs, store } = ledger();
-    expect(store.dueWatches(NOW, 10, null, true)).toEqual([]);
+    expect(store.dueWatches(NOW, 10, true)).toEqual([]);
     runs.run(pauseInput('op-2026-11-28-0000e001', NOW + HOUR), NOW);
     expect(activePause(store, NOW + HOUR - 1)).not.toBeNull();
     expect(activePause(store, NOW + HOUR)).toBeNull();

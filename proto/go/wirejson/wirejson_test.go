@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/ziyixi/todofy/proto/go/wirejson"
-	kvpb "github.com/ziyixi/todofy/proto/kvstore/v1"
 	testpb "github.com/ziyixi/todofy/proto/prototest/v1"
 	storagepb "github.com/ziyixi/todofy/proto/storage/objects/v1"
 	"google.golang.org/protobuf/proto"
@@ -253,27 +252,7 @@ func TestRejectsDuplicateJSONKeys(t *testing.T) {
 	}
 }
 
-func TestKVStoreAndStorageObjectsRoundtrip(t *testing.T) {
-	kvItem := &kvpb.KvItem{
-		Key:         "daily/2026-12-14",
-		ValueBase64: "e30=",
-		Sha256:      strings.Repeat("a", 64),
-		SizeBytes:   2,
-		IsBlob:      false,
-		UpdatedMs:   1765670400000,
-	}
-	raw, err := wirejson.Marshal(kvItem, wirejson.WriteOptions{})
-	if err != nil {
-		t.Fatalf("marshal kvstore item: %v", err)
-	}
-	var kvOut kvpb.KvItem
-	if _, err := wirejson.Unmarshal(raw, &kvOut, wirejson.ReadOptions{Strict: true}); err != nil {
-		t.Fatalf("unmarshal kvstore item: %v", err)
-	}
-	if !proto.Equal(kvItem, &kvOut) {
-		t.Fatalf("kvstore roundtrip mismatch: got %v want %v", &kvOut, kvItem)
-	}
-
+func TestStorageObjectsRoundtrip(t *testing.T) {
 	manifest := &storagepb.BatchCreateManifest{
 		Objects: []*storagepb.BatchCreateObject{
 			{Key: "a/1", SizeBytes: 3, ContentHash: strings.Repeat("a", 64)},

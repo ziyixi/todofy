@@ -39,6 +39,7 @@ import {
   type Forecast,
   type WindowRecord,
 } from '../src/usage-history.ts';
+import type { DayRow } from '../src/usage.ts';
 import { closeStores, homeStore } from './backup-fixture.ts';
 
 afterEach(closeStores);
@@ -68,14 +69,21 @@ function row(
     percent: used === null ? null : (used / limit) * 100,
     projected: null,
     projected_percent: null,
-    guard_trigger: false,
     truncated: false,
     breakdown,
     source: 'https://developers.cloudflare.com/',
   };
 }
 
-/** A read at `at`: Free's daily Worker and DO requests and monthly R2 Class A, Paid's billing-period Worker CPU. */
+/** What a line of the usage history measured (limits.ts DAY_LINES). */
+const dayRow = (id: DayRow['id'], used: number, breakdown: DayRow['breakdown'] = []): DayRow => ({
+  id,
+  used,
+  truncated: false,
+  breakdown,
+});
+
+/** A read at `at`: the day's Worker and DO requests, the month's R2 Class A, and the billing period's Worker CPU. */
 function read(
   at: number,
   values: { workers?: number; doRequests?: number; r2a?: number; cpu?: number } = {},
@@ -87,20 +95,14 @@ function read(
     day,
     month: `${day.slice(0, 7)}-01`,
     rows: [
-      row(
-        'workers_requests',
-        'daily',
-        values.workers ?? 5000,
-        [
-          { name: MAIL, value: 3000 },
-          { name: TODOFY[0] ?? '', value: 1200 },
-          { name: TODOFY[1] ?? '', value: 600 },
-          { name: 'retired-worker', value: 200 },
-        ],
-        100_000,
-      ),
-      row('do_requests', 'daily', values.doRequests ?? 900, [{ name: MAIL, value: 900 }], 100_000),
-      row('r2_class_a', 'monthly', values.r2a ?? 40_000, [{ name: 'synthetic-bucket', value: values.r2a ?? 40_000 }]),
+      dayRow('workers_requests', values.workers ?? 5000, [
+        { name: MAIL, value: 3000 },
+        { name: TODOFY[0] ?? '', value: 1200 },
+        { name: TODOFY[1] ?? '', value: 600 },
+        { name: 'retired-worker', value: 200 },
+      ]),
+      dayRow('do_requests', values.doRequests ?? 900, [{ name: MAIL, value: 900 }]),
+      dayRow('r2_class_a', values.r2a ?? 40_000, [{ name: 'synthetic-bucket', value: values.r2a ?? 40_000 }]),
     ],
     paid_rows: [
       row(
@@ -300,7 +302,7 @@ describe('the baseline and the anomaly', () => {
       usage.rollover(read(at, { doRequests: values[index] ?? 0 }), at + HOUR);
     });
     const wednesday = Date.parse(`${dayOffset(D, 29)}T06:00:00Z`);
-    const doc = usage.forecast(read(wednesday), 'paid', [], false, wednesday);
+    const doc = usage.forecast(read(wednesday), false, wednesday);
     expect(doc.anomalies).toEqual([{ quota: 'do_requests', day: tuesdays[4], used: 800, baseline: 250, ratio: 3.2 }]);
     // With three weeks only (the oldest Tuesday gone), nothing is judged.
     const short = store();
@@ -308,13 +310,13 @@ describe('the baseline and the anomaly', () => {
       const at = Date.parse(`${day}T23:30:00Z`);
       short.rollover(read(at, { doRequests: values[index + 1] ?? 0 }), at + HOUR);
     });
-    expect(short.forecast(read(wednesday), 'paid', [], false, wednesday).anomalies).toEqual([]);
+    expect(short.forecast(read(wednesday), false, wednesday).anomalies).toEqual([]);
     // A window the owner registers over it afterwards explains it.
     const tuesday = Date.parse(`${tuesdays[4] ?? ''}T00:00:00Z`);
     expect(usage.add(window({ starts_at: tuesday + 10 * HOUR, ends_at: tuesday + 12 * HOUR }), wednesday).ok).toBe(
       true,
     );
-    expect(usage.forecast(read(wednesday), 'paid', [], false, wednesday).anomalies).toEqual([]);
+    expect(usage.forecast(read(wednesday), false, wednesday).anomalies).toEqual([]);
   });
 
   it('keeps a day explained once its window is pruned or made room, and marks the written days a later window covers', () => {
@@ -364,7 +366,7 @@ describe('the baseline and the anomaly', () => {
       );
     }
     expect(usage.get('w-tuesday')).toBeNull();
-    expect(usage.forecast(read(wednesday), 'paid', [], false, wednesday).anomalies).toEqual([]);
+    expect(usage.forecast(read(wednesday), false, wednesday).anomalies).toEqual([]);
   });
 });
 
@@ -442,18 +444,15 @@ describe('the exhaustion forecast', () => {
   // 10 days before the Paid billing period ends.
   const now = Date.parse('2026-12-14T00:00:00Z');
   const usage: UsageDoc = { ...read(now), billing_period_start: '2026-11-24', billing_period_end: '2026-12-23' };
-  const period = periodOf('paid', usage);
+  const period = periodOf(usage);
   const doRow = row('do_requests', 'monthly', 400_000);
   const days = (values: (number | null)[]): { day: string; used: number | null }[] =>
     values.map((used, k) => ({ day: dayOffset('2026-12-14', -(k + 1)), used }));
   const seven = days([50_000, 50_000, 50_000, 50_000, 50_000, 50_000, 50_000]);
 
-  it('takes the period of the plan: the billing period, or the UTC month on Free', () => {
+  it('takes the billing period, and none before the first read', () => {
     expect(period).toEqual({ start: Date.parse('2026-11-24T00:00:00Z'), end: Date.parse('2026-12-24T00:00:00Z') });
-    expect(periodOf('free', usage)).toEqual({
-      start: Date.parse('2026-12-01T00:00:00Z'),
-      end: Date.parse('2027-01-01T00:00:00Z'),
-    });
+    expect(periodOf(NO_USAGE)).toBeNull();
   });
 
   it('lasts when the rate leaves something at the period end, and says what', () => {
@@ -506,10 +505,9 @@ describe('the exhaustion forecast', () => {
         now,
       ),
     ).toMatchObject({ runs_out: true, days_left: 4 });
-    // Free's UTC month, 18 days left: 300,000 left at 10,000 a day, and 320,000 expected over two days from day 10. Ten
+    // A period with 18 days left: 300,000 left at 10,000 a day, and 320,000 expected over two days from day 10. Ten
     // days use 100,000; the window's two use 340,000, so the rest goes 200/340 of the way into it.
-    const month = periodOf('free', usage);
-    if (month === null) throw new Error('no period');
+    const month = { start: Date.parse('2026-12-01T00:00:00Z'), end: Date.parse('2027-01-01T00:00:00Z') };
     const later = window({ starts_at: now + 10 * DAY, ends_at: now + 12 * DAY, extra: 320_000 });
     const tenThousand = days([10_000, 10_000, 10_000, 10_000, 10_000, 10_000, 10_000]);
     expect(
@@ -567,16 +565,16 @@ describe('the exhaustion forecast', () => {
     });
   });
 
-  it("forecasts the active plan's monthly rows only on a fresh read, Durable Object requests first", () => {
+  it('forecasts the monthly rows only on a fresh read, Durable Object requests first', () => {
     const history = store();
     for (let k = 7; k >= 1; k--) {
       const at = Date.parse(`${dayOffset('2026-12-14', -k)}T23:30:00Z`);
       history.rollover(read(at, { workers: 1000, doRequests: 50_000 }), at + HOUR);
     }
     const rows = [row('workers_requests', 'monthly', 4_000_000, [], 10_000_000), doRow, row('ai_neurons', 'daily', 10)];
-    const doc = history.forecast(usage, 'paid', rows, true, now);
+    const doc = history.forecast({ ...usage, paid_rows: rows }, true, now);
     expect(doc.forecasts.map((forecast) => forecast.quota)).toEqual(['do_requests', 'workers_requests']);
-    expect(history.forecast(usage, 'paid', rows, false, now).forecasts).toEqual([]);
+    expect(history.forecast({ ...usage, paid_rows: rows }, false, now).forecasts).toEqual([]);
     expect(forecastsView(doc.forecasts)[0]).not.toHaveProperty('period_days');
   });
 });
@@ -625,7 +623,7 @@ describe("the line an item names for Home's operation usage_window", () => {
   it("is a Cloudflare item's line, else every line", () => {
     expect(lineOfItem({ app: 'cloudflare', code: 'do_requests_exhaustion' })).toBe('do_requests');
     expect(lineOfItem({ app: 'cloudflare', code: 'd1_rows_read_projected_high' })).toBe('d1_rows_read');
-    expect(lineOfItem({ app: 'cloudflare', code: 'do_namespace_duration_high' })).toBe(ALL_LINES);
+    expect(lineOfItem({ app: 'cloudflare', code: 'error_rate' })).toBe(ALL_LINES);
     expect(lineOfItem({ app: 'mail-hero', code: 'do_requests_high' })).toBe(ALL_LINES);
     expect(lineOfItem(null)).toBe(ALL_LINES);
     expect(HISTORY_LINES).not.toContain('r2_storage');

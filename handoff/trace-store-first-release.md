@@ -9,8 +9,8 @@ Check: owner: add Workers Observability Edit to the deploy token
 - Its daily backup has a second copy (2026-12-24), and Storage's restore drill of it passed on 2026-12-23.
 - The store runs since its first release (2026-12-22): one route, 401 without the exporters' token, its namespace
   recorded in `config/resources.toml`.
-- Seen on the page 请求追踪 (18:05 UTC): the KV store, the platform's report every five minutes, books being converted and
-  the Newsletter's first requests.
+- Seen on the page 请求追踪 (18:05 UTC): the platform's report every five minutes, books being converted and the Newsletter's
+  first requests.
 
 ## Remaining
 

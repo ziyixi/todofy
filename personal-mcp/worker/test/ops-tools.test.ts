@@ -18,7 +18,7 @@ import { getOption, type DescField } from '@ziyixi/proto/protobuf';
 import { fieldRules } from '@ziyixi/proto/wire-json';
 import { OPS_AGENT_TOOLS, registerOpsAgentTools } from '../src/ops-agent-tools.ts';
 import { OPS_OWNER_TOOLS, registerOpsOwnerTools } from '../src/ops-owner-tools.ts';
-import { requestOf } from '../src/ops-tools.ts';
+import { dispatch, requestOf } from '../src/ops-tools.ts';
 import { createToolCaller, listTools, type ListedTool } from './harness.ts';
 import { OPS_ANSWERS, OPS_INPUTS, OPS_METHODS } from './ops-answers.ts';
 
@@ -170,6 +170,13 @@ describe('the operations connections', () => {
     expect(() => requestOf('decide', { 'decision.plan': 'Synthetic.' })).toThrow('decide: no field decision.plan');
   });
 
+  it('rejects an unknown field in the binding request before contacting Home', async () => {
+    const calls: Call[] = [];
+    const home = fakeHome('agent', calls, (method) => OPS_ANSWERS[method]);
+    await expect(dispatch(home, 'readOverview', { extra: true })).rejects.toMatchObject({ code: -32602 });
+    expect(calls).toEqual([]);
+  });
+
   it('refuse what is past a bound, or a report without its lock or what its result needs, before Home', async () => {
     const agent = connection('ops_agent');
     const { limit } = ReadItemsRequestSchema.field;
@@ -257,7 +264,6 @@ describe('the operations connections', () => {
       { kind: 'switch', switch: 'agent_mode', to: 'read_only' },
       { kind: 'switch', switch: 'mcp_command', to: 'off' },
       { kind: 'tighten', app: 'synthetic-app', op: 'synthetic_op', hours: 2 },
-      { kind: 'undo', change_id: 'change-synthetic-1' },
       { kind: 'owner_question', app: 'synthetic-app', note: 'Synthetic question.' },
       { kind: 'usage_window', hours: 3 },
     ]) {
@@ -269,14 +275,14 @@ describe('the operations connections', () => {
     // Nothing but the whitelist's kinds and values: no operation, approval, restore or raise of another switch.
     for (const command of [
       { kind: 'run', app: 'synthetic-app', op: 'synthetic_op' },
-      { kind: 'approve', change_id: 'change-synthetic-1' },
+      { kind: 'approve', app: 'synthetic-app' },
       { kind: 'restore', app: 'synthetic-app' },
       { kind: 'raise', switch: 'agent_mode', to: 'allow' },
       { kind: 'switch', switch: 'maintenance', to: 'off' },
       { kind: 'switch', switch: 'agent_mode', to: 'full' },
       { kind: 'tighten', app: 'synthetic-app', op: 'synthetic_op', hours: 0 },
       { kind: 'tighten', app: 'synthetic-app', op: 'synthetic_op', hours: 9601 },
-      { kind: 'undo', change_id: 'not an id' },
+      { kind: 'undo', app: 'synthetic-app' },
       {
         kind: 'owner_question',
         app: 'synthetic-app',

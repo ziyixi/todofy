@@ -9,7 +9,6 @@ const sorter = (env: Env) => env.MAILSORT.get(env.MAILSORT.idFromName(MAILSORT_O
 
 export const Ops = opsEntrypoint<Env>({
   status: (env) => sorter(env).opsStatus(),
-  setGuard: (env, input) => sorter(env).opsSetGuard(input),
   runs: {
     runOp: (env, input) => sorter(env).opsRunOp(input),
     getOpRun: (env, runId) => sorter(env).opsGetOpRun(runId),

@@ -8,7 +8,6 @@ npm_link_all_packages(name = "node_modules")
 
 worker_code(
     lint_data = [
-        "//contracts:ops-v1/runtime",
         "//tools/backup-contract:types",
     ],
     npm = [

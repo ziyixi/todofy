@@ -1,54 +1,28 @@
 /**
- * ops-v1 for the watch app (../../docs/design.md §7, contracts/ops-v1, proto/ops/v1/ops.proto): status() and
- * setGuard() (the operation runs of ops.catalog.v1 are op-runs.ts), built only from WatchState's own SQLite, with
- * counts and codes only: never a watch's name, URL, page text or a diff (the contract's content rule; the owner
- * decision of 2026-10-01).
- *
- * Every answer is a generated message written by the wire codec (`toWire`), which checks the contract's rules before a
- * byte leaves; setGuard's input is read strictly with the same rules. The one rule the IDL cannot hold is here: a
- * shed's `until` within 36 hours of this clock (OPS_LIMITS.guardMaxAheadSeconds).
- *
- * The guard (the dashboard's 80 % rule) stretches the background work while it lasts: a scheduled check waits until
- * the watch's last check is a day old (SHED_CHECK_SPACING_MS), and the daily sweep of every watch's bounds waits for
- * the guard to end. An owner's "check now", a pending change's confirmation fetch, previews and the owner API are never
- * deferred.
+ * ops-v1 for the watch app (../../docs/design.md §7, contracts/ops-v1, proto/ops/v1/ops.proto): status() (the operation
+ * runs of ops.catalog.v1 are op-runs.ts), built only from WatchState's own SQLite, with counts and codes only: never a
+ * watch's name, URL, page text or a diff (the contract's content rule; the owner decision of 2026-10-01). The answer is
+ * a generated message written by the wire codec (`toWire`), which checks the contract's rules before a byte leaves.
  *
  * Rows read by status() (SQLite rows are a budget: docs/design.md §8): the watches (at most 50), the new changes
  * through `changes_state` up to NEW_CHANGES_COUNTED, a few meta rows.
  */
-import { GuardLevel, type GuardState } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import {
-  causeMetrics,
-  guardAnswer,
-  guardInForce,
-  setGuardRows,
-  statusSignal as signal,
-  statusTime,
-  writeStatus,
-  type GuardOutcome,
-  type SignalFacts,
-  type ShedRules,
-} from '@ziyixi/ops-kit';
-import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
+import { causeMetrics, statusSignal as signal, statusTime, writeStatus, type SignalFacts } from '@ziyixi/ops-kit';
 import { drillOps, type DrillRecord } from '@ziyixi/backup-kit';
 import { storeReport, type StoreReport } from '@ziyixi/backup-kit/store';
-import { activePause, pauseMeta } from './op-runs.ts';
+import { activePause } from './op-runs.ts';
 import { publicHost, type Env } from './env.ts';
 import { utcDay } from './etiquette.ts';
-import { ALARM_IDLE_MS, DAY, HOUR } from './limits.ts';
+import { ALARM_IDLE_MS, HOUR } from './limits.ts';
 import type { Store } from './store.ts';
 import { SIGNALS } from './signals.ts';
 
 /**
- * What every status names: the guard, and ops.catalog.v1 operation runs (op-runs.ts, ops.ts). Facts of this version,
- * so a status the store could not answer names them too.
+ * What every status names: ops.catalog.v1 operation runs (op-runs.ts, ops.ts). A fact of this version, so a status the
+ * store could not answer names it too.
  */
-export const WATCH_CAPABILITIES = ['guard', 'op_catalog'] as const;
-/** The jobs a shed defers (GuardState.deferred). */
-export const DEFERRED_JOBS = ['scheduled_checks', 'daily_sweep'] as const;
-/** While shed, a watch is checked on its schedule only once its last check is this old. */
-export const SHED_CHECK_SPACING_MS = DAY;
+export const WATCH_CAPABILITIES = ['op_catalog'] as const;
 /** status() counts new changes up to this many (the count reads one index row each). */
 export const NEW_CHANGES_COUNTED = 1000;
 /**
@@ -60,27 +34,8 @@ export const STATUS_ROWS_MAX = 1100;
 /** No alarm pass for this long (twice the idle interval) raises `scheduler_stale`. */
 export const SCHEDULER_STALE_MS = 2 * ALARM_IDLE_MS;
 
-// The ops-v1 timestamp, the owner UI's URL and the shed in force (@ziyixi/ops-kit status.ts), under the names this
-// app's tests and scheduler.ts import.
-export { activeShed, statusTime as iso, uiUrl, type GuardOutcome, type Shed } from '@ziyixi/ops-kit';
-
-// ---- the guard ------------------------------------------------------------------------------------------------------
-
-/** The guard's shed support: the jobs it defers and its `until` within 36 hours of this clock (OPS_LIMITS). */
-const SHED: ShedRules = { deferred: DEFERRED_JOBS, maxAheadSeconds: OPS_LIMITS.guardMaxAheadSeconds };
-
-function guardMessage(store: Store, now: number): GuardState {
-  return guardInForce(store, now, SHED);
-}
-
-export function guardState(store: Store, now: number): wire.GuardState {
-  return guardAnswer(store, now, SHED);
-}
-
-/** setGuard: the contract's rules, then `until` in (now, now + 36 h]; the same shed as stored keeps its set_at. */
-export function setGuard(store: Store, input: unknown, now: number): GuardOutcome {
-  return setGuardRows(pauseMeta(store), input, now, SHED);
-}
+// The owner UI's URL (@ziyixi/ops-kit status.ts), under the name this app's tests import.
+export { uiUrl } from '@ziyixi/ops-kit';
 
 // ---- status ---------------------------------------------------------------------------------------------------------
 
@@ -116,13 +71,8 @@ function watchCounts(store: Store): WatchCounts {
   return out;
 }
 
-/** The signals of the store's own state: broken watches, a stale scheduler, a shed guard, a pause. */
-function stateSignals(
-  store: Store,
-  now: number,
-  watches: WatchCounts,
-  guard: GuardState,
-): SignalFacts<keyof typeof SIGNALS>[] {
+/** The signals of the store's own state: broken watches, a stale scheduler, a pause. */
+function stateSignals(store: Store, now: number, watches: WatchCounts): SignalFacts<keyof typeof SIGNALS>[] {
   const lastAlarm = Number(store.getMeta('last_alarm_at') ?? '');
   const signals: SignalFacts<keyof typeof SIGNALS>[] = [];
   if (watches.broken > 0)
@@ -140,13 +90,6 @@ function stateSignals(
     // `hours` since the last pass; none when no pass ever ran.
     signals.push(
       signal('scheduler_stale', ranAt === null ? {} : { hours: Math.floor((now - ranAt) / HOUR) }, ranAt ?? undefined),
-    );
-  }
-  if (guard.level === GuardLevel.SHED && guard.until !== undefined) {
-    signals.push(
-      signal('guard_shed', {
-        seconds_left: Math.max(0, Math.round((Date.parse(guard.until) - now) / 1000)),
-      }),
     );
   }
   // pause_checks (op-runs.ts; contracts/ops-v1 IMPLEMENTATION.md §1): its end as seconds left, since when it began.
@@ -172,7 +115,6 @@ export function watchStatus(
       knownModes: { maintenance: false },
     },
     () => {
-      const guard = guardMessage(store, now);
       const watches = watchCounts(store);
       const newChanges =
         store.one<{ n: number }>(
@@ -200,8 +142,7 @@ export function watchStatus(
       };
       return {
         modes: { maintenance: backups.restoring },
-        guard,
-        signals: [...stateSignals(store, now, watches, guard), ...backup.signals, ...drills.signals],
+        signals: [...stateSignals(store, now, watches), ...backup.signals, ...drills.signals],
         counters,
         lastBackupAt: lastBackup ? statusTime(lastBackup) : null,
         jobs: backup.jobs ?? [],

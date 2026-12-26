@@ -172,12 +172,11 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         selected lets it go ahead."""
         values = {
             "needs.record.outputs.codex_gateway_deploy": "true",
-            "needs.record.outputs.kv_store_deploy": "true",
             "needs.record.outputs.fleet_deploy": "true",
             "needs.observer-access.result": "success",
             "needs.services-tunnel-secret.result": "success",
         }
-        waiting = ("platform-deploy", "codex-gateway-deploy", "kv-store-deploy")
+        waiting = ("platform-deploy", "codex-gateway-deploy")
         for result, expected in (("success", True), ("failure", False), ("cancelled", False), ("skipped", False)):
             for job in waiting:
                 with self.subTest(fleet=result, job=job):
@@ -416,6 +415,29 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             check=False,
         )
         return result, captured.exists() and captured.read_text() == "True", log.exists()
+
+    def test_manual_exception_uses_only_the_validated_flag_and_never_forwards_reason_text(self):
+        lane = workflow_data(ROOT / ".github/workflows/private-deploy.yml")
+        ops = workflow_data(ROOT / ".github/workflows/private-ops.yml")
+        publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
+        for name in ("through_busy_times", "bypass_reason"):
+            self.assertEqual(
+                ops["on"]["workflow_dispatch"]["inputs"][name], lane["on"]["workflow_dispatch"]["inputs"][name]
+            )
+        self.assertEqual(publisher["on"]["workflow_call"]["inputs"]["through_busy_times"]["default"], "false")
+        self.assertEqual(
+            ops["jobs"]["operate"]["with"]["through_busy_times"],
+            "${{ needs.context.outputs.through_busy_times == 'true' }}",
+        )
+        self.assertEqual(
+            ops["jobs"]["context"]["outputs"]["through_busy_times"], "${{ steps.source.outputs.through_busy_times }}"
+        )
+        for workflow in (lane, ops, publisher):
+            self.assertNotIn("inputs.bypass_reason", json.dumps(workflow["jobs"]))
+        deploy = workflow_data(ROOT / ".github/workflows/deploy.yml")
+        [start] = [job for job in deploy["jobs"].values() if "private-deploy.yml/dispatches" in json.dumps(job)]
+        self.assertNotIn("through_busy_times", json.dumps(start))
+        self.assertNotIn("bypass_reason", json.dumps(start))
 
     def test_every_operation_captures_private_output_and_preserves_the_exit_status(self):
         private_output = '{"event":"synthetic","source":"synthetic-private-source"}\n'
@@ -1291,7 +1313,10 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(checkout["with"]["fetch-depth"], "0")
         select = context["steps"][1]
         self.assertEqual(select["id"], "source")
-        self.assertEqual(select["env"], {"GH_TOKEN": "${{ github.token }}"})
+        self.assertEqual(
+            select["env"],
+            {"GH_TOKEN": "${{ github.token }}", "LANE_THROUGH_BUSY_TIMES": "${{ inputs.through_busy_times }}"},
+        )
         self.assertEqual(
             select["run"], 'python3 .github/scripts/private_lane.py source --github-output "$GITHUB_OUTPUT"'
         )
@@ -1364,7 +1389,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         # The break-glass restart names a workload from a fixed list; the private code refuses any other.
         self.assertEqual(
             workflow["on"]["workflow_dispatch"]["inputs"]["workload"]["options"],
-            ["newsletter", "codex-gateway", "kv-store"],
+            ["newsletter", "codex-gateway"],
         )
         self.assertEqual(workflow["permissions"], {})
         self.assertNotEqual(workflow["concurrency"]["group"], "private-production")

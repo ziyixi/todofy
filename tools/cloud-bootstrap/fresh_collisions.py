@@ -13,7 +13,6 @@ HOSTNAME_APPS = (
 # The managed Access applications that may gate paths on the data-plane services hostname (infra/platform.tf).
 SERVICES_HOSTNAME_APPS = (
     "cloudflare_zero_trust_access_application.codex_gateway",
-    "cloudflare_zero_trust_access_application.kv_store",
     'cloudflare_zero_trust_access_application.owner["newsletter-console"]',
 )
 PAGE_SIZE = 50

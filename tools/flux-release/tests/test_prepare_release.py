@@ -14,7 +14,7 @@ from release_identity import UNITS, image_package, release_id, verified_image, w
 
 ROOT = Path(__file__).absolute().parents[3]
 SOURCE = "1" * 40
-IMAGE = "ghcr.io/ziyixi/todofy-kv-store@sha256:" + "d" * 64
+IMAGE = "ghcr.io/ziyixi/todofy-codex-gateway@sha256:" + "d" * 64
 
 
 class Prepare(unittest.TestCase):
@@ -24,7 +24,7 @@ class Prepare(unittest.TestCase):
         self.directories = {
             unit: Path(copytree(ROOT / "platform/k3s" / unit, Path(temporary.name) / unit)) for unit in UNITS
         }
-        self.directory = self.directories["kv-store"]
+        self.directory = self.directories["codex-gateway"]
         self.checked: list[tuple[str, ...]] = []
 
     def prepare(self, *, green=True, forward=True, **changes):
@@ -37,7 +37,7 @@ class Prepare(unittest.TestCase):
             self.checked.append(("forward", repository, unit, source))
             return forward
 
-        values = {"unit": "kv-store", "source": SOURCE, "image": IMAGE, "directory": self.directory} | changes
+        values = {"unit": "codex-gateway", "source": SOURCE, "image": IMAGE, "directory": self.directory} | changes
         return prepare_release.prepare(None, "owner/repo", ci_green=ci_green, forward=on_history, **values)
 
     def rendered(self, unit: str) -> dict[tuple[str, str], dict]:
@@ -61,10 +61,12 @@ class Prepare(unittest.TestCase):
 
     def test_the_release_is_checked_then_written_into_its_directory(self):
         publish, event = self.prepare()
-        identity = release_id(SOURCE, "kv-store")
+        identity = release_id(SOURCE, "codex-gateway")
         self.assertTrue(publish)
-        self.assertEqual(event, f"FLUX_RELEASE_PREPARED kv-store source={SOURCE[:12]} release={identity}")
-        self.assertEqual(self.checked, [("ci", "owner/repo", SOURCE), ("forward", "owner/repo", "kv-store", SOURCE)])
+        self.assertEqual(event, f"FLUX_RELEASE_PREPARED codex-gateway source={SOURCE[:12]} release={identity}")
+        self.assertEqual(
+            self.checked, [("ci", "owner/repo", SOURCE), ("forward", "owner/repo", "codex-gateway", SOURCE)]
+        )
         self.assertEqual(
             (self.directory / manifests.FILE).read_text(),
             f"source_sha={SOURCE}\nimage={IMAGE}\nrequest_id={identity}\nphase=activated\n",
@@ -133,12 +135,12 @@ class Prepare(unittest.TestCase):
     def test_only_the_units_own_pinned_image_is_accepted(self):
         for image in (
             IMAGE.replace("ziyixi/", "other/"),
-            IMAGE.replace("kv-store", "platform"),
+            IMAGE.replace("codex-gateway", "platform"),
             IMAGE[:-1],
-            "ghcr.io/ziyixi/todofy-kv-store:latest",
+            "ghcr.io/ziyixi/todofy-codex-gateway:latest",
         ):
             with self.subTest(image=image), self.assertRaises(ValueError):
-                verified_image(ROOT, "kv-store", image)
+                verified_image(ROOT, "codex-gateway", image)
         # The converter's images are in the platform's package (its app.toml), and only there.
         shared = "ghcr.io/ziyixi/todofy-platform@sha256:" + "d" * 64
         self.assertEqual(verified_image(ROOT, "books-convert", shared)[1], "sha256:" + "d" * 64)
@@ -146,19 +148,24 @@ class Prepare(unittest.TestCase):
             verified_image(ROOT, "books-convert", shared.replace("todofy-platform", "todofy-books-convert"))
         requests = {release_id(SOURCE, unit) for unit in UNITS}
         self.assertEqual(len(requests), len(UNITS))
-        self.assertEqual(release_id(SOURCE, "kv-store"), release_id(SOURCE, "kv-store"))
-        for sha, unit in (("main", "kv-store"), ("a" * 39, "kv-store"), ("A" * 40, "kv-store"), (SOURCE, "website")):
+        self.assertEqual(release_id(SOURCE, "codex-gateway"), release_id(SOURCE, "codex-gateway"))
+        for sha, unit in (
+            ("main", "codex-gateway"),
+            ("a" * 39, "codex-gateway"),
+            ("A" * 40, "codex-gateway"),
+            (SOURCE, "website"),
+        ):
             with self.subTest(sha=sha, unit=unit), self.assertRaises(ValueError):
                 release_id(sha, unit)
 
     def test_a_superseded_or_unchecked_commit_is_not_filled_in(self):
         before = (self.directory / manifests.FILE).read_text()
         publish, event = self.prepare(forward=False)
-        self.assertEqual((publish, event), (False, f"FLUX_RELEASE_SUPERSEDED kv-store source={SOURCE[:12]}"))
+        self.assertEqual((publish, event), (False, f"FLUX_RELEASE_SUPERSEDED codex-gateway source={SOURCE[:12]}"))
         for code, changes in (
             ("RELEASE_CI_NOT_GREEN", {"green": False}),
             ("RELEASE_INPUT_INVALID", {"source": "main"}),
-            ("RELEASE_INPUT_INVALID", {"image": "ghcr.io/ziyixi/todofy-kv-store:latest"}),
+            ("RELEASE_INPUT_INVALID", {"image": "ghcr.io/ziyixi/todofy-codex-gateway:latest"}),
             ("RELEASE_INPUT_INVALID", {"image": "ghcr.io/ziyixi/todofy-platform@sha256:" + "d" * 64}),
         ):
             with self.subTest(code=code, **changes), self.assertRaisesRegex(ReleaseError, f"^{code}$"):
@@ -182,7 +189,7 @@ class Prepare(unittest.TestCase):
     def test_flux_converges_exactly_the_units_deploy_publishes(self):
         names = {
             item["metadata"]["name"]
-            for path in (ROOT / "platform/flux/releases").iterdir()
+            for path in (ROOT / "platform/flux/releases").glob("*.yaml")
             for item in yaml.safe_load_all(path.read_text())
             if item["kind"] == "OCIRepository"
         }

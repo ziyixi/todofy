@@ -118,14 +118,13 @@ export async function startHarness(
             return new Response('No external requests allowed', { status: 599 });
           },
         },
-        // Home's Ops binding: GET the status, /guard tries setGuard, POST /runOp a RunOpInput, GET /getOpRun?run_id=;
+        // Home's Ops binding: GET the status, POST /runOp a RunOpInput, GET /getOpRun?run_id=;
         // a rejection answers {error: <code>}.
         {
           name: 'tasks-ops',
           modules: true,
           compatibilityDate: COMPATIBILITY_DATE,
           script: `export default {async fetch(request,env){try{const url=new URL(request.url);
-            if(url.pathname==='/guard')return Response.json(await env.OPS.setGuard({level:'shed'}));
             if(url.pathname==='/runOp')return Response.json(await env.OPS.runOp(await request.json()));
             if(url.pathname==='/getOpRun')return Response.json(await env.OPS.getOpRun(url.searchParams.get('run_id')));
             return Response.json(await env.OPS.status());}catch(error){return Response.json({error:error.message},{status:400});}}}`,
