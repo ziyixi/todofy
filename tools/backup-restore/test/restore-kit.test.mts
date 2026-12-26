@@ -62,7 +62,7 @@ function scratch(): { root: string; app: string; cleanup: () => void } {
   };
 }
 
-function part(root: string, key: string, rows: unknown[], text?: string) {
+function part(root: string, key: string, rows: unknown[], text?: string | Uint8Array) {
   const data = gzipSync(text ?? rows.map((row) => `${JSON.stringify(row)}\n`).join(''));
   mkdirSync(dirname(join(root, 'parts', key)), { recursive: true });
   writeFileSync(join(root, 'parts', key), data);
@@ -134,6 +134,12 @@ test("a family's rows are checked part by part against the manifest", () => {
     const broken = part(root, `${PREFIX}t/00003.ndjson.gz`, [], 'not json\n');
     assert.throws(
       () => familyRows(root, { ...family, rows: 0, parts: [broken] }),
+      refused(/not a readable gzip NDJSON part/),
+    );
+    // Valid JSON after lossy decoding would otherwise restore a different value.
+    const invalid = part(root, `${PREFIX}t/00005.ndjson.gz`, [[1, 'x']], Buffer.from('[1,"\xff"]\n', 'latin1'));
+    assert.throws(
+      () => familyRows(root, { ...family, rows: 1, parts: [invalid] }),
       refused(/not a readable gzip NDJSON part/),
     );
     writeFileSync(join(root, 'parts', `${PREFIX}t/00004.ndjson.gz`), 'plain');
@@ -305,6 +311,8 @@ test("wrangler runs in the app's directory through --wrangler, never echoing its
       calls,
       /^\S+ r2 object put app-backups\/k --file \S+ --content-type application\/json --local --persist-to \/tmp\/state$/m,
     );
+    assert.deepEqual(d1Query(app, [...wrangler, '--config', 'restore.toml'], 'SELECT 1'), [{ n: 2 }]);
+    assert.match(readFileSync(log, 'utf8'), /d1 execute DB --json --config restore\.toml --local --command SELECT 1$/m);
     assert.deepEqual(d1Query(app, [...wrangler, '--config', 'restore.toml', '--remote'], 'SELECT 1'), [{ n: 2 }]);
     assert.match(
       readFileSync(log, 'utf8'),
