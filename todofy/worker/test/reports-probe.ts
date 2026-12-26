@@ -131,6 +131,8 @@ interface ProbeBody {
   readonly budget_ms?: number;
   readonly source_id?: string;
   readonly event_id?: string;
+  readonly held?: string;
+  readonly unconfirmed?: string;
   readonly from_state?: string;
   readonly version?: number;
   readonly to?: string;
@@ -203,6 +205,14 @@ async function dispatchPost(
   if (path === '/reports/compute') return await runComputeReport(env, budget, args);
   if (path === '/reports/tick') return { next: await reports.tickReports(env, budget, args.now ?? 0) };
   if (path === '/reports/latest') return { latest: await reports.latestReports(baseEnv.DB) };
+  if (path === '/ledger/recover') {
+    await ledger.recoverInterrupted(baseEnv.DB, args.now ?? 0, {
+      held: args.held ?? null,
+      unconfirmed: args.unconfirmed ?? null,
+      ended: null,
+    });
+    return {};
+  }
   if (path === '/ledger/transition') return await runLedgerTransition(baseEnv.DB, args);
   if (path === '/retention/tick') return { more: await tickRetention(baseEnv.DB, env, args.now ?? 0) };
   return null;
