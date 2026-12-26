@@ -13,6 +13,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -52,6 +53,23 @@ describe('sendParts', () => {
     fetch.mockRejectedValue(new TypeError('Failed to fetch'));
     await expect(sendParts(upload)).rejects.toMatchObject({ reason: 'NETWORK_ERROR', transient: true });
     expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives a repeated part a fresh deadline after the first attempt times out', async () => {
+    const expired = AbortSignal.abort();
+    const next = new AbortController().signal;
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(expired).mockReturnValue(next);
+    fetch.mockImplementation((_url, init) =>
+      init.signal?.aborted
+        ? Promise.reject(new Error('expired'))
+        : Promise.resolve(new Response(null, { status: 204 })),
+    );
+    await sendParts({ ...upload, there: [1, 2] });
+    expect(timeout.mock.calls).toEqual([[360_000], [360_000]]);
+    expect(fetch.mock.calls.map(([url, init]) => [url, init.signal])).toEqual([
+      ['/upload/a-file/0', expired],
+      ['/upload/a-file/0', next],
+    ]);
   });
 
   it('gives up at once on a part the server refuses', async () => {

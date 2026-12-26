@@ -27,6 +27,7 @@ function status(httpStatus: number, reason: string, localized?: string): Status 
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -35,15 +36,23 @@ describe('sameOriginSend', () => {
   it('sends reads without a body or CSRF header, and mutations as JSON with it, never following redirects', async () => {
     const fetch = vi.fn(() => Promise.resolve(new Response('{}')));
     vi.stubGlobal('fetch', fetch);
+    const signals = [new AbortController().signal, new AbortController().signal, new AbortController().signal] as const;
+    const timeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValueOnce(signals[0])
+      .mockReturnValueOnce(signals[1])
+      .mockReturnValueOnce(signals[2]);
     const send = sameOriginSend();
     await send({ httpMethod: 'GET', url: '/api/v1/things' } as HttpCall);
     await send({ httpMethod: 'POST', url: '/api/v1/things', body: '{"a":1}' } as HttpCall);
     await send({ httpMethod: 'DELETE', url: '/api/v1/things/a' } as HttpCall);
+    expect(timeout.mock.calls).toEqual([[120_000], [120_000], [120_000]]);
     expect(fetch.mock.calls).toEqual([
       [
         '/api/v1/things',
         {
           method: 'GET',
+          signal: signals[0],
           headers: { Accept: 'application/json' },
           credentials: 'same-origin',
           cache: 'no-store',
@@ -54,6 +63,7 @@ describe('sameOriginSend', () => {
         '/api/v1/things',
         {
           method: 'POST',
+          signal: signals[1],
           headers: { Accept: 'application/json', 'Content-Type': 'application/json', [CSRF_HEADER]: '1' },
           credentials: 'same-origin',
           cache: 'no-store',
@@ -65,6 +75,7 @@ describe('sameOriginSend', () => {
         '/api/v1/things/a',
         {
           method: 'DELETE',
+          signal: signals[2],
           headers: { Accept: 'application/json', 'Content-Type': 'application/json', [CSRF_HEADER]: '1' },
           credentials: 'same-origin',
           cache: 'no-store',
@@ -72,6 +83,28 @@ describe('sameOriginSend', () => {
         },
       ],
     ]);
+  });
+
+  it('keeps the same deadline through a stalled body after headers arrive', async () => {
+    const controller = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream({
+            start(body) {
+              body.enqueue(new Uint8Array([123]));
+              if (!init.signal) body.close();
+              init.signal?.addEventListener('abort', () => body.error(new Error('read timed out')));
+            },
+          }),
+        ),
+      ),
+    );
+    const response = await sameOriginSend()({ httpMethod: 'GET', url: '/api/v1/things' } as HttpCall);
+    const reading = response.text();
+    controller.abort();
+    await expect(reading).rejects.toThrow('read timed out');
   });
 
   it('turns a failed fetch (no network, or an expired Access session) into NETWORK_ERROR', async () => {
