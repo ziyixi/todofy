@@ -43,8 +43,8 @@
     },
     "kv-store": {
       "desired": "dc15ebb4f7b7e3db010f6a00fb5a509a95e197d2",
-      "observed": "dc15ebb4f7b7e3db010f6a00fb5a509a95e197d2",
-      "state": "converged"
+      "observed": null,
+      "state": "untracked"
     },
     "links": {
       "desired": "4742c9d1e30390d97e3902d6032856bdfa8745fb",
