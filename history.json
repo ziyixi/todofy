@@ -509,11 +509,6 @@
 {"checked_at": null, "merged_at": "2026-12-11T20:34:11Z", "source": "0f63919201b7a96cbcad581e1ae7ff08f2fef49c", "units": {"personal-mcp": "2026-12-11T20:38:30Z"}},
 {"checked_at": "2026-12-11T20:25:15Z", "merged_at": "2026-12-11T20:19:01Z", "source": "0ed1f2bc28798dbfda6c44ab1117164facef80ad", "units": {"dashboard": "2026-12-11T20:31:05Z"}},
 {"checked_at": null, "merged_at": "2026-12-11T20:13:28Z", "source": "0f8685c99d7bfeaef8c113a6c6fa726a5525bc06", "units": {"tasks": "2026-12-11T20:16:53Z"}},
-{"checked_at": null, "merged_at": "2026-12-11T19:56:36Z", "source": "f786d6827024f3fc4d48bab7fdd55752da532bad", "units": {"dashboard": "2026-12-11T20:06:47Z", "newsletter-console": "2026-12-11T20:00:41Z"}},
-{"checked_at": null, "merged_at": "2026-12-11T18:52:31Z", "source": "1b39992d185c6447dbabce9690026840addcf038", "units": {"newsletter-console": "2026-12-11T19:11:16Z"}},
-{"checked_at": null, "merged_at": "2026-12-11T18:47:52Z", "source": "48680234e689ac340c8ea5e2f7233561970e1bc5", "units": {"codex-gateway": "2026-12-11T18:59:32Z", "model-router": "2026-12-11T19:00:33Z", "newsletter-console": "2026-12-11T19:02:50Z", "platform": "2026-12-11T19:02:06Z", "private": "2026-12-11T19:10:21Z", "tasks": "2026-12-11T19:01:35Z"}},
-{"checked_at": null, "merged_at": "2026-12-11T18:42:47Z", "source": "2f3049812a5b46f419dda1a29d262d50f13d6be9", "units": {"codex-gateway": "2026-12-11T18:50:03Z", "newsletter-console": "2026-12-11T18:50:47Z"}},
-{"checked_at": null, "merged_at": "2026-12-11T18:26:40Z", "source": "f16db98ae94a93d45744ae57a8f40bb5a1ba52b1", "units": {"codex-gateway": "2026-12-11T18:42:11Z", "newsletter-console": "2026-12-11T18:42:59Z"}},
-{"checked_at": null, "merged_at": "2026-12-11T18:06:51Z", "source": "de497518f0374a9f495f7d3d14e02472e6d9ac3e", "units": {"links": "2026-12-11T18:28:03Z", "mail-hero": "2026-12-11T18:26:16Z", "mailsort": "2026-12-11T18:28:06Z", "newsletter-console": "2026-12-11T18:31:06Z", "personal-mcp": "2026-12-11T18:31:50Z", "platform": "2026-12-11T18:30:15Z", "private": "2026-12-11T18:38:22Z", "recall": "2026-12-11T18:25:23Z", "storage": "2026-12-11T18:24:53Z", "tasks": "2026-12-11T18:29:44Z", "watch": "2026-12-11T18:30:58Z", "website": "2026-12-11T18:29:06Z"}}
+{"checked_at": null, "merged_at": "2026-12-11T19:56:36Z", "source": "f786d6827024f3fc4d48bab7fdd55752da532bad", "units": {"dashboard": "2026-12-11T20:06:47Z", "newsletter-console": "2026-12-11T20:00:41Z"}}
 ]
 }
