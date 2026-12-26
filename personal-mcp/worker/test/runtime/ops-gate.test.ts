@@ -366,10 +366,36 @@ it('the operations connections take the owner alone, and the main connection as 
     await refused(await post(HOSTS[role], 'tools/list', token), token);
     const missing = await post(HOSTS[role], 'tools/list');
     expect(missing.status).toBe(401);
+    expect(missing.headers.get('cache-control')).toBe('no-store');
+    expect(missing.headers.get('x-frame-options')).toBe('DENY');
     expect(await missing.json()).toEqual({ error: 'missing_token' });
   }
   // The owner's address matches without regard to case on every connection.
   expect(await toolNames('ops_owner', await login(AUDIENCES.ops_owner, 'Owner@Example.org'))).toEqual(OWNER_TOOLS);
+});
+
+it('reports an unavailable issuer as a service failure', async () => {
+  const unavailable = await startWorker({
+    persist: await temporary(),
+    bindings: {
+      PUBLIC_HOST: HOSTS.main,
+      ACCESS_ISSUER: ISSUER,
+      ACCESS_AUDIENCE: AUDIENCES.main,
+      ACCESS_OWNER: OWNER,
+    },
+    outbound: () => new Response(null, { status: 503 }),
+  });
+  const reply = await mcp(
+    unavailable,
+    'tools/list',
+    {},
+    {
+      url: `https://${HOSTS.main}/mcp`,
+      headers: { 'cf-access-jwt-assertion': await login(AUDIENCES.main) },
+    },
+  );
+  expect(reply.status).toBe(503);
+  expect(await reply.json()).toEqual({ error: 'keys_unavailable' });
 });
 
 it('a client of an older protocol is served on the main connection alone, behind the same checks', async () => {
@@ -477,6 +503,9 @@ it("hosts and paths a connection does not serve are not found, and a browser Ori
   await restore.arrayBuffer();
   for (const role of ROLES) {
     const token = await login(AUDIENCES[role]);
+    const different = await post(HOSTS[role], 'tools/list', token, { origin: `https://${HOSTS[role]}:8443` });
+    expect(different.status).toBe(403);
+    await different.arrayBuffer();
     for (const other of ROLES.filter((candidate) => candidate !== role)) {
       const response = await post(HOSTS[role], 'tools/list', token, { origin: `https://${HOSTS[other]}` });
       expect(response.status).toBe(403);
