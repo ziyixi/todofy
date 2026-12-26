@@ -519,3 +519,52 @@ it('renaming or editing a reminder keeps its first alarm until its time is reset
   expect(later['off_slot']).toMatchObject([{ done_at: '19:00' }]);
   expect(records.schedules.reminder(task)?.rings_at).toBe(Date.parse('2026-12-22T03:00:00Z'));
 });
+
+it.each([
+  ['move', { make_up: 'none' }],
+  ['resume', {}],
+  ['first', { valid_minutes: 60 }],
+  ['insert', { make_up: 'none' }],
+] as const)('waits for an alarm that can actually ring after a %s', async (edit, rule) => {
+  const { assistant, channel, at, runs, records, ring } = await setup();
+  at('2026-12-21 11:00');
+  const task = 'soon';
+  const original = edit === 'move' ? 'other' : 'day';
+  if (edit === 'first' || edit === 'insert') await channel('day', edit === 'first' ? [] : ['15:00']);
+  await assistant('schedule_set', { task, name: 'Synthetic', channel: original, at: '2026-12-21T20:02:00Z', ...rule });
+  if (edit === 'resume') await assistant('schedule_set', { task, enabled: false });
+  at('2026-12-21 12:01');
+  const changed =
+    edit === 'move' || edit === 'resume'
+      ? await assistant('schedule_set', { task, ...(edit === 'move' ? { channel: 'day' } : { enabled: true }) })
+      : await assistant('schedule_slots_set', { channel: 'day', times: ['15:00', '12:00', '12:00'] });
+  const hint = [{ time: '12:02', nearest: '15:00', done_at: '15:00' }];
+  if (edit === 'move' || edit === 'resume') expect(changed['off_slot']).toEqual(hint);
+  else expect(changed['tasks_off_slot']).toMatchObject([{ task, off_slot: hint }]);
+  expect(changed.alarms.find((alarm) => alarm.channel === 'day' && alarm.time === '15:00')?.tasks).toContain(task);
+  expect(records.schedules.reminder(task)?.rings_at).toBe(Date.parse('2026-12-21T23:00:00Z'));
+  expect(await ring('2026-12-21 12:01')).toEqual([]);
+  at('2026-12-21 14:00');
+  expect(runs(task)).toEqual([['2026-12-21T20:02:00.000Z', 'waiting']]);
+  expect(await ring('2026-12-21 15:00')).toEqual([task]);
+  expect(runs(task)).toEqual([['2026-12-21T20:02:00.000Z', 'done']]);
+  await assistant('schedule_slots_set', { channel: 'day', times: ['15:00', '19:00'] });
+  expect(await ring('2026-12-21 19:00')).toEqual([]);
+});
+
+it('keeps an open reminder on a replay and waits across midnight only for a newly introduced past alarm', async () => {
+  const { assistant, at, records, ring } = await setup();
+  at('2026-12-21 21:00');
+  const task = 'night';
+  await assistant('schedule_set', { task, name: 'Synthetic', channel: 'day', at: '2026-12-22T06:02:00Z' });
+  at('2026-12-21 22:01');
+  await assistant('schedule_slots_set', { channel: 'day', times: ['22:00', '07:30', '22:00'] });
+  expect(records.schedules.reminder(task)?.rings_at).toBe(Date.parse('2026-12-22T06:02:00Z'));
+  expect(await ring('2026-12-21 22:01')).toEqual([task]);
+  await assistant('schedule_set', { task: 'next', name: 'Synthetic', channel: 'day', at: '2026-12-22T07:32:00Z' });
+  at('2026-12-21 23:31');
+  await assistant('schedule_slots_set', { channel: 'day', times: ['07:30', '23:30'] });
+  expect(records.schedules.reminder('next')?.rings_at).toBe(Date.parse('2026-12-22T15:30:00Z'));
+  expect(await ring('2026-12-21 23:31')).toEqual([]);
+  expect(await ring('2026-12-22 07:30')).toEqual(['next']);
+});

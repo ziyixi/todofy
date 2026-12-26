@@ -165,8 +165,10 @@ const scheduleOf = (row: Pick<TaskRow, 'cron' | 'zone' | 'once_at'>): Schedule =
 });
 
 // A reminder keeps its original alarm when only its label or make-up rule changes.
-const seenAt = (before: TaskRow | undefined, once: number | undefined, now: number) =>
-  once !== undefined && before?.once_at === once ? before.seen_at : now;
+function seenAt(before: TaskRow | undefined, once: number | undefined, channel: string, enabled: boolean, now: number) {
+  if (once === undefined || before?.once_at !== once || before.channel !== channel) return now;
+  return before.enabled === 1 && enabled ? before.seen_at : now;
+}
 
 /**
  * How long before its time a task may start. A reminder for a few minutes on (「五分钟后再提醒我」) waits at least half of
@@ -458,9 +460,22 @@ export class ScheduleStore {
   setSlots(channel: string, times: readonly string[], now: number): void {
     this.storage.transactionSync(() => {
       const rows = this.tasks().filter((row) => row.channel === channel);
+      const before = this.slots.of(channel);
       for (const row of rows) this.settle(row, now);
+      const open = rows.filter((row) => row.enabled === 1 && !this.over(row, now));
       this.slots.set(channel, times, now);
-      for (const row of rows) this.awaitAlarm(row, now);
+      const after = this.slots.of(channel);
+      for (const row of open) {
+        // A newly added alarm cannot have handed out a reminder before the owner set the alarm.
+        if (row.once_at !== null) {
+          const first = firstSlotOf(after, row.once_at, row.seen_at);
+          if (first !== null && first < now && first !== firstSlotOf(before, row.once_at, row.seen_at)) {
+            row.seen_at = now;
+            this.storage.sql.exec('UPDATE scheduled_tasks SET seen_at=? WHERE task=?', now, row.task);
+          }
+        }
+        this.awaitAlarm(row, now);
+      }
     });
   }
 
@@ -764,7 +779,7 @@ export class ScheduleStore {
       evidence: entry.evidence ?? rule.evidence,
       watched_since: before?.watched_since ?? null,
       settled_to: now,
-      seen_at: seenAt(before, schedule.once, now),
+      seen_at: seenAt(before, schedule.once, channel, entry.enabled, now),
       once_at: schedule.once ?? null,
     };
   }
