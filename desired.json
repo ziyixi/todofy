@@ -3,13 +3,13 @@
   "convergence": {
     "api": {
       "desired": "f6cfb37f432481eb29053a5de32d5d72d33bbde4",
-      "observed": "600f70f0ac338f79bcad5c62eaca335e2ba8d75b",
-      "state": "due"
+      "observed": "f6cfb37f432481eb29053a5de32d5d72d33bbde4",
+      "state": "converged"
     },
     "books": {
       "desired": "f6cfb37f432481eb29053a5de32d5d72d33bbde4",
-      "observed": "5b44ce7cd7c846883b550b51411c9370f086b7c9",
-      "state": "due"
+      "observed": "f6cfb37f432481eb29053a5de32d5d72d33bbde4",
+      "state": "converged"
     },
     "books-convert": {
       "desired": "6dc5e9a2e1469e9bce030e58db17cab1b9fbc4a6",
@@ -48,8 +48,8 @@
     },
     "links": {
       "desired": "f6cfb37f432481eb29053a5de32d5d72d33bbde4",
-      "observed": "90459a3a8323635da3c39ef301e59a20cd789eb0",
-      "state": "due"
+      "observed": "f6cfb37f432481eb29053a5de32d5d72d33bbde4",
+      "state": "converged"
     },
     "mail-hero": {
       "desired": "90459a3a8323635da3c39ef301e59a20cd789eb0",
@@ -103,13 +103,13 @@
     },
     "private": {
       "desired": "f6cfb37f432481eb29053a5de32d5d72d33bbde4",
-      "observed": "600f70f0ac338f79bcad5c62eaca335e2ba8d75b",
-      "state": "due"
+      "observed": "f6cfb37f432481eb29053a5de32d5d72d33bbde4",
+      "state": "converged"
     },
     "recall": {
       "desired": "f6cfb37f432481eb29053a5de32d5d72d33bbde4",
-      "observed": "90459a3a8323635da3c39ef301e59a20cd789eb0",
-      "state": "due"
+      "observed": "f6cfb37f432481eb29053a5de32d5d72d33bbde4",
+      "state": "converged"
     },
     "recall-extension": {
       "desired": "a22bc5a585b7cba6e96608b6c25e19bc529de897",
@@ -168,7 +168,6 @@
   },
   "holds": [],
   "retried": {},
-  "run": 51919608078,
   "units": {
     "api": {
       "kind": "worker",
