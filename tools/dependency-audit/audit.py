@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import subprocess
@@ -50,8 +51,11 @@ class Failure(Exception):
 
 def install(target: Path, fetch: Callable[..., Any] = urllib.request.urlopen) -> None:
     """Download the pinned scanner to `target`, executable, only when its bytes have the pinned digest."""
-    with fetch(SCANNER_URL, timeout=120) as response:
-        data = response.read(SCANNER_MAX_BYTES + 1)
+    try:
+        with fetch(SCANNER_URL, timeout=120) as response:
+            data = response.read(SCANNER_MAX_BYTES + 1)
+    except http.client.HTTPException:
+        raise Failure("DEPENDENCY_AUDIT_SCANNER_FAILED") from None
     if len(data) > SCANNER_MAX_BYTES or hashlib.sha256(data).hexdigest() != SCANNER_SHA256:
         raise Failure("DEPENDENCY_AUDIT_SCANNER_DIGEST_MISMATCH")
     target.write_bytes(data)

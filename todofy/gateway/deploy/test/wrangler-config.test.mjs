@@ -68,7 +68,7 @@ test('it runs beside the core: one account, one date, one owner host, and the co
   assert.deepEqual(config.triggers, { crons: ['*/10 * * * *'] });
   // Its spans go nowhere until the account has our own trace store's destination.
   const traces = { enabled: false };
-  assert.deepEqual(config.observability, { enabled: true, traces });
+  assert.deepEqual(config.observability, { enabled: true, logs: { enabled: true, invocation_logs: false }, traces });
 });
 
 test('vars: only the static ones; nothing injected, personal or for development', () => {

@@ -1037,6 +1037,10 @@ class TodofyCheck(unittest.TestCase):
                 "queue = json.load(open(file))\n"
                 "answer = queue.pop(0) if len(queue) > 1 else queue[0]\n"
                 "json.dump(queue, open(file, 'w'))\n"
+                "if answer == 'dns': sys.exit(6)\n"
+                "if answer == 'after-dns':\n"
+                "    assert '--doh-url' in sys.argv\n"
+                f"    answer = {source!r} if 'health' in file else '401'\n"
                 "sys.stdout.write(json.dumps({'build': answer}) if 'health' in file else answer)\n"
                 "sys.exit(28 if answer == '000' else 0)\n"
             }
@@ -1045,6 +1049,12 @@ class TodofyCheck(unittest.TestCase):
         return run_check(
             ["todofy/gateway/deploy/check.sh"], stand_in, {"TODOFY_HOOKS_HOSTS": hosts, "BUILD_SOURCE_SHA": source}
         )[:2]
+
+    def test_lookup_failures_advance_the_resolver_for_both_gateway_checks(self):
+        for health, core in ((["dns", "after-dns"], ["after-dns"]), ([SHA], ["dns", "after-dns"])):
+            with self.subTest(health=health, core=core):
+                code, output = self.check(health, core)
+                self.assertEqual((code, output.splitlines()[-1]), (0, "todofy-core answered 401."))
 
     def test_a_request_without_an_answer_is_tried_again(self):
         for statuses, answered in ((["000", "503", "401"], "401"), (["429"], "429")):

@@ -3,12 +3,14 @@
 import argparse
 import contextlib
 import hashlib
+import http.client
 import io
 import json
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import audit
 
@@ -28,6 +30,15 @@ def report(*findings):
 
 
 class Scan(unittest.TestCase):
+    def test_a_cut_download_leaves_no_scanner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "scanner"
+            fetch = mock.MagicMock()
+            fetch.return_value.__enter__.return_value.read.side_effect = http.client.IncompleteRead(b"synthetic")
+            with self.assertRaisesRegex(audit.Failure, "^DEPENDENCY_AUDIT_SCANNER_FAILED$"):
+                audit.install(target, fetch)
+            self.assertFalse(target.exists())
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

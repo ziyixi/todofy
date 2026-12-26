@@ -21,7 +21,13 @@ permissions:
 # Publication is serialized. A run also checks that main holds no newer configuration before updating published; a
 # late engine build must never roll configuration back.
 concurrency:
-  group: newsletter-content-config-publish
+  group: >-
+    ${{ (github.event_name == 'workflow_run' &&
+        (github.event.workflow_run.event != 'push' ||
+         github.event.workflow_run.head_branch != 'main' ||
+         github.event.workflow_run.conclusion != 'success'))
+      && format('newsletter-content-config-idle-{0}', github.run_id)
+      || 'newsletter-content-config-publish' }}
   cancel-in-progress: false
 
 jobs:

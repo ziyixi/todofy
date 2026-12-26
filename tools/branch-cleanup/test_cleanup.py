@@ -1,11 +1,13 @@
 """Branch cleanup deletes only finished branches (synthetic repository answers throughout)."""
 
+import http.client
 import io
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 import cleanup
 
@@ -89,6 +91,12 @@ def run(fake, apply=True):
 
 
 class Decide(unittest.TestCase):
+    def test_cut_answer_is_unreachable(self):
+        with mock.patch.object(cleanup.urllib.request, "urlopen") as fetch:
+            fetch.return_value.__enter__.return_value.read.side_effect = http.client.IncompleteRead(b"{")
+            with self.assertRaisesRegex(cleanup.ApiError, "^github_unreachable$"):
+                cleanup.http_send("synthetic", "https://example.invalid")("GET", "/branches")
+
     def test_deletes_only_finished_branches(self):
         fake = Fake(
             branches=[

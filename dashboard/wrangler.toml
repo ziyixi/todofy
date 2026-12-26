@@ -28,6 +28,10 @@ routes = [{ pattern = "home.ziyixi.science", custom_domain = true }]
 [observability]
 enabled = true
 
+[observability.logs]
+enabled = true
+invocation_logs = false
+
 # The plugin `tracing`: the runtime's spans go to our own trace store (traces/README.md), which keeps names, times and
 # statuses and drops every URL. Cloudflare keeps no copy of them (persist).
 [observability.traces]
