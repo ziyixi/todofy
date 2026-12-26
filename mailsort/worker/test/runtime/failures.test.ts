@@ -413,6 +413,11 @@ describe('model failures', () => {
   it('defers the whole pass on a rate limit, honoring Retry-After, without burning attempts', async () => {
     await setup();
     fail('MODEL_RATE_LIMIT', 8, 600);
+    // Observe the clock at the deferral itself. A later pass-end update would mask a missing write here.
+    await h.sql(`CREATE TRIGGER observe_deferral AFTER UPDATE OF not_before ON pending
+      WHEN NEW.not_before > OLD.not_before AND NEW.deferred > 0 BEGIN
+      INSERT OR REPLACE INTO meta(key,value) SELECT 'clock_at_deferral',value FROM meta WHERE key='next_model_at';
+      END`);
     deliver(h, mail(1), T0 + MINUTE);
     deliver(h, mail(2), T0 + MINUTE);
     expect(await h.step(T0 + 2 * MINUTE)).toMatchObject({ code: 'claude_rate_limit', decided: 0, deferred: 2 });
@@ -421,6 +426,9 @@ describe('model failures', () => {
       { attempts: 0, not_before: T0 + 12 * MINUTE },
     ]);
     expect(await nextModelAt()).toBe(T0 + 12 * MINUTE);
+    expect(await h.sql("SELECT value FROM meta WHERE key = 'clock_at_deferral'")).toEqual([
+      { value: String(T0 + 12 * MINUTE) },
+    ]);
     const recorded = await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = 'claude_error_detail'`);
     expect(JSON.parse(recorded[0]?.value ?? '')).toEqual({
       code: 'claude_rate_limit',
