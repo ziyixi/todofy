@@ -372,7 +372,7 @@ func TestStorageListReadAndCleanup(t *testing.T) {
 	}
 }
 
-func TestRunEventsSecretAndLoopbackTransport(t *testing.T) {
+func TestRunEventsAndSecret(t *testing.T) {
 	var out bytes.Buffer
 	ticks := []time.Time{time.Unix(10, 0), time.Unix(10, 250_000_000)}
 	idx := 0
@@ -418,7 +418,9 @@ func TestRunEventsSecretAndLoopbackTransport(t *testing.T) {
 	if err != nil || got != "from-file" {
 		t.Fatalf("Secret=%q err=%v", got, err)
 	}
+}
 
+func TestLoopbackTransportBoundsBodiesAndKeepsResponseHeaders(t *testing.T) {
 	var agents []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		agents = append(agents, r.Header.Get("User-Agent"))
