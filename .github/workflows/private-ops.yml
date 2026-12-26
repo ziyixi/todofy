@@ -8,6 +8,14 @@ on:
     - cron: '41 19 3 * *'
   workflow_dispatch:
     inputs:
+      through_busy_times:
+        description: Allow a manual release during busy times on this first attempt only
+        type: boolean
+        default: false
+      bypass_reason:
+        description: Short reason code without names or personal details
+        type: string
+        default: ''
       operation:
         description: Operation on the checked main source
         type: choice
@@ -61,6 +69,7 @@ jobs:
     outputs:
       source: ${{ steps.source.outputs.source }}
       revision: ${{ steps.source.outputs.revision }}
+      through_busy_times: ${{ steps.source.outputs.through_busy_times }}
       infra: ${{ steps.needs.outputs.infra }}
       settings: ${{ steps.needs.outputs.settings }}
     steps:
@@ -73,6 +82,7 @@ jobs:
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
+          LANE_THROUGH_BUSY_TIMES: ${{ inputs.through_busy_times }}
         run: python3 .github/scripts/private_lane.py source --github-output "$GITHUB_OUTPUT"
       # Which secrets the operation keeps, as the pinned entry point's NEEDS table declares: the infrastructure
       # secrets and the deploy settings reach Private release only for the operations that use them.
@@ -102,6 +112,7 @@ jobs:
     uses: ./.github/workflows/private-release.yml
     with:
       source: ${{ needs.context.outputs.source }}
+      through_busy_times: ${{ needs.context.outputs.through_busy_times == 'true' }}
       revision: ${{ needs.context.outputs.revision }}
       operation: ${{ github.event_name == 'schedule' && 'restore-check' || inputs.operation }}
       expect: ${{ inputs.expect }}

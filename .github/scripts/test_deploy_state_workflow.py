@@ -581,7 +581,13 @@ class ReleasesThatWait(unittest.TestCase):
             stand_ins = {
                 "gh": f'echo "gh $*" >> "{calls}"\n[ "$(grep -c ^gh "{calls}")" -gt {refused} ]\n',
                 "sleep": f'echo "sleep $*" >> "{calls}"\n',
-                "date": 'case "$*" in "-u +%s") echo 1798142400 ;; *) exec /bin/date "$@" ;; esac\n',
+                "date": """if [ "$*" = "-u +%s" ]; then echo 1798142400; exit 0; fi
+[ "$1" = -u ] && [ "$2" = -d ] && [ "$4" = +%s ] || exit 1
+exec python3 - "$3" <<'PY'
+import datetime, sys
+print(int(datetime.datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00")).timestamp()))
+PY
+""",
             }
             for name, body in stand_ins.items():
                 (Path(folder) / name).write_text("#!/bin/sh\n" + body)
@@ -685,7 +691,29 @@ class ReleasesThatWait(unittest.TestCase):
                 with self.subTest(job=name):
                     self.assertEqual(job["with"]["through_busy_times"], "${{ inputs.through_busy_times == true }}")
         named = {path.name for path in (REPO / ".github/workflows").glob("*.yml") if "through_busy" in path.read_text()}
-        self.assertEqual(named, {"deploy.yml", "worker-release.yml", "personal-cloud-reconcile.yml"})
+        self.assertEqual(
+            named,
+            {
+                "deploy.yml",
+                "worker-release.yml",
+                "personal-cloud-reconcile.yml",
+                "private-deploy.yml",
+                "private-ops.yml",
+                "private-release.yml",
+            },
+        )
+        for caller, job, selection in (
+            ("private-deploy.yml", "release", "select"),
+            ("private-ops.yml", "operate", "context"),
+        ):
+            workflow = workflow_data(REPO / ".github/workflows" / caller)
+            inputs = workflow["on"]["workflow_dispatch"]["inputs"]
+            self.assertEqual(inputs["through_busy_times"]["default"], "false")
+            self.assertEqual(inputs["bypass_reason"]["default"], "")
+            self.assertEqual(
+                workflow["jobs"][job]["with"]["through_busy_times"],
+                "${{ needs." + selection + ".outputs.through_busy_times == 'true' }}",
+            )
         reconcile = workflow_data(REPO / ".github/workflows/personal-cloud-reconcile.yml")["jobs"]["workers"]
         self.assertEqual(reconcile["with"]["through_busy_times"], "${{ github.event_name == 'workflow_dispatch' }}")
 

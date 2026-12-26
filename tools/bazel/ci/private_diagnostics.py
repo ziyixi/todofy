@@ -341,11 +341,40 @@ def operation_step(event: dict) -> set[Observation]:
     return {("STEP", name.upper(), outcome.upper())}
 
 
+def admission(event: dict) -> set[Observation]:
+    """Project the decision, never the caller's free text or the application's kind of work."""
+    flags = ("admitted", "observed", "bypass")
+    if any(type(event.get(name)) is not bool for name in flags):
+        return set()
+    reason = event.get("reason")
+    if not allowed(
+        reason,
+        {
+            "open",
+            "freeze_window",
+            "production_execution_active",
+            "weekly_freeze_queued",
+            "weekly_freezing",
+            "weekly_awaiting_archive",
+            "weekly_training",
+            "weekly_waiting_for_session_stop",
+            "collection_active",
+            "collection_soon",
+        },
+    ):
+        return set()
+    fields = [f"{name}={str(event[name]).lower()}" for name in flags]
+    fields.append("reason=open" if reason == "open" else "reason=busy")
+    return {("RELEASE", "private_release_admission", " ".join(fields))}
+
+
 def observations(event: object) -> set[Observation]:
     if not isinstance(event, dict):
         return set()
     if event.get("event") == "k3s_actions_claim_metadata":
         return claim_metadata(event)
+    if event.get("event") == "private_release_admission":
+        return admission(event)
     if event.get("event") == "private_release_retry":
         return release_retry(event)
     if event.get("event") in {"k3s_identity", "k3s_kubectl_failure"}:

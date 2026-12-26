@@ -512,6 +512,9 @@ class Comparison(unittest.TestCase):
                 return str(refused)
 
         self.assertEqual(run_check(), "PRIVATE_REVISION_MATCHES_RELEASE")
+        self.records[0]["payload"]["deferred"] = True
+        for _ in range(7):
+            self.assertEqual(run_check(), "PRIVATE_REVISION_MATCHES_RELEASE")
         answers[url2] = {OTHER}
         self.assertEqual(run_check(), "PRIVATE_REVISION_MISMATCH")
 

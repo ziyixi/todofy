@@ -547,8 +547,9 @@ The lane starts when a `CI and deploy` push run on `main` succeeds (any other co
 or a fork's, skips every job), when Deploy starts it, daily at 07:23 PST / 08:23 PDT, and on a manual dispatch.
 Deploy holds the private application in the same desired state as every other unit: it should run `main`'s newest
 green commit and runs the one the lane last settled (`desired.json` unit `private`). While it is behind, each Deploy
-run (after every CI run on `main`, and hourly) starts the lane unless a lane run is queued or running, so a deferred
-or failed release is picked up within the hour; a failed lane run waits out the same backoff as a failed Worker release
+run (after every CI run on `main`, and hourly) starts the lane unless a lane run is queued or running. A unit
+that had to wait stays due even on the same commit. The next available Deploy retries it. GitHub can delay or
+skip scheduled runs. A failed lane run waits out the same backoff as a failed Worker release
 ([Desired state](../tools/deploy-state/README.md#desired-state)). It runs even when `main` has
 moved on since that CI run started: threads merge every few minutes while CI takes 15 to 25, so `main`'s head is rarely
 the commit whose CI just went green, and a lane that needed it to be skipped every run for hours. Runs on a ref share
@@ -629,12 +630,18 @@ Never use `Re-run failed jobs` on a lane run: it keeps the earlier `admit` answe
 skipped and `Private lane settled` fails. A red CI run does not start the lane; fix it by re-running its failed jobs,
 and its success starts the lane again.
 
-**A private application the release left alone.** The private release keeps an application on its running release while
-a `[[hold]]` in `config/deploy.toml` names it, and releases the others. Nothing else holds one back: a release does not
-wait for what an application is doing, and what it interrupts is run again afterwards. The record then says `deferred`,
-and the lane run settles. The daily run and a dispatch on `main` release what is owed, however far `main` has moved on
-and whatever their plan selects; the release reads the holds again, and defers the application again while one stands. A
-run after CI does not retry it, and once a verified record no longer says `deferred`, nothing extra runs.
+**When an application waits.** The release checks each selected application before building and again before
+recording the deployment. A busy application keeps its running version and is marked `deferred`. A manual
+`[[hold]]` in `config/deploy.toml` takes precedence and is marked `held`. The others can release and the lane
+can settle. The receipt's `deferred` flag asks a dispatch on `main` or the daily run to check again even if
+the plan found no change. Deploy retries any waiting unit without an active hold, including one whose hold
+expired or was removed. A wait adds no failure and does not by itself redeploy Home. The log's
+`private_release_admission` reports only the decision, observation status, exception flag and a fixed reason.
+
+For an urgent release, dispatch Private lane or Private operations (`operation=release`) on `main` with
+`through_busy_times=true` and a short, non-sensitive `bypass_reason` (3–64 lowercase ASCII letters, digits, spaces,
+underscores or hyphens, starting with a letter or digit). This applies only to the first attempt. It cannot override
+a hold, a source check or a release lock. Deploy's own option applies only to its Worker releases.
 
 **Recovery keeps Home's registry with the release.** Home generates its registration from the newest released private
 source, and Home deploys from the lane whenever the pinned source is not released yet. If the lane's release fails, Home

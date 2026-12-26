@@ -3328,7 +3328,7 @@ exec "$SYNTHETIC_GIT" "$@"
             [
                 (
                     'GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py'
-                    ' --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?'
+                    ' --operation "$PRIVATE_RELEASE_OPERATION" "${options[@]}" > "$log" 2>&1 || status=$?'
                 ),
                 'if ! python3 tools/bazel/ci/private_diagnostics.py "$log" 2>/dev/null; then',
                 (

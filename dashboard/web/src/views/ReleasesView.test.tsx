@@ -212,6 +212,9 @@ describe("发布's words", () => {
     const unit: UnitRelease = { ...view.units[0]!, kind: 'private', state: 'in_sync', unverified: null, source: MAIN };
     expect(compareText({ ...unit, desired: MAIN, defer_reason: 'hold' }, null)).toBe('手动冻结');
     expect(attributionText({ ...unit, last_action: 'held', last_reason: 'hold' })).toBeNull();
+    const busy = { ...unit, desired: MAIN, defer_reason: 'busy', last_action: 'deferred', last_reason: 'busy' };
+    expect(compareText(busy, null)).toBe('等待忙时结束');
+    expect(attributionText(busy)).toBeNull();
     expect(attributionText({ ...unit, last_action: 'released', last_reason: 'first' })).toBe('首次收敛');
     // One the lane left alone runs an older commit than the lane released, and names no commit asked of it.
     const { desired: _, ...unchanged } = { ...unit, source: sha(0x2c71a09) };

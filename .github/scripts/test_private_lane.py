@@ -3,6 +3,7 @@ reconcile's reading of a completed run."""
 
 import contextlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -270,6 +271,7 @@ PROCEEDS = {
     "force_home": "false",
     "home_owed": "false",
     "release_deferred": "false",
+    "through_busy_times": "false",
     "source": SOURCE,
     "revision": A4,
     "released_parent": SOURCE,
@@ -319,6 +321,7 @@ class Select(unittest.TestCase):
                 "force_home",
                 "home_owed",
                 "release_deferred",
+                "through_busy_times",
                 "source",
                 "revision",
                 "released_parent",
@@ -470,6 +473,7 @@ class Select(unittest.TestCase):
                             "force_home": "false",
                             "home_owed": "false",
                             "release_deferred": "false",
+                            "through_busy_times": "false",
                         },
                     )
                     self.assertFalse(api.read("/deployments"))
@@ -602,6 +606,46 @@ class Select(unittest.TestCase):
         self.assertEqual(self.select(workflow_run(), api)["reason"], "ready")
         # A run of an older commit on main: main moved on while it ran. The run still releases the newest green commit.
         self.assertEqual(self.select(workflow_run(), FakeApi(run=ci_run(head_sha=P3))), PROCEEDS)
+
+    def test_only_the_first_manual_release_can_pass_busy_times(self):
+        with tempfile.TemporaryDirectory() as directory:
+            event = Path(directory) / "dispatch.json"
+            inputs = {"through_busy_times": "true", "bypass_reason": "repair outage"}
+            event.write_text(json.dumps({"inputs": inputs}))
+            flags = {"GITHUB_EVENT_PATH": str(event), "LANE_THROUGH_BUSY_TIMES": "true"}
+            values = self.select(dispatch(**flags))
+            self.assertEqual(values, PROCEEDS | {"through_busy_times": "true"})
+            self.assertNotIn("repair outage", str(values))
+            for env in (
+                schedule(**flags),
+                workflow_run(**flags),
+                dispatch(**flags, GITHUB_RUN_ATTEMPT="2"),
+                dispatch(**flags, GITHUB_ACTOR="github-actions[bot]"),
+                dispatch(**flags, GITHUB_REF="refs/heads/feature"),
+            ):
+                self.assert_refused(private_lane.INPUT_INVALID, env)
+            for reason in ("", "a", "  ", "ok\nnow", "token", "a" * 65, "recover!"):
+                event.write_text(json.dumps({"inputs": inputs | {"bypass_reason": reason}}))
+                self.assert_refused(private_lane.INPUT_INVALID, dispatch(**flags))
+            event.write_text(json.dumps({"inputs": inputs | {"start_reconcile": "true"}}))
+            self.assert_refused(private_lane.INPUT_INVALID, dispatch(**flags))
+            for operation in ("release", "publish", "verify"):
+                event.write_text(json.dumps({"inputs": inputs | {"operation": operation}}))
+                if operation == "release":
+                    checked = private_lane.checked_source(dispatch(**flags), FakeApi(), FakeGit())
+                    self.assertEqual(checked, {"source": SOURCE, "revision": A4, "through_busy_times": "true"})
+                else:
+                    with self.assertRaises(Refused):
+                        private_lane.checked_source(dispatch(**flags), FakeApi(), FakeGit())
+
+    def test_repeated_busy_receipts_call_for_release_without_a_home_redeploy(self):
+        for run in range(7):
+            record = private_record(5 + run, SOURCE)
+            record["payload"]["deferred"] = True
+            values = self.select(dispatch(), FakeApi(records=[record]))
+            self.assertEqual(values["release_deferred"], "true")
+            self.assertEqual(values["home_owed"], "false")
+            self.assertEqual(private_lane.home_plan(values["revision"], values["home_before"], False), (False, False))
 
     def test_a_main_dispatch_plans_from_the_released_parent_and_may_force_home(self):
         api = FakeApi()

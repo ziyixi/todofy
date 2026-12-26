@@ -49,7 +49,7 @@ const ACTION_REASON: Readonly<Record<string, string>> = {
   unchanged: '无变化',
 };
 
-/** Whether the owner's hold in config/deploy.toml keeps a unit where it runs: the one thing a release waits for. */
+/** A manual hold or an automatic wait for a busy unit. */
 export function isDeferred(unit: UnitRelease): boolean {
   return unit.defer_reason !== undefined && unit.defer_reason !== '';
 }
@@ -67,7 +67,7 @@ export function attributionText(unit: UnitRelease): string | null {
   if (unit.last_action === 'released' && unit.last_duration_seconds !== undefined) {
     parts.push(`耗时 ${durationText(unit.last_duration_seconds)}`);
   }
-  if (unit.last_reason !== undefined && unit.last_action !== 'held') {
+  if (unit.last_reason !== undefined && unit.last_action !== 'held' && unit.last_action !== 'deferred') {
     const label = ACTION_REASON[unit.last_reason] ?? unit.last_reason;
     parts.push(label);
   }
@@ -120,7 +120,8 @@ export const runUrl = (repository: string, id: string): string | null => httpsUr
 const FAILED: ReadonlySet<RunConclusion> = new Set<RunConclusion>(['failure', 'timed_out', 'cancelled']);
 
 function deferredCompareText(unit: UnitRelease, desired: string | null): string {
-  return desired !== null && desired !== unit.source ? `手动冻结（期望 ${shortSha(desired)}）` : '手动冻结';
+  const label = unit.defer_reason === 'busy' ? '等待忙时结束' : '手动冻结';
+  return desired !== null && desired !== unit.source ? `${label}（期望 ${shortSha(desired)}）` : label;
 }
 
 function pendingCompareText(unit: UnitRelease, ci: CiRun | null, desired: string | null): string | null {
