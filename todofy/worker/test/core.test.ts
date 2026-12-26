@@ -28,28 +28,9 @@ import {
   summaryReport,
 } from '../src/core/report-schema.ts';
 import { allowedActions, Code, EventState, Reconcile } from '../src/core/vocab.ts';
+import { validEventBytes } from './event.ts';
 
 const encoder = new TextEncoder();
-
-function validEventBytes(overrides: Record<string, unknown> = {}): Uint8Array {
-  const base = {
-    type: 'mail.received.v1',
-    event_id: '11111111-1111-4111-8111-111111111111',
-    received_at: '2026-10-01T12:00:00Z',
-    message: {
-      id: '22222222-2222-4222-8222-222222222222',
-      from: [{ address: 'sender@example.org', name: 'Sender' }],
-      to: [{ address: 'owner@example.org', name: '' }],
-      subject: 'Test Subject',
-      sent_at: null,
-      rfc_message_id: null,
-      text: 'Body content',
-      attachments: [],
-      ...overrides,
-    },
-  };
-  return encoder.encode(JSON.stringify(base));
-}
 
 describe('contract & render', () => {
   it('parses valid mail.received.v1 and rejects lone surrogates and zero time', () => {
@@ -87,6 +68,8 @@ describe('backoff, vocab & op-catalog', () => {
     expect(summaryGivesUp(11, Code.SUMMARY_FAILED, 999_999)).toBe(false);
     expect(summaryGivesUp(12, Code.LLM_REQUEST_REJECTED, 0)).toBe(true);
     expect(summaryGivesUp(12, Code.LLM_BUDGET_EXHAUSTED, 999_999)).toBe(false);
+    expect(summaryGivesUp(12, Code.LLM_QUOTA, 60)).toBe(false);
+    expect(summaryGivesUp(12, Code.LLM_QUOTA, 7 * 86_400)).toBe(true);
     expect(allowedActions(EventState.FAILED_SUMMARY, Code.SUMMARY_FAILED)).toEqual([
       Reconcile.RETRY_SUMMARY,
       Reconcile.DISMISS,

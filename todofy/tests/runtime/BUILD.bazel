@@ -121,10 +121,12 @@ _STACK_TESTS = [
 _OWN_SERVER_TESTS = [
     "test_backup.py",
     "test_clients_model.py",
+    "test_ledger_recovery.py",
     "test_reports_newsletter.py",
     "test_scenarios_crash.py",
     "test_scenarios_limits.py",
     "test_scenarios_reports.py",
+    "test_scenarios_retention.py",
 ]
 
 todofy_runtime_test(

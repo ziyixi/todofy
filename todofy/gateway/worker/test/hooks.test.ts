@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoreResult } from '../src/coordinator.ts';
+import { matchesAny } from '../src/crypto.ts';
 import type { Env } from '../src/env.ts';
 import {
   bodyText,
@@ -42,6 +43,22 @@ function post(
 const JSON_BEARER = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' };
 
 describe('POST /hooks/mail', () => {
+  it('keeps report credentials and maintenance separate from webhook authentication', async () => {
+    const digest = await sha256(REPORT_CREDENTIAL);
+    const vars = await webhookVars({ REPORT_BASIC_AUTH_SHA256: digest });
+    const { env, core } = fakes(vars);
+    const headers = { ...JSON_BEARER, authorization: basic(REPORT_CREDENTIAL) };
+    expect((await hooks(env, '/hooks/mail', post(headers))).status).toBe(401);
+    const paused = { ...env, MAINTENANCE_MODE: 'true' };
+    expect((await hooks(paused, '/hooks/mail', post({}))).status).toBe(401);
+    expect(core).toHaveLength(0);
+  });
+
+  it('matches only complete configured values', () => {
+    expect(matchesAny('fixture-complete', ['fixture'])).toBe(false);
+    expect(matchesAny('fixture-complete', ['fixture', 'fixture-complete'])).toBe(true);
+  });
+
   it('streams the unread body to the core with only the idempotency key', async () => {
     let received = '';
     const { env, core } = fakes(await webhookVars(), async (call: CoreCall) => {
@@ -361,6 +378,18 @@ describe('newsletter notes relay', () => {
     method: 'PUT',
     headers,
     body,
+  });
+
+  it('authenticates both the context read and edition update before the relay', async () => {
+    const { env, calls } = await setup({});
+    expect((await send(env, 'http://daily.localhost/api/newsletter/context')).status).toBe(401);
+    const write = await send(
+      env,
+      'http://daily.localhost/api/newsletter/editions/2026-12-08',
+      put(JSON.stringify(EDITION), { 'content-type': 'application/json' }),
+    );
+    expect(write.status).toBe(401);
+    expect(calls).toEqual([]);
   });
 
   it('relays the feedback read and an edition put for the newsletter credential, never through the core', async () => {
