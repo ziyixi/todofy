@@ -108,6 +108,52 @@ it('passes the same direction and landmark options as preview and refuses unknow
   expect(client.seen[0]?.body).toMatchObject({ source: input.source, trigger: input.trigger });
 });
 
+it('uses the same defaults as preview for interval and availability changes', async () => {
+  const client = tools(({ body }) => Response.json(watch(body)));
+  const input = {
+    ...settings,
+    work_id: createWork(client.work, 1).id,
+    request_id: uuid(21),
+    source: { embedded: { kind: 'json_ld' } },
+    trigger: { availability: {} },
+    check_interval_minutes: 0,
+  };
+  expect((await client.call('watch_create', input)).result?.isError).not.toBe(true);
+  expect(client.seen[0]?.body).toMatchObject({ trigger: { availability: {} }, notify_policy: 'none' });
+  expect(client.seen[0]?.body).not.toHaveProperty('trigger.availability.only_when_available', true);
+  await client.call('watch_create', {
+    ...input,
+    request_id: uuid(22),
+    trigger: { availability: { only_when_available: true } },
+  });
+  expect(client.seen[1]?.body).toMatchObject({ trigger: { availability: { only_when_available: true } } });
+  for (const invalid of [-1, 1, 59, 10081]) {
+    expect((await client.call('watch_create', { ...input, check_interval_minutes: invalid })).result?.isError).toBe(
+      true,
+    );
+  }
+  expect(client.seen).toHaveLength(2);
+});
+
+it.each([{ any_change: { min_changed_lines: 0 } }, { new_item: { min_new_items: 0 } }])(
+  'allows preview defaults for a whole JSON document and %j',
+  async (trigger) => {
+    const client = tools(({ body }) => Response.json(watch(body)));
+    const input = {
+      ...settings,
+      work_id: createWork(client.work, 1).id,
+      request_id: uuid(23),
+      source: { json: {} },
+      trigger,
+    };
+    await client.call('watch_create', input);
+    expect(client.seen[0]?.body).toMatchObject({
+      source: { json: {} },
+      trigger: { ['any_change' in trigger ? 'any_change' : 'new_item']: {} },
+    });
+  },
+);
+
 it('recovers a lost create reply with the same native identity and attaches one owned NONE watch', async () => {
   const saved = new Map<string, ReturnType<typeof watch>>();
   let loseReply = true;
