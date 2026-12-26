@@ -605,7 +605,6 @@ def headline_summaries(
             entry_count=int32(h.get("entries")),
             group_count=int32(h.get("groups")),
             consensus_group_count=int32(h.get("consensus_groups")),
-            max_outlet_count=int32(h.get("max_outlets")),
             top_groups=tuple(
                 run_pb.HeadlineGroup(
                     title=text(group.get("title"), MAX_LABEL_CHARS),
@@ -878,11 +877,6 @@ def _reference_event(
         category=text(item.get("category")),
         topic=text(item.get("topic")),
         text=text(item.get("text")),
-        source_urls=tuple(
-            url
-            for value in _strings(item.get("urls"))
-            if (url := http_url(value))
-        )[:2],
         stage=stage,
         drop_reason=reason,
         match=text(match, MAX_LABEL_CHARS),

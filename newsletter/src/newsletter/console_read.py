@@ -81,8 +81,7 @@ _RUN_COLUMNS = (
     "json_extract(s.body,'$.inputs.started_at') AS started_at, "
     "json_extract(s.body,'$.inputs.timeout_seconds') AS deadline, "
     "json_extract(s.body,'$.inputs.model') AS model, "
-    "json_extract(s.body,'$.inputs.content_config.revision') AS revision, "
-    "json_extract(s.body,'$.inputs.content_config.digest') AS digest "
+    "json_extract(s.body,'$.inputs.content_config.revision') AS revision "
     "FROM collection_runs c "
     "LEFT JOIN collection_workflow_snapshots s ON s.run_id=c.id "
 )
@@ -480,7 +479,6 @@ class ConsoleReader:
             deadline_seconds=deadline,
             requested_model=views.text(row["model"]),
             config_revision=views.text(row["revision"]),
-            config_digest=views.text(row["digest"]),
             edition="editions/" + str(row["edition_id"])
             if row["edition_id"]
             else "",
@@ -1180,22 +1178,9 @@ class ConsoleReader:
         # The v1 overview still includes packet projections. Retire this
         # read with the public contract and its byte-for-byte fixture.
         unknown["packets"] = snap.count("packets", "projection='unknown'")
-        queued = running = 0
-        if snap.has("collection_runs"):
-            for state, count in snap.rows(
-                "SELECT state,COUNT(*) FROM collection_runs GROUP BY state"
-            ):
-                queued += count if state == "queued" else 0
-                running += (
-                    count
-                    if state in {"collecting", "projecting", "editing"}
-                    else 0
-                )
         return overview_pb.ServiceState(
             worker_healthy=healthy,
             drain_state=views.drain_state(drain),
-            queued_run_count=queued,
-            running_run_count=running,
             unknown_count=sum(unknown.values()),
             unknown_category_counts=unknown,
             queued_count=sum(
