@@ -32,6 +32,7 @@ function ledger(failureCode?: string) {
       return startedToday >= 1 ? 'daily_cap' : null;
     },
     start: (request) => {
+      expect(db.prepare('SELECT outcome FROM op_runs WHERE run_id = ?').get(request.runId)).toEqual({ outcome: null });
       state.started.push(request.runId);
       return undefined;
     },
@@ -50,7 +51,7 @@ function ledger(failureCode?: string) {
   });
   const ids = () =>
     (db.prepare('SELECT run_id FROM op_runs ORDER BY run_id').all() as { run_id: string }[]).map((row) => row.run_id);
-  return { runs, state, db, ids };
+  return { runs, state, db, ids, sql, transact };
 }
 
 describe('the run ledger', () => {
@@ -114,6 +115,29 @@ describe('the run ledger', () => {
     expect(runs.run(input('op-2026-11-28-00000003'), NOW + 2 * HOUR_MS).code).toBe('daily_cap');
     expect(runs.run(input('op-2026-11-29-00000004'), Date.parse('2026-11-29T00:00:00Z')).state).toBe('queued');
     expect(state.startedToday).toEqual([0, 0, 1, 0]);
+  });
+
+  it('counts each operation separately and keeps an unfinished run beyond the retention window', () => {
+    const { runs, state } = ledger();
+    const first = 'op-2026-11-28-0000aaaa';
+    const second = 'op-2026-12-29-0000bbbb';
+    runs.run(input('op-2026-11-28-0000cccc', { op: 'pause', until: iso(NOW) }), NOW);
+    expect(runs.run(input(first), NOW).state).toBe('queued');
+    state.progress = { state: 'running' };
+    const later = NOW + RUN_RETENTION_MS + DAY_MS;
+    runs.run(input(second), later);
+    runs.finish({ runId: second, succeeded: true, code: null, counters: {} }, later);
+    expect(valid(runs.read(second, later)).state).toBe('succeeded');
+    expect(valid(runs.read(first, later)).state).toBe('running');
+  });
+
+  it('records a lost run once if the operation is no longer hosted', () => {
+    const { runs, sql, transact } = ledger();
+    const id = 'op-2026-11-28-0000aaaa';
+    runs.run(input(id), NOW);
+    const next = new OpLedger({ sql, transact, hosts: {} });
+    expect(valid(next.read(id, NOW + 1))).toMatchObject({ state: 'failed', code: 'run_lost' });
+    expect(valid(runs.read(id, NOW + 2)).finished_at).toBe(iso(NOW + 1));
   });
 
   it('records a job end once; a code that is not one becomes the failure code', () => {
