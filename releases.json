@@ -3,20 +3,20 @@
   "units": {
     "api": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51890178848",
-      "source": "133a8447a3736fde3ec7343c0e77e400df1e3aae",
-      "verified_at": "2026-12-26T03:28:08Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51891174747",
+      "source": "5b44ce7cd7c846883b550b51411c9370f086b7c9",
+      "verified_at": "2026-12-26T03:38:58Z",
       "versions": {
-        "api": "9616e292-2d38-4bc5-bb9a-6a0af2392b85"
+        "api": "a6d7ce26-6388-4a35-9d72-12084b6ec725"
       }
     },
     "books": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51862698315",
-      "source": "90459a3a8323635da3c39ef301e59a20cd789eb0",
-      "verified_at": "2026-12-25T23:19:03Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51891174747",
+      "source": "5b44ce7cd7c846883b550b51411c9370f086b7c9",
+      "verified_at": "2026-12-26T03:37:21Z",
       "versions": {
-        "books": "8ba44888-e327-4f5a-9aea-e47d353c4a46"
+        "books": "98910181-bdc3-4ef0-bef6-d67246fb0fc0"
       }
     },
     "books-convert": {
@@ -59,11 +59,11 @@
     },
     "flows": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51862698315",
-      "source": "90459a3a8323635da3c39ef301e59a20cd789eb0",
-      "verified_at": "2026-12-25T23:20:49Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51891174747",
+      "source": "5b44ce7cd7c846883b550b51411c9370f086b7c9",
+      "verified_at": "2026-12-26T03:38:09Z",
       "versions": {
-        "flows": "a0e7f725-9cd3-4ce2-84f5-d7a55e6fd4a6"
+        "flows": "a86dbae2-80e4-4cc3-a36c-300853c7b496"
       }
     },
     "kv-store": {
@@ -96,11 +96,11 @@
     },
     "mailsort": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51862698315",
-      "source": "90459a3a8323635da3c39ef301e59a20cd789eb0",
-      "verified_at": "2026-12-25T23:19:49Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51891174747",
+      "source": "5b44ce7cd7c846883b550b51411c9370f086b7c9",
+      "verified_at": "2026-12-26T03:37:22Z",
       "versions": {
-        "mailsort": "e7c71fc3-fc5e-4e4f-bb87-7e63b7ee6a0b"
+        "mailsort": "413a719a-0e06-43d2-97df-599813c60f73"
       }
     },
     "memory": {
@@ -114,11 +114,11 @@
     },
     "model-router": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51862698315",
-      "source": "90459a3a8323635da3c39ef301e59a20cd789eb0",
-      "verified_at": "2026-12-25T23:18:15Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51891174747",
+      "source": "5b44ce7cd7c846883b550b51411c9370f086b7c9",
+      "verified_at": "2026-12-26T03:36:31Z",
       "versions": {
-        "model-router": "b0579229-0b10-476f-b891-da08990dc6b6"
+        "model-router": "b6d6010c-a864-46db-9a49-b6a95bc859a1"
       }
     },
     "money": {
@@ -142,11 +142,11 @@
     },
     "newsletter-console": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51862698315",
-      "source": "90459a3a8323635da3c39ef301e59a20cd789eb0",
-      "verified_at": "2026-12-25T23:18:55Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51891174747",
+      "source": "5b44ce7cd7c846883b550b51411c9370f086b7c9",
+      "verified_at": "2026-12-26T03:37:15Z",
       "versions": {
-        "newsletter-console": "0e438cc3-2bc7-47d9-8f8e-f33c4df182c3"
+        "newsletter-console": "9c4f4c30-37d6-47ad-9a17-47fc6c75916f"
       }
     },
     "personal-mcp": {
@@ -214,6 +214,12 @@
       "released_source": "6e084efc3c6815a8f8961770d13e24592a48d922",
       "run": "https://github.com/ziyixi/todofy/actions/runs/51890178663",
       "source": "133a8447a3736fde3ec7343c0e77e400df1e3aae",
+      "unverified": {
+        "created_at": "2026-12-26T03:34:59Z",
+        "run_id": 51891174451,
+        "source": "5b44ce7cd7c846883b550b51411c9370f086b7c9",
+        "state": "in_progress"
+      },
       "verified_at": "2026-12-26T03:29:09Z"
     },
     "recall": {
