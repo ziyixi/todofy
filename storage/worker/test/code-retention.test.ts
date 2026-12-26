@@ -170,7 +170,10 @@ describe('planCode', () => {
     expect(plan([], drills).hold).toBe('no_backup');
     expect(plan(backups, []).hold).toBe('no_proven');
     expect(plan(backups, []).entries).toEqual([]);
-    expect(plan(backups, [file(marker(20))]).hold).toBe('proven_missing');
+    expect(plan(backups, [file(marker(20))], [file('assets/' + hash('unreferenced'))])).toMatchObject({
+      hold: 'proven_missing',
+      entries: [],
+    });
   });
 
   it('retires an incomplete run older than the proven one, keeps a newer one, and nothing two days old or younger', () => {
@@ -224,6 +227,11 @@ describe('namedKeys', () => {
       ].sort(),
     );
     const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+    const repositories = [
+      { bundles: [{ parts: [{ key: 'first' }, { key: 'second' }] }] },
+      { bundles: [{ parts: [{ key: 'third' }] }] },
+    ];
+    expect(namedKeys(encode({ format: CODE_FORMAT, repositories }))).toEqual(['first', 'second', 'third']);
     for (const value of [
       { format: 'other', repositories: [] },
       { format: CODE_FORMAT, repositories: [] },
@@ -315,6 +323,20 @@ describe('retentionStep with the code planner', () => {
     expect(await planned(12, 9)).toEqual({ assets: ['assets/' + hash('gone')], code: '' });
     expect(await planned(12, 9, 8)).toEqual({ assets: [], code: 'manifest_unreadable' });
     expect(await planned(MAX_EVIDENCE_READS + 3, MAX_EVIDENCE_READS)).toEqual({ assets: [], code: 'too_many_backups' });
+  });
+
+  it('starts no cleanup when the provider refuses a manifest read', async () => {
+    const dropbox = new MemoryDropbox();
+    const { backups, drills } = history(10, [2, 9]);
+    for (const [listed, text] of backups) dropbox.add(NS, listed, text);
+    for (const listed of drills) dropbox.add(NS, listed);
+    const kv = new MemoryKv();
+    const { value, written, started } = deps(dropbox, kv);
+    const download = () => Promise.resolve({ response: new Response(null, { status: 403 }), metadata: {} });
+    await retentionStep({ ...value, dropbox: { json: dropbox.json, download } }, NOW);
+    expect(retentionState(kv).namespaces[NS]?.code).toBe('manifest_unreadable');
+    expect(written).toEqual([]);
+    expect(started).toEqual([]);
   });
 
   it('holds without a drill marker, reading no manifest', async () => {

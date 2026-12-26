@@ -49,7 +49,7 @@ afterEach(() => {
 });
 
 /** The jobs object (jobs.ts) without its buckets, over a storage of one map, its key-value face and one Alarm. */
-function jobsObject(db: Partial<D1Database>) {
+function jobsObject(db: Partial<D1Database>, bindings: Pick<Env, 'BACKUPS' | 'BACKUP_COPIES'> = {}) {
   const values = new Map<string, unknown>();
   let alarm: number | null = null;
   const storage = {
@@ -74,7 +74,7 @@ function jobsObject(db: Partial<D1Database>) {
     sql: { exec: () => undefined },
     transactionSync: <T>(closure: () => T) => closure(),
   };
-  const env = { DB: db, TIME_ZONE: 'America/Los_Angeles' } as unknown as Env;
+  const env = { DB: db, TIME_ZONE: 'America/Los_Angeles', ...bindings } as unknown as Env;
   const jobs = new TaskJobs({ storage } as unknown as DurableObjectState, env);
   /** The runtime's delivery: an Alarm that fires is no longer set while its handler runs. */
   const fire = () => {
@@ -144,6 +144,29 @@ test("a wake whose jobs fail still arms the next one; Home's status arms a lost 
   await fire();
   expect(gtdModule.collectDay).toHaveBeenCalledOnce();
   expect(alarm()).toBe(tomorrow);
+});
+
+test('a reminder read failure still runs the backup step and schedules another wake', async () => {
+  const now = Date.parse('2030-04-17T14:00:00Z');
+  vi.useFakeTimers({ now, toFake: ['Date'] });
+  const { jobs, fire, alarm, kv } = jobsObject(dayCountDb({ down: false, counted: true }));
+  const read = kv.get;
+  const step = vi.spyOn(jobs['backup'], 'step');
+  vi.spyOn(kv, 'get').mockImplementation((key) => {
+    if (key === 'reminders.devices') throw new Error('synthetic reminder read failure');
+    return read(key);
+  });
+  await fire();
+  expect(step).toHaveBeenCalledWith(now);
+  expect(alarm()).toBe(now + RETRY_MS);
+});
+
+test('a configured second copy waits for the first backup', async () => {
+  const { jobs } = jobsObject(dayCountDb({ down: false, counted: true }), {
+    BACKUPS: {} as R2Bucket,
+    BACKUP_COPIES: {} as NonNullable<Env['BACKUP_COPIES']>,
+  });
+  expect((await jobs.status()).report.copy).toMatchObject({ status: 'waiting' });
 });
 
 test('a wake migrates preferences without a device and keeps them for retry on a D1 failure', async () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { callerOf, idOfRequest, newKey, requestIdFor } from '../src/keys.ts';
 
 const ID = '0f8b7c1a5a534a0e9d2f0c3c2f6f9a01';
@@ -12,6 +12,16 @@ describe('a key', () => {
     expect(await asks(`Bearer ${key}`)).toEqual({ id: ID, digest });
     expect(digest).toMatch(/^[0-9a-f]{64}$/);
     expect((await newKey(ID)).key).not.toBe(key);
+  });
+
+  it('requests all 32 bytes of the random part from the system generator', async () => {
+    const random = vi.spyOn(crypto, 'getRandomValues');
+    try {
+      await newKey(ID);
+      expect(random.mock.calls.map(([bytes]) => bytes.byteLength)).toEqual([32]);
+    } finally {
+      random.mockRestore();
+    }
   });
 
   it('is nothing in any other form', async () => {

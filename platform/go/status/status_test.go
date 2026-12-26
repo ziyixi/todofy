@@ -1,6 +1,8 @@
 package status
 
 import (
+	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -369,6 +371,17 @@ func TestTheNodeIsAsGoodAsItsApplications(t *testing.T) {
 	}
 }
 
+func TestTheFirstReaderLeavingDoesNotCancelTheSharedObservation(t *testing.T) {
+	node := healthy(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	node.service.observed(ctx)
+	asked := len(node.Asked())
+	if _, status := node.get(t, "/api/v1/nodeStatus"); asked == 0 || status["state"] != "ready" || len(node.Asked()) != asked {
+		t.Errorf("second reader got %v after %d requests", status["state"], asked)
+	}
+}
+
 func TestManyReadersCostOneObservation(t *testing.T) {
 	node := healthy(t)
 	_, first := node.get(t, "/api/v1/nodeStatus")
@@ -406,9 +419,11 @@ func TestListsPageByPage(t *testing.T) {
 
 func TestRefusesWhatItDoesNotKnow(t *testing.T) {
 	node := healthy(t)
+	unversioned := base64.RawURLEncoding.EncodeToString([]byte("1"))
 	for path, want := range map[string]int{
 		"/api/v1/workloads/other":                                http.StatusNotFound,
 		"/api/v1/workloads?page_size=17":                         http.StatusBadRequest,
+		"/api/v1/workloads?page_token=" + unversioned:            http.StatusBadRequest,
 		"/api/v1/workloads?page_token=" + pageToken(3):           http.StatusBadRequest,
 		"/api/v1/workloads?page_token=" + pageToken(1)[1:]:       http.StatusBadRequest,
 		"/api/v1/workloads?more=1":                               http.StatusBadRequest,
@@ -421,6 +436,24 @@ func TestRefusesWhatItDoesNotKnow(t *testing.T) {
 	}
 	if asked := node.Asked(); len(asked) != 0 {
 		t.Errorf("observed for a refused request: %v", asked)
+	}
+}
+
+func TestReadConfigRejectsAnInvalidNamespaceAndATrailingDocument(t *testing.T) {
+	configure(t, fakes.With(settings(), "namespace", "has_a_separator"))
+	path := os.Getenv("PLATFORM_RUNTIME_CONFIG")
+	if _, err := readConfig(path); err == nil {
+		t.Error("accepted an invalid namespace at load time")
+	}
+	raw, err := json.Marshal(settings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(raw, ' ', '{', '}'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readConfig(path); err == nil {
+		t.Error("accepted a second document")
 	}
 }
 

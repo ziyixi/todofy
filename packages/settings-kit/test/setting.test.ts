@@ -94,6 +94,15 @@ it('goes on with the version in force when nothing can be read, and asks again n
   expect(setting.checkedMs).toBe(2 * TTL);
 });
 
+it('keeps the active value during a read outage even when it could not persist the update', async () => {
+  const { state, setting } = published(version('13'), { version: version('7') });
+  expect(await setting.current(0)).toBe(13);
+  state.down = true;
+  expect(await setting.current(TTL)).toBe(13);
+  expect(setting.active).toEqual(version('13'));
+  expect(setting.checkedMs).toBe(0);
+});
+
 it('gives every call that arrives before the first read has ended a value of its own', async () => {
   const { state, setting } = published(version('7'));
   expect(await Promise.all([setting.current(0), setting.current(0), setting.current(1)])).toEqual([7, 7, 7]);

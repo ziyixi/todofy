@@ -20,6 +20,22 @@ export class TracesState extends ShippedState {
     clock = Date.parse(time);
   }
 
+  /** Simulate one failed Storage read while handling a delivered Alarm. */
+  async retryDelay(): Promise<number | null> {
+    const { storage } = this.ctx;
+    await storage.deleteAlarm();
+    Object.defineProperty(storage.kv, 'get', {
+      configurable: true,
+      value() {
+        Reflect.deleteProperty(storage.kv, 'get');
+        throw new Error('synthetic read failure');
+      },
+    });
+    await this.alarm();
+    const retry = await storage.getAlarm();
+    return retry === null ? null : retry - clock;
+  }
+
   async settle(): Promise<number> {
     for (let step = 0; step < MAX_STEPS; step++) {
       const due = await this.ctx.storage.getAlarm();

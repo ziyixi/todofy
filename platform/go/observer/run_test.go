@@ -239,6 +239,17 @@ func TestAnOldReportIsDroppedAndItsNumberIsNotUsedAgain(t *testing.T) {
 	}
 }
 
+func TestAnAcceptedResponseCannotAcknowledgeTheReport(t *testing.T) {
+	station := install(t)
+	station.Set(receiptKey, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"version":"fleet-receipt-v1","accepted":true,"sequence":1}`))
+	}))
+	if _, err := Run(t.Context()); err == nil || !strings.Contains(station.state(t), "pending") {
+		t.Errorf("expected a pending report after HTTP 202, got %v, state %s", err, station.state(t))
+	}
+}
+
 func TestOnlyFleetsReceiptForThisReportCounts(t *testing.T) {
 	station := install(t)
 	for _, receipt := range []string{
@@ -315,7 +326,12 @@ func TestRemembersARecoveryBetweenRuns(t *testing.T) {
 	const recovered = "2026-12-20T00:45:00Z"
 	station := install(t)
 	station.Set(cronJobsKey, list(cronJob(fakes.Object{"lastScheduleTime": "2026-12-18T19:29:00Z"})))
-	station.Set(succeededKey, list(ended("Succeeded", "2026-12-20T00:40:00Z", fakes.Object{"exitCode": 0, "finishedAt": recovered})))
+	// The list can be out of order. The last container alone doesn't tell us the Pod succeeded.
+	station.Set(succeededKey, list(
+		ended("Failed", "2026-12-20T00:46:00Z", fakes.Object{"exitCode": 0, "finishedAt": "2026-12-20T00:48:00Z"}),
+		ended("Succeeded", "2026-12-20T00:40:00Z", fakes.Object{"exitCode": 0, "finishedAt": recovered}),
+		ended("Succeeded", "2026-12-20T00:10:00Z", fakes.Object{"exitCode": 0, "finishedAt": "2026-12-20T00:30:00Z"}),
+	))
 	kept := func() map[string]string {
 		run(t)
 		return remembered(station.directory, recoveries)

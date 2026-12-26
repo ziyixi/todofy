@@ -235,6 +235,12 @@ describe('an export', () => {
   });
 });
 
+it('sets another Alarm one minute after a failed Storage read', async () => {
+  expect(await h.retryDelay()).toBe(60_000);
+  await h.at('2090-03-01T12:01:00Z');
+  expect(await h.settle()).toBeGreaterThan(0);
+});
+
 describe('the archive', () => {
   it('takes a closed day, lets go of it after two weeks and brings it back when asked', async () => {
     await sendMail();

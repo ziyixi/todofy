@@ -21,13 +21,14 @@ it('gives up on a call that never answers', async () => {
 it('limits every call of a bucket, which still sees its own `this`', async () => {
   class Bucket {
     readonly name = 'evidence';
-    get(key: string): Promise<string> {
-      return key === 'silent' ? new Promise(() => undefined) : Promise.resolve(`${this.name}/${key}`);
+    get(key: string, suffix = ''): Promise<string> {
+      return key === 'silent' ? new Promise(() => undefined) : Promise.resolve(`${this.name}/${key}${suffix}`);
     }
   }
   const bucket = limited('R2', new Bucket(), 5000);
   expect(bucket.name).toBe('evidence');
   await expect(bucket.get('page')).resolves.toBe('evidence/page');
+  await expect(bucket.get('page', '/part')).resolves.toBe('evidence/page/part');
   const refused = expect(bucket.get('silent')).rejects.toThrow(new DependencyTimeout('R2', 5000));
   await vi.advanceTimersByTimeAsync(5000);
   await refused;
@@ -101,6 +102,23 @@ describe('outbound', () => {
     expect(upstream).toHaveBeenCalledTimes(4);
   });
 
+  it('sends the full body on every explicitly repeatable write', async () => {
+    const received: string[] = [];
+    const upstream = async (request: Request) => {
+      received.push(await request.text());
+      return new Response(null, { status: received.length === 1 ? 503 : 200, headers: { 'retry-after': '0' } });
+    };
+    const storage = outbound(
+      'Storage',
+      { fetch: upstream },
+      { ...limits, attemptMs: 1000 },
+      { repeatable: () => true },
+    );
+    const answer = await storage.fetch(new Request('https://storage.test/x', { method: 'POST', body: 'first part' }));
+    expect(answer.status).toBe(200);
+    expect(received).toEqual(['first part', 'first part']);
+  });
+
   it('gives up at the deadline, whatever is left of the attempts', async () => {
     const upstream = vi.fn(silent);
     const storage = outbound('Storage', { fetch: upstream }, { ...limits, deadlineMs: 60 });
@@ -124,5 +142,53 @@ describe('outbound', () => {
       send: (sent, call) => call(new Request(sent, { headers: { traceparent: 'here' } })),
     });
     expect(await (await traced.fetch(request())).text()).toBe('here');
+  });
+});
+
+describe('outbound time budget', () => {
+  const limits = { attemptMs: 3000, deadlineMs: 5000, attempts: 4 };
+  const request = () => new Request('https://storage.test/x');
+
+  it('cancels unused bodies and waits for Retry-After seconds or the growing fallback', async () => {
+    const times: number[] = [];
+    const cancelled = vi.fn();
+    const start = Date.now();
+    const upstream = () => {
+      times.push(Date.now() - start);
+      const headers = new Headers();
+      if (times.length === 1) headers.set('retry-after', '2');
+      if (times.length === 2) headers.set('retry-after', 'Wed, 21 Oct 2026 07:28:00 GMT');
+      const status = [429, 500, 502][times.length - 1] ?? 200;
+      return Promise.resolve(new Response(new ReadableStream({ cancel: cancelled }), { status, headers }));
+    };
+    const answer = outbound('Storage', { fetch: upstream }, limits).fetch(request());
+    await vi.runAllTimersAsync();
+    expect((await answer).status).toBe(200);
+    expect(times).toEqual([0, 2000, 2200, 2600]);
+    expect(cancelled).toHaveBeenCalledTimes(3);
+  });
+
+  it('returns the current answer if the wait would use the whole budget', async () => {
+    const upstream = vi.fn(() =>
+      Promise.resolve(new Response('busy', { status: 503, headers: { 'retry-after': '5' } })),
+    );
+    const answer = outbound('Storage', { fetch: upstream }, limits).fetch(request());
+    await vi.runAllTimersAsync();
+    expect(await (await answer).text()).toBe('busy');
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
+  it('limits the next attempt to what remains after waiting', async () => {
+    const upstream = vi
+      .fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(null, { status: 503, headers: { 'retry-after': '4' } }))
+      .mockImplementation(() => new Promise(() => undefined));
+    const start = Date.now();
+    const answer = outbound('Storage', { fetch: upstream }, limits).fetch(request());
+    const rejected = expect(answer).rejects.toThrow(new DependencyTimeout('Storage', 1000));
+    await vi.runAllTimersAsync();
+    await rejected;
+    expect(Date.now() - start).toBe(5000);
+    expect(upstream).toHaveBeenCalledTimes(2);
   });
 });
