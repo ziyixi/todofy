@@ -613,8 +613,8 @@ test('completing a timed step saves its session on the timer day and marks that 
     expect.objectContaining({ day: today(), seconds: 1500, source: 'timer', area: 'work' }),
   ]);
   expect((await queue(today())).done).toContain(step.id);
-  // Completed on the timer's day: the focus_day's row is on neither list.
-  expect(await queue('2030-10-27')).toEqual({ open: [], done: [] });
+  // Final completion marks the selected day too.
+  expect(await queue('2030-10-27')).toEqual({ open: [], done: [step.id] });
   const idle = await timer();
   expect(idle).toMatchObject({ state: 'idle' });
   expect(idle.task_id).toBeUndefined();

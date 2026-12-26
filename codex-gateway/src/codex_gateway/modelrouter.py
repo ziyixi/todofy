@@ -321,8 +321,15 @@ class ModelExecutor:
                 context.expiry.cancel()
 
     async def shutdown(self) -> None:
+        failure: Exception | None = None
         for context in tuple(self.contexts.values()):
-            await self._close(context)
+            try:
+                await self._close(context)
+            except Exception as error:  # noqa: BLE001  # finish unrelated contexts before reporting cleanup failure
+                if failure is None:
+                    failure = error
+        if failure is not None:
+            raise failure
 
     async def generate(self, request: GenerateRequest, home: pathlib.Path) -> Generation:
         self.validate_generate(request)

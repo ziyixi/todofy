@@ -20,7 +20,20 @@ export class MemoryState extends Shipped {
   pass(days: number): void {
     const { sql } = this.ctx.storage;
     sql.exec(`UPDATE memories SET confirmed_at = confirmed_at - ?`, days * 86_400_000);
-    sql.exec(`UPDATE uses SET day = date(day, ?)`, `-${String(days)} days`);
+    sql.exec(`UPDATE uses SET day = date(day, ?)`, `${String(-days)} days`);
+  }
+
+  dreamRows(id: string) {
+    return this.ctx.storage.sql
+      .exec('SELECT before_json, after_json, reason, after_revision FROM dream_changes WHERE memory_id=?', id)
+      .toArray();
+  }
+
+  /** Snapshots from before confirmation times were kept with the content. */
+  legacySnapshots(): void {
+    this.ctx.storage.sql.exec(
+      "UPDATE dream_changes SET before_json=json_remove(before_json, '$.confirmed_at'), after_json=json_remove(after_json, '$.confirmed_at')",
+    );
   }
 
   /** The object is a new account's: its tables are there and empty, and no job has a state. */

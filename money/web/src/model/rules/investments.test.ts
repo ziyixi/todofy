@@ -112,4 +112,77 @@ describe('Rule 1: investments and same-day reversals', () => {
       [TRANSFER, '', false],
     ]);
   });
+
+  it('cancels no income against what was done with it on the same day', () => {
+    const accountKinds = new Map<string, BalanceKind>([[accountKey('Example Brokerage', ''), 'investment']]);
+    const at = (account: string, merchant: string, amountCents: number, kind: typeof INCOME | typeof TRANSFER) =>
+      entry({ account, accountEnding: '', merchant, amountCents, kind, category: '', parentCategory: '' });
+    const result = applyInvestmentRules(
+      [
+        at('Example Brokerage', 'Dividend EXIDX', -5_000, INCOME),
+        at('Example Brokerage', 'Reinvestment EXIDX', 5_000, TRANSFER),
+        at('Example Checking', 'Tax Refund', -120_000, INCOME),
+        at('Example Checking', 'Transfer to Savings', 120_000, TRANSFER),
+      ],
+      { accountKinds, displayName },
+    );
+    expect(result.map((row) => [row.merchant, row.skipMove ?? false])).toEqual([
+      ['Dividend EXIDX', false],
+      ['Reinvestment EXIDX', true],
+      ['Tax Refund', false],
+      ['Transfer to Savings', false],
+    ]);
+  });
+
+  it('leaves a purchase whose shop only sounds like an investment account a purchase', () => {
+    const accountKinds = new Map<string, BalanceKind>([
+      [accountKey('IRA', ''), 'roth_ira'],
+      [accountKey('Example Cash', '1234'), 'investment'],
+      [accountKey('Example HSA', ''), 'hsa'],
+    ]);
+    const at = (account: string, ending: string, merchant: string, category: string) =>
+      entry({ account, accountEnding: ending, merchant, amountCents: 6_000, category, parentCategory: '' });
+    const rows = [
+      at('Example Checking', '', 'Miracle Dry Cleaning', 'Laundry'),
+      at('Example Checking', '', 'Example Market 1234 Springfield', 'Groceries'),
+      at('Example Cash', '1234', 'Example Groceries', 'Groceries'),
+      at('Example HSA', '', 'Example Family Practice', ''),
+      at('Example HSA', '', 'POS Purchase Example Optical', 'Glasses'),
+    ];
+    expect(applyInvestmentRules(rows, { accountKinds, displayName })).toEqual(rows);
+    const [named] = applyInvestmentRules([at('Example Checking', '', 'Transfer to IRA', '')], {
+      accountKinds,
+      displayName,
+    });
+    expect(named).toMatchObject({ kind: TRANSFER, place: 'IRA', savingsKind: 'retirement' });
+  });
+
+  it('knows a contribution that the owner paid from the bank, and a 401(k) by its name', () => {
+    const at = (day: string, account: string, merchant: string, amountCents: number) =>
+      entry({
+        day,
+        account,
+        accountEnding: '',
+        merchant,
+        amountCents,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+      });
+    const result = applyInvestmentRules(
+      [
+        at('2026-04-10', 'Example Checking', 'Transfer to Example HSA', 100_000),
+        at('2026-04-11', 'Example HSA', 'Employee Contribution', -100_000),
+        at('2026-04-11', 'Example HSA', 'Employer Contribution', -100_000),
+        at('2026-04-11', 'Example 401(k)', 'Employer Contribution', -50_000),
+      ],
+      { accountKinds: new Map<string, BalanceKind>([[accountKey('Example HSA', ''), 'hsa']]), displayName },
+    );
+    expect(result.map((row) => [row.kind, row.category])).toEqual([
+      [TRANSFER, ''],
+      [TRANSFER, ''],
+      [INCOME, HEALTH_INCOME_NAME],
+      [INCOME, EXACT_RETIREMENT_INCOME_NAME],
+    ]);
+  });
 });

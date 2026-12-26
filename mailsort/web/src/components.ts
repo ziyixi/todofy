@@ -1,10 +1,10 @@
 /**
- * The UI's components: the kit's (@ziyixi/ui-dom, kit.css draws them: a card, a KPI number, a meter, a segmented
+ * The UI's components: the kit's (@ziyixi/ui-dom, kit.css draws them: a card, a KPI number, a segmented
  * control, an empty state), and its own chip (styles.css). Plain DOM, text only ever as text.
  */
 import { el } from '@ziyixi/ui-dom';
 
-export { card, emptyState, kpi, meter, segmented } from '@ziyixi/ui-dom';
+export { card, emptyState, kpi, segmented } from '@ziyixi/ui-dom';
 
 export type Tone = 'accent' | 'warn' | 'muted' | '';
 

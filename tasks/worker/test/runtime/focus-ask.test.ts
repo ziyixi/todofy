@@ -21,6 +21,7 @@ interface WireTask {
   etag: string;
   completed?: boolean;
   completed_count?: number;
+  recurrence?: string;
   due_date?: string;
 }
 interface WireEntry {
@@ -512,4 +513,135 @@ test('the assistant entrypoint admits its two methods and nothing else', async (
     await send('DELETE', `tasks/${task.id}?etag=1&request_id=${randomUUID()}`),
   ])
     expect(refused.status).toBe(403);
+});
+
+describe('one queue day per advancing occurrence', () => {
+  // Use a separate pair of day queues so the other timer tests cannot fill them.
+  beforeAll(async () => {
+    const shared = harness;
+    harness = await startHarness();
+    return async () => {
+      const own = harness;
+      harness = shared;
+      await own.dispose();
+    };
+  });
+
+  const previous = () => addDays(today(), -1);
+  const repeating = () => ({ due_date: today(), recurrence: 'RRULE:FREQ=DAILY;COUNT=3' });
+  const addTo = async (task: WireTask, day: string) =>
+    ok(await post('focusDays:moveStep', { request_id: randomUUID(), task_id: task.id, destination_day: day }));
+  const both = async (extra: Record<string, unknown>) => {
+    const task = await step('on two days', extra);
+    await addTo(task, previous());
+    return task;
+  };
+  const complete = async (task: WireTask, day: string) =>
+    ok<WireTask>(
+      await post(task.name + ':complete', {
+        request_id: randomUUID(),
+        etag: (await taskNow(task.id)).etag,
+        focus_day: day,
+      }),
+    );
+  const state = async (task: WireTask, day: string) => {
+    const queue = (await days(day)).days[0];
+    return {
+      open: queue?.task_ids?.includes(task.id) ?? false,
+      done: queue?.done_task_ids?.includes(task.id) ?? false,
+    };
+  };
+  const savedYesterday = async (task: WireTask) => {
+    expect((await timer()).state).toBe('idle');
+    expect(await entriesOf(task, previous())).toEqual([expect.objectContaining({ seconds: minutes(30) })]);
+    expect(await entriesOf(task)).toEqual([]);
+  };
+
+  test.each(['complete', 'stop then complete', 'widget'])(
+    '%s marks today once and leaves yesterday open',
+    async (route) => {
+      const task = await both(repeating());
+      await start(task);
+      await elapse(route === 'stop then complete' ? 120 : 30, previous());
+      if (route === 'stop then complete') await stop({ recorded_seconds: minutes(30) });
+      if (route === 'widget') await checked(task, true);
+      else await complete(task, today());
+      await savedYesterday(task);
+      expect(await state(task, today())).toEqual(DONE);
+      expect(await state(task, previous())).toEqual(OPEN);
+      const next = await taskNow(task.id);
+      expect(next).toMatchObject({
+        due_date: addDays(today(), 1),
+        completed_count: 1,
+        recurrence: 'RRULE:FREQ=DAILY;COUNT=2',
+      });
+      await checked(task, true);
+      expect(await taskNow(task.id)).toEqual(next);
+      if (route === 'widget') await checked(task, true, { day: previous() });
+      else await complete(task, previous());
+      expect(await state(task, today())).toEqual(DONE);
+      expect(await state(task, previous())).toEqual(DONE);
+      expect(await taskNow(task.id)).toMatchObject({
+        due_date: addDays(today(), 2),
+        completed_count: 2,
+        recurrence: 'RRULE:FREQ=DAILY;COUNT=1',
+      });
+      await savedYesterday(task);
+    },
+  );
+
+  test.each(['', 'today'])('falls back to the timer day without a selected row (%s)', async (day) => {
+    const task = await step('only yesterday', repeating(), previous());
+    await start(task);
+    await elapse(30, previous());
+    await complete(task, day ? today() : '');
+    await savedYesterday(task);
+    expect(await state(task, previous())).toEqual(DONE);
+    expect(await state(task, today())).toEqual({ open: false, done: false });
+    expect(await taskNow(task.id)).toMatchObject({ due_date: addDays(today(), 1), completed_count: 1 });
+  });
+
+  test.each(['complete', 'widget'])('%s for yesterday leaves a later session running', async (route) => {
+    const task = await both(repeating());
+    await start(task);
+    await elapse(20);
+    if (route === 'widget') await checked(task, true, { day: previous() });
+    else await complete(task, previous());
+    expect(await timer()).toMatchObject({ state: 'running', task_id: task.id });
+    expect(await entriesOf(task)).toEqual([]);
+    expect(await state(task, today())).toEqual(OPEN);
+    expect(await state(task, previous())).toEqual(DONE);
+    expect(await taskNow(task.id)).toMatchObject({ due_date: addDays(today(), 1), completed_count: 1 });
+    await stop();
+  });
+
+  test.each(['complete', 'widget', 'last count', 'until'])(
+    '%s settles both days at the final completion',
+    async (route) => {
+      const rules: Record<string, string> = {
+        'last count': 'RRULE:FREQ=DAILY;COUNT=1',
+        until: 'RRULE:FREQ=DAILY;UNTIL=' + today().replaceAll('-', ''),
+      };
+      const task = await both(rules[route] ? { due_date: today(), recurrence: rules[route] } : {});
+      await start(task);
+      await elapse(30, previous());
+      if (route === 'widget') await checked(task, true);
+      else await complete(task, today());
+      await savedYesterday(task);
+      expect(await state(task, today())).toEqual(DONE);
+      expect(await state(task, previous())).toEqual(DONE);
+      expect(await taskNow(task.id)).toMatchObject({ completed: true, completed_count: 1 });
+    },
+  );
+
+  test('an open descendant chooses the selected day for the whole subtree', async () => {
+    const parent = await step('parent yesterday', repeating(), previous());
+    const child = await step('child today', { parent_id: parent.id, kind: 'step', planning_flags: [] });
+    await start(parent);
+    await elapse(30, previous());
+    await complete(parent, today());
+    await savedYesterday(parent);
+    expect(await state(child, today())).toEqual(DONE);
+    expect(await state(parent, previous())).toEqual(OPEN);
+  });
 });

@@ -2,7 +2,7 @@
  * WatchState (../../docs/design.md §6): the single SQLite-backed Durable Object "watch-v1". It holds every watch,
  * snapshot and change, schedules itself with setAlarm (no cron trigger), makes every request to a watched site, and
  * serves the owner API (api.ts) through the shared transcoder: the Worker (http.ts) authenticates the owner and checks
- * CSRF, then forwards /api/v1/* here, so the Worker's own request stays far below Workers Free's 10 ms of CPU.
+ * CSRF, then forwards /api/v1/* here. The object does the work and serializes the answer.
  *
  * Scheduling: `alarm()` runs one scheduler pass (scheduler.ts) and arms the next alarm; an error is caught, logged as a
  * code and re-armed after ALARM_ERROR_RETRY_MS. Every API call arms an alarm when none is set (a fallback for a lost

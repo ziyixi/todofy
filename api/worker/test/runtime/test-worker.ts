@@ -10,6 +10,40 @@ export class ApiState extends Shipped {
     await this.ctx.storage.setAlarm(Date.now());
   }
 
+  /** Two admission boundaries on the real store: during restore and after a failed answer reservation. */
+  probeAdmission(): { duringRestore: unknown; failed: boolean } {
+    const { store, backup } = this['api'];
+    const program = store.programs()[0];
+    if (!program) throw new Error('missing program');
+    const { id, digest } = program;
+    const call = {
+      caller: { id, digest },
+      method: 'watch/watch.ui.v1.WatchUiService.CreateWatch',
+      numbered: { key: 'number-1', fingerprint: 'synthetic' },
+    };
+    const settling = backup.settling.bind(backup);
+    const reserve = store.expectAnswer.bind(store);
+    const failure = new Error('synthetic reservation failure');
+    try {
+      backup.settling = () => true;
+      const duringRestore = this.admit(call);
+      backup.settling = settling;
+      store.expectAnswer = () => {
+        throw failure;
+      };
+      try {
+        this.admit(call);
+      } catch (error) {
+        if (error !== failure) throw error;
+        return { duringRestore, failed: true };
+      }
+      return { duringRestore, failed: false };
+    } finally {
+      backup.settling = settling;
+      store.expectAnswer = reserve;
+    }
+  }
+
   /** One more daily backup is owed now. */
   async startBackup(): Promise<void> {
     new ScheduledJob(JOBS['api-backup'], this.ctx.storage.kv).owe(Date.now());

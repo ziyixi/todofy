@@ -1,5 +1,6 @@
 import { LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import { colourOf, income, makeBook, PLAIN, spending, UNSORTED, type Entry } from './book.ts';
+import { monthsOf } from '../page.ts';
 import { firstDay, lastDay, monthOf, rangeName } from './months.ts';
 
 const entry = (day: string, amountCents: number, more: Partial<Entry> = {}): Entry => ({
@@ -89,4 +90,9 @@ describe('months', () => {
     expect(rangeName({ from: at('2025-11-01'), to: at('2026-02-01') }, end)).toBe('2025 年 11 月到 2026 年 2 月');
     expect(rangeName({ from: at('2025-06-01'), to: at('2026-05-01') }, '2026-05-31')).toBe('最近 12 个月');
   });
+});
+
+it('divides by the months covered by the ledger, including its first month', () => {
+  const book = makeBook([], days);
+  expect(monthsOf({ book, chosen: { from: monthOf('2025-03-01'), to: monthOf('2026-02-01') } })).toBe(2);
 });

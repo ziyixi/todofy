@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 
 import httpx
@@ -24,6 +25,7 @@ class ModelTransport:
         try:
             with ziyixi_tracing.call("model-router") as attempt:
                 async with (
+                    asyncio.timeout(call.timeout_seconds),
                     httpx.AsyncClient(
                         transport=self.http_transport,
                         timeout=call.timeout_seconds,
@@ -48,7 +50,7 @@ class ModelTransport:
                             raise models.ModelRouterError("UNAVAILABLE")
                         raw.extend(chunk)
                 return models.HttpResult(response.status_code, bytes(raw))
-        except httpx.TimeoutException:
+        except (httpx.TimeoutException, TimeoutError):
             raise models.ModelRouterError("DEADLINE_EXCEEDED") from None
         except httpx.HTTPError:
             raise models.ModelRouterError("UNAVAILABLE") from None

@@ -32,7 +32,8 @@ import {
   LEVEL_STATE,
   linkBusy,
   linkWidth,
-  monthEnd,
+  cycleDays,
+  cycleEnd,
   providerName,
   standing,
   stopText,
@@ -207,13 +208,13 @@ function DaysPanel({
 
 const usd = (value: number): string => `$${value < 10 ? value.toFixed(1) : String(Math.round(value))}`;
 
-/** 本月模型费用: what the providers cost so far, and where the month will end at this pace. */
-function SpendFigure({ overview }: { overview: SystemOverview }) {
+/** 本期模型费用: what the providers cost since Model Router's budget cycle began, and where it will end at this pace. */
+function SpendFigure({ overview, ops }: { overview: SystemOverview; ops: OpsView | undefined }) {
   const { spend } = overview;
   const drawing = useMemo(
     () =>
       split({
-        label: '本月模型费用，按供应商',
+        label: '本期模型费用，按供应商',
         parts: (spend?.providers ?? []).map((provider, index) => ({
           name: providerName(provider.provider),
           value: provider.usd,
@@ -223,13 +224,16 @@ function SpendFigure({ overview }: { overview: SystemOverview }) {
       }),
     [spend],
   );
-  const end = spend === null ? null : monthEnd(spend.usd, spend.read_at);
+  const counters = ops?.apps.find((app) => app.entry === 'model-router')?.status?.counters;
+  const cycle = counters === undefined ? null : cycleDays(counters);
+  const end = spend === null || cycle === null ? null : cycleEnd(spend.usd, cycle);
+  const left = cycle === null ? '按模型路由的预算周期算' : `这一期还剩 ${String(Math.ceil(cycle.left))} 天`;
   return (
     <Figure
-      title="本月模型费用"
+      title="本期模型费用"
       span={3}
       number={spend === null ? '—' : usd(spend.usd)}
-      sub={end === null ? '按 UTC 的月份算' : `照现在的速度，月底约 ${usd(end)}`}
+      sub={end === null ? left : `${left}，照现在的速度期末约 ${usd(end)}`}
     >
       {spend === null ? null : (
         <>
@@ -450,7 +454,7 @@ export function OverviewView({ reg, around, now }: { reg: Reg; around: Around; n
       <Board>
         <MapPanel reg={reg} overview={overview} states={states} at={at} onPick={setPicked} />
         <DaysPanel reg={reg} overview={overview} at={at} onPick={setPicked} />
-        <SpendFigure overview={overview} />
+        <SpendFigure overview={overview} ops={ops} />
         <QuotaFigure cloudflare={cloudflare} now={now} />
         <ReleaseFigure at={at} />
         <BackupFigure list={list} at={at} />

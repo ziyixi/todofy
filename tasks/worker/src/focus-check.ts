@@ -110,7 +110,7 @@ async function setDone(db: D1Database, step: StepRow, check: Check): Promise<voi
     now,
     zone,
     // The time given is this step's; a session of one of its own steps is saved by the usual rule.
-    { recordedSeconds: step.timed_day === null ? undefined : recordedSeconds, checkedDay: day },
+    { recordedSeconds: step.timed_day === null ? undefined : recordedSeconds },
   );
 }
 

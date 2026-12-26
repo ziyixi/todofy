@@ -10,6 +10,7 @@
  * `unavailable` and the edition goes out without it. The titles are the owner's data: they are never logged, and the
  * newsletter prints them itself instead of showing them to a model.
  */
+import { within } from '@ziyixi/worker-kit/dependency';
 import { createHttpClient } from '@ziyixi/proto/http-client';
 import { Memory_Kind as Kind, Memory_State as State, type Memory } from '@ziyixi/proto/memory/ui/v1/memory_pb';
 import { MemoryUiService } from '@ziyixi/proto/memory/ui/v1/memory_ui_service_pb';
@@ -30,6 +31,8 @@ export const MAX_MISSING = 5;
  * newsletter is written by another provider's model, so it still goes out while Claude's quota is used up.
  */
 export const REPORT_LATE_MS = 26 * 3_600_000;
+// Leave room for both HTTP hops inside the reader's eight-second budget.
+const SOURCE_MS = 5_000;
 const PAGE_SIZE = 100;
 const MAX_TITLE = 200;
 
@@ -182,7 +185,7 @@ export async function newsletterContext(env: NewsletterContextEnv, now: Date = n
   const unavailable: NewsletterContext['unavailable'] = [];
   const read = async <T>(name: NewsletterContext['unavailable'][number], source: () => Promise<T[]>): Promise<T[]> => {
     try {
-      return await source();
+      return await within(name, SOURCE_MS, source());
     } catch {
       unavailable.push(name);
       return [];

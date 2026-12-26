@@ -163,8 +163,8 @@ describe('总览', () => {
 
   it('has the cost, the allowances, the releases, the backups and the schedule beside it, each leading to its page', async () => {
     await showOverview(healthy());
-    expect(region('本月模型费用')).toHaveTextContent('$58');
-    expect(region('本月模型费用')).toHaveTextContent('Claude $50');
+    expect(region('本期模型费用')).toHaveTextContent('$58');
+    expect(region('本期模型费用')).toHaveTextContent('Claude $50');
     const allowances = region('Cloudflare 额度');
     await waitFor(() => expect(within(allowances).getAllByRole('listitem')).toHaveLength(4));
     expect(allowances).toHaveTextContent(/账期还剩 \d+ 天，都够用/);

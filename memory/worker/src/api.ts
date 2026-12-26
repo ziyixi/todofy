@@ -334,7 +334,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MemoryUiService>, Call> = 
       .toLowerCase();
     if (!UUID4.test(dreamId)) bad('name must be memoryDreams/{uuid4}');
     const run = env.store.dreamRun(dreamId);
-    if (run === undefined) throw memoryError('NOT_FOUND', 'no Memory Dream run has this name');
+    if (run === undefined || run.change_count === 0)
+      throw memoryError('NOT_FOUND', 'no Memory Dream run has this name');
     return Promise.resolve(dreamMessage(run, env.store.dreamChanges(dreamId), ownerDay(now)));
   },
 

@@ -4,7 +4,7 @@
  * preview, and atomically replaces [start_day, end_day] only after explicit owner confirmation.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { newRequestId } from '@ziyixi/owner-client';
+import { ApiError, newRequestId } from '@ziyixi/owner-client';
 import type { PreviewBalanceImportResponse } from '@ziyixi/proto/money/ui/v1/money_ui_service_pb';
 import { Facts } from '@ziyixi/ui-charts/react';
 import { Button, ProgressBar, Tag, useKit } from '@ziyixi/ui-kit';
@@ -20,13 +20,14 @@ import {
 } from './model/balance-import.ts';
 
 export interface BalanceImportState {
-  readonly phase: 'idle' | 'staging' | 'preview' | 'committing';
+  readonly phase: 'idle' | 'staging' | 'preview' | 'stale' | 'committing';
   readonly progress: number;
   readonly stagedRows: number;
   readonly totalRows: number;
   readonly preview: PreviewBalanceImportResponse | null;
   readonly problem: string | null;
   readonly choose: (file: File | undefined) => Promise<void>;
+  readonly refresh: () => Promise<void>;
   readonly commit: () => Promise<void>;
   readonly reset: () => void;
 }
@@ -34,7 +35,7 @@ export interface BalanceImportState {
 export function useBalanceImport(onClose: () => void): BalanceImportState {
   const client = useQueryClient();
   const { toast } = useKit();
-  const [phase, setPhase] = useState<'idle' | 'staging' | 'preview' | 'committing'>('idle');
+  const [phase, setPhase] = useState<BalanceImportState['phase']>('idle');
   const [progress, setProgress] = useState(0);
   const [stagedRows, setStagedRows] = useState(0);
   const [totalRows, setTotalRows] = useState(0);
@@ -61,6 +62,28 @@ export function useBalanceImport(onClose: () => void): BalanceImportState {
     setProblem(null);
   };
 
+  const readPreview = async (sessionId: string, token: number) => {
+    const next = await previewBalanceImport(sessionId);
+    if (closed.current || runToken.current !== token) return;
+    setProgress(1);
+    setPreview(next);
+    setPhase('preview');
+  };
+
+  const refresh = async () => {
+    if (preview === null || phase !== 'stale') return;
+    const token = ++runToken.current;
+    setProblem(null);
+    setPhase('staging');
+    try {
+      await readPreview(preview.sessionId, token);
+    } catch (error) {
+      if (closed.current || runToken.current !== token) return;
+      setProblem(balanceImportErrorMessage(error));
+      setPhase('stale');
+    }
+  };
+
   const choose = async (file: File | undefined) => {
     if (file === undefined) return;
     const token = ++runToken.current;
@@ -83,11 +106,7 @@ export function useBalanceImport(onClose: () => void): BalanceImportState {
         setStagedRows(uploaded);
         setProgress((index + 1) / (chunks.length + 1));
       }
-      const nextPreview = await previewBalanceImport(sessionId);
-      if (runToken.current !== token) return;
-      setProgress(1);
-      setPreview(nextPreview);
-      setPhase('preview');
+      await readPreview(sessionId, token);
     } catch (error) {
       if (runToken.current !== token) return;
       setPhase('idle');
@@ -96,26 +115,29 @@ export function useBalanceImport(onClose: () => void): BalanceImportState {
   };
 
   const commit = async () => {
-    if (preview === null) return;
+    if (preview === null || phase !== 'preview') return;
     setProblem(null);
     setPhase('committing');
     try {
-      const result = await commitBalanceImport(preview.sessionId, preview.rowCount);
+      const result = await commitBalanceImport(preview);
       await client.invalidateQueries();
       const summary = `已导入 ${result.rowCount.toLocaleString('en-US')} 条余额（新增 ${result.addedCount.toLocaleString('en-US')}，变更 ${result.changedCount.toLocaleString('en-US')}，删除 ${result.deletedCount.toLocaleString('en-US')}）`;
       toast({ message: summary, tone: 'ok' });
       if (!closed.current) onClose();
     } catch (error) {
-      const detail = `写入未完成（现有余额未改动）：${balanceImportErrorMessage(error)}`;
+      const stale = error instanceof ApiError && error.reason === 'BALANCE_IMPORT_STALE';
+      const detail = stale
+        ? '预览后线上余额已更新，未写入。请刷新预览后再确认。'
+        : `写入未完成（现有余额未改动）：${balanceImportErrorMessage(error)}`;
       if (closed.current) toast({ message: detail, tone: 'danger' });
       else {
         setProblem(detail);
-        setPhase('preview');
+        setPhase(stale ? 'stale' : 'preview');
       }
     }
   };
 
-  return { phase, progress, stagedRows, totalRows, preview, problem, choose, commit, reset };
+  return { phase, progress, stagedRows, totalRows, preview, problem, choose, refresh, commit, reset };
 }
 
 function BalancePreview({ preview }: { preview: PreviewBalanceImportResponse }) {
@@ -214,7 +236,7 @@ export function BalanceImportBody({ state }: { state: BalanceImportState }) {
           </Button>
         )}
       </div>
-      {state.phase === 'staging' ? (
+      {state.phase === 'staging' && state.preview === null ? (
         <div className="balance-progress">
           <ProgressBar label="上传预览进度" value={state.progress} />
           <p className="quiet">
@@ -234,6 +256,13 @@ export function BalanceImportBody({ state }: { state: BalanceImportState }) {
 }
 
 export function BalanceImportFooter({ state }: { state: BalanceImportState }) {
+  const refreshing = state.phase === 'staging' && state.preview !== null;
+  if (state.phase === 'stale' || refreshing)
+    return (
+      <Button kind="primary" disabled={refreshing} onClick={() => void state.refresh()}>
+        {refreshing ? '正在刷新预览' : '刷新预览'}
+      </Button>
+    );
   return (
     <Button
       kind="primary"

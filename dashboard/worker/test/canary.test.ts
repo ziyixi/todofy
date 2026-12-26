@@ -71,7 +71,8 @@ describe('start preconditions', () => {
 
 describe('the start phase', () => {
   it('queues: delivering with a new 2 h deadline', () => {
-    const run = queuedRun();
+    const started = newRun('canary-2026-09-29', 'scheduled', NOW - 60_000);
+    const run = applyStart(started, ok<StartCanaryResult>(queued), NOW);
     expect(run).toMatchObject({
       phase: 'delivering',
       event_id: queued.event_id,

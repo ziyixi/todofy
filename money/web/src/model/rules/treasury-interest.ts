@@ -1,13 +1,15 @@
 /**
  * Rule 9: Treasury / bond account interest estimation (`估算`).
- * An account of Treasury bills has no interest rows: its balance grows a little every day. With the transfers taken
+ * Treasury bills have no interest rows: the balance of their account grows a little every day. With the transfers taken
  * off, what is left (the growth) must rise slowly and steadily. Each month's rise becomes one row under `利息`
  * (`sourceKind: 'interest'`, `estimated: true`).
- * - An account counts as one by its name, by its holdings (Treasuries and cash alone), or by its growth.
+ * - An account counts as one by its name, by its holdings (Treasury bills and cash alone), or by its growth when it has
+ *   no interest rows. Interest and dividends that it has rows for are taken off.
  * - A bill that matures while the next one settles shows twice, or not at all, for some days, and a transfer may show
  *   days before or after the bank dates it: the growth leaves its line and comes back to it. Those days are left out.
  * - A step too large for interest is a transfer that nobody matched. It is left out too.
  */
+import { CD_NAME } from './cd-maturity.ts';
 import {
   accountKey,
   CASH_FUND,
@@ -25,8 +27,10 @@ import {
 
 const TREASURY_ACCOUNT_NAME =
   /\b(?:treasury|t-?bills?|t-?notes?|t-?bonds?|tbills?|i-?bonds?|bonds?|fixed\s+income|treasury[_\s-]*direct)\b|国债|美债|债基|债券/i;
-const TREASURY_SECURITY = /^(?:SGOV|BIL|SHV|USFR|TFLO|VBIL|VGSH|SHY|IEF|TLT|91279\w*|91281\w*|91282\w*|TBILL|T-BILL)$/i;
+/** Bills and funds of bills. Notes, bonds and their funds move with the market: their account must show steady growth. */
+const TREASURY_BILL = /^(?:SGOV|BIL|SHV|USFR|TFLO|VBIL|91279\w*|TBILL|T-BILL)$/i;
 const INTEREST_WORDS = /\b(?:interest|dividend|yield|coupon|distribution)\b|利息|分红|派息|收益/i;
+const NO_YIELD_KINDS = new Set<BalanceKind>(['cd', 'retirement_401k', 'roth_ira', 'stock_plan']);
 const STEADY_YIELD_KINDS = new Set<BalanceKind>(['investment', 'other', 'savings']);
 /** The part of an account's holdings, cash funds aside, that must be Treasuries. */
 const MIN_TREASURY_SHARE = 0.9;
@@ -73,20 +77,16 @@ function treasuryHoldingAccounts(holdings: readonly HoldingPoint[]): Set<string>
   return new Set(
     [...newest]
       .filter(([, points]) => {
-        const treasuries = points.filter(({ security }) => TREASURY_SECURITY.test(security.trim()));
+        const treasuries = points.filter(({ security }) => TREASURY_BILL.test(security.trim()));
         return treasuries.length > 0 && valueOf(treasuries) >= valueOf(points) * MIN_TREASURY_SHARE;
       })
       .map(([key]) => key),
   );
 }
 
-function hasRawInterestInSpan(
-  entries: readonly ClassifiedEntry[],
-  acctKey: string,
-  fromDay: string,
-  toDay: string,
-): boolean {
-  return entries.some(
+/** The interest and dividends that the account has rows for. */
+function interestRowsOf(entries: readonly ClassifiedEntry[], acctKey: string): ClassifiedEntry[] {
+  return entries.filter(
     (entry) =>
       !entry.excluded &&
       entry.synthetic !== true &&
@@ -94,8 +94,6 @@ function hasRawInterestInSpan(
       entry.kind === INCOME &&
       entry.amountCents < 0 &&
       accountKey(entry.account, entry.accountEnding) === acctKey &&
-      entry.day > fromDay &&
-      entry.day <= toDay &&
       (INTEREST_WORDS.test(entry.category) ||
         INTEREST_WORDS.test(entry.parentCategory) ||
         INTEREST_WORDS.test(entry.merchant)),
@@ -192,7 +190,7 @@ function growthSteps(growth: readonly Growth[]): GrowthStep[] {
 
 /**
  * Whether an account that nothing else tells apart grows like Treasury bills or a money market fund: at least 45 days
- * and 30 balances, no interest rows of its own, nine of ten steps up, no real drop, and a yield of 1.0%-7.5% a year.
+ * and 30 balances, nine of ten steps up, no real drop, and a yield of 1.0%-7.5% a year.
  */
 function isSteadyYieldAccount(growth: readonly Growth[], steps: readonly GrowthStep[]): boolean {
   const [first, latest] = [growth[0], growth.at(-1)];
@@ -210,15 +208,12 @@ function isSteadyYieldAccount(growth: readonly Growth[], steps: readonly GrowthS
   return annualized >= PROFILE_MIN_APR && annualized <= PROFILE_MAX_APR;
 }
 
-function isTreasuryAccount(
-  latest: BalancePoint,
-  byHoldings: boolean,
-  growth: readonly Growth[],
-  steps: readonly GrowthStep[],
-): boolean {
-  if (LIABILITY_KINDS.has(latest.kind) || latest.kind === 'cd') return false;
-  if (byHoldings || TREASURY_ACCOUNT_NAME.test(latest.account)) return true;
-  return STEADY_YIELD_KINDS.has(latest.kind) && isSteadyYieldAccount(growth, steps);
+/**
+ * Whether the growth of an account is interest that no other rule counts: a CD's is split off when it matures, and that
+ * of a retirement account or a stock plan is no income.
+ */
+function mayYield({ kind, account }: BalancePoint): boolean {
+  return !LIABILITY_KINDS.has(kind) && !NO_YIELD_KINDS.has(kind) && !CD_NAME.test(account);
 }
 
 interface MonthOfInterest {
@@ -254,16 +249,26 @@ export function estimateTreasuryInterest(
   for (const rawPoints of groupBalances(balances).values()) {
     const latest = rawPoints.at(-1);
     const first = rawPoints[0];
-    if (latest === undefined || first === undefined) continue;
+    if (latest === undefined || first === undefined || !mayYield(latest)) continue;
     const acctKey = accountKey(latest.account, latest.accountEnding);
     const name = displayName(latest.account, latest.accountEnding);
     const events = collectTransferEvents(entries, acctKey, name, '', latest.day);
     const growth = growthOf(rawPoints, events);
     const steps = growthSteps(growth);
-    if (!isTreasuryAccount(latest, treasuryByHoldings.has(acctKey), growth, steps)) continue;
+    const rows = interestRowsOf(entries, acctKey);
+    if (!treasuryByHoldings.has(acctKey) && !TREASURY_ACCOUNT_NAME.test(latest.account))
+      if (rows.length > 0 || !STEADY_YIELD_KINDS.has(latest.kind) || !isSteadyYieldAccount(growth, steps)) continue;
 
-    for (const { fromDay, toDay, cents } of monthsOf(growth, steps)) {
-      if (cents < MIN_INTEREST_CENTS || hasRawInterestInSpan(entries, acctKey, fromDay, toDay)) continue;
+    // What rows say beyond a month's growth belongs to the month before it: interest is paid after it was earned.
+    let ahead = 0;
+    for (const { fromDay, toDay, cents: grown } of monthsOf(growth, steps)) {
+      const paid = rows.reduce(
+        (sum, { day, amountCents }) => (day > fromDay && day <= toDay ? sum - amountCents : sum),
+        0,
+      );
+      const cents = grown - paid - ahead;
+      ahead = Math.max(0, -cents);
+      if (cents < MIN_INTEREST_CENTS) continue;
       added.push({
         day: toDay,
         merchant: `${name}利息（估算）`,

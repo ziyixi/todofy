@@ -1,6 +1,6 @@
 import type { Row } from './book.ts';
 import { monthOf } from './months.ts';
-import { accountUses, moves, placed, placeName, UNNAMED } from './savings.ts';
+import { accountUses, moves, otherSides, placed, placeName, UNNAMED } from './savings.ts';
 
 function row(day: string, cents: number, kind: Row['kind'], merchant: string, account: string): Row {
   const bank = { name: account, ending: '' };
@@ -137,6 +137,13 @@ describe('moves', () => {
     expect(of(...both)).toEqual([['Reserve', 60_000]]);
   });
 
+  it('never takes a row that moves nothing for the other side of a transfer', () => {
+    const fund = { ...row('2026-01-12', 5_000, 'transfer', 'Example Fund', 'Health'), skipMove: true };
+    const sent = row('2026-01-12', 5_000, 'transfer', 'Transfer to Reserve', 'Checking');
+    const back = row('2026-01-12', -5_000, 'transfer', 'Example Fund', 'Reserve');
+    expect([...otherSides([...EVERYDAY, fund, sent, back])]).toEqual([[sent, back]]);
+  });
+
   it('takes money back out of its place', () => {
     expect(of(row('2026-01-10', -20_000, 'transfer', '从券商账户转回', 'Checking'))).toEqual([['券商账户', -20_000]]);
   });
@@ -149,6 +156,28 @@ describe('moves', () => {
         row('2026-01-21', 70_000, 'transfer', '信用卡还款', 'Checking'),
       ),
     ).toEqual([]);
+  });
+
+  it('takes a transfer that a rule placed out of its savings account and into the other one', () => {
+    const uses = new Map([['Reserve', 'savings'] as const, ['Broker', 'investment'] as const]);
+    const cents = (from: number) =>
+      moves([{ ...row('2026-01-10', from, 'transfer', 'Online Transfer', 'Reserve'), place: 'Broker' }], uses).map(
+        (move) => [move.place, move.cents],
+      );
+    expect(cents(50_000)).toEqual([
+      ['Reserve', -50_000],
+      ['Broker', 50_000],
+    ]);
+    expect(cents(-50_000)).toEqual([
+      ['Reserve', 50_000],
+      ['Broker', -50_000],
+    ]);
+  });
+
+  it('believes a rule that knows the account, also when the name sounds like a payment', () => {
+    const autopay = row('2026-01-10', 50_000, 'transfer', 'Example Broker Autopay', 'Checking');
+    expect(of(autopay)).toEqual([]);
+    expect(of({ ...autopay, place: 'Example Broker' })).toEqual([['Example Broker', 50_000]]);
   });
 
   it('sums the places, the largest first', () => {
@@ -182,4 +211,20 @@ describe('placeName', () => {
     expect(placeName('ONLINE TRANSFER TO XXXX0011 REF 7700110', accounts)).toBe('Reserve ··0011');
     expect(placeName('Transfer to Reserve', accounts)).toBe('Reserve');
   });
+});
+
+it('subtracts a paired withdrawal from the savings account', () => {
+  const out = row('2026-01-12', 4000, 'transfer', 'Transfer', 'Reserve');
+  const into = row('2026-01-12', -4000, 'transfer', 'Transfer', 'Checking');
+  expect(
+    placed(
+      moves(
+        [...EVERYDAY, out, into],
+        new Map([
+          ['Reserve', 'savings'],
+          ['Checking', 'checking'],
+        ]),
+      ),
+    ),
+  ).toEqual([['Reserve', -4000]]);
 });

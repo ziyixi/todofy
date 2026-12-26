@@ -235,20 +235,21 @@ export class Store extends MeteredStore {
     return ids;
   }
 
-  /** That a memory holds was said again. */
-  confirm(id: string, now: number): void {
-    this.run(`UPDATE memories SET confirmed_at = ? WHERE id = ?`, now, id);
+  /** An explicit confirmation is distinguishable from a merge even in the same millisecond. */
+  confirm(row: MemoryRow, now: number): number {
+    const confirmedAt = Math.max(now, row.confirmed_at + 1);
+    this.run(`UPDATE memories SET confirmed_at = ? WHERE id = ?`, confirmedAt, row.id);
+    return confirmedAt;
   }
 
-  /** Deletes a memory, its revisions, orphan dream_asks, and every link from or to it. */
-  remove(id: string): void {
-    for (const sourceId of this.referencedBy(id)) {
-      const source = this.memory(sourceId);
-      if (source === undefined) continue;
-      const kept = (JSON.parse(source.related) as string[]).filter((target) => target !== id);
-      this.run(`UPDATE memories SET related = ? WHERE id = ?`, JSON.stringify(kept), sourceId);
-    }
-    this.run(`UPDATE memories SET merged_into = '' WHERE merged_into = ?`, id);
+  /** deleteMemory already revised incoming links. Keep a redacted marker for atomic merge undo. */
+  remove(id: string, redacted: string): void {
+    this.run(
+      `UPDATE dream_changes SET before_json = ?, after_json = ?, reason = '', after_revision = -1 WHERE memory_id = ?`,
+      redacted,
+      redacted,
+      id,
+    );
     for (const ask of this.all<{ ask_key: string; members_json: string }>(
       `SELECT ask_key, members_json FROM dream_asks`,
     )) {
@@ -330,19 +331,22 @@ export class Store extends MeteredStore {
   dreamRunsPage(before: DreamCursor | null, limit: number): DreamRunRow[] {
     const [time, id] = before ?? [Number.MAX_SAFE_INTEGER, ''];
     return this.all<DreamRunRow>(
-      `SELECT * FROM dream_runs WHERE (created_at, dream_id) < (?, ?) ORDER BY created_at DESC, dream_id DESC LIMIT ?`,
+      `SELECT * FROM dream_runs WHERE change_count > 0 AND (created_at, dream_id) < (?, ?)
+       ORDER BY created_at DESC, dream_id DESC LIMIT ?`,
       time,
       id,
       limit,
     );
   }
 
-  /** Inserts a Dream run and all its changes, then prunes oldest runs beyond DREAM_RUNS_KEPT. */
+  /** Ask receipts and reversible runs each retain their own last DREAM_RUNS_KEPT rows. */
   putDreamRun(run: DreamRunRow, changes: readonly DreamChangeRow[]): void {
     this.putRow('dream_runs', run);
     for (const change of changes) this.putRow('dream_changes', change);
     const expired = this.all<{ dream_id: string }>(
-      `SELECT dream_id FROM dream_runs ORDER BY created_at DESC, dream_id DESC LIMIT -1 OFFSET ?`,
+      `SELECT dream_id FROM dream_runs WHERE (change_count > 0) = ?
+       ORDER BY created_at DESC, dream_id DESC LIMIT -1 OFFSET ?`,
+      Number(run.change_count > 0),
       DREAM_RUNS_KEPT,
     );
     for (const old of expired) {

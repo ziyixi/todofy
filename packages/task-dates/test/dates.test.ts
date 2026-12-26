@@ -463,3 +463,16 @@ test('natural language phrases and 0ms localSchedulePreview cover all RFC 5545 p
   );
   expect(localSchedulePreview('tomorrow at 9am', '2026-12-25')).toBeUndefined();
 });
+
+test('a future completion-based repeat previews the same next day as completing it today', () => {
+  const today = '2027-01-01';
+  const dueDate = '2027-01-12';
+  const recurrence = 'every! 1 week until 2027-01-15';
+  const next = advanceOccurrence(
+    { dueDate, dueDatetime: '', dueTimezone: '', recurrence },
+    Date.parse(today + 'T12:00:00Z'),
+    'UTC',
+  );
+  expect(next?.dueDate).toBe('2027-01-08');
+  expect(nextOccurrencePreview(recurrence, dueDate, today)).toBe('Next (if done today): Fri, Jan 8');
+});

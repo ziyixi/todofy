@@ -196,7 +196,7 @@ export class ShelfPage {
         void this.library.arrange(rename(this.library.items, folder.id, title));
     });
     name.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' && !event.isComposing) name.blur();
+      if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) name.blur();
     });
     this.head.dataset['out'] = '';
     this.head.replaceChildren(

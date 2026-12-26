@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { URL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { expect, it } from 'vitest';
 import { budgetCallers, callerBudget, parseBudget, providerStop, SPEND_PROVIDERS } from '../src/budget.ts';
 import { ROUTER_CALLERS } from '../src/catalog.ts';
@@ -22,8 +23,8 @@ it('reads the budget in force before a reader change', () => {
 it('has a budget for exactly the callers the Router admits', () => {
   const budget = parseBudget(JSON.parse(committed));
   expect([...budgetCallers(budget)].sort()).toEqual([...ROUTER_CALLERS].sort());
-  const months = [...budget.months.keys()].map((month) => Date.parse(`${month}-15T00:00:00Z`));
-  for (const now of [Date.UTC(2000, 0, 1), ...months]) {
+  const cycles = [...budget.cycles.keys()].map((date) => Date.parse(`${date}T00:00:00Z`) + 7 * 86_400_000);
+  for (const now of [Date.UTC(2000, 0, 1), ...cycles]) {
     expect(Number.isNaN(now)).toBe(false);
     for (const app of ROUTER_CALLERS) {
       expect(callerBudget(budget, app, now).capMicrousd, app).toBeGreaterThan(0);
@@ -33,10 +34,50 @@ it('has a budget for exactly the callers the Router admits', () => {
   }
 });
 
+const initial = text('../../migrations/0010_settings.sql');
+const toCycles = text('../../migrations/0011_budget_cycles.sql');
+
+it('converts only the original seed and its accepted copy, preserving every limit', () => {
+  const sql = new DatabaseSync(':memory:');
+  try {
+    sql.exec(initial);
+    const read = (name: string) => String(sql.prepare('SELECT body FROM settings WHERE name = ?').get(name)?.body);
+    const original = read('budget');
+    const { total_usd, providers, callers, months } = JSON.parse(original) as {
+      total_usd: number;
+      providers: object;
+      callers: Record<string, Record<string, unknown>>;
+      months: Record<string, object>;
+    };
+    sql.prepare("INSERT INTO settings VALUES ('budget:accepted', ?, '', 0)").run(original);
+    sql.exec(toCycles);
+    for (const caller of Object.values(callers)) delete caller['counted_from'];
+    const converted = read('budget');
+    const expected = {
+      cycle: { total_usd, day: 1, time: '00:00', utc_offset: '+00:00' },
+      providers,
+      callers,
+      cycles: Object.fromEntries(Object.entries(months).map(([month, values]) => [month + '-01', values])),
+    };
+    expect(isDeepStrictEqual(JSON.parse(converted), expected)).toBe(true);
+    expect(read('budget:accepted') === converted).toBe(true);
+    expect(() => parseBudget(JSON.parse(converted))).not.toThrow();
+    sql
+      .prepare("UPDATE settings SET body = ?, revision = 'published', updated_ms = 1 WHERE name = 'budget'")
+      .run(original);
+    sql.exec(toCycles);
+    expect(read('budget') === original).toBe(true);
+    expect(read('budget:accepted') === converted).toBe(true);
+  } finally {
+    sql.close();
+  }
+});
+
 /** A migrated database behind the D1 calls settings-kit makes; `fail` makes the next reads throw. */
 function database() {
   const sql = new DatabaseSync(':memory:');
-  sql.exec(text('../../migrations/0010_settings.sql'));
+  sql.exec(initial);
+  sql.exec(toCycles);
   const state = { reads: 0, fail: false };
   /** The table as one isolate reaches it; another call is an isolate that starts later. */
   const connect = () =>
@@ -61,7 +102,7 @@ function database() {
 
 const small = (cap: number) =>
   JSON.stringify({
-    total_usd: 20,
+    cycle: { total_usd: 20, day: 1, time: '00:00', utc_offset: '+00:00' },
     providers: { anthropic: 10, openai: 5, gemini: 5 },
     callers: { console: { cap_usd: cap, inflight: 1, per_call_usd: 1 } },
   });

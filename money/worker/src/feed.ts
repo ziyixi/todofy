@@ -180,6 +180,7 @@ export function replaceAccountBalances(
     return before !== undefined && before.balance_cents !== row.balance_cents;
   });
   store.replaceAccountBalances(range, rows);
+  store.setUpdateTime(now);
   store.accepted('balances');
   const answer = create(ReplaceAccountBalancesResponseSchema, {
     balanceCount: rows.length,
@@ -304,6 +305,7 @@ export function replaceAccountHoldings(
     );
   });
   store.replaceAccountHoldings(range, rows);
+  store.setUpdateTime(now);
   store.accepted('holdings');
   const answer = create(ReplaceAccountHoldingsResponseSchema, {
     holdingCount: rows.length,

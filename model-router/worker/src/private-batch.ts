@@ -1,6 +1,6 @@
 /**
  * A private caller's provider batches (Anthropic Message Batches and OpenAI Batch API): the entries checked like
- * Generate requests, the batch's reservation against the monthly limits, its submission and registration, and the first
+ * Generate requests, the batch's reservation against the budget's limits, its submission and registration, and the first
  * read after it ended settling its request row.
  */
 import { create } from '@ziyixi/proto/protobuf';
@@ -29,7 +29,7 @@ import {
 } from './providers/openai.ts';
 import { batchReservationMicrousd } from './providers/pricing.ts';
 import { addUsage, estimateTokens, zeroUsage } from './providers/usage.ts';
-import { providerStop } from './budget.ts';
+import { budgetCycle, providerStop, type Cycle } from './budget.ts';
 import { Code, RpcError, invalid, resourceId } from './errors.ts';
 import {
   allowModel,
@@ -168,7 +168,6 @@ export async function createBatch(
   const before = named ? await submittedBefore(id, app, { model, entries }, store) : null;
   if (before !== null) return before;
   const started = Date.now();
-  const monthSuffix = new Date(started).toISOString().slice(0, 7);
   const providerLabel = provider === 'openai' ? 'OpenAI' : 'Anthropic';
   const features = new Set(entries.map(({ request }) => request.feature));
   const record = running({
@@ -185,20 +184,21 @@ export async function createBatch(
   const claim = { provider, until: started + 2 * BATCH_CALL_MS, most: reservation, trace: record.trace };
   const { value: batch, release } = await hooks.admitting(claim, async () => {
     const budget = await store.budget();
-    const monthCost = await hooks.readMonthCost(provider, started, monthSuffix);
-    if (monthCost + reservation >= providerStop(budget, provider, started))
+    const cycle = budgetCycle(budget, started);
+    const accountCost = await hooks.readCycleCost(provider, cycle);
+    if (accountCost + reservation >= providerStop(budget, provider, started))
       throw new RpcError(
         Code.RESOURCE_EXHAUSTED,
         'MODEL_SPEND_LIMIT',
-        `The Router monthly estimated ${providerLabel} usage limit leaves no room for this batch.`,
+        `The Router's estimated ${providerLabel} usage limit for the budget cycle leaves no room for this batch.`,
       );
     await checkCaller(hooks, {
       budget,
       app,
       provider,
-      accountMonthCost: monthCost,
+      accountCost,
       started,
-      monthSuffix,
+      cycle,
       reservation,
     });
     return submitAndRegister({
@@ -211,7 +211,7 @@ export async function createBatch(
       route,
       provider,
       reservation,
-      monthSuffix,
+      cycle,
       id,
       named,
       record,
@@ -221,7 +221,7 @@ export async function createBatch(
   return batch;
 }
 
-/** A private batch admitted under the limits: its entries, caller, model, provider, reservation, month and record. */
+/** A private batch admitted under the limits: its entries, caller, model, provider, reservation, cycle and record. */
 interface AdmittedBatch {
   entries: BatchEntry[];
   app: string;
@@ -232,7 +232,7 @@ interface AdmittedBatch {
   route: CatalogRoute;
   provider: BatchProvider;
   reservation: number;
-  monthSuffix: string;
+  cycle: Cycle;
   id: string;
   /** The caller chose the ID, so it can collect the batch without its answer. */
   named: boolean;
@@ -250,8 +250,7 @@ async function cancelProviderBatch(context: ProviderContext, provider: BatchProv
  * stopped and its row keeps the reservation as an estimate, interrupted.
  */
 async function submitAndRegister(admitted: AdmittedBatch): Promise<Batch> {
-  const { entries, app, env, store, hooks, model, route, provider, reservation, monthSuffix, id, named, record } =
-    admitted;
+  const { entries, app, env, store, hooks, model, route, provider, reservation, cycle, id, named, record } = admitted;
   if (hooks.gone()) throw callerGone();
   const ctx = batchCallContext(env, app, route);
   const submitted =
@@ -270,7 +269,7 @@ async function submitAndRegister(admitted: AdmittedBatch): Promise<Batch> {
     await cancelProviderBatch(batchCallContext(env, app, route), provider, submitted.batchId);
     throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The batch could not be registered.');
   }
-  await hooks.recordMonthCost(provider, monthSuffix, reservation, true);
+  await hooks.recordCycleCost(provider, cycle, reservation, true);
   if (left) await cancelProviderBatch(batchCallContext(env, app, route), provider, submitted.batchId);
   return create(BatchSchema, { name: `batches/${id}`, model, done: false, entryCount: entries.length, usage });
 }
@@ -373,8 +372,34 @@ function settledBatch({ id, app, row, results, usage, terminalStatus }: SettledB
 }
 
 /**
+ * A settled batch's cost in place of its reservation, in the cycle it started in: the cached estimates, and the batch
+ * premise, which a final estimate above the reservation its row held breaks.
+ */
+async function recountBatch(batch: {
+  store: Store;
+  hooks: SpendHooks;
+  app: string;
+  provider: BatchProvider;
+  final: number;
+  row: BatchRow;
+}): Promise<void> {
+  const { store, hooks, app, provider, final, row } = batch;
+  const cycle = budgetCycle(await store.budget(), row.startedMs);
+  hooks.adjustCycleCost?.(provider, cycle, final - row.costMicrousd);
+  if (final <= row.costMicrousd) return;
+  const breach = {
+    cycle: cycle.name,
+    app,
+    kind: 'batch',
+    costMicrousd: final,
+    boundMicrousd: row.costMicrousd,
+  } as const;
+  await store.recordPremiseBreach(breach);
+}
+
+/**
  * GetBatch: the caller's private batch from the provider, running or done with every entry's result. The first read
- * after it ended settles its request row (state and usage in place of the reservation) and moves the cached month
+ * after it ended settles its request row (state and usage in place of the reservation) and moves the cached
  * estimates by the difference; the results can be read again while the provider keeps them.
  */
 export async function readBatch(name: string, app: string, env: Env, store: Store, hooks: SpendHooks): Promise<Batch> {
@@ -400,14 +425,8 @@ export async function readBatch(name: string, app: string, env: Env, store: Stor
       .catch(() => false);
     // A failed write leaves the reservation recorded: the next read settles it.
     if (settled) {
-      const month = new Date(row.startedMs).toISOString().slice(0, 7);
       const final = usage.estimatedCostMicrousd ?? 0;
-      hooks.adjustMonthCost?.(provider, month, final - row.costMicrousd);
-      // The batch premise: until now the row held the reservation, so a larger final estimate breaks it.
-      if (final > row.costMicrousd)
-        await store
-          .recordPremiseBreach({ month, app, kind: 'batch', costMicrousd: final, boundMicrousd: row.costMicrousd })
-          .catch(() => undefined);
+      await recountBatch({ store, hooks, app, provider, final, row }).catch(() => undefined);
     }
   }
   return create(BatchSchema, {

@@ -1,6 +1,7 @@
 /**
  * The change of the net worth month by month, split into what was saved (income less spending) and the rest. The rest is
- * mostly the market; money an employer pays straight into a pension never passes a bank and is in it too.
+ * mostly the market. Stock and 401(k) deposits are in the income where the balances or holdings show them; where they
+ * do not, such money never passed a bank and is in the rest too.
  */
 import { income, spending, type Book } from './book.ts';
 import { addDays, firstDay, lastDay, monthOf, monthsIn, type MonthRange } from './months.ts';

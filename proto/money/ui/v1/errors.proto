@@ -33,4 +33,6 @@ enum ErrorReason {
   ERROR_REASON_TOO_MANY_BALANCES = 5;
   // NOT_FOUND (404): the staged balance import session does not exist or has expired.
   ERROR_REASON_IMPORT_SESSION_NOT_FOUND = 6;
+  // ABORTED (409): the balance preview is missing or stale. Preview this session again before committing.
+  ERROR_REASON_BALANCE_IMPORT_STALE = 7;
 }

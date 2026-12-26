@@ -107,7 +107,7 @@ export function MarketPanel({
           />
         )}
         <p className="quiet market-note">
-          持仓市价起伏带来的账面盈亏，独立列在净资产旁，不计入上方「挣到的钱」，也不影响储蓄率。
+          净资产的变化减去自己存下的，主要是持仓的市价起伏；还车贷、不计入花销的大额购物，和没有连上的账户进出的钱也在里面。不计入上方「挣到的钱」，也不影响储蓄率。
           {market.knownMonths > 0 && market.knownMonths < market.totalMonths
             ? `（当前仅统计数据齐全的 ${String(market.knownMonths)} 个月）`
             : ''}

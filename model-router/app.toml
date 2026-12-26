@@ -46,7 +46,7 @@ name = "Model Router"
 paths = [""]
 session = "168h"
 
-# The framework's plugins it uses (docs/service-plugins.md): the monthly budget (worker/src/settings.ts).
+# The framework's plugins it uses (docs/service-plugins.md): the model budget (worker/src/settings.ts).
 [plugins.settings]
 
 # Whom it calls besides the providers, whose addresses are their own (worker/src/providers). The executor's attempt is the
@@ -222,9 +222,9 @@ test = "model-router/faults/status.fault.test.ts"
 code = "budget_premise_broken"
 name = "模型预算的前提被打破"
 loss = "later"
-loss_text = "这个月的模型花费可能超过说好的上限"
+loss_text = "这一期的模型花费可能超过说好的上限"
 repair = "claude"
-note = "本月有调用的估算超过了调用方在 budget.json 的单次上限，或近 7 天有批量结算超过了预留；调用照常。看是哪个调用方最贵的请求：上限确实偏低就调高 per_call_usd（预算检查会核对总和），批量就修正预留的估算。总上限不变。"
+note = "本期有调用的估算超过了调用方在 budget.json 的单次上限，或近 7 天有批量结算超过了预留；调用照常。看是哪个调用方最贵的请求：上限确实偏低就调高 per_call_usd（预算检查会核对总和），批量就修正预留的估算。总上限不变。"
 test = "model-router/faults/status.fault.test.ts"
 
 [[signals]]
@@ -239,31 +239,31 @@ test = "model-router/faults/status.fault.test.ts"
 
 [[signals]]
 code = "anthropic_spend_80"
-name = "Anthropic 本月估算已过模型路由上限的 80%"
+name = "Anthropic 本期估算已过模型路由上限的 80%"
 loss = "later"
-loss_text = "再用下去，这个月稍后用 Claude 的功能会停"
+loss_text = "再用下去，这一期稍后用 Claude 的功能会停"
 repair = "self"
-note = "指标是已用的百分比。下个月 1 号重算；真的到了上限会另有一条。"
+note = "指标是已用的百分比。下一期开始时重算，日期在模型路由的用量页；真的到了上限会另有一条。"
 test = "model-router/faults/status.fault.test.ts"
 
 [[signals]]
 code = "api_spend_limit"
-name = "供应商本月估算已到模型路由上限，调用已停"
+name = "供应商本期估算已到模型路由上限，调用已停"
 loss = "now"
-loss_text = "用这家模型的功能这个月都停了"
+loss_text = "用这家模型的功能到下一期开始前都停了"
 repair = "owner"
-owner_step = "把这家本月的上限调高，或者等下个月 1 号"
+owner_step = "把这家本期的上限调高，或者等下一期开始（日期在模型路由的用量页）"
 note = "指标名里写了是哪一家和估算的美元数。上限在 model-router/settings/budget.json；先看是哪个调用方花得最多。"
 test = "model-router/faults/status.fault.test.ts"
 
 [[signals]]
 code = "caller_spend_limit"
-name = "有调用方已到自己的月度上限"
+name = "有调用方已到自己的本期上限"
 loss = "now"
-loss_text = "那个功能这个月不再用模型"
+loss_text = "那个功能到下一期开始前不再用模型"
 repair = "owner"
-owner_step = "把那个功能本月的上限调高，或者等下个月 1 号"
-note = "指标 caller_ 后面是哪个调用方，数字是用掉的百分比。上限在 model-router/settings/budget.json；先看它这个月为什么比平时多。"
+owner_step = "把那个功能本期的上限调高，或者等下一期开始（日期在模型路由的用量页）"
+note = "指标 caller_ 后面是哪个调用方，数字是用掉的百分比。上限在 model-router/settings/budget.json；先看它这一期为什么比平时多。"
 test = "model-router/faults/status.fault.test.ts"
 
 [[signals]]

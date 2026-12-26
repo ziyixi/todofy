@@ -226,9 +226,9 @@ service TasksUiService {
     option (google.api.method_signature) = "name";
   }
   // Completes a task and its descendants. A recurring task records one occurrence, advances its dates and
-  // reopens its descendants for the next cycle. In the same batch, a running or paused timer on the task or a
-  // descendant saves its session as a record and goes idle, and the subtree's steps queued on that session's day,
-  // else on focus_day, are marked done.
+  // reopens its descendants for the next cycle. An advancing task settles the subtree's open steps on focus_day,
+  // falling back to the timer day only if none are open on focus_day. A later session keeps running. A final
+  // completion settles both days. A related session that stops is always recorded on its own day.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc CompleteTask(CompleteTaskRequest) returns (Task) {
@@ -303,9 +303,8 @@ service TasksUiService {
   }
   // Sets one step of a day's queue done or not done, for a client that holds no etag of the task: a phone's widget, the
   // owner's assistant. Whether it is done is what the day says (FocusDay.done_task_ids), so a second tap never completes
-  // the next occurrence of a repeating step. Done completes the task as CompleteTask does and also settles this day's
-  // row when the timer counts on another day; a session of a later day goes on while a repeating step stays open. Not
-  // done reopens it as ReopenTask does. A repeating step's completion is undone in Tasks only (FAILED_PRECONDITION), as
+  // the next occurrence of a repeating step. Done completes the task as CompleteTask does, with this day as focus_day.
+  // Not done reopens it as ReopenTask does. A repeating step's completion is undone in Tasks only (FAILED_PRECONDITION), as
   // is a step that is neither in the day's queue nor timed on it.
   // (-- api-linter: core::0136::http-uri-suffix=disabled
   //     aip.dev/not-precedent: named like focusDays:moveStep, which acts on the same step. --)
@@ -916,8 +915,7 @@ message CompleteTaskRequest {
   string etag = 2 [(google.api.field_behavior) = REQUIRED];
   // Stable identity for this completion occurrence.
   string request_id = 3 [(google.api.field_behavior) = OPTIONAL];
-  // The day whose Focus queue settles; empty means Tasks' today. A related running or paused timer settles on its
-  // own day.
+  // The selected Focus day, defaulting to Tasks' today. An advancing repeat leaves a later timer running.
   string focus_day = 4 [(google.api.field_behavior) = OPTIONAL];
 }
 // Input to ReopenTask.

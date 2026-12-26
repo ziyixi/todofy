@@ -110,6 +110,9 @@ function classifyIncomeRow(row: Row): 'salary' | 'equity' | 'interest' | 'retire
   return 'other';
 }
 
+/** Whether a row of the income is take-home pay. */
+export const isSalary = (row: Row): boolean => classifyIncomeRow(row) === 'salary';
+
 function buildBucket(id: IncomeBucket['id'], label: string, rows: readonly Row[], known = true): IncomeBucket {
   return {
     id,
@@ -182,17 +185,17 @@ function summarizeTransfers(book: Book, allMoves: readonly Move[], chosen: Month
   return { totalCents, count, routes };
 }
 
-/** Accounts that hold savings already: what moves from one of them into a retirement account is no new deposit. */
-const INVESTED_KINDS = new Set<BalanceKind>(['investment', 'hsa', 'stock_plan', 'retirement_401k', 'roth_ira']);
+/** Accounts that hold retirement money already: what moves from one of them to another is no new deposit. */
+const RETIREMENT_KINDS = new Set<BalanceKind>(['retirement_401k', 'roth_ira']);
 
-/** Whether a move is the owner's own money going into a retirement account: from a bank, or from no known account. */
+/** Whether a move is the owner's own money going into a retirement account, from a bank or through a brokerage. */
 function isRetirementDeposit(move: Move, { accountKinds }: Book): boolean {
   if (move.row.kind !== 'transfer' || move.cents <= 0) return false;
   const kind = accountKinds.get(move.place);
-  if (move.savingsKind !== 'retirement' && kind !== 'roth_ira' && kind !== 'retirement_401k') return false;
+  if (move.savingsKind !== 'retirement' && (kind === undefined || !RETIREMENT_KINDS.has(kind))) return false;
   if (sameAccount(move.place, move.row.account)) return true;
   const from = accountKinds.get(move.row.account);
-  return from === undefined || !INVESTED_KINDS.has(from);
+  return from === undefined || !RETIREMENT_KINDS.has(from);
 }
 
 /** Builds the three-part breakdown (挣到的钱 / 转来转去的钱 / 账面涨跌) for the chosen month range. */
@@ -233,8 +236,8 @@ export function buildThreePartSummary(
     retirementPayroll.estimated || retirementTransfers.some((move) => move.estimated === true);
   const regularTotalCents = salary.cents + equity.cents + interest.cents + other.cents;
   const totalIncomeCents = regularTotalCents + retirementPayroll.cents;
-  const hasEstimated =
-    salary.estimated || equity.estimated || interest.estimated || other.estimated || retirementEstimated;
+  // Of the sums it stands beside: the owner's own transfers to a retirement account are in none of them.
+  const hasEstimated = [salary, equity, interest, other, retirementPayroll].some((bucket) => bucket.estimated);
 
   const pickedWorth = worth.filter(({ month }) => within(month, chosen));
   const sumWorth = worthSum(pickedWorth);

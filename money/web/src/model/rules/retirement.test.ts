@@ -4,6 +4,7 @@ import { addDays } from '../months.ts';
 import { estimateRetirementContributions, findPaydays, type RetirementContext } from './retirement.ts';
 import {
   accountKey,
+  EXACT_RETIREMENT_INCOME_NAME,
   INCOME,
   SPENDING,
   TRANSFER,
@@ -52,7 +53,6 @@ function estimate(
     accountKinds: new Map(balances.map((point) => [accountKey(point.account, ''), point.kind])),
     displayName: (account) => account,
     alreadyExplained: new Set(),
-    coveredByHoldings: new Map(),
     ...rest,
   });
   return { ...result, deposits: result.entries.filter((row) => row.estimated === true) };
@@ -110,11 +110,37 @@ describe('Rule 7: payroll deposits into a 401(k)', () => {
     expect(estimate(payroll(), moved, { alreadyExplained: explained }).deposits).toEqual([]);
   });
 
-  it('leaves the days to the holdings that say them exactly', () => {
-    const covered = new Map([[accountKey(PLAN, ''), [{ start: '2026-02-15', end: DAYS.at(-1)! }]]]);
+  it('still finds the older deposits once the plan’s own fund has a price of a few weeks', () => {
     const balances = planBalances(Object.fromEntries(PAYDAYS.map((day) => [day, 1_500])));
-    const { deposits } = estimate(payroll(), balances, { coveredByHoldings: covered });
-    expect(deposits.map(({ day }) => day)).toEqual(PAYDAYS.filter((day) => day < '2026-02-15'));
+    // The other price misses a little; the plan's own fund does not, but nobody has it for the days before.
+    const near = DAYS.map((day, index) =>
+      holding(day, 'Elsewhere', 'NEAR', 0, priceOn(index) * (1 + (index % 3) / 2_000)),
+    );
+    const own = DAYS.slice(-40).map((day, index) => holding(day, PLAN, FUND, 900, priceOn(DAYS.length - 40 + index)));
+    const { deposits } = estimate(payroll(), balances, { holdings: [...near, ...own] });
+    expect(deposits.map(({ day }) => day)).toEqual(PAYDAYS);
+  });
+
+  it('counts the plan’s own rows of what was paid in, and estimates nothing beside them', () => {
+    const balances = planBalances(Object.fromEntries(PAYDAYS.map((day) => [day, 1_500])));
+    const rows = PAYDAYS.map((day) =>
+      entry({
+        ...{ day, merchant: 'Employee Contribution', amountCents: -150_000, kind: INCOME, account: PLAN },
+        ...{ category: EXACT_RETIREMENT_INCOME_NAME, sourceKind: 'retirement', rule: 'investments' },
+      }),
+    );
+    expect(estimate([...payroll(), ...rows], balances).deposits).toEqual([]);
+  });
+
+  it('takes a lump that left another account of the owner’s for a rollover', () => {
+    const balances = planBalances({ '2026-03-11': 20_000 });
+    const old = balancesOf(
+      'Old 401k',
+      'retirement_401k',
+      eachDay(DAYS, (day) => (day < '2026-02-20' ? 2_000_000 : 0)),
+    );
+    expect(estimate(payroll(), balances).deposits).toHaveLength(1);
+    expect(estimate(payroll(), [...balances, ...old]).deposits).toEqual([]);
   });
 
   it('stops at what law allows in a year', () => {

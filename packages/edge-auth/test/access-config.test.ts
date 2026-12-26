@@ -189,6 +189,13 @@ describe('dev bypass', () => {
     expect(certs).not.toHaveBeenCalled();
   });
 
+  it('requires a boolean for the local development flag', async () => {
+    const policy = enabled();
+    const request = get('http://localhost/');
+    const bad = { ...policy, devBypass: { ...policy.devBypass, enabled: 'false' } } as unknown as AccessPolicy;
+    expect((await verifier.verify(request, bad)).ok).toBe(false);
+  });
+
   it('refuses Mail Hero’s flag anywhere else, before checking the configuration', async () => {
     const refused = [
       get('http://localhost:8787/', { 'cf-ray': '8f1c2d3e4f5a6b7c-SJC' }),
@@ -196,6 +203,7 @@ describe('dev bypass', () => {
       get('https://localhost/'),
       get('https://mail.example.org/'),
       get('http://mail.example.org/'),
+      get('http://mail.example.org/', { host: 'localhost' }),
       get('http://localhost.evil.example/'),
       get('http://127.0.0.1.nip.io/'),
       get('http://app.localhost/'),

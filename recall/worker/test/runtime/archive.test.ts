@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   ARCHIVE_SUBREQUESTS,
   DRILL_FIRST_MS,
@@ -572,8 +572,50 @@ describe('Dropbox failing', () => {
   });
 });
 
+describe('the archive confirmation point', () => {
+  const key = 'blobs/2026/10/7c2e9f41-3b6a-4d5e-8f10-2a9b4c6d8e01.txt.gz';
+  const now = at('2026-10-10T02:15:07Z');
+  it.each(['blob_missing', 'blob_corrupt', 'dropbox_conflict', 'advanced'])(
+    'records only what was copied (%s)',
+    async (scenario) => {
+      const box = new FakeDropbox();
+      const current = await harness(() => box);
+      try {
+        await seedFixture(current);
+        await current.clock(now - MINUTE);
+        await connect(current, box);
+        const r2 = await current.r2();
+        if (scenario === 'blob_missing') await r2.delete(key);
+        if (scenario === 'blob_corrupt') await r2.put(key, new Uint8Array(185));
+        if (scenario === 'dropbox_conflict') box.files.set('/' + key, new Uint8Array([1]));
+        if (scenario === 'advanced') {
+          // A new change appears after the scan, before writing the acknowledged position.
+          await current.sql(
+            "CREATE TRIGGER advance_seq AFTER INSERT ON archive_blobs BEGIN UPDATE meta SET value='6' WHERE key='seq'; END",
+          );
+        }
+        await current.step(now);
+        const confirmations = await current.sql<{ content_hash: string }>('SELECT content_hash FROM archive_blobs');
+        if (scenario === 'advanced') {
+          expect(JSON.parse(text(box.files.get('/state.json')))).toMatchObject({ synced_seq: 5 });
+          expect(await current.sql("SELECT value FROM meta WHERE key='seq'")).toEqual([{ value: '6' }]);
+        } else if (scenario === 'dropbox_conflict') {
+          expect(confirmations).toEqual([{ content_hash: '' }]);
+          expect(box.files.get('/' + key)).toEqual(new Uint8Array([1]));
+        } else {
+          expect(confirmations).toEqual([]);
+          expect(box.files.has('/' + key)).toBe(false);
+          expect(current.logs.join(' ')).toContain(scenario);
+        }
+      } finally {
+        await current.dispose();
+      }
+    },
+  );
+});
+
 describe('the monthly read-back of the archive', () => {
-  const dropbox = new FakeDropbox();
+  let dropbox: FakeDropbox;
   let h: Harness;
   const written = at('2026-10-10T02:15:07Z');
   const DAY_FILE = '/changes/2026/10/10.jsonl';
@@ -588,18 +630,19 @@ describe('the monthly read-back of the archive', () => {
       JSON.stringify({ ...record, last_ms: now - DRILL_INTERVAL_MS }),
     );
   };
-  beforeAll(async () => {
+  beforeEach(async () => {
+    dropbox = new FakeDropbox();
     h = await harness(() => dropbox);
     await seedFixture(h);
     await h.clock(at('2026-10-10T02:10:00Z'));
     expect(await connect(h, dropbox)).toBe('/settings?dropbox=connected');
+    expect(await h.step(written)).toMatchObject({ archive: 'done', drill: 'idle' });
   });
-  afterAll(async () => {
+  afterEach(async () => {
     await h.dispose();
   });
 
   it('is armed by the first complete pass, comes a week later, reads the archive back and passes', async () => {
-    expect(await h.step(written)).toMatchObject({ archive: 'done', drill: 'idle' });
     expect(await h.step(written + DRILL_FIRST_MS - MINUTE)).toMatchObject({ archive: 'done', drill: 'idle' });
     dropbox.calls.length = 0;
     expect(await h.step(written + DRILL_FIRST_MS)).toMatchObject({ archive: 'done', drill: 'ok' });
@@ -653,7 +696,11 @@ describe('the monthly read-back of the archive', () => {
       const kept = new Map(dropbox.files);
       fault();
       await due(now);
+      const lastPass = () =>
+        h.sql("SELECT json_extract(value,'$.passed_ms') AS passed FROM meta WHERE key='archive_drill'");
+      const before = await lastPass();
       expect(await h.step(now), name).toMatchObject({ drill: outcome });
+      expect(await lastPass(), name).toEqual(before);
       expect(await signals(), name).toContain('restore_drill_failed');
       for (const [path, bytes] of kept) dropbox.files.set(path, bytes);
       // A failed read-back comes again a day later.
@@ -683,8 +730,25 @@ describe('the monthly read-back of the archive', () => {
     expect(await signals()).not.toContain('restore_drill_failed');
   });
 
+  it('also checks the only older day and ignores blobs from another target', async () => {
+    await h.sql("UPDATE archive_blobs SET target='other'");
+    for (const day of ['07', '08', '09']) {
+      await h.sql(
+        "INSERT INTO archive_days(day,min_seq,max_seq,dirty,content_hash) SELECT ?,min_seq,max_seq,0,content_hash FROM archive_days WHERE day='2026-10-10'",
+        '2026-10-' + day,
+      );
+      dropbox.files.set('/changes/2026/10/' + day + '.jsonl', dropbox.files.get(DAY_FILE) ?? new Uint8Array());
+    }
+    dropbox.calls.length = 0;
+    expect(await h.step(written + DRILL_FIRST_MS)).toMatchObject({ drill: 'ok' });
+    const read = dropbox.callsTo('/2/files/download').map((call) => call.path);
+    expect(read).toContain('/changes/2026/10/07.jsonl');
+    expect(read).not.toContain(BLOB);
+  });
+
   it('a Dropbox failure is no finding: tried again the next day, stale only after 35 days without a pass', async () => {
     const now = written + DRILL_FIRST_MS + DRILL_INTERVAL_MS + 20 * DAY;
+    expect(await h.step(now - DRILL_INTERVAL_MS)).toMatchObject({ drill: 'ok' });
     await due(now);
     dropbox.failNext('/2/files/download', () => new Response('', { status: 503 }));
     expect(await h.step(now)).toMatchObject({ archive: 'done', drill: 'provider_error' });

@@ -897,7 +897,9 @@ ten minutes from a run's last call.
 
 Two hours after the last round they start the same task with the same token and a text of its own (`home_down`), once in six
 hours while Home stays down; the row `home_round_woken` holds that for both, and is written before the call, so they never
-both send one. They do not read the agent mode, which stands in the object that may have stopped. The run then looks for
+both send one. The row holds a unique claim in its body. A caller that loses the database response reads the claim back
+and sends only if it owns it, even when the checks started in the same millisecond. A refused wake releases only that
+claim. An ambiguous provider response keeps it. They do not read the agent mode, which stands in the object that may have stopped. The run then looks for
 the cause without Home: the last release, its checks and its logs.
 
 **The owner's decisions** (`gate-owner.ts`). `owner_done` (the step is taken), `answer` (yes or no to a run's question),
@@ -1337,7 +1339,7 @@ A status read on an earlier day adds none. A tick reads and rewrites that one ro
 
 **总览** (`#/`, [`OverviewView.tsx`](../web/src/views/OverviewView.tsx)) is the whole system on one screen: the system map
 over the apps every other stands on, every app's last fourteen days, one cell a day and by group, and five small cards,
-what the models cost this month and where the month will end, the Cloudflare allowances that lead, the releases of the
+what the models cost in Model Router's budget cycle and where the cycle will end, the Cloudflare allowances that lead, the releases of the
 last days, how old every backup is and how many of the assistant's runs are done today (§6.1). Dots travel the map's
 lines, closer together where more went along in the period shown; a stop that
 is broken turns red, and its lines with it, and nothing moves on them. It lists nothing to do. A click on a stop or a day
@@ -1366,7 +1368,9 @@ calls nothing and writes nothing.
   is the counter's own; yesterday's is what it still grew after this time of day, from the half-hourly values the tick
   keeps of the map's counters with each stored day (`status_days`, `ticks`), and before those exist its total spread
   over the day. By the hour, a tick's growth counts for the half hour before it, when it came in.
-- **The month's model cost**: Model Router's own estimate per provider, from its status.
+- **The budget cycle's model cost**: Model Router's own estimate per provider, from its status. The page takes the cycle's
+  length and what is left of it from the same status (`budget_cycle_days`, `budget_cycle_days_left`): only the Router knows
+  when a cycle starts.
 
 `test/system-overview.test.ts` checks the folding, `test/private-catalog.test.ts` the private part's bounds and
 `test/runtime/digest.test.ts` the answer from HomeState's stored days.

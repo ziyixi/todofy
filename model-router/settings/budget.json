@@ -1,27 +1,22 @@
 {
-  "total_usd": 100,
+  "cycle": { "total_usd": 100, "day": 23, "time": "16:00", "utc_offset": "-08:00" },
   "providers": {
     "anthropic": 100,
     "openai": 95,
     "gemini": 5
   },
   "callers": {
-    "newsletter": { "cap_usd": 15, "inflight": 24, "per_call_usd": 0.25, "counted_from": "2026-12-11T13:21:00Z" },
+    "newsletter": { "cap_usd": 15, "inflight": 24, "per_call_usd": 0.25 },
     "private-jobs": { "cap_usd": 40, "inflight": 8, "per_call_usd": 0.12, "yield_anthropic_usd": 85 },
     "private-app": { "cap_usd": 8, "inflight": 2, "per_call_usd": 1 },
-    "todofy": { "cap_usd": 5, "inflight": 4, "per_call_usd": 0.1, "counted_from": "2026-12-11T13:21:00Z" },
-    "mailsort": { "cap_usd": 5, "inflight": 4, "per_call_usd": 0.05, "counted_from": "2026-12-11T13:21:00Z" },
+    "todofy": { "cap_usd": 5, "inflight": 4, "per_call_usd": 0.1 },
+    "mailsort": { "cap_usd": 5, "inflight": 4, "per_call_usd": 0.05 },
     "books": { "cap_usd": 4.5, "inflight": 8, "per_call_usd": 0.11 },
     "flows": { "cap_usd": 1, "inflight": 2, "per_call_usd": 0.02 },
     "console": { "cap_usd": 2, "inflight": 2, "per_call_usd": 0.5 }
   },
-  "months": {
-    "2026-12": {
-      "total_usd": 150,
-      "providers": { "anthropic": 145, "openai": 60 },
-      "callers": { "private-jobs": { "cap_usd": 96, "yield_anthropic_usd": 130 }, "console": { "cap_usd": 4 } }
-    },
-    "2027-01": {
+  "cycles": {
+    "2026-12-23": {
       "total_usd": 100,
       "callers": { "private-jobs": { "cap_usd": 54 }, "newsletter": { "cap_usd": 8.9 } }
     }

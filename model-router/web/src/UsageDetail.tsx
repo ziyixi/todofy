@@ -25,7 +25,7 @@ import { count as exactly, dollars, percent, providerLabel, seconds, time } from
 import { closeOpened, openThing, type Kind, type Opened } from './opened';
 import { useUsageDetail } from './queries';
 import { manyWords } from './requests';
-import { addUp, DAY, isFull, monthBuckets, type Split } from './usage';
+import { addUp, cycleBuckets, DAY, isFull, type Split } from './usage';
 
 interface Shown {
   api: RouterApi;
@@ -179,19 +179,19 @@ function Tokens({ buckets }: { buckets: readonly UsageBucket[] }) {
 
 /** What one caller or model did, in a sentence. */
 function spendWords(view: View, split: Split, id: string, buckets: readonly UsageBucket[]): string {
-  const month = addUp(monthBuckets(buckets, view.month.now));
-  const words = [`本月 ${calls(month)}`];
-  if (month.failures) words.push(`失败 ${count(month.failures)} 次`);
-  if (month.cost || !month.subscriptionCalls) words.push(`费用 ${dollars(month.cost)}`);
-  if (month.subscriptionCalls) {
+  const cycle = addUp(cycleBuckets(buckets, view.cycle));
+  const words = [`本期 ${calls(cycle)}`];
+  if (cycle.failures) words.push(`失败 ${count(cycle.failures)} 次`);
+  if (cycle.cost || !cycle.subscriptionCalls) words.push(`费用 ${dollars(cycle.cost)}`);
+  if (cycle.subscriptionCalls) {
     words.push(
-      `订阅调用 ${count(month.subscriptionCalls)} 次，按 API 价约值 ${dollars(month.subscriptionValue)}，不另外付费`,
+      `订阅调用 ${count(cycle.subscriptionCalls)} 次，按 API 价约值 ${dollars(cycle.subscriptionValue)}，不另外付费`,
     );
   }
-  const budget = split === 'app' ? view.month.callers.find((each) => each.key === id) : undefined;
+  const budget = split === 'app' ? view.cycle.callers.find((each) => each.key === id) : undefined;
   if (budget?.used !== undefined) {
     words.push(
-      `计入上限 ${dollars(budget.used)} / ${dollars(budget.cap)}，照最近 7 天的速度月底约 ${dollars(budget.forecast ?? 0)}`,
+      `计入上限 ${dollars(budget.used)} / ${dollars(budget.cap)}，照最近 7 天的速度期末约 ${dollars(budget.forecast ?? 0)}`,
     );
   }
   return `${words.join('；')}。`;
@@ -199,7 +199,7 @@ function spendWords(view: View, split: Split, id: string, buckets: readonly Usag
 
 /** One caller by model, or one model by caller. */
 function PartDetail({ api, view, id, split }: Shown & { split: Split }) {
-  const { days } = view.month;
+  const { days } = view.cycle;
   const across: Split = split === 'app' ? 'model' : 'app';
   const buckets = useMemo(
     () => view.buckets.filter((bucket) => (split === 'app' ? bucket.app : bucket.model) === id),
@@ -238,7 +238,7 @@ function DayDetail({ api, view, id }: Shown) {
   const buckets = useMemo(() => view.buckets.filter((bucket) => Date.parse(bucket.time ?? '') === day), [view, day]);
   const total = addUp(buckets);
   if (!buckets.length) {
-    return <p className="pc-detail-lead">最近 {view.month.days.length} 天里没有这一天的调用。</p>;
+    return <p className="pc-detail-lead">最近 {view.cycle.days.length} 天里没有这一天的调用。</p>;
   }
   return (
     <>
@@ -279,7 +279,7 @@ function Times({ view, read }: { view: View; read: UsageDetail }) {
 
 /** How long calls took, day by day; of every caller without an id. */
 function SpeedDetail({ api, view, id }: Shown) {
-  const { days } = view.month;
+  const { days } = view.cycle;
   const detail = useUsageDetail(api, { from: days[0] ?? 0, to: (days.at(-1) ?? 0) + DAY, ...(id ? { app: id } : {}) });
   const week = view.speeds.filter((speed) => !id || speed.app === id);
   const sum = (key: 'request_count' | 'failure_count' | 'batch_count') =>
@@ -314,7 +314,7 @@ function SpeedDetail({ api, view, id }: Shown) {
 }
 
 function CallsDetail({ view }: Shown) {
-  const total = addUp(monthBuckets(view.buckets, view.month.now));
+  const total = addUp(cycleBuckets(view.buckets, view.cycle));
   const [days, callers] = useMemo(
     () => [daily(view, view.buckets, { label: '每天的调用次数', split: 'app', measure: 'calls' }), callBars(view)],
     [view],
@@ -322,26 +322,26 @@ function CallsDetail({ view }: Shown) {
   return (
     <>
       <p className="pc-detail-lead">
-        本月 {calls(total)}，失败 {count(total.failures)} 次。私有应用的调用按小时合并记录，批量按里面的条数算。
+        本期 {calls(total)}，失败 {count(total.failures)} 次。私有应用的调用按小时合并记录，批量按里面的条数算。
       </p>
       <h3>每天的调用次数</h3>
       <Chart drawing={days} />
-      <h3>本月谁调用得多</h3>
+      <h3>本期谁调用得多</h3>
       <Chart drawing={callers} />
     </>
   );
 }
 
 function BudgetDetail({ view }: Shown) {
-  const { total, cap, forecast, daysLeft } = view.month;
+  const { total, cap, forecast, daysLeft } = view.cycle;
   const [callers, providers] = useMemo(() => [budgetBars(view, 'callers'), budgetBars(view, 'providers')], [view]);
   return (
     <>
       <p className="pc-detail-lead">
-        本月 {dollars(total.cost)}
+        本期 {dollars(total.cost)}
         {cap !== undefined && `，${isFull({ used: total.cost, cap }) ? '到了上限' : '上限'} ${dollars(cap)}`}。还剩{' '}
-        {daysLeft} 天，照最近 7 天的速度月底约 {dollars(forecast)}。
-        竖线是每一项月底会到的位置，到上限后新的调用会被拒绝，下个 UTC 月恢复。
+        {daysLeft} 天，照最近 7 天的速度期末约 {dollars(forecast)}。
+        竖线是每一项期末会到的位置，到上限后新的调用会被拒绝，下一期开始时恢复。
       </p>
       <h3>每个应用</h3>
       <Chart drawing={callers} />
@@ -352,11 +352,11 @@ function BudgetDetail({ view }: Shown) {
 }
 
 function ModelsDetail({ view }: Shown) {
-  const buckets = useMemo(() => monthBuckets(view.buckets, view.month.now), [view]);
+  const buckets = useMemo(() => cycleBuckets(view.buckets, view.cycle), [view]);
   return (
     <>
       <p className="pc-detail-lead">接上了只说明有凭据，不代表供应商此刻一定可用。</p>
-      <Shares view={view} buckets={buckets} split="model" label="本月用了哪些" />
+      <Shares view={view} buckets={buckets} split="model" label="本期用了哪些" />
       <h3>全部模型</h3>
       <ul className="pc-detail-rows">
         {view.models.map((model) => (

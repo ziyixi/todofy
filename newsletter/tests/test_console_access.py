@@ -106,7 +106,11 @@ def test_every_route_authenticates_before_it_reads(tmp_path):
     assert _reason(admitted) == "UNAVAILABLE"
 
 
-def test_unreachable_keys_answer_unavailable(tmp_path):
+def test_unreachable_keys_answer_unavailable(tmp_path, monkeypatch):
+    def unread(*_args, **_kwargs):
+        pytest.fail("the reader ran during a key outage")
+
+    monkeypatch.setattr(console_read.ConsoleReader, "overview", unread)
     client = _client(tmp_path, auth.verifier(down=True))
     response = client.get(
         "/api/newsletter/v1/overview",
@@ -114,6 +118,22 @@ def test_unreachable_keys_answer_unavailable(tmp_path):
     )
     assert response.status_code == 503
     assert _reason(response) == "UNAVAILABLE"
+
+
+def test_an_unexpected_reader_failure_returns_only_the_public_error(
+    tmp_path, monkeypatch
+):
+    def failed(*_args, **_kwargs):
+        raise RuntimeError("synthetic reader detail")
+
+    monkeypatch.setattr(console_read.ConsoleReader, "overview", failed)
+    response = _client(tmp_path, auth.verifier()).get(
+        "/api/newsletter/v1/overview",
+        headers={"cf-access-jwt-assertion": auth.assertion()},
+    )
+    assert response.status_code == 500
+    assert "synthetic reader detail" not in response.text
+    assert _reason(response) == "INTERNAL"
 
 
 def test_without_a_baked_policy_every_request_is_not_configured(tmp_path):

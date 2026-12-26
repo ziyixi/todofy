@@ -79,6 +79,21 @@ describe('the hand-over', () => {
     expect((await h.api.getLedger({ name: 'ledger' })).transactionCount).toBe(4);
   });
 
+  it('clears both endpoints of a replacement and leaves adjacent days alone', async () => {
+    await h.replace(
+      days(
+        ago(3),
+        ago(0),
+        [3, 2, 1, 0].map((n) => spend('r' + String(n), ago(n), 100 + n)),
+      ),
+    );
+    await h.replace(days(ago(2), ago(1), []));
+    expect(await all()).toEqual([
+      [ago(3), 103],
+      [ago(0), 100],
+    ]);
+  });
+
   it('moves a transaction the bank dated anew from a day outside the range', async () => {
     await h.replace(days(ago(20), ago(11), [spend('a', ago(11), 1000)]));
     await h.replace(days(ago(10), ago(0), [spend('a', ago(10), 1000)]));
@@ -133,6 +148,7 @@ describe('the hand-over', () => {
   it('refuses a read that lost most of the days it held', async () => {
     const rows = Array.from({ length: 20 }, (_, index) => spend(`k${String(index)}`, ago(1), 100));
     await h.replace(days(ago(9), ago(0), rows));
+    expect((await h.replace(days(ago(15), ago(12), []))).transaction_count).toBe(0);
     expect(await rejection(h.replace(days(ago(9), ago(0), rows.slice(0, 9))))).toMatchObject({
       message: 'replace: too_few',
     });
@@ -189,6 +205,15 @@ describe('the net worth', () => {
       [ago(1), 1_000_100, 4_000],
       [ago(0), -5, 0],
     ]);
+  });
+
+  it('drops a day absent on replacement and counts a change in debt alone', async () => {
+    const range = { start_day: ago(3), end_day: ago(1) };
+    await h.replaceNetWorth({ ...range, net_worth_days: [worth(ago(3), 120, 5), worth(ago(2), 80, 2)] });
+    expect(await h.replaceNetWorth({ ...range, net_worth_days: [worth(ago(2), 80, 3)] })).toMatchObject({
+      changed_day_count: 1,
+    });
+    expect(await read()).toEqual([[ago(2), 80, 3]]);
   });
 
   it('is refused whole when a day is outside, twice there, empty or owed less than nothing', async () => {
@@ -441,12 +466,19 @@ describe('staged daily account balance file import', () => {
       name: 'ledger',
       sessionId,
       expectedRowCount: 5,
+      etag: preview.etag,
       requestId: commitRequestId,
     });
     expect(committed).toMatchObject({ startDay, endDay, rowCount: 5, addedCount: 4, changedCount: 1, deletedCount: 1 });
     // Repeating commit with the same requestId replays idempotently.
     expect(
-      await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: 5, requestId: commitRequestId }),
+      await h.api.commitBalanceImport({
+        name: 'ledger',
+        sessionId,
+        expectedRowCount: 5,
+        etag: preview.etag,
+        requestId: commitRequestId,
+      }),
     ).toEqual(committed);
 
     // Outside-range balance, transactions, and net worth remain untouched.
@@ -474,14 +506,21 @@ describe('staged daily account balance file import', () => {
       rowOffset: 0,
       balances: stagedRows,
     });
-    expect(await h.api.previewBalanceImport({ name: 'ledger', sessionId: secondSession })).toMatchObject({
+    const next = await h.api.previewBalanceImport({ name: 'ledger', sessionId: secondSession });
+    expect(next.etag).not.toBe(preview.etag);
+    expect(next).toMatchObject({
       rowCount: 5,
       addedCount: 0,
       changedCount: 0,
       deletedCount: 0,
     });
     expect(
-      await h.api.commitBalanceImport({ name: 'ledger', sessionId: secondSession, expectedRowCount: 5 }),
+      await h.api.commitBalanceImport({
+        name: 'ledger',
+        sessionId: secondSession,
+        expectedRowCount: 5,
+        etag: next.etag,
+      }),
     ).toMatchObject({
       rowCount: 5,
       addedCount: 0,
@@ -636,7 +675,13 @@ describe('staged daily account balance file import', () => {
       deletedCount: 0,
     });
     expect(
-      await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: 5400, requestId: randomUUID() }),
+      await h.api.commitBalanceImport({
+        name: 'ledger',
+        sessionId,
+        expectedRowCount: 5400,
+        etag: preview.etag,
+        requestId: randomUUID(),
+      }),
     ).toMatchObject({ rowCount: 5400, addedCount: 5400, changedCount: 0, deletedCount: 0 });
 
     // Read all 5,400 rows back via default paginated QueryAccountBalances (pageSize 4000 -> 2 pages).
@@ -713,7 +758,12 @@ describe('staged daily account balance file import', () => {
       changedCount: 0,
       deletedCount: 0,
     });
-    const commit = await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: totalRows });
+    const commit = await h.api.commitBalanceImport({
+      name: 'ledger',
+      sessionId,
+      expectedRowCount: totalRows,
+      etag: preview.etag,
+    });
     expect(commit).toMatchObject({
       rowCount: totalRows,
       addedCount: totalRows,
@@ -794,6 +844,37 @@ describe("the owner's ledger", () => {
     expect((await read())[0]).toBeGreaterThan(second);
   });
 
+  it('gives a new time when balances or holdings were replaced, for the sums are made of them too', async () => {
+    const read = async () => {
+      const { updateTime } = await h.api.getLedger({ name: 'ledger' });
+      return updateTime === undefined ? 0 : timestampMs(updateTime);
+    };
+    const [day, account] = [ago(2), { account: 'Example Brokerage', account_ending: '0042' }];
+    await h.replaceAccountBalances({
+      ...{ start_day: day, end_day: day },
+      balances: [{ day, ...account, kind: 'investment', balance_cents: 100_000 }],
+    });
+    const balances = await read();
+    expect(balances).toBeGreaterThan(TODAY - 60_000);
+    await h.replaceAccountHoldings({
+      ...{ start_day: day, end_day: day },
+      holdings: [{ day, ...account, security: 'EXMP', units_micros: '10000000', price_micros: '100000000' }],
+    });
+    const holdings = await read();
+    expect(holdings).toBeGreaterThan(balances);
+    const sessionId = randomUUID();
+    const row = { account: 'Example Checking', accountEnding: '0001', kind: AccountKind.CHECKING, balanceCents: 5_000 };
+    await h.api.stageBalanceImport({
+      ...{ name: 'ledger', sessionId, startDay: day, endDay: day },
+      balances: [{ day, ...row }],
+    });
+    expect(await read()).toBe(holdings);
+    const { etag } = await h.api.previewBalanceImport({ name: 'ledger', sessionId });
+    expect(await read()).toBe(holdings);
+    await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: 1, etag });
+    expect(await read()).toBeGreaterThan(holdings);
+  });
+
   it('pages through the days, oldest first', async () => {
     await h.replace(
       days(
@@ -826,6 +907,38 @@ describe("the owner's ledger", () => {
     account: 'Example Card',
     pending: false,
     excluded: false,
+  });
+
+  it('keeps the first row of each import part and round trips flags and account details', async () => {
+    for (const n of [10, 8]) {
+      const day = ago(n);
+      await h.api.importLedger({
+        name: 'ledger',
+        startDay: day,
+        endDay: day,
+        requestId: randomUUID(),
+        transactions: [
+          { ...row(day, n), pending: true, excluded: true, account: 'Example Card (0010)', parentCategory: 'Food' },
+        ],
+      });
+    }
+    const { transactions } = await h.api.searchTransactions({ startDay: ago(10), endDay: ago(8) });
+    expect(transactions.map((r) => r.amountCents)).toEqual([10, 8]);
+    expect(transactions[0]).toMatchObject({
+      pending: true,
+      excluded: true,
+      account: 'Example Card',
+      accountEnding: '0010',
+      category: 'Restaurants',
+      parentCategory: 'Food',
+    });
+  });
+
+  it('keeps the first covered day and only the most recent twenty gaps', async () => {
+    for (let n = 44; n >= 0; n -= 2) await h.replace(days(ago(n), ago(n), []));
+    const summary = await h.api.getLedger({ name: 'ledger' });
+    expect(summary.startDay).toBe(ago(44));
+    expect(summary.missingRanges.map((r) => r.startDay)).toEqual(Array.from({ length: 20 }, (_, i) => ago(39 - 2 * i)));
   });
 
   it('imports a range of an export file once per request ID', async () => {

@@ -292,7 +292,7 @@ it('streams the bounded 32-object 32-MiB batch without putting binary bytes in J
   expect((await response.json<{ objects: Metadata[] }>()).objects).toHaveLength(32);
   expect(active.provider.calls).toHaveLength(3);
   expect(active.provider.files.size).toBe(32);
-  // The worst case: every item conflicts and needs its own stat, still within the 50 subrequests of one invocation.
+  // All 32 items conflict and each needs its own stat, in addition to the three batch requests.
   const repeated = await active.machine('content', token, input(files));
   expect(repeated.status).toBe(200);
   expect(active.provider.calls).toHaveLength(3 + 35);

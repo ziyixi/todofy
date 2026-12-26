@@ -33,13 +33,15 @@ const QUOTA_RESOURCES = wireEnum(QuotaResourceSchema, QuotaResource).names;
 describe('labels', () => {
   it("names the counters and metrics of the Router's model budget premise", () => {
     for (const name of [
-      'budget_calls_over_bound_month',
-      'budget_batches_over_reservation_month',
+      'budget_calls_over_bound_cycle',
+      'budget_batches_over_reservation_cycle',
+      'budget_cycle_days',
+      'budget_cycle_days_left',
       'calls_over_bound',
       'batches_over_reservation',
     ])
       expect(isKnownCounter(name), name).toBe(true);
-    expect(counterShort('budget_calls_over_bound_month', 2)).toBe('本月超过单次上限的调用 2');
+    expect(counterShort('budget_calls_over_bound_cycle', 2)).toBe('本期超过单次上限的调用 2');
   });
   it("names every metric of Home's findings about GitHub Actions", () => {
     // Every metric the Actions items carry (worker github-actions.ts actionsConditions) has its name.
@@ -257,15 +259,20 @@ describe('labels', () => {
 
   it('labels Mailsort Claude usage in dollars and tokens', () => {
     expect(counterValue('claude_spent_usd', 3.514105)).toBe('US$ 3.51');
-    expect(counterValue('claude_monthly_limit_usd', 20)).toBe('US$ 20.00');
-    expect(counterInfo('claude_spent_usd').label).toBe('Claude 本月估算费用');
-    expect(counterInfo('claude_output_tokens')).toEqual({ label: 'Claude 本月输出 token（含思考）', kind: 'tokens' });
-    expect(counterInfo('claude_input_tokens')).toEqual({
-      label: 'Claude 本月输入总计 token（含缓存）',
+    expect(counterInfo('claude_spent_usd').label).toBe('Claude 近 30 天估算费用');
+    expect(counterInfo('claude_output_tokens')).toEqual({
+      label: 'Claude 近 30 天输出 token（含思考）',
       kind: 'tokens',
     });
-    expect(counterInfo('claude_cache_read_tokens')).toEqual({ label: 'Claude 本月缓存读取 token', kind: 'tokens' });
-    expect(counterInfo('claude_cache_write_tokens')).toEqual({ label: 'Claude 本月缓存写入 token', kind: 'tokens' });
+    expect(counterInfo('claude_input_tokens')).toEqual({
+      label: 'Claude 近 30 天输入总计 token（含缓存）',
+      kind: 'tokens',
+    });
+    expect(counterInfo('claude_cache_read_tokens')).toEqual({ label: 'Claude 近 30 天缓存读取 token', kind: 'tokens' });
+    expect(counterInfo('claude_cache_write_tokens')).toEqual({
+      label: 'Claude 近 30 天缓存写入 token',
+      kind: 'tokens',
+    });
     for (const name of ['claude_input_tokens', 'claude_thinking_tokens'])
       expect(counterInfo(name).label).not.toBe(name);
   });

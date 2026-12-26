@@ -32,7 +32,7 @@ const openaiPrices: Record<string, readonly [number, number, number]> = {
 };
 
 // Gemini 3.8 Flash's introductory Standard rates end with 2026; the page names both. Google does not say in which zone,
-// so the change is taken at 00:00 UTC, where the Router's budget month also turns.
+// so the change is taken at 00:00 UTC, where the usage page's days also turn.
 const GEMINI_FLASH_FULL_RATES_FROM = Date.UTC(2027, 0, 1);
 
 // USD per million tokens equals micro-USD per token. No tool, storage or service-tier charges.

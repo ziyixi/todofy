@@ -70,8 +70,8 @@ confirmed the saved choices stayed Codex; Mailsort kept medium effort. Save/relo
 mail/report/recommendation using a newly selected API model were tested with synthetic workerd/SQLite fixtures,
 not by changing production business settings.
 
-OpenAI's UTC-month estimate stop reuses the request ledger. Workerd tests verify rejection before a provider call
-or request/body registration at the limit, admission below it, failed-call cost inclusion, month rollover and no
+OpenAI's estimate stop reuses the request ledger. Workerd tests verify rejection before a provider call
+or request/body registration at the limit, admission below it, failed-call cost inclusion, cycle rollover and no
 effect on Codex or Claude. This is not a supplier invoice hard cap; unknown usage and in-flight requests can differ.
 No new dependency, queue, table or ordinary inference field was added.
 

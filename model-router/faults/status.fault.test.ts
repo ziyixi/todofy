@@ -15,6 +15,8 @@ import { reported, status } from '@ziyixi/service-test/status';
 import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { ask, claude } from './providers.ts';
 
+/** When the synthetic budgets' cycles start. */
+const CYCLE = { day: 23, time: '16:00', utc_offset: '-08:00' };
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 /** Slightly past model-router/worker/src/settings.ts SETTINGS_TTL_MS (30 s). */
@@ -118,7 +120,7 @@ serviceTest(
     onCall(claude.route(context)).willByDefault(claude.fine);
     const service = await context.start();
     const valid = {
-      total_usd: 2,
+      cycle: { ...CYCLE, total_usd: 2 },
       providers: { anthropic: 1, openai: 1, gemini: 1 },
       callers: { console: { cap_usd: 1.5, inflight: 1, per_call_usd: 0.5 } },
     };
@@ -146,7 +148,7 @@ serviceTest(
 );
 
 serviceTest(
-  'reports budget_premise_broken and caller_spend_limit, and clears when raised or next month',
+  'reports budget_premise_broken and caller_spend_limit, and clears when raised or in the next cycle',
   async (context) => {
     // 200k in ($0.10) + 60k out ($0.15) = $0.25 per call.
     onCall(claude.route(context)).willByDefault(claudeCosting(60_000));
@@ -155,7 +157,7 @@ serviceTest(
     await pushBudget(
       service,
       {
-        total_usd: 2,
+        cycle: { ...CYCLE, total_usd: 2 },
         providers: { anthropic: 1, openai: 1, gemini: 1 },
         callers: { 'private-jobs': { cap_usd: 0.5, inflight: 1, per_call_usd: 0.2 } },
       },
@@ -179,7 +181,7 @@ serviceTest(
     await pushBudget(
       service,
       {
-        total_usd: 2,
+        cycle: { ...CYCLE, total_usd: 2 },
         providers: { anthropic: 1, openai: 1, gemini: 1 },
         callers: { 'private-jobs': { cap_usd: 0.5, inflight: 1, per_call_usd: 0.3 } },
       },
@@ -201,7 +203,7 @@ serviceTest('does not report the trial runs of the owner that reached their own 
   await pushBudget(
     service,
     {
-      total_usd: 2,
+      cycle: { ...CYCLE, total_usd: 2 },
       providers: { anthropic: 1, openai: 1, gemini: 1 },
       callers: { console: { cap_usd: 0.25, inflight: 1, per_call_usd: 0.3 } },
     },
@@ -212,7 +214,7 @@ serviceTest('does not report the trial runs of the owner that reached their own 
   expect(await reported(service)).not.toContain('caller_spend_limit');
 });
 
-serviceTest('reports anthropic_spend_80 and api_spend_limit, and clears the next month', async (context) => {
+serviceTest('reports anthropic_spend_80 and api_spend_limit, and clears in the next cycle', async (context) => {
   // 200k in ($0.10) + 140k out ($0.35) = $0.45 per call against a $1.00 Anthropic stop.
   onCall(claude.route(context)).willByDefault(claudeCosting(140_000));
   const service = await context.start();
@@ -220,7 +222,7 @@ serviceTest('reports anthropic_spend_80 and api_spend_limit, and clears the next
   await pushBudget(
     service,
     {
-      total_usd: 2,
+      cycle: { ...CYCLE, total_usd: 2 },
       providers: { anthropic: 1, openai: 1, gemini: 1 },
       callers: { console: { cap_usd: 1.5, inflight: 1, per_call_usd: 0.5 } },
     },
@@ -236,7 +238,7 @@ serviceTest('reports anthropic_spend_80 and api_spend_limit, and clears the next
   expect(await reported(service)).not.toContain('api_spend_limit');
   expect((await ask(service, claude)).output).toBe('fine');
   expect((await status(service)).signals).toContainEqual(
-    expect.objectContaining({ code: 'api_spend_limit', metrics: { anthropic_estimated_month_usd: 1.35 } }),
+    expect.objectContaining({ code: 'api_spend_limit', metrics: { anthropic_estimated_cycle_usd: 1.35 } }),
   );
   expect(await reported(service)).not.toContain('anthropic_spend_80');
   await expect(ask(service, claude)).rejects.toMatchObject({ status: { reason: 'MODEL_SPEND_LIMIT' } });

@@ -109,7 +109,9 @@ place of `cron`. It has its own answer to `once_at`; its cron only writes that m
   is dropped and handed back (`text_dropped`). A run that starts more than seven minutes late is told the planned time
   and to say so.
 - **In a channel with [fixed times](assistant-switch.md#fixed-times)** it has no alarm of its own. It is told at the first
-  one at or after its time, with the planned time, and the answer of `schedule_set` says when that is (`off_slot`).
+  available alarm, with the planned time. The answer of `schedule_set` says when that is (`off_slot`).
+  An alarm that already rang when the reminder was set cannot count. The same first alarm determines lateness and
+  expiry. Renaming it or changing the make-up rule keeps that alarm. Setting a new time chooses one afresh.
 - **It ends by itself.** It is over once it was told, or once it is too late: 25 hours after its time unless the caller says
   otherwise. From then on it is no longer `enabled`, asks for no alarm and starts no run, and a second start is told that
   it is done. A run that was cut off is told once more, so the owner hears it twice rather than never.
