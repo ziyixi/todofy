@@ -2,7 +2,8 @@
  * GmailClient unit tests across the one-time category label retirement boundary, replacing inherited priorities on a
  * new message, recent unclassified Inbox discovery, and bounded unread Gmail listing.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { upstreamFetch } from '../src/env.ts';
 import {
   checkRequest,
   GmailClient,
@@ -24,6 +25,24 @@ const EMPTY_OWNERSHIP: Ownership = {
   plannedPaths: () => new Set(),
   ledger: () => null,
 };
+
+it('forwards cancellation to the loopback transport even after it received headers', async () => {
+  const send = upstreamFetch({ DEV_AUTH_BYPASS: 'true', DEV_FAKE_UPSTREAM: 'http://127.0.0.1:8080' });
+  const abort = new AbortController();
+  const observed = vi.fn();
+  vi.stubGlobal('fetch', (request: Request) => {
+    request.signal.addEventListener('abort', observed);
+    return Promise.resolve(new Response('ok'));
+  });
+  try {
+    const response = await send(BASE, { signal: abort.signal });
+    abort.abort();
+    expect(observed).toHaveBeenCalledOnce();
+    await response.body?.cancel();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 function ownership(
   ids: readonly string[],

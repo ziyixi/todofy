@@ -442,6 +442,13 @@ interface Sale {
 function settleCash(sales: Sale[], day: string, cash: number): { income: number; review: number } {
   const open = sales.filter((sale) => sale.cents > 0 && daysBetween(sale.day, day) <= SETTLE_DAYS);
   const uncertain = open.some((sale) => !sale.quoted) && cash > open.reduce((sum, sale) => sum + sale.cents, 0);
+  if (uncertain) {
+    // Only close the unquoted sales whose price range was exceeded; keep unrelated quoted sales open for later settlement.
+    for (const sale of open) {
+      if (!sale.quoted) sale.cents = 0;
+    }
+    return { income: 0, review: cash };
+  }
   let left = cash;
   for (const sale of open) {
     const principal = sale.baseCents - (sale.maxCents - sale.cents);
@@ -456,7 +463,7 @@ function settleCash(sales: Sale[], day: string, cash: number): { income: number;
     const enough = sale.quoted ? sale.baseCents : Math.round(sale.baseCents * 0.85);
     if (sale.maxCents - sale.cents >= enough) sale.cents = 0;
   }
-  return uncertain ? { income: 0, review: cash } : { income: left, review: 0 };
+  return { income: left, review: 0 };
 }
 
 /**
@@ -514,7 +521,7 @@ function emitVests(prepared: PreparedHoldings, explainedDeltas: Set<string>, rev
   const vests = [...byPlan.values()].flatMap((deltas) => vestsOf(deltas, review));
   for (const { delta } of vests) markMatchingBalanceDeltas(prepared.balanceDeltas, delta, explainedDeltas);
   return vests
-    .filter(({ cents }) => cents > 0)
+    .filter(({ cents }) => cents >= MIN_HOLDING_INCOME_CENTS)
     .map(({ delta, cents }) => {
       return {
         day: delta.toDay,

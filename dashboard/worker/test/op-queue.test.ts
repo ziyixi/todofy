@@ -9,7 +9,7 @@
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { MAX_WORKER_CALLS } from '../src/api-types.ts';
-import { endRestoredRuns, type LedgerRow, type NewLedgerRow } from '../src/guardrails/ledger.ts';
+import { effectEnd, endRestoredRuns, type LedgerRow, type NewLedgerRow } from '../src/guardrails/ledger.ts';
 import { newId } from '../src/guardrails/tokens.ts';
 import { runVerdict } from '../src/guardrails/verify.ts';
 import {
@@ -181,9 +181,42 @@ describe("an app's run over ops.catalog.v1", () => {
     });
     await t.queue.step(NOW);
     expect(row(t, run.run_id)).toMatchObject({ state: 'succeeded', effect_until: Date.parse('2026-11-28T14:30:00Z') });
+    const applied = row(t, run.run_id);
+    expect(effectEnd(applied)).toBe(Date.parse('2026-11-28T14:30:00Z'));
     expect(inEffect(t, Date.parse('2026-11-28T14:29:00Z'))).toEqual([run.run_id]);
     expect(t.ledger.inEffect(Date.parse('2026-11-28T14:30:00Z'), 10)).toEqual([]);
     expect(results(t)).toMatchObject([{ ...byOwner('r-1'), result: 'ok' }]);
+  });
+
+  it('ends a pause at its first undo even when the undo is repeated', () => {
+    const t = setup();
+    const run = queued(t, { op: 'synthetic_pause', undo: 'expires', until: NOW + HOUR });
+    const pause = () => t.ledger.pauseEnd(run.app, run.op, run.target, NOW + 3 * MINUTE);
+    expect(pause()).toBe(NOW + HOUR);
+    t.ledger.markUndone(run.run_id, NOW + MINUTE);
+    t.ledger.markUndone(run.run_id, NOW + 2 * MINUTE);
+    expect(pause()).toBeNull();
+    expect(row(t, run.run_id).undone_at).toBe(NOW + MINUTE);
+  });
+
+  it('records the dispatch before the app can start its work', async () => {
+    const t = setup();
+    const run = queued(t);
+    const seen: LedgerRow[] = [];
+    t.mailHero.binding.runOp = () => {
+      seen.push(row(t, run.run_id));
+      return Promise.resolve(opRun(run.run_id, 'queued'));
+    };
+    await t.queue.step(NOW);
+    expect(seen).toMatchObject([{ state: 'sent', calls: 1, sends: 1, next_at: NOW + MINUTE }]);
+  });
+
+  it('continues polling an unfamiliar non-terminal result from a newer app', async () => {
+    const t = setup();
+    const run = queued(t);
+    answering(t, 'processing');
+    await t.queue.step(NOW);
+    expect(row(t, run.run_id)).toMatchObject({ state: 'running', next_at: NOW + MINUTE });
   });
 
   it('reads a lost answer, and sends it again only when the app has no such run', async () => {

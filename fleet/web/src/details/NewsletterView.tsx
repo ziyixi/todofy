@@ -5,7 +5,6 @@ import { Rows, type Row } from './shared.tsx';
 
 const CATEGORY_NAMES: Record<string, string> = {
   interrupted_activities: '运行中断',
-  packets: '采编记录',
   workflow_attempts: '工作流步骤',
   delivery: '邮件投递',
 };

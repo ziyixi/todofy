@@ -75,7 +75,7 @@ OPAQUE_ID = re.compile(r"[0-9a-f]{16}")
 PRIVATE_CODE = re.compile(r"[a-z][a-z0-9_]{0,31}")
 PRIVATE_RUN_ID = re.compile(r"[1-9][0-9]{0,19}")
 # What the private lane's receipt says it did with an application (release-ledger.ts in dashboard/worker has the same).
-PRIVATE_ACTIONS = frozenset({"released", "unchanged", "held"})
+PRIVATE_ACTIONS = frozenset({"released", "unchanged", "held", "deferred"})
 PRIVATE_WORKFLOW_CONCLUSIONS = frozenset(
     {"success", "failure", "timed_out", "cancelled", "startup_failure", "skipped", "other"}
 )

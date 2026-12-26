@@ -297,7 +297,6 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   unknown_count: counter('未确认完成记录'),
   unknown_revision: counter('记录批次'),
   unknown_interrupted_activities: counter('运行中断记录'),
-  unknown_packets: counter('采编待核对'),
   unknown_workflow_attempts: counter('工作流待核对'),
   unknown_delivery: counter('邮件投递待核对'),
   // Mail Hero

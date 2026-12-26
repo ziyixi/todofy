@@ -778,10 +778,36 @@ describe('cash after the last shares leave a plan', () => {
   });
 
   it('compares the entire second payment with the remaining unquoted allowance', () => {
-    const balances = balancesOf(plan, 'stock_plan', { [before]: 1_000_000, [sale]: 400_000, [later]: 1_500_200 });
-    const rows = [shares, cash(sale, 4_000), cash(later, 15_001), holding(later, plan, 'NEW', 1, 1)];
-    expect(vests(balances, rows)).toEqual([[later, 100, false]]);
+    const balances = balancesOf(plan, 'stock_plan', { [before]: 1_000_000, [sale]: 400_000, [later]: 1_501_600 });
+    const rows = [shares, cash(sale, 4_000), cash(later, 15_001), holding(later, plan, 'NEW', 1, 15)];
+    expect(vests(balances, rows)).toEqual([[later, 1_500, false]]);
     expect(classifyLedger([], balances, rows).review).toMatchObject([{ day: later, cents: 1_100_100 }]);
+  });
+
+  it('keeps an open quoted sale intact when an out-of-range unquoted deposit goes to review', () => {
+    const balances = balancesOf(plan, 'stock_plan', {
+      [before]: 1_010_000,
+      [sale]: 3_010_000,
+      [later]: 4_010_000,
+    });
+    const rows = [
+      shares,
+      holding(before, plan, 'UNQ', 1, 100),
+      holding(sale, 'Example Prices', 'EXMP', 0, 100),
+      cash(sale, 30_100),
+      cash(later, 40_100),
+    ];
+    for (const order of [rows, rows.toReversed()]) {
+      expect(vests(balances, order)).toEqual([]);
+      expect(classifyLedger([], balances, order).review).toMatchObject([{ day: sale, cents: 3_010_000 }]);
+    }
+  });
+
+  it('still enforces the minimum equity income floor when same-day cash goes to review', () => {
+    const balances = balancesOf(plan, 'stock_plan', { [before]: 10_000, [sale]: 3_010_100 });
+    const rows = [holding(before, plan, 'EXMP', 1, 100), cash(sale, 30_100), holding(sale, plan, 'NEW', 1, 1)];
+    expect(vests(balances, rows)).toEqual([]);
+    expect(classifyLedger([], balances, rows).review).toMatchObject([{ day: sale, cents: 3_010_000 }]);
   });
 
   it('allows a 90% and 10% split before releasing the price allowance', () => {
