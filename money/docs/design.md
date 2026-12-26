@@ -79,7 +79,11 @@ dialog:
   `ledger-balances` v1 UTF-8 JSON file (up to 100,000 rows). The browser validates every row upfront, uploads bounded
   chunks into temporary staging tables without touching live balances, shows the server-computed per-account table and
   exact added/changed/deleted counts, and atomically replaces `[start_day, end_day]` in one SQLite transaction only
-  after explicit confirmation (never touching outside days, `transactions`, or `net_worth`).
+  after explicit confirmation (never touching outside days, `transactions`, or `net_worth`). The preview returns the
+  current balances `etag`. In the same transaction as confirmation, after replaying a successful request ID, a missing
+  or changed version returns `BALANCE_IMPORT_STALE` (409). Refresh the preview of the same session and confirm again.
+  Every balance import or hand-over advances the shared `meta.balances_rev`, even for days outside the preview.
+  The browser may therefore need one extra preview, without uploading the file again.
 
 The finance app has no past holdings, only past balances and past prices. For the two years before the daily holdings
 began, the ledger was given once, through the same `ReplaceAccountHoldings`: the prices of a broad index fund as rows

@@ -530,7 +530,8 @@ describe('the import', () => {
     expect(screen.getByRole('button', { name: '开始导入' })).toBeDisabled();
   });
 
-  it('stages, previews, and atomically commits a daily account balances JSON file in the balances tab', async () => {
+  it.each([false, true])('commits the confirmed balance preview without reuploading (stale: %s)', async (stale) => {
+    let version = 'b0';
     const stagedCalls: unknown[] = [];
     const calls = await open({
       '/api/v1/ledger:stageBalanceImport': (_url, body) => {
@@ -549,13 +550,14 @@ describe('the import', () => {
           PreviewBalanceImportResponseSchema,
           create(PreviewBalanceImportResponseSchema, {
             sessionId: url.searchParams.get('session_id') ?? '',
+            etag: version,
             startDay: '2026-01-01',
             endDay: '2026-12-21',
             rowCount: 3,
             accountCount: 3,
             addedCount: 2,
             changedCount: 1,
-            deletedCount: 0,
+            deletedCount: version === 'b0' ? 0 : 1,
             accounts: [
               {
                 account: '',
@@ -584,8 +586,9 @@ describe('the import', () => {
             ],
           }),
         ),
-      '/api/v1/ledger:commitBalanceImport': () =>
-        toWire(
+      '/api/v1/ledger:commitBalanceImport': (_url, body) => {
+        if ((body as { etag: string }).etag !== version) return refused(409, 'ABORTED', 'BALANCE_IMPORT_STALE');
+        return toWire(
           CommitBalanceImportResponseSchema,
           create(CommitBalanceImportResponseSchema, {
             startDay: '2026-01-01',
@@ -593,9 +596,10 @@ describe('the import', () => {
             rowCount: 3,
             addedCount: 2,
             changedCount: 1,
-            deletedCount: 0,
+            deletedCount: version === 'b0' ? 0 : 1,
           }),
-        ),
+        );
+      },
     });
     fireEvent.click(screen.getByRole('button', { name: '导入历史' }));
     fireEvent.click(screen.getByRole('tab', { name: '每日账户余额（JSON）' }));
@@ -621,10 +625,25 @@ describe('the import', () => {
     // Before confirming: commit has NOT been called yet.
     expect(calls.some(({ path }) => path === '/api/v1/ledger:commitBalanceImport')).toBe(false);
 
-    fireEvent.click(screen.getByRole('button', { name: '确认写入余额' }));
+    const commits = () => calls.filter(({ path }) => path === '/api/v1/ledger:commitBalanceImport');
+    if (stale) {
+      version = 'b1';
+      fireEvent.click(button('确认写入余额'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('预览后线上余额已更新，未写入');
+      expect(screen.queryByRole('button', { name: '确认写入余额' })).toBeNull();
+      fireEvent.click(button('刷新预览'));
+      expect(await screen.findByText('删除 1')).toBeVisible();
+      expect(commits()).toHaveLength(1);
+      expect(commits()[0]?.body).toMatchObject({ etag: 'b0' });
+    }
+    fireEvent.click(button('确认写入余额'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(stagedCalls).toHaveLength(1);
-    expect(calls.filter(({ path }) => path === '/api/v1/ledger:commitBalanceImport')).toHaveLength(1);
+    expect(commits()).toHaveLength(stale ? 2 : 1);
+    expect(commits().at(-1)?.body).toMatchObject({
+      etag: version,
+      session_id: (stagedCalls[0] as { session_id: string }).session_id,
+    });
   });
 
   it('rejects an invalid balances JSON file upfront with exact 1-based row number and makes zero network calls', async () => {
