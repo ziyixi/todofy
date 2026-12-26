@@ -1,7 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
-{"checked_at": "2026-12-26T08:55:45Z", "merged_at": "2026-12-26T08:46:51Z", "source": "2d2cb63c2bdb0e598eedf81091f0f74bae74732a", "units": {"storage": "2026-12-26T08:57:23Z", "todofy": "2026-12-26T08:58:26Z", "watch": "2026-12-26T08:58:13Z"}},
+{"checked_at": "2026-12-26T08:55:45Z", "merged_at": "2026-12-26T08:46:51Z", "source": "2d2cb63c2bdb0e598eedf81091f0f74bae74732a", "units": {"storage": "2026-12-26T08:57:23Z", "tasks": "2026-12-26T08:59:19Z", "todofy": "2026-12-26T08:58:26Z", "watch": "2026-12-26T08:58:13Z"}},
 {"checked_at": "2026-12-26T08:48:18Z", "merged_at": "2026-12-26T08:41:10Z", "source": "16d2aff2e2ed1a3aacb91b32b9cc35f81b78e312", "units": {"personal-mcp": "2026-12-26T08:50:07Z"}},
 {"checked_at": "2026-12-26T08:32:54Z", "merged_at": "2026-12-26T08:19:55Z", "source": "7d0bc553737ad405a8b5f5ea02c10a401afbf286", "units": {"api": "2026-12-26T08:35:29Z", "fleet": "2026-12-26T08:34:36Z", "newsletter": "2026-12-26T08:36:10Z", "newsletter-console": "2026-12-26T08:36:58Z"}},
 {"checked_at": "2026-12-26T08:24:10Z", "merged_at": "2026-12-26T08:12:36Z", "source": "895e885c743f27c51791ec95b9a40fc75ac5b016", "units": {"api": "2026-12-26T08:30:53Z", "codex-gateway": "2026-12-26T08:26:53Z", "mail-hero": "2026-12-26T08:28:57Z", "todofy": "2026-12-26T08:28:01Z"}},
