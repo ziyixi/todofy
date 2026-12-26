@@ -37,6 +37,14 @@ it('holds every table by its primary key, and docs/backup.md names each one', ()
   });
 });
 
+it('does not restore over a store whose only remaining business row is a decision', () => {
+  const { sql, store } = migrated();
+  expect(backupJob.storeIsEmpty(sql)).toBe(true);
+  store.run(`INSERT INTO decisions (message_id,thread_id,received_at,decided_at,outcome,decider)
+     VALUES ('abc0000000000001','thread',1,2,'skipped','claude')`);
+  expect(backupJob.storeIsEmpty(sql)).toBe(false);
+});
+
 it('a store is empty while only the rows a new object fills by itself are there, which a restore deletes', () => {
   const { sql, store } = migrated();
   store.setMeta('installed_at', '1');

@@ -585,6 +585,7 @@ it('adds zero cache counters to prior Claude usage and aggregates actual cache u
     costMicros: 7080,
   });
   expect(s.claudeUsage(T0)).toMatchObject({
+    requests: 2,
     input_tokens: 2600,
     cache_write_tokens: 200,
     cache_read_tokens: 400,
