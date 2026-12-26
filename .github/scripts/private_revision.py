@@ -233,10 +233,31 @@ def _validated_endpoints(raw: object) -> dict[str, str] | None:
     return dict(raw)
 
 
-def released_record(api: Api, repository: str, source_sha: str) -> tuple[str, str, dict[str, str] | None]:
-    """The newest private deployment record: verified, on this main and its parent's gitlink.
+def _publishing(api: Api, repository: str, record: dict, source_sha: str) -> bool:
+    """Only publishing units identify the current writer. Held and deferred units keep older run IDs."""
+    if (record.get("creator") or {}).get("login") != private_source.CREATOR:
+        return False
+    units = record["payload"].get("units")
+    if not isinstance(units, dict):
+        return False
+    runs = {unit.get("run_id") for unit in units.values() if unit["action"] == "released"}
+    if len(runs) != 1:
+        return False
+    cached = private_lane._Cached(api)
+    for run in private_lane.lane_runs(cached, repository):
+        if str(run["id"]) in runs and run["status"] == "in_progress":
+            admitted = private_lane.job_conclusions(cached, repository, run["id"], (private_lane.ADMIT_JOB,))
+            return (
+                admitted[private_lane.ADMIT_JOB] == "success"
+                and private_lane.lane_source(cached, repository, run) == source_sha
+            )
+    return False
 
-    Returns its private source, its parent commit, and any per-endpoint expected SHA map (`sha256(url) -> sha`)."""
+
+def _compared_record(
+    api: Api, repository: str, source_sha: str, pinned: str | None
+) -> tuple[str, str, dict[str, str] | None, bool]:
+    """Only a comparison with the checked-out pin can observe a rollout which has yet to finish."""
     base = "/repos/" + repository
     try:
         records = api(base + "/deployments?environment=private&per_page=1")
@@ -257,7 +278,15 @@ def released_record(api: Api, repository: str, source_sha: str) -> tuple[str, st
         endpoints = _validated_endpoints(payload.get("endpoints"))
         states = [status["state"] for status in api(f"{base}/deployments/{record['id']}/statuses?per_page=10")]
         # A later success marks an earlier one inactive; the newest record is only verified by its own success.
-        if not states or not (states[0] == "success" or (states[0] == "inactive" and "success" in states[1:])):
+        publishing = (
+            states == ["in_progress"]
+            and parent_sha == source_sha
+            and private_sha == pinned
+            and endpoints is not None
+            and _publishing(api, repository, record, source_sha)
+        )
+        verified = states and (states[0] == "success" or (states[0] == "inactive" and "success" in states[1:]))
+        if not verified and not publishing:
             raise Refused(RELEASE_UNVERIFIED)
         if not _on_history(api, base, parent_sha, source_sha):
             raise Refused(RECORD_INVALID)
@@ -265,9 +294,14 @@ def released_record(api: Api, repository: str, source_sha: str) -> tuple[str, st
             raise Refused(RECORD_INVALID)
     except Refused:
         raise
-    except (KeyError, TypeError, AttributeError, ValueError, *TRANSPORT):
+    except (KeyError, TypeError, AttributeError, ValueError, private_lane.Refused, *TRANSPORT):
         raise Refused(RECORD_INVALID) from None
-    return private_sha, parent_sha, endpoints
+    return private_sha, parent_sha, endpoints, publishing
+
+
+def released_record(api: Api, repository: str, source_sha: str) -> tuple[str, str, dict[str, str] | None]:
+    """The newest verified record on this main, with its parent's gitlink and expected endpoints."""
+    return _compared_record(api, repository, source_sha, None)[:3]
 
 
 def released_source(api: Api, repository: str, source_sha: str) -> tuple[str, str]:
@@ -433,7 +467,7 @@ def check(
         # The lane must also have settled the pin.
         lane_settled(api, repository, source_sha, pinned, None, now=now)
         return MATCHES_PIN
-    released, release_parent, endpoints = released_record(api, repository, source_sha)
+    released, release_parent, endpoints, publishing = _compared_record(api, repository, source_sha, pinned)
     raw_keys = catalogue.get("endpoint_keys")
     endpoint_keys = raw_keys if isinstance(raw_keys, dict) else {}
     if endpoints is not None:
@@ -446,6 +480,8 @@ def check(
                 raise Refused(MISMATCH)
     elif any(shas != {released} for shas in probed.values()):
         raise Refused(MISMATCH)
+    if publishing:
+        raise Refused(RELEASE_IN_FLIGHT)
     # A pin that advanced past the release counts only once a lane run on the release's history has settled it.
     lane_settled(api, repository, source_sha, pinned, release_parent, now=now)
     return MATCHES_RELEASE

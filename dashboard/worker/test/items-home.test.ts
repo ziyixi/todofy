@@ -3,7 +3,6 @@
  * into it and who has that, what recovery is, a projection that fails, and the retention in its Alarm. How long an error
  * waits is items-wait.test.ts. Synthetic statuses only.
  */
-import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
 import mailHeroDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
 import newsletterOk from '../../../contracts/ops-v1/fixtures/OpsStatus/newsletter-ok.json';
 import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
@@ -54,7 +53,6 @@ const reporting = (...codes: string[]) => ({
         ...mailHeroDegraded,
         signals: codes.map((code) => ({ code, metrics: { count: 1 } })),
       }),
-    setGuard: () => Promise.resolve(guardNormal),
   },
 });
 
@@ -141,18 +139,19 @@ describe('a tick', () => {
     // Its card waits a day: the item stood before.
     see(inboxOf(store), NOW - TICK, [condition(SIGNAL, { source: 'newsletter' })], { gone: false });
     const batch = () => itemOf(inboxOf(store), SIGNAL, 'newsletter');
-    /** A status with `packets` unknown packets, `counters`, and five interrupted activities, which never warn. */
-    const newsletter = (packets: number, unknown_revision: number, counters: object = {}) => ({
+    /** A status with unconfirmed deliveries and five interrupted activities, which never warn. */
+    const newsletter = (deliveries: number, unknown_revision: number, counters: object = {}) => ({
       ...(newsletterOk as OpsStatus),
       signals:
-        packets === 0 ? [] : [{ code: SIGNAL, metrics: { count: packets, delivery: packets, unknown_revision } }],
+        deliveries === 0
+          ? []
+          : [{ code: SIGNAL, metrics: { count: deliveries, delivery: deliveries, unknown_revision } }],
       counters: {
         heartbeat_age_seconds: 0,
-        unknown_delivery: 0,
-        unknown_packets: packets,
+        unknown_delivery: deliveries,
         unknown_workflow_attempts: 0,
         unknown_interrupted_activities: 5,
-        unknown_count: 5 + packets,
+        unknown_count: 5 + deliveries,
         unknown_revision,
         ...counters,
       },

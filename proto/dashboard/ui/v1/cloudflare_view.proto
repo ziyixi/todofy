@@ -1,5 +1,5 @@
-// The Cloudflare view (dashboard/docs/design-v2.md §5, §10): the account's usage against Workers Free, every
-// Worker and storage resource seen, the configuration drift check and the guard. The wire rules of
+// The Cloudflare view (dashboard/docs/design-v2.md §5, §10): the account's usage against its allowances, every
+// Worker and storage resource seen, and the configuration drift check. The wire rules of
 // attention.proto apply.
 //
 // (-- api-linter: core::0142::time-field-type=disabled
@@ -18,7 +18,6 @@ package dashboard.ui.v1;
 
 import "common/wire/v1/wire.proto";
 import "dashboard/ui/v1/attention.proto";
-import "dashboard/ui/v1/guard.proto";
 import "dashboard/ui/v1/usage.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
@@ -39,6 +38,9 @@ option (common.wire.v1.formats) = {
 
 // The Cloudflare view. A singleton (AIP-156), built and serialized by HomeState on each read.
 message CloudflareView {
+  reserved 15;
+  reserved "guard";
+
   // Retired scripts observed in Analytics; never counted as current resources.
   repeated WorkerRow historical_workers = 16 [(common.wire.v1.field).max_items = 100];
   option (google.api.resource) = {
@@ -97,11 +99,6 @@ message CloudflareView {
   repeated ResourceRow resources = 13 [(google.api.field_behavior) = REQUIRED];
   // Durable Object storage, account-wide only (the query has no per-namespace dimension).
   optional double do_storage_bytes = 14 [(google.api.field_behavior) = REQUIRED];
-  // The guard.
-  GuardView guard = 15 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
 }
 
 // The live configuration comparison and separate historical account operations. Historical operations

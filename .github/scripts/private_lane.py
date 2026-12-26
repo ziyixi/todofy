@@ -33,6 +33,7 @@ GitHub API is read with private_source.GitHub (GET only, retried).
 import argparse
 import datetime
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -122,7 +123,7 @@ SHA_OUTPUTS = (
     "home_before",
     "home_revision",
 )
-OUTPUTS = ("proceed", "reason", "force_home", "home_owed", "release_deferred", *SHA_OUTPUTS)
+OUTPUTS = ("proceed", "reason", "force_home", "home_owed", "release_deferred", "through_busy_times", *SHA_OUTPUTS)
 
 # This workflow and the jobs of its runs that reconciliation and the private revision check read.
 LANE_WORKFLOW = ".github/workflows/private-deploy.yml"
@@ -479,6 +480,35 @@ def home_receipt(api: private_source.Api, repository: str) -> tuple[str, str] | 
     return None
 
 
+def manual_exception(env: Mapping[str, str], *, operations: bool) -> str:
+    """Only the original dispatch can opt in. Keep the reason out of runner output and command lines."""
+    if not _boolean(env.get("LANE_THROUGH_BUSY_TIMES", ""), empty=False):
+        return "false"
+    if (
+        env.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+        or env.get("GITHUB_REF") != MAIN
+        or env.get("GITHUB_RUN_ATTEMPT") != "1"
+        or env.get("GITHUB_ACTOR") == "github-actions[bot]"
+    ):
+        raise Refused(INPUT_INVALID)
+    try:
+        payload = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+        inputs = payload["inputs"]
+        reason = inputs["bypass_reason"]
+    except (OSError, KeyError, TypeError, ValueError):
+        raise Refused(INPUT_INVALID) from None
+    if (
+        inputs.get("through_busy_times") != "true"
+        or (operations and inputs.get("operation") != "release")
+        or inputs.get("start_reconcile") == "true"
+        or not isinstance(reason, str)
+        or not re.fullmatch(r"[a-z0-9][a-z0-9 _-]{2,63}", reason)
+        or re.search(r"secret|token|passw|credential|key|bearer|authorization|cookie", reason)
+    ):
+        raise Refused(INPUT_INVALID)
+    return "true"
+
+
 def select(environment: Mapping[str, str], api: private_source.Api, git: Git) -> dict[str, str]:
     """The select job's outputs for this event (see OUTPUTS)."""
     event = environment.get("GITHUB_EVENT_NAME", "")
@@ -512,7 +542,12 @@ def select(environment: Mapping[str, str], api: private_source.Api, git: Git) ->
     if git.head() != sha:
         raise Refused(SOURCE_INVALID)
     values = dict.fromkeys(OUTPUTS, "")
-    values.update(force_home=_text(force), home_owed="false", release_deferred="false")
+    values.update(
+        force_home=_text(force),
+        home_owed="false",
+        release_deferred="false",
+        through_busy_times=manual_exception(environment, operations=False),
+    )
     api = _Cached(api)
     reason: str | None
     source: str | None
@@ -592,7 +627,10 @@ def checked_source(environment: Mapping[str, str], api: private_source.Api, git:
     source = newest_green(_Cached(api), repository, git, sha)
     if source is None:
         raise Refused(NOT_GREEN)
-    return {"source": source, "revision": git.gitlink(source)}
+    result = {"source": source, "revision": git.gitlink(source)}
+    if environment.get("LANE_THROUGH_BUSY_TIMES") is not None:
+        result["through_busy_times"] = manual_exception(environment, operations=True)
+    return result
 
 
 def lane_revision(release_result: str, gitlink: str, revision: str) -> str:

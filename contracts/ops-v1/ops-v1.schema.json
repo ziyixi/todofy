@@ -385,50 +385,6 @@
       },
       "additionalProperties": false
     },
-    "SetGuardInput": {
-      "oneOf": [
-        {
-          "type": "object",
-          "required": [
-            "level",
-            "reason",
-            "until"
-          ],
-          "properties": {
-            "level": {
-              "const": "normal"
-            },
-            "reason": {
-              "$ref": "#/$defs/Code"
-            },
-            "until": {
-              "type": "null"
-            }
-          },
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "required": [
-            "level",
-            "reason",
-            "until"
-          ],
-          "properties": {
-            "level": {
-              "const": "shed"
-            },
-            "reason": {
-              "$ref": "#/$defs/Code"
-            },
-            "until": {
-              "$ref": "#/$defs/Timestamp"
-            }
-          },
-          "additionalProperties": false
-        }
-      ]
-    },
     "StartCanaryInput": {
       "type": "object",
       "required": [

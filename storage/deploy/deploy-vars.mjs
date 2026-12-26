@@ -18,11 +18,6 @@ export const VPS_BACKUP_INFO = 'todofy storage vps-backup v1';
  * follows FLEET_REPORT_HMAC_KEY_PREVIOUS like the VPS one.
  */
 export const CODE_BACKUP_INFO = 'todofy storage code-backup v1';
-/**
- * The KV store's backup key: derived from the same Fleet report key under its own info string, create-only in the
- * `kv-copies` namespace (never replaces or deletes). KV_BACKUP_KEY_PREVIOUS follows FLEET_REPORT_HMAC_KEY_PREVIOUS.
- */
-export const KV_BACKUP_INFO = 'todofy storage kv-backup v1';
 
 function derivedKey(reportKey, info) {
   return (
@@ -39,10 +34,6 @@ export function codeBackupKey(reportKey) {
   return derivedKey(reportKey, CODE_BACKUP_INFO);
 }
 
-export function kvBackupKey(reportKey) {
-  return derivedKey(reportKey, KV_BACKUP_INFO);
-}
-
 const deploy = workerDeploy(import.meta.url, {
   worker: 'storage',
   injected: [BUILD_SHA],
@@ -51,7 +42,6 @@ const deploy = workerDeploy(import.meta.url, {
   derived: [
     { name: 'VPS_BACKUP_KEY', from: 'FLEET_REPORT_HMAC_KEY', pattern: /^[0-9a-fA-F]{64}$/, derive: vpsBackupKey },
     { name: 'CODE_BACKUP_KEY', from: 'FLEET_REPORT_HMAC_KEY', pattern: /^[0-9a-fA-F]{64}$/, derive: codeBackupKey },
-    { name: 'KV_BACKUP_KEY', from: 'FLEET_REPORT_HMAC_KEY', pattern: /^[0-9a-fA-F]{64}$/, derive: kvBackupKey },
     {
       name: 'VPS_BACKUP_KEY_PREVIOUS',
       from: 'FLEET_REPORT_HMAC_KEY_PREVIOUS',
@@ -64,13 +54,6 @@ const deploy = workerDeploy(import.meta.url, {
       from: 'FLEET_REPORT_HMAC_KEY_PREVIOUS',
       pattern: /^[0-9a-fA-F]{64}$/,
       derive: codeBackupKey,
-      clear: true,
-    },
-    {
-      name: 'KV_BACKUP_KEY_PREVIOUS',
-      from: 'FLEET_REPORT_HMAC_KEY_PREVIOUS',
-      pattern: /^[0-9a-fA-F]{64}$/,
-      derive: kvBackupKey,
       clear: true,
     },
   ],

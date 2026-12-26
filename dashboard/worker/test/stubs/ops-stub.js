@@ -22,8 +22,8 @@ function answer(app, method, args) {
   return structuredClone(defaults[method]);
 }
 
-/** The entrypoint class of `app` with `methods`; the harness's appended exports call it. */
-function entrypoint(app, methods) {
+/** The harness appends one export per application using this factory. */
+export function entrypoint(app, methods) {
   const Stub = class extends WorkerEntrypoint {};
   for (const method of methods)
     Object.defineProperty(Stub.prototype, method, {

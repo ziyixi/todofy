@@ -17,7 +17,6 @@ const CORE_METHODS = [
   'owner_ui',
   'setup',
   'ops_status',
-  'ops_set_guard',
   'ops_canary_result',
   'ops_run_op',
   'ops_get_op_run',

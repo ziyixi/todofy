@@ -16,7 +16,7 @@ Every table of the object's SQLite, all rows, and every evidence object its read
 | `notifications` | the event feed |
 | `evidence_snapshots`, `evidence_deletions` | the evidence index, and the keys queued for deletion in `watch-evidence` |
 | `hosts`, `robots`, `ledger`, `url_fetches`, `requests` | the etiquette per host (backoff included), robots.txt verdicts, the daily request and browser ledger, the URLs' 15 minutes, the AIP-155 request log |
-| `meta` | the store's settings: guard, `pause_checks`' pause, feed floor, last pass |
+| `meta` | the store's settings: `pause_checks`' pause, feed floor, last pass |
 | `watch_hours`, `check_hours` | the overview's hourly counts of changes, failures, checks and read times |
 | `op_runs` | Home's operation runs (`backup_now`, `pause_checks`, ops.catalog.v1): codes, times and counts |
 
@@ -68,7 +68,7 @@ one](#a-backup-of-the-former-layout)). Retention and the files under `evidence/`
 
 Home's operation `backup_now` (ops.catalog.v1 on the `Ops` entrypoint) asks for one more backup: the daily job for one run,
 marked manual. The next Alarm step, about a second later, starts it. The scheduler and every owner and WatchApi write wait
-from the moment it is accepted until it ends (`BACKUP_RUNNING`), usually a few seconds; Home's `setGuard` still goes through.
+from the moment it is accepted until it ends (`BACKUP_RUNNING`), usually a few seconds.
 It leaves the daily job where it was and ends like any job: a success is the newest backup (`latest.json`, `backup_stale` and
 `backup_failed` clear), a failure is the last job failed (`backup_failed`) and is not retried.
 
@@ -142,11 +142,11 @@ otherwise `STORE_NOT_EMPTY`). It runs in bounded alarm steps a second apart:
    `CURSOR_EXPIRED` once, reports the gap and takes a new baseline, and no new event repeats a sequence it saw, so no
    old Work report is made again. The next alarm backs the restored store up.
 
-While the restore runs, or after it failed, every other write is refused (`RESTORE_RUNNING`; Home's `setGuard` answers
-`unavailable`), the scheduler and the daily backup wait; reads go on. Three failed steps in a row fail it (`part_missing`,
-`part_hash_mismatch`, `insert_failed`, ...); writes stay refused, and starting the same restore again goes on from the part
-it stopped at. The 运行 page shows its progress and, when it ends, its verification: the rows of every table against the
-manifest and the counts of the files (restored, already present, missing, failing their hash).
+While the restore runs, or after it failed, every other write is refused (`RESTORE_RUNNING`), the scheduler and the
+daily backup wait; reads go on. Three failed steps in a row fail it (`part_missing`, `part_hash_mismatch`,
+`insert_failed`, ...); writes stay refused, and starting the same restore again goes on from the part it stopped at. The
+运行 page shows its progress and, when it ends, its verification: the rows of every table against the manifest and the
+counts of the files (restored, already present, missing, failing their hash).
 
 ### Recent mistake: Cloudflare's point-in-time recovery
 
@@ -263,7 +263,7 @@ for 35 days), as `app.toml` declares (`[platform.restore_drill] by = "self"`).
 - `worker/test/runtime/restore.test.ts` (the real `WatchState` in workerd): a day of watches, changes and a screenshot
   backed up from the alarm with writes refused meanwhile, every table but the excluded ones in it;
   `download`, `verify` and `upload` with wrangler into a new namespace's bucket; the owner's restore there (the private
-  binding, writes, Home's guard and its runs refused meanwhile, its own backup right after), equal row for row with every
+  binding, writes and Home's runs refused meanwhile, its own backup right after), equal row for row with every
   file byte for byte in an empty evidence bucket; then a day of checks, and a saved feed position
   expires. Also the monthly drill, and an object the Worker no longer addresses stopping its alarm.
 - `worker/test/runtime/second-copy.test.ts`: two days' copies, each file sent once.

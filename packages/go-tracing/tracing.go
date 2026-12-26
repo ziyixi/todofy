@@ -2,7 +2,7 @@
 // packages/tracing for the Workers, and the same promises. A span leaves the process as the few fields export.go names;
 // a store that is down, slow or not configured costs the service nothing.
 //
-//	defer tracing.Start("kv-store", declared.Traces)()            // once, in main
+//	defer tracing.Start("newsletter", declared.Traces)()            // once, in main
 //	handler := tracing.Handler(mux)                               // a listener's requests
 //	declared.Storage.Open(key, tracing.Transport)                 // calls to another service
 //	err := tracing.Step(ctx, "backup.upload", []string{id}, run)  // a step of a piece of work

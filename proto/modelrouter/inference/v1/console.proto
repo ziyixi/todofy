@@ -228,11 +228,11 @@ message UsageBucket {
   // Some records add up an unknown number of calls (written before call_count), so the counts are lower bounds.
   bool count_partial = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
-// One effective UTC-month limit and the estimate counted toward it by the Router.
-message MonthlyBudget {
+// One effective budget cycle limit and the estimate counted toward it by the Router.
+message CycleBudget {
   // Provider or caller identifier from the corresponding budget list.
   string key = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Current limit in millionths of a US dollar, including any month override.
+  // Current limit in millionths of a US dollar, including any cycle override.
   optional int32 cap_microusd = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Recorded estimate including reservations. Absent if the budget read failed.
   optional int32 estimated_cost_microusd = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -297,14 +297,16 @@ message UsageDetail {
 message UsageSummary {
   // Ordered UTC buckets grouped by caller and native model.
   repeated UsageBucket buckets = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // UTC calendar month of the limits, as YYYY-MM.
-  string budget_month = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // API provider estimates and monthly stops.
-  repeated MonthlyBudget provider_budgets = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Each caller's estimate over all limited providers, starting at its configured cap window.
-  repeated MonthlyBudget caller_budgets = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The owner's total for the month over every caller, in millionths of a US dollar.
+  // API provider estimates and stops for this cycle.
+  repeated CycleBudget provider_budgets = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Each caller's estimate over all limited providers for this cycle.
+  repeated CycleBudget caller_budgets = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The owner's total for the cycle over every caller, in millionths of a US dollar.
   optional int32 total_cap_microusd = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Each caller's last seven UTC days, today included, whatever range the buckets cover.
   repeated CallSpeed speeds = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // First instant included in the current budget cycle.
+  google.protobuf.Timestamp cycle_start_time = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // First instant of the next budget cycle, excluded from this one.
+  google.protobuf.Timestamp cycle_end_time = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
 }

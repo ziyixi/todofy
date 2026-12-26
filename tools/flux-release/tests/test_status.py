@@ -51,7 +51,7 @@ class Running(unittest.TestCase):
         for item, unit in (
             (replace(unknown, unknown_count=0), "newsletter"),
             (replace(unknown, health_state="unhealthy"), "newsletter"),
-            (replace(workload(), health_state="degraded"), "kv-store"),
+            (replace(workload(), health_state="degraded"), "books-convert"),
         ):
             with self.subTest(unit=unit, health=item.health_state):
                 self.assertFalse(running(node(item), target(unit), NOW))

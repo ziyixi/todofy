@@ -2,7 +2,6 @@
 export const SIGNALS = {
   backup_failed: 'later',
   backup_stale: 'later',
-  guard_shed: 'nothing',
   maintenance_mode: 'now',
   op_paused: 'nothing',
   restore_drill_failed: 'later',

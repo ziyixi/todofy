@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import reviewedQuery from './fixtures/usage-query-reviewed.graphql?raw';
 import { type QuotaRow } from '../src/api-types.ts';
-import { ALLOWANCES, FREE_QUOTA_RESOURCES, PAID_ALLOWANCES, PAID_QUOTA_RESOURCES } from '../src/limits.ts';
+import { ALLOWANCES, DAY_LINES, QUOTA_ORDER } from '../src/limits.ts';
 import { billingPeriod } from '../src/time.ts';
 import limitsDoc from '../../docs/limits.md?raw';
 import {
@@ -32,15 +32,15 @@ const NOW = Date.parse('2026-09-29T12:00:00Z');
 const TOKEN = 'synthetic-analytics-token-000000000000';
 const ACCOUNT = '0'.repeat(32);
 
-function row(rows: readonly QuotaRow[], id: QuotaRow['id']): QuotaRow {
+function row<T extends { readonly id: string }>(rows: readonly T[], id: QuotaRow['id']): T {
   const found = rows.find((r) => r.id === id);
   if (found === undefined) throw new Error(`missing ${id}`);
   return found;
 }
 
-/** The rows of a synthetic answer read at NOW; none when it is refused. */
+/** The quota rows of a synthetic answer read at NOW; none when it is refused. */
 const rowsOf = (...spec: Parameters<typeof graphqlBody>): readonly QuotaRow[] =>
-  parseUsage(graphqlBody(...spec), NOW)?.rows ?? [];
+  parseUsage(graphqlBody(...spec), NOW)?.paid_rows ?? [];
 /** `count` synthetic entries built from their index. */
 const many = <T>(count: number, make: (i: number) => T): T[] => Array.from({ length: count }, (_, i) => make(i));
 
@@ -102,16 +102,7 @@ describe('the usage query', () => {
   });
 
   it('has one allowance per resource, with a Cloudflare docs source', () => {
-    for (const id of FREE_QUOTA_RESOURCES) {
-      expect(ALLOWANCES[id].source).toMatch(/^https:\/\/developers\.cloudflare\.com\//);
-      // Workers AI is the one daily row that never sheds under Free (limits.md §1).
-      expect(ALLOWANCES[id].guardTrigger).toBe(ALLOWANCES[id].period !== 'storage' && id !== 'ai_neurons');
-    }
-    for (const id of PAID_QUOTA_RESOURCES) {
-      expect(PAID_ALLOWANCES[id].source).toMatch(/^https:\/\/developers\.cloudflare\.com\//);
-      // Paid monthly quotas alert instead of shedding daily apps.
-      expect(PAID_ALLOWANCES[id].guardTrigger).toBe(false);
-    }
+    for (const id of QUOTA_ORDER) expect(ALLOWANCES[id].source).toMatch(/^https:\/\/developers\.cloudflare\.com\//);
   });
 });
 
@@ -119,8 +110,8 @@ describe('parseUsage', () => {
   it('maps every dataset with its unit (design.md §7.3)', () => {
     const data = parseUsage(
       graphqlBody({
-        workersRequests: 81_000,
-        d1RowsRead: 4_100_000,
+        workersRequests: 8_100_000,
+        d1RowsRead: 20_500_000_000,
         d1RowsWritten: 5_000,
         d1Sizes: [300_000_000, 100_000_000],
         doRequests: 900,
@@ -143,27 +134,28 @@ describe('parseUsage', () => {
       NOW,
     );
     expect(data).not.toBeNull();
-    const rows = data?.rows ?? [];
-    expect(rows.map((r) => r.id)).toEqual(FREE_QUOTA_RESOURCES);
+    const rows = data?.paid_rows ?? [];
+    expect(rows.map((r) => r.id)).toEqual(QUOTA_ORDER);
     expect(row(rows, 'workers_requests')).toMatchObject({
-      used: 81_000,
-      limit: 100_000,
+      used: 8_100_000,
+      limit: 10_000_000,
       percent: 81,
-      period: 'daily',
-      guard_trigger: true,
+      period: 'monthly',
     });
     expect(row(rows, 'workers_requests').breakdown).toEqual([
-      { name: 'mail-hero', value: 60_750 },
-      { name: 'todofy', value: 20_250 },
+      { name: 'mail-hero', value: 6_075_000 },
+      { name: 'todofy', value: 2_025_000 },
     ]);
-    expect(row(rows, 'd1_rows_read')).toMatchObject({ used: 4_100_000, percent: 82 });
+    // The lines of the usage history: what the UTC day used, and nothing it cannot say by the day.
+    expect(data?.rows.map((r) => r.id)).toEqual(Object.keys(DAY_LINES));
+    expect(row(data?.rows ?? [], 'workers_requests')).toMatchObject({ used: 8_100_000, truncated: false });
+    expect(row(rows, 'd1_rows_read')).toMatchObject({ used: 20_500_000_000, percent: 82 });
     expect(row(rows, 'd1_storage')).toMatchObject({
       used: 400_000_000,
       percent: 8,
-      guard_trigger: false,
       projected: null,
     });
-    expect(row(rows, 'd1_database_max')).toMatchObject({ used: 300_000_000, percent: 60 });
+    expect(row(rows, 'd1_database_max')).toMatchObject({ used: 300_000_000, percent: 3 });
     // 3600 s active x 0.128 GB = 460.8 GB-s.
     expect(row(rows, 'do_duration')).toMatchObject({ used: 460.8, unit: 'gb_seconds' });
     expect(row(rows, 'do_storage')).toMatchObject({ used: null, percent: null, projected: null });
@@ -200,10 +192,10 @@ describe('parseUsage', () => {
     }
   });
 
-  it('projects daily use over the UTC day and monthly use over the month', () => {
-    const rows = rowsOf({ workersRequests: 30_000 });
-    // Half the day gone: twice the use.
-    expect(row(rows, 'workers_requests')).toMatchObject({ projected: 60_000, projected_percent: 60 });
+  it('projects daily use over the UTC day and monthly use over the billing period', () => {
+    const rows = rowsOf({ workersRequests: 1_100_000 });
+    // 5.5 of the period's 30 days gone.
+    expect(row(rows, 'workers_requests')).toMatchObject({ projected: 6_000_000, projected_percent: 60 });
     // Not in the first 3 hours: a burst just after midnight would read as ~20x the day.
     expect(projection('daily', 100, Date.parse('2026-09-29T01:05:00Z'))).toBeNull();
     expect(projection('daily', 100, Date.parse('2026-09-29T02:59:00Z'))).toBeNull();
@@ -221,10 +213,10 @@ describe('parseUsage', () => {
   it('marks a dataset that returned as many rows as its limit as truncated', () => {
     const r2Ops = (count: number) =>
       many(count, (i) => ({ actionType: 'GetObject', bucketName: `b${String(i)}`, requests: 1 }));
-    const rows = rowsOf({ r2Ops: r2Ops(DATASET_LIMITS.r2ops) });
-    expect(row(rows, 'r2_class_b')).toMatchObject({ used: DATASET_LIMITS.r2ops, truncated: true });
+    const rows = rowsOf({ r2Ops: r2Ops(DATASET_LIMITS.r2opsPaid) });
+    expect(row(rows, 'r2_class_b')).toMatchObject({ used: DATASET_LIMITS.r2opsPaid, truncated: true });
     expect(row(rows, 'r2_class_b').breakdown).toHaveLength(5);
-    expect(row(rowsOf({ r2Ops: r2Ops(DATASET_LIMITS.r2ops - 1) }), 'r2_class_b').truncated).toBe(false);
+    expect(row(rowsOf({ r2Ops: r2Ops(DATASET_LIMITS.r2opsPaid - 1) }), 'r2_class_b').truncated).toBe(false);
   });
 
   it("reads the account's current Durable Object classes and buckets untruncated", () => {
@@ -264,8 +256,10 @@ describe('parseUsage', () => {
     expect(row(rows, 'r2_class_b')).toMatchObject({ used: 150, truncated: false });
     expect(row(rows, 'r2_storage')).toMatchObject({ used: 30_000, truncated: false });
     // A full page of the new cap is still a lower bound.
-    const full = rowsOf({ doScripts: many(250, (i) => ({ script: `do-${String(i)}`, requests: 1, errors: 0 })) });
-    expect(row(full, 'do_requests')).toMatchObject({ used: 250, truncated: true });
+    const full = rowsOf({
+      doScripts: many(DATASET_LIMITS.doInvMonth, (i) => ({ script: `do-${String(i)}`, requests: 1, errors: 0 })),
+    });
+    expect(row(full, 'do_requests')).toMatchObject({ used: DATASET_LIMITS.doInvMonth, truncated: true });
   });
 
   it('reads empty storage datasets as no data, never 0', () => {
@@ -295,7 +289,6 @@ describe('parseUsage: Workers AI neurons', () => {
       percent: 0,
       projected: 0,
       projected_percent: 0,
-      guard_trigger: false,
       truncated: false,
       breakdown: [],
     });
@@ -341,7 +334,7 @@ describe('parseUsage: Workers AI neurons', () => {
   it('shows no data for a missing `ai` dataset without refusing the other rows', () => {
     const data = parseUsage(graphqlBody({ omitAi: true, workersRequests: 500 }), NOW);
     expect(data).not.toBeNull();
-    expect(row(data?.rows ?? [], 'ai_neurons')).toMatchObject({ used: null, percent: null, projected: null });
+    expect(row(data?.paid_rows ?? [], 'ai_neurons')).toMatchObject({ used: null, percent: null, projected: null });
     expect(row(data?.rows ?? [], 'workers_requests').used).toBe(500);
   });
 });
@@ -508,13 +501,13 @@ describe('fetchUsage', () => {
       TOKEN,
       ACCOUNT,
       NOW,
-      fetcher(() => Response.json(graphqlBodyWithAiError({ workersRequests: 500, d1RowsRead: 4_500_000 }))).fn,
+      fetcher(() => Response.json(graphqlBodyWithAiError({ workersRequests: 500, d1RowsRead: 22_500_000_000 }))).fn,
     );
     expect(result.ok).toBe(true);
-    const rows = result.ok ? result.data.rows : [];
+    const rows = result.ok ? result.data.paid_rows : [];
     expect(row(rows, 'ai_neurons')).toMatchObject({ used: null, percent: null, projected: null, breakdown: [] });
     expect(row(rows, 'workers_requests').used).toBe(500);
-    expect(row(rows, 'd1_rows_read')).toMatchObject({ used: 4_500_000, percent: 90 });
+    expect(row(rows, 'd1_rows_read')).toMatchObject({ used: 22_500_000_000, percent: 90 });
     expect(row(rows, 'r2_class_a').used).toBe(3000);
     expect(JSON.stringify(result)).not.toContain('secret-text');
   });
@@ -596,7 +589,7 @@ describe('fetchUsage', () => {
     if (data === null) return;
     expect(data.billing_period_start).toBe('2026-11-24');
     expect(data.billing_period_end).toBe('2026-12-23');
-    expect(data.paid_rows.map((r) => r.id)).toEqual(PAID_QUOTA_RESOURCES);
+    expect(data.paid_rows.map((r) => r.id)).toEqual(QUOTA_ORDER);
     expect(row(data.rows, 'do_requests')).toMatchObject({
       used: 1244,
       breakdown: [
@@ -608,7 +601,6 @@ describe('fetchUsage', () => {
       period: 'monthly',
       used: 7120,
       limit: 10_000_000,
-      guard_trigger: false,
     });
     expect(row(data.paid_rows, 'workers_cpu_ms')).toMatchObject({
       period: 'monthly',
@@ -616,49 +608,41 @@ describe('fetchUsage', () => {
       used: 1_500_000,
       limit: 30_000_000,
       percent: 5,
-      guard_trigger: false,
     });
     expect(row(data.paid_rows, 'd1_rows_read')).toMatchObject({
       period: 'monthly',
       used: 71_420,
       limit: 25_000_000_000,
-      guard_trigger: false,
     });
     expect(row(data.paid_rows, 'd1_rows_written')).toMatchObject({
       period: 'monthly',
       used: 4860,
       limit: 50_000_000,
-      guard_trigger: false,
     });
     expect(row(data.paid_rows, 'do_requests')).toMatchObject({
       period: 'monthly',
       used: 12_440,
       limit: 1_000_000,
-      guard_trigger: false,
     });
     expect(row(data.paid_rows, 'do_duration')).toMatchObject({
       period: 'monthly',
       limit: 400_000,
-      guard_trigger: false,
     });
     expect(row(data.paid_rows, 'do_rows_read')).toMatchObject({
       period: 'monthly',
       used: 214_000,
       limit: 25_000_000_000,
-      guard_trigger: false,
     });
     expect(row(data.paid_rows, 'do_rows_written')).toMatchObject({
       period: 'monthly',
       used: 19_200,
       limit: 50_000_000,
-      guard_trigger: false,
     });
     expect(row(data.paid_rows, 'd1_database_max')).toMatchObject({
       period: 'storage',
       limit: 10_000_000_000,
-      guard_trigger: false,
     });
-    expect(row(data.paid_rows, 'ai_neurons')).toMatchObject({ period: 'daily', limit: 10_000, guard_trigger: false });
+    expect(row(data.paid_rows, 'ai_neurons')).toMatchObject({ period: 'daily', limit: 10_000 });
     // Linear projection over the 30-day billing period (11-24 00:00Z -> 12-01 12:00Z = 7.5 days = 1/4 of 30 days).
     expect(row(data.paid_rows, 'workers_cpu_ms')).toMatchObject({ projected: 6_000_000, projected_percent: 20 });
 
@@ -692,7 +676,7 @@ describe('fetchUsage', () => {
     expect(row(day2High?.paid_rows ?? [], 'workers_cpu_ms').projected_percent).toBeGreaterThanOrEqual(100);
   });
 
-  it('treats absent monthly datasets as null used values without failing Free rows', () => {
+  it("treats absent monthly datasets as null used values without failing the day's lines", () => {
     const body = graphqlBody(REALISTIC_USAGE) as { data: { viewer: { accounts: Record<string, unknown>[] } } };
     const account = body.data.viewer.accounts[0];
     expect(account).toBeDefined();

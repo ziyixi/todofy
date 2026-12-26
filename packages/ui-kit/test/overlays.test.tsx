@@ -59,7 +59,12 @@ describe('select', () => {
     await userEvent.keyboard('{ArrowDown}');
     expect(screen.getByRole('option', { name: '全部' })).toHaveFocus();
     await userEvent.keyboard('{ArrowDown}{ArrowDown}');
-    expect(screen.getByRole('option', { name: '家里' })).toHaveFocus();
+    const option = screen.getByRole('option', { name: '家里' });
+    expect(option).toHaveFocus();
+    for (const composing of [{ isComposing: true }, { keyCode: 229 }]) {
+      expect(fireEvent.keyDown(option, { key: 'Escape', ...composing })).toBe(true);
+      expect(option).toHaveFocus();
+    }
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(onPick).not.toHaveBeenCalled();

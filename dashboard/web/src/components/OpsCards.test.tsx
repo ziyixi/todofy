@@ -49,77 +49,52 @@ describe('事项 records', () => {
     expect(line).toHaveTextContent('运维规则 还是草稿，不会自动修');
   });
 
-  it('shows the changes in effect only while there are any, undoes one Home can undo with the passkey, and links a usage window to 用量', async () => {
+  it('shows the changes in effect only while there are any, and links a usage window to 用量', async () => {
     freezeClock();
-    installAuthenticator();
-    const undone: Call[] = [];
-    serve(
-      {
-        ...healthy(),
-        inbox: opsInbox({
-          changes: [
-            {
-              name: 'opsChanges/op-synthetic-1',
-              app: 'mail-hero',
-              op: 'shed',
-              until: '2026-09-29T20:00:00.000Z',
-              undo: 'expires',
-              undoable: true,
-              op_title: '延后后台任务',
-            },
-            {
-              name: 'opsChanges/op-synthetic-2',
-              app: 'watch',
-              op: 'pause_checks',
-              until: null,
-              undo: 'manual',
-              undoable: false,
-              op_title: null,
-            },
-            {
-              name: 'opsChanges/op-synthetic-3',
-              app: 'dashboard',
-              op: 'usage_window',
-              until: '2026-09-30T20:00:00.000Z',
-              undo: 'expires',
-              undoable: false,
-              op_title: '登记用量窗口',
-            },
-          ],
-        }),
-      },
-      (call) => {
-        const answered = passkeyAnswer(call);
-        if (answered !== null) return answered;
-        undone.push(call);
-        return json({ run_id: 'op-synthetic-undo' });
-      },
-    );
-    const user = userEvent.setup();
+    serve({
+      ...healthy(),
+      inbox: opsInbox({
+        changes: [
+          {
+            name: 'opsChanges/op-synthetic-1',
+            app: 'watch',
+            op: 'pause_checks',
+            until: '2026-09-29T20:00:00.000Z',
+            undo: 'expires',
+            op_title: '暂停检查',
+          },
+          {
+            name: 'opsChanges/op-synthetic-2',
+            app: 'watch',
+            op: 'synthetic_change',
+            until: null,
+            undo: 'manual',
+            op_title: null,
+          },
+          {
+            name: 'opsChanges/op-synthetic-3',
+            app: 'dashboard',
+            op: 'usage_window',
+            until: '2026-09-30T20:00:00.000Z',
+            undo: 'expires',
+            op_title: '登记用量窗口',
+          },
+        ],
+      }),
+    });
     renderApp('#/items');
     await openPart('开关');
     const changes = await screen.findByRole('region', { name: '生效中的改动' });
     const rows = within(changes).getAllByRole('listitem');
-    expect(rows[0]).toHaveTextContent('邮件 › 收件 · 延后后台任务 · 到');
-    expect(rows[1]).toHaveTextContent('pause_checks · 直到你恢复');
-    expect(within(rows[1] as HTMLElement).queryByRole('button')).toBeNull();
-    // A window of expected usage ends on 用量: the line links there instead of an undo.
+    expect(rows[0]).toHaveTextContent('网页监视 · 暂停检查 · 到');
+    expect(rows[1]).toHaveTextContent('synthetic_change · 直到你恢复');
+    // A window of expected usage ends on 用量: the line links there.
     expect(rows[2]).toHaveTextContent('登记用量窗口 · 到');
-    expect(within(rows[2] as HTMLElement).queryByRole('button')).toBeNull();
     expect(within(rows[2] as HTMLElement).getByRole('link', { name: '在「用量」里结束' })).toHaveAttribute(
       'href',
       '#/usage',
     );
-    // Undoing ends the shed early: the dialog says so, and the passkey proves exactly this change.
-    await user.click(within(rows[0] as HTMLElement).getByRole('button', { name: '撤销' }));
-    const dialog = screen.getByRole('dialog', { name: '撤销：延后后台任务' });
-    expect(dialog).toHaveTextContent('降载解除');
-    await user.click(within(dialog).getByRole('button', { name: '用通行密钥确认' }));
-    await waitFor(() => expect(undone.map((call) => call.path)).toEqual(['/api/v1/opsChanges/op-synthetic-1:undo']));
-    expect(JSON.parse(undone[0]?.body ?? '{}')).toMatchObject({
-      request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) as string,
-      proof: SECRET,
-    });
+    expect(within(changes).queryByRole('button')).toBeNull();
   });
 
   it("lists what the owner's passkeys did lately, only while there is any, and links to the passkeys", async () => {
@@ -170,7 +145,7 @@ describe('事项 records', () => {
     expect(screen.queryByRole('button', { name: '通行密钥' })).toBeNull();
   });
 
-  it('lists a switch the assistant or Home lowered as a change in effect until the owner raises it, with no undo', async () => {
+  it('lists a switch the assistant or Home lowered as a change in effect until the owner raises it', async () => {
     freezeClock();
     serve({
       ...healthy(),
@@ -204,7 +179,7 @@ describe('事项 records', () => {
       '自动修复：只看不动 · 收到只能在 Home 上做的请求后自动降低 · 直到你在「开关」里调高',
       '经助理指挥：关闭 · 经助理的指令 · 直到你在「开关」里调高',
     ]);
-    // Raising takes a passkey in 开关: nothing to undo here.
+    // Raising takes a passkey in 开关.
     expect(within(changes).queryByRole('button')).toBeNull();
   });
 

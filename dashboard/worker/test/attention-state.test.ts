@@ -12,7 +12,7 @@ import {
 } from '../src/attention-state.ts';
 import type { Attention, AttentionItem, CloudflareView } from '../src/api-types.ts';
 import type { Env } from '../src/env.ts';
-import { GUARD_APPS, HomeState, dropRemovedApps } from '../src/state.ts';
+import { HomeState, dropRetiredDocs } from '../src/state.ts';
 import { expectWire } from './wire-conformance.ts';
 
 const NOW = Date.parse('2026-10-03T12:00:00Z');
@@ -256,36 +256,16 @@ describe('Newsletter batch items', () => {
 });
 
 describe('HomeState SQLite migrations and unit edge cases', () => {
-  it('drops removed ops-v1 app rows from guard_applied and state', () => {
+  it("drops the documents nothing reads again: a departed app's status and the quota brake's", () => {
     const { database, storage } = fixture();
-    database.exec(`CREATE TABLE guard_applied (
-        app TEXT PRIMARY KEY,
-        input TEXT, state TEXT, last_call_at INTEGER, last_error TEXT, consecutive_failures INTEGER NOT NULL DEFAULT 0
-      );
-      INSERT INTO guard_applied (app, input, consecutive_failures) VALUES
-        ('mail-hero', '{"level":"shed"}', 0),
-        ('todofy', '{"level":"shed"}', 1),
-        ('former-app', '{"level":"normal"}', 0);
-      INSERT INTO state (key, doc, updated_at) VALUES
-        ('status:mail-hero', '{}', 1),
-        ('status:former-app', '{}', 1),
-        ('guard_override:former-app', '{}', 1);`);
-
-    dropRemovedApps(storage);
-
-    const apps = database.prepare('SELECT app FROM guard_applied ORDER BY app').all() as { app: string }[];
-    expect(apps.map((r) => r.app)).toEqual(['mail-hero', 'todofy']);
-    const formerState = database.prepare("SELECT count(*) AS n FROM state WHERE key GLOB '*former-app'").get() as {
-      n: number;
-    };
-    expect(formerState.n).toBe(0);
-    const keptState = database.prepare("SELECT count(*) AS n FROM state WHERE key = 'status:mail-hero'").get() as {
-      n: number;
-    };
-    expect(keptState.n).toBe(1);
+    const put = database.prepare("INSERT INTO state (key, doc, updated_at) VALUES (?, '{}', 1)");
+    for (const key of ['status:mail-hero', 'status:former-app', 'guard', 'guard_override', 'guard_override:todofy'])
+      put.run(key);
+    dropRetiredDocs(storage);
+    expect(database.prepare('SELECT key FROM state').all()).toEqual([{ key: 'status:mail-hero' }]);
   });
 
-  it('migrates legacy global guard_override once, validates readHome cursors, and cleans up orphan probes', async () => {
+  it('drops the brake of an older release, validates readHome cursors, and cleans up orphan probes', async () => {
     const { database, ctx } = fixture();
     const env = {
       ACCOUNT_ID: '0'.repeat(32),
@@ -293,21 +273,15 @@ describe('HomeState SQLite migrations and unit edge cases', () => {
       BUILD_SHA: 'unittest123',
       CANARY_UTC_HOUR: '23',
     } as unknown as Env;
-    const legacy = { level: 'shed', until: NOW + 23 * 3_600_000, set_at: NOW - 3_600_000 };
-    database
-      .prepare('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)')
-      .run('guard_override', JSON.stringify(legacy), legacy.set_at);
+    database.exec(`CREATE TABLE guard_applied (app TEXT PRIMARY KEY, input TEXT);
+      INSERT INTO state (key, doc, updated_at) VALUES ('guard_override:mail-hero', '{"level":"shed"}', 1);`);
     database
       .prepare('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)')
       .run('probe:orphan-app', '{"checked_at":1,"ok":true}', 1);
 
     const home = new HomeState(ctx, env);
-    expect(database.prepare("SELECT doc FROM state WHERE key = 'guard_override'").get()).toBeUndefined();
-    for (const app of GUARD_APPS) {
-      const row = database.prepare('SELECT doc FROM state WHERE key = ?').get(`guard_override:${app}`) as
-        { doc: string } | undefined;
-      expect(JSON.parse(row?.doc ?? 'null')).toEqual(legacy);
-    }
+    expect(database.prepare("SELECT key FROM state WHERE key GLOB 'guard*'").all()).toEqual([]);
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE name = 'guard_applied'").all()).toEqual([]);
 
     for (const invalid of [-1, 0.5, 2_147_483_648]) {
       await expect(home.readHome(invalid, NOW)).rejects.toThrow('invalid_input');

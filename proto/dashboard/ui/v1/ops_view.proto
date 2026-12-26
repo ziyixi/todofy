@@ -1,4 +1,4 @@
-// The ops view (dashboard/docs/design-v2.md §5), which 应用 and 备份 read: the guard and canary actions, the digest and every
+// The ops view (dashboard/docs/design-v2.md §5), which 应用 and 备份 read: the canary, the digest and every
 // ops-v1 app's last status. The wire rules of attention.proto apply.
 //
 // (-- api-linter: core::0142::time-field-type=disabled
@@ -8,7 +8,7 @@
 // (-- api-linter: core::0140::prepositions=disabled
 //     aip.dev/not-precedent: the view JSON's names (last_sent_at). --)
 // (-- api-linter: core::0215::foreign-type-reference=disabled
-//     aip.dev/not-precedent: the view embeds ops-v1's answers (GuardState, OpsStatus, OpsReportItem) as the
+//     aip.dev/not-precedent: the view embeds ops-v1's answers (OpsStatus, OpsReportItem) as the
 //     dashboard read them from the apps; proto/ops/v1 is their one description. --)
 
 syntax = "proto3";
@@ -18,7 +18,6 @@ package dashboard.ui.v1;
 import "common/wire/v1/wire.proto";
 import "dashboard/ui/v1/attention.proto";
 import "dashboard/ui/v1/canary.proto";
-import "dashboard/ui/v1/guard.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
 import "ops/v1/ops.proto";
@@ -34,6 +33,9 @@ option (common.wire.v1.formats) = {
 
 // The ops view. A singleton (AIP-156), built and serialized by HomeState on each read.
 message OpsView {
+  reserved 8;
+  reserved "guard";
+
   option (google.api.resource) = {
     type: "home.ziyixi.science/OpsView"
     pattern: "opsView"
@@ -64,11 +66,6 @@ message OpsView {
   ];
   // As HomeView.refresh (the home scope).
   Refresh refresh = 7 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
-  // The guard (OverrideGuard changes it).
-  GuardView guard = 8 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];

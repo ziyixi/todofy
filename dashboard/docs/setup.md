@@ -146,8 +146,6 @@ production gate and reconcile. A branch build does not publish. Current release/
 
 ## 5. Operations
 
-- Guard controls name one capable service. Desired override and received state are separate. Shed expires; ingest,
-  processing, delivery/retries and integrity work keep each producer's contract. [Current controls](../../docs/dashboard-state.md#按服务延后后台工作).
 - A disabled canary starts nothing new, while already-queued delivery/consumer work continues to a verdict. It
   verifies only the delivery/summary path, not Email Routing or parsing. [Canary](design.md#54-delivery-and-processing-canary).
 - The digest is never sent: its items appear on Home and reach the personal MCP. Reminder dismissal affects Home's

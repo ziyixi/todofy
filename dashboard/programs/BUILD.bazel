@@ -3,7 +3,6 @@ load("//tools/programs:defs.bzl", "programs_api")
 
 programs_api(
     alone = {
-        "OverrideGuard": "让全部应用降载 24 小时，延后不急的工作；提前解除只能在网页上做",
         "RequestWebsiteSync": "让个人网站重新读取全部内容并发布",
         "RunCanary": "手动运行一次金丝雀：发一封合成的测试邮件，看它走完全程",
         "SetOpsSwitch": "调低运维的开关，让自动处理少做或不做；调高只能在网页上做",

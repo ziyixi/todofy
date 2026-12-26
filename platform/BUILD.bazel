@@ -34,7 +34,10 @@ filegroup(
 # Flux's own manifests (flux/README.md); Private administration applies them.
 filegroup(
     name = "flux_manifests",
-    srcs = glob(["flux/**/*.yaml"]),
+    srcs = glob(["flux/**/*.yaml"]) + glob(
+        ["flux/**/*.toml"],
+        allow_empty = True,
+    ),
     visibility = [
         "//platform/tests/flux:__pkg__",
         "//tools/flux-release/tests:__pkg__",

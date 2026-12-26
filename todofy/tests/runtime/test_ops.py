@@ -2,9 +2,8 @@
 entrypoint over a service binding, in front of the real gateway, core, D1 and object.
 
 Canary events are processed through (fake) Gemini and end ``ok`` without any Tasks write,
-report input, list entry or count; status/setGuard/canaryResult answer values that validate
-against the shared schema; a shed guard defers retention and lets it run once it ends. Todofy
-offers no reportOps since 2026-10-21: Home creates the daily reminder itself.
+report input, list entry or count; status/canaryResult answer values that validate against the
+shared schema. Todofy offers no reportOps since 2026-10-21: Home creates the daily reminder itself.
 """
 
 import json
@@ -68,13 +67,12 @@ def test_status_validates_and_carries_no_mail_content(stack: OpsStack) -> None:
     assert (status["app"], status["health"], status["capabilities"]) == (
         "todofy",
         "ok",
-        ["canary_consumer", "guard", "op_catalog"],
+        ["canary_consumer", "op_catalog"],
     )
     assert [s["code"] for s in status["signals"]] == []
     assert set(status["modes"]) == {"maintenance", "processing_paused", "backup_active"}
     assert status["counters"]["received_24h"] >= 1
     assert status["ui_url"] == "https://todofy.localhost/"
-    assert status["guard"]["level"] == "normal"
 
 
 # ---- canary ----------------------------------------------------------------------------------
@@ -168,59 +166,6 @@ def test_report_ops_is_not_offered(stack: OpsStack) -> None:
     assert "ops_digest" not in stack.ok("status", definition="OpsStatus")["capabilities"]
 
 
-# ---- setGuard ----------------------------------------------------------------------------------
-
-
-def test_set_guard_is_idempotent_bounded_and_expires(stack: OpsStack) -> None:
-    now = time.time()
-    shed = {"level": "shed", "reason": "d1_reads_high", "until": stamp(now + 3600)}
-    first = stack.ok("setGuard", shed, definition="GuardState")
-    assert (first["level"], first["reason"], first["until"]) == ("shed", "d1_reads_high", shed["until"])
-    assert first["deferred"] == ["weekly_backup", "retention", "metrics_rollup"]
-    time.sleep(1.1)
-    assert stack.ok("setGuard", shed, definition="GuardState") == first  # same set_at
-    status = stack.ok("status", definition="OpsStatus")
-    assert status["guard"] == first
-    assert "guard_shed" in [signal["code"] for signal in status["signals"]]
-
-    for bad in (
-        shed | {"until": stamp(now + 37 * 3600)},
-        shed | {"until": stamp(now - 60)},
-        shed | {"reason": "Reads high"},
-        {"level": "normal", "reason": "ok", "until": stamp(now + 60)},
-        {"level": "shed", "reason": "x"},
-    ):
-        assert stack.ops("setGuard", bad) == {"error": "invalid_input", "name": "Error"}
-    assert stack.ok("status", definition="OpsStatus")["guard"] == first
-
-    short = stack.ok("setGuard", shed | {"until": stamp(time.time() + 2)}, definition="GuardState")
-    assert short["level"] == "shed"
-    time.sleep(3)
-    normal: dict[str, object] = {"level": "normal", "reason": None, "until": None, "set_at": None, "deferred": []}
-    assert stack.ok("status", definition="OpsStatus")["guard"] == normal
-    assert stack.ok("setGuard", {"level": "normal", "reason": "done", "until": None}, definition="GuardState") == normal
-
-
-def test_shed_defers_retention_until_the_guard_ends(stack: OpsStack) -> None:
-    # Retention ran at this server's first alarm; an expired counter row is its next work.
-    old_hour = "2020-01-01T00"
-    stack.d1(f"INSERT INTO auth_failures (hour, count) VALUES ('{old_hour}', 1)")
-    until = stamp(time.time() + 3600)
-    stack.ok("setGuard", {"level": "shed", "reason": "first", "until": until}, definition="GuardState")
-    # Changing a shed guard makes its deferred jobs due again, to be judged under the new one.
-    stack.ok("setGuard", {"level": "shed", "reason": "second", "until": until}, definition="GuardState")
-    time.sleep(4)
-    assert stack.d1(f"SELECT count FROM auth_failures WHERE hour = '{old_hour}'") == [{"count": 1}]
-
-    stack.ok("setGuard", {"level": "normal", "reason": "quota_ok", "until": None}, definition="GuardState")
-
-    wait_until(
-        lambda: stack.d1(f"SELECT count(*) AS n FROM auth_failures WHERE hour = '{old_hour}'") == [{"n": 0}] or None,
-        30,
-        "retention after the guard ended",
-    )
-
-
 # ---- switches ------------------------------------------------------------------------------------
 
 
@@ -249,5 +194,3 @@ def test_maintenance_reads_as_down_and_the_surface_keeps_working(maintenance_sta
         "state": "processing",
         "waiting_code": "maintenance",
     }
-    guard = {"level": "shed", "reason": "maintenance", "until": stamp(time.time() + 600)}
-    assert down.ok("setGuard", guard, definition="GuardState")["level"] == "shed"

@@ -406,10 +406,10 @@ def generated_files(root: Path) -> dict[str, str]:
             used_databases.add(database.get("database_name"))
         text = d1_fields(text, resources)
         outputs[relative] = text
-    # The VPS images bake these public policies at build time: the inference gateway and KV store their own, and
-    # Newsletter the console application's (its console listener checks the assertion the console Worker forwards),
-    # which the console Worker's own ACCESS_AUDIENCE takes too once it is deployed.
-    for baked in ("codex-gateway", "kv-store", "newsletter-console"):
+    # The VPS images bake these public policies at build time: the inference gateway its own, and Newsletter the console
+    # application's (its console listener checks the assertion the console Worker forwards), which the console Worker's
+    # own ACCESS_AUDIENCE takes too once it is deployed.
+    for baked in ("codex-gateway", "newsletter-console"):
         if baked in resources["access_audiences"]:
             used_audiences.add(baked)
     require(not connections, "Access connection worker")

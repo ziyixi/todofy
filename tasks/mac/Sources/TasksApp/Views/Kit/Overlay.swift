@@ -206,6 +206,8 @@ final class Overlays {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard event.keyCode == 53 else { return event }
             let handled = MainActor.assumeIsolated { () -> Bool in
+                // Let the input method cancel the current composition before Escape can close an overlay.
+                if (event.window?.firstResponder as? NSTextInputClient)?.hasMarkedText() == true { return false }
                 let overlays = Overlays.shared
                 if overlays.dialog != nil {
                     overlays.dismissDialog()

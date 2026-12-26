@@ -61,9 +61,9 @@ describe('the BackupObjects allowlist', () => {
   it('puts under rolling retention only namespaces the allowlist gives a caller', () => {
     const allowlist = callers('{"home":"home-copies","mail-hero":"mail-hero-copies"}');
     expect([...retentionNamespaces('["mail-hero-copies"]', allowlist)]).toEqual(['mail-hero-copies']);
-    expect([...retentionNamespaces('["mail-hero-copies","kv-copies"]', allowlist, ['kv-copies'])]).toEqual([
+    expect([...retentionNamespaces('["mail-hero-copies","vps-copies"]', allowlist, ['vps-copies'])]).toEqual([
       'mail-hero-copies',
-      'kv-copies',
+      'vps-copies',
     ]);
     expect(retentionNamespaces(undefined, allowlist).size).toBe(0);
     expect(retentionNamespaces('', allowlist).size).toBe(0);
@@ -88,7 +88,7 @@ describe('the BackupObjects allowlist', () => {
     };
     const apps = JSON.parse(vars.BACKUP_OBJECT_CALLERS) as Record<string, string>;
     const rolling = JSON.parse(vars.BACKUP_ROLLING_RETENTION) as string[];
-    const fixed = ['code-copies', 'kv-copies', 'vps-copies', 'storage-copies'];
+    const fixed = ['code-copies', 'vps-copies', 'storage-copies'];
     expect(Object.values(apps)).not.toContain('storage-copies');
     expect(callers(vars.BACKUP_OBJECT_CALLERS).size).toBe(Object.keys(apps).length);
     const read = retentionNamespaces(vars.BACKUP_ROLLING_RETENTION, callers(vars.BACKUP_OBJECT_CALLERS), fixed);

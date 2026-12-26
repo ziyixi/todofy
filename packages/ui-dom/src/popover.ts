@@ -91,7 +91,7 @@ export function openPopover(anchor: HTMLElement, content: Node, options: Popover
       close('blur');
       return;
     }
-    if (event.key !== 'Escape' || event.isComposing) return;
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
     // The panel closes first; a dialog under it stays open.
     event.preventDefault();
     event.stopPropagation();

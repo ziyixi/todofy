@@ -12,10 +12,8 @@ import type {
   AttentionItem,
   CloudflareView,
   FlowsView,
-  GuardLevel,
   HomeView,
   OpsView,
-  QuotaPlan,
   QuotaResource,
   ShellFields,
   ViewId,
@@ -119,19 +117,6 @@ async function proofFor(purpose: PasskeyPurpose): Promise<string> {
   return proved.proof;
 }
 
-/** The active quota plan: either one changes what the guard sheds, so the owner's passkey confirms it first. */
-export function useSwitchQuotaPlan() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (plan: QuotaPlan) =>
-      api.switchQuotaPlan(plan, await proofFor({ kind: 'quota_plan', value: plan })),
-    onSuccess: (cloudflare) => {
-      client.setQueryData(viewKey('cloudflare'), cloudflare);
-      void client.invalidateQueries({ predicate: otherViews('cloudflare') });
-    },
-  });
-}
-
 export function useRestoreStorageBatch() {
   const client = useQueryClient();
   return useMutation({
@@ -154,20 +139,6 @@ export function useRequestWebsiteSync() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (requestId: string) => api.requestWebsiteSync(requestId),
-    onSettled: () => client.invalidateQueries({ predicate: otherViews(null) }),
-  });
-}
-
-export function useSetGuard() {
-  const client = useQueryClient();
-  return useMutation({
-    // Clearing a shed relaxes the guard: the owner's passkey confirms it first; forcing one is a click.
-    mutationFn: async ({ level, app }: { level: GuardLevel; app: string }) =>
-      api.setGuard(level, app, level === 'normal' ? await proofFor({ kind: 'guard_clear', app }) : undefined),
-    onSuccess: ({ guard }) => {
-      client.setQueryData<OpsView>(viewKey('ops'), (old) => (old ? { ...old, guard } : old));
-      client.setQueryData<CloudflareView>(viewKey('cloudflare'), (old) => (old ? { ...old, guard } : old));
-    },
     onSettled: () => client.invalidateQueries({ predicate: otherViews(null) }),
   });
 }

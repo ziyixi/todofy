@@ -36,7 +36,6 @@ position = 45
 # how many gave up, whether what starts runs answers, and the backup. Never what a run is about.
 type = "ops_v1"
 binding = "FLOWS"
-guard = false
 
 [[access]]
 key = "flows"

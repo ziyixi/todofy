@@ -10,8 +10,7 @@ import {
   CanaryDelivery_State,
   CanaryDeliverySchema,
   CanaryProducerService,
-  GuardLevel,
-  GuardStateSchema,
+  file_ops_v1_ops,
   OpsStatusSchema,
   SignalSchema,
   StartCanaryResult_State,
@@ -19,7 +18,7 @@ import {
 } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import { fieldRules, fromWire, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
+import { fieldRules, formatMatches, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import type { Env } from './types.ts';
 import { alertSignals, alertSnapshot, type AlertSnapshot } from './alerts.ts';
 import { sendPauseUntil } from './api-common.ts';
@@ -27,7 +26,6 @@ import { backupStatus, withBackupWrite } from './backup.ts';
 import { coordinatorRequest } from './capacity.ts';
 import { canaryActionID, requestDelivery } from './pipeline.ts';
 import { HttpError } from './security.ts';
-import { isCode, parseGuardInput, timestamp } from './ops-guard.ts';
 import { parseRunId, parseRunOpInput } from './ops-catalog.ts';
 import { secondCopyOps } from './second-copy.ts';
 import { SIGNALS } from './signals.ts';
@@ -47,7 +45,7 @@ import {
 
 type Code = keyof typeof SIGNALS;
 type Signal = SignalFacts<Code>;
-export const MAIL_HERO_CAPABILITIES = ['canary_producer', 'guard', 'op_catalog'] as const;
+export const MAIL_HERO_CAPABILITIES = ['canary_producer', 'op_catalog'] as const;
 /** Every Ops method rejects only with an ops-v1 code (getOpRun also with `not_found`); a bug or provider error, which
  * may carry SQL or URLs, is `unavailable` (packages/ops-kit). */
 export { OP_CATALOG_ERROR_CODES, opsCall };
@@ -68,6 +66,15 @@ const forceSendPaused = (env: Pick<Env, 'FORCE_SEND_PAUSED'>) =>
 function limit(value: string | undefined, fallback: number): number | null {
   const number = Number(value ?? fallback);
   return Number.isSafeInteger(number) && number >= 1 ? number : null;
+}
+/** Whether `value` is an ops-v1 `Code` (the contract's format): a name this app writes without having chosen it. */
+function isCode(value: unknown): value is string {
+  return typeof value === 'string' && formatMatches(file_ops_v1_ops, 'Code', value);
+}
+/** A stored time as an ops-v1 `Timestamp`; null when it names none. */
+function timestamp(value: unknown): string | null {
+  const time = typeof value === 'string' ? Date.parse(value) : NaN;
+  return time >= 0 && time < 253402300800000 ? new Date(time).toISOString() : null;
 }
 /** Numbers only, named by codes, at most `max` (in insertion order: the contract keeps it). */
 function numbers(value: Record<string, unknown>, max: number): Record<string, number> {
@@ -95,7 +102,6 @@ export interface CoordinatorOpsStatus {
   backup_active: boolean;
   capacity: { used_bytes: number; limit_bytes: number } | null;
   ingest_today: { messages: number; bytes: number };
-  guard: wire.GuardState;
   pause?: { until: number; since: number } | null;
   /** The newest snapshot's second copy (second-copy.ts); not_configured without its binding. */
   second_copy?: CopyFacts;
@@ -152,13 +158,6 @@ function intakeCounters(intake: IntakeFacts | undefined, time: number): Record<s
       ? {}
       : { last_mail_age_seconds: Math.max(0, Math.floor((time - intake.last_saved_at) / 1000)) }),
   };
-}
-
-/** The guard the coordinator answered (its own GuardState, written by ops-guard.ts), as a message. */
-function guardOf(coordinator: CoordinatorOpsStatus | null) {
-  return coordinator
-    ? fromWire(GuardStateSchema, coordinator.guard, { strict: true }).message
-    : create(GuardStateSchema, { level: GuardLevel.NORMAL });
 }
 
 /** What buildStatus reads once the coordinator, the snapshot and the active alerts all answered. */
@@ -233,9 +232,6 @@ function statusSignals(facts: StatusFacts, active: NonNullable<StatusInput['acti
   const source = { intake: coordinator.intake, gap: facts.gap };
   signals.push(...intakeSignals(source, !!snapshot.forwarding && !facts.maintenance, time));
   if (coordinator.backup_active) add('backup_active');
-  const guard = coordinator.guard;
-  if (guard.level === 'shed' && guard.until)
-    add('guard_shed', { seconds_left: Math.max(0, Math.ceil((Date.parse(guard.until) - time) / 1000)) });
   const pause = pauseSignal(facts);
   if (pause) signals.push(pause);
   signals.push(...facts.copies.signals);
@@ -298,12 +294,10 @@ export function buildStatus({ time, env, coordinator, snapshot, active, gap }: S
     knownModes: { maintenance: holding, force_send_paused: forced },
   };
   return writeStatus(frame, () => {
-    const guard = guardOf(coordinator);
     if (!coordinator || !snapshot || !active)
       return {
         down: true,
         modes: frame.knownModes,
-        guard,
         signals: [statusSignal('status_unavailable')],
         counters: {},
       };
@@ -325,7 +319,6 @@ export function buildStatus({ time, env, coordinator, snapshot, active, gap }: S
         forwarding: !!snapshot.forwarding,
         backup_active: coordinator.backup_active,
       },
-      guard,
       signals: statusSignals(facts, active),
       counters: statusCounters(facts),
       lastBackupAt: timestamp(snapshot.last_backup_at),
@@ -362,20 +355,6 @@ export async function opsStatus(env: Env, time = Date.now()): Promise<wire.OpsSt
     active,
     gap: await sourceGap(env, coordinator?.intake, time),
   });
-}
-
-/** setGuard(): validated here and again by the coordinator against its own clock. */
-export async function opsSetGuard(env: Env, input: unknown): Promise<wire.GuardState> {
-  parseGuardInput(input, Date.now());
-  let response: Response;
-  try {
-    response = await coordinatorRequest(env, '/ops/guard', input);
-  } catch {
-    return opsError('unavailable');
-  }
-  if (response.status === 400) opsError('invalid_input');
-  if (!response.ok) opsError('unavailable');
-  return response.json();
 }
 
 type Started = wire.StartCanaryResult;

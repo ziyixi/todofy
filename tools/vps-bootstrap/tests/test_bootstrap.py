@@ -82,7 +82,7 @@ class BootstrapTests(unittest.TestCase):
             item for item in runtime["items"] if item["metadata"]["name"].startswith("platform-runtime-config")
         ]
         self.assertLessEqual(
-            {"newsletter", "platform-runtime", "codex-gateway", "kv-store"},
+            {"newsletter", "platform-runtime", "codex-gateway", "books-convert"},
             {item["workload_key"] for item in json.loads(configured["data"]["runtime.json"])["workloads"]},
         )
 

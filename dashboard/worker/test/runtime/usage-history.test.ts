@@ -74,7 +74,6 @@ it("writes a day when the next day's first tick reads again, and answers its day
     name: 'usageHistory',
     quota: 'workers_requests',
     first_day: DAY,
-    plan: 'free',
     windows: [],
     anomalies: [],
     forecasts: [],
@@ -223,7 +222,7 @@ it('adds the forecasts the last tick computed today to the private usage read, a
     rate_days: 3,
     rate: 1000,
     runs_out: false,
-    period_end: '2030-01-31',
+    period_end: '2030-01-23',
   });
   expect((await stub.readUsage(Date.parse('2030-01-05T01:00:00Z'))).forecasts ?? []).toEqual([]);
 });

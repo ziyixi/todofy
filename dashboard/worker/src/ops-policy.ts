@@ -421,8 +421,7 @@ const HOME_SOURCES: readonly string[] = ['dashboard', 'cloudflare'];
 
 /**
  * Refuses a policy that disagrees with the registry or with itself. The apps declare the facts of their operations in
- * app.toml (REGISTRY.operations): a policy operation the registry declares must have its tier, undo and timed bound,
- * and `shed` is exactly ops-v1's guard (method `set_guard`); one it lacks must be marked `planned` (it stays not
+ * app.toml (REGISTRY.operations): a policy operation the registry declares must have its tier, undo and timed bound; one it lacks must be marked `planned` (it stays not
  * offered until an app declares it); an operation of an app without an entry (infrastructure) can only be planned. Every
  * operation the owner's commands or the Home-only list names is one of the policy's. A reserved app is no Home source, no
  * app of an operation, and no registry entry Home reads over its Ops binding or Home itself.
@@ -447,7 +446,6 @@ export function crossCheck(policy: OpsPolicy, registry: RegistryDef): void {
         declared.undo === op.undo &&
         declared.until_max_hours === op.until_max_hours,
     );
-    need((declared.method === 'set_guard') === (op.op === 'shed'));
   }
   for (const ref of [...policy.policy.ops_command.ops, ...policy.policy.home_only.ops])
     need(byKey.has(`${ref.app}:${ref.op}`));

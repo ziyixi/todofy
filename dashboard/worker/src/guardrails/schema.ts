@@ -2,12 +2,13 @@
  * The guardrails' tables in HomeState's SQLite (docs/design.md §14) and the closed codes their refusals answer. Every
  * table is bounded: by the policy's audit retention (the Alarm's prune), by its own row limit, or both.
  *
- * - `ops_runs`: the operation ledger: every run and undo the guardrails accepted, with who asked, the item, the app,
+ * - `ops_runs`: the operation ledger: every run the guardrails accepted, with who asked, the item, the app,
  *   operation, tier, target and timed end, and the item's metrics then (`baseline`); the caps, a card's tries, the
  *   opposite-operation block and the changes in effect are read from it. The operation queue (../op-queue.ts) runs its
  *   `queued` rows from the Alarm and writes their dispatch here: its state, when it looks next (`next_at`), its calls
  *   and sends, the app's code, start, end, effect end and counters. `rule_id`, the kind `proposal` and the state
- *   `proposed` are of releases before the cards: nothing writes them, but a restore takes the rows a backup holds.
+ *   `proposed` are of releases before the cards, the kind `undo` and `undo_of` of those with the quota brake: nothing
+ *   writes them, but a restore takes the rows a backup holds.
  * - `ops_requests`: `/ops-owner`'s and Home's request ids and their first answers, with the write's cap class.
  * - `ops_fix_locks`: the repair run's lock of an item. `approval` and `ci_failures` are of those older releases too.
  *
@@ -25,7 +26,7 @@ export const RESULT_MAX = 4096;
 const VIAS_SQL = VIAS.map((via) => `'${via}'`).join(',');
 
 /**
- * A ledger row's state: a run or an undo is `queued` until the operation queue sends it, `sent` while its answer is not known (a lost one, or Home's own operation interrupted), `running` once
+ * A ledger row's state: a run is `queued` until the operation queue sends it, `sent` while its answer is not known (a lost one, or Home's own operation interrupted), `running` once
  * the app holds it, and ends `succeeded`, `failed` (the app's run failed), `refused` (never started: the app's code or
  * Home's) or `lost` (Home stopped following it without the app's last word: a run it can no longer read, or one a
  * restore brought back unfinished).
@@ -92,10 +93,11 @@ export const GUARD_SCHEMA = [
 ];
 
 /**
- * Tables of releases before the cards: the ops rounds and the owner's one-time decision tokens. A store that has them
- * drops them (items/move.ts), no backup holds them, and a restore leaves out those an older backup still names.
+ * Tables no release makes any more: the ops rounds and the owner's one-time decision tokens of those before the cards
+ * (items/move.ts drops them), and the quota brake's last order to each app (state-store.ts SCHEMA drops it). No backup
+ * holds them, and a restore leaves out those an older backup still names.
  */
-export const RETIRED_TABLES: readonly string[] = ['ops_rounds', 'ops_tokens'];
+export const RETIRED_TABLES: readonly string[] = ['ops_rounds', 'ops_tokens', 'guard_applied'];
 
 /**
  * Why the guardrails refused a write, beyond the inbox's own codes (items/machine.ts Refusal, store.ts). None carries a
@@ -118,13 +120,12 @@ export type GuardRefusal =
   // Counts.
   | 'cap_exhausted'
   | 'opposite_op'
-  // A run of a timed operation that would end its pause in force sooner (only Home's undo does).
+  // A run of a timed operation that would end its pause in force sooner.
   | 'pause_in_force'
   | 'passkey_required'
   // The owner's commands and request ids.
   | 'not_whitelisted'
   | 'not_yet_available'
-  | 'change_not_found'
   | 'request_conflict';
 
 /** Where on Home a request only Home takes is made: a relative path, never a host. */

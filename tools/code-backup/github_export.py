@@ -11,6 +11,7 @@ Failures are fixed codes (jobkit), never an answer's text.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import re
 import urllib.error
@@ -280,7 +281,7 @@ def download_asset(asset: Mapping[str, Any], *, opener: Callable[..., Any] | Non
             with fetch(urllib.request.Request(url, headers={"User-Agent": "personal-cloud-job/1"}), timeout=120) as got:
                 data = got.read(MAX_ASSET_BYTES + 1)
             break
-        except (OSError, urllib.error.URLError, TimeoutError):
+        except (OSError, http.client.HTTPException):
             data = b""
     if not data:
         raise JobError("asset_unreachable")

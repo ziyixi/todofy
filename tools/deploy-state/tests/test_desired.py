@@ -9,7 +9,8 @@ import json
 import tempfile
 import unittest
 import zipfile
-from datetime import UTC, datetime
+from contextlib import redirect_stdout
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar
 from unittest import mock
@@ -139,7 +140,7 @@ class Config(unittest.TestCase):
 class Plans(unittest.TestCase):
     def test_units_are_receipt_units(self):
         self.assertEqual(desired.unit_of({"kind": "image", "app": "newsletter"}), ("newsletter", "vps"))
-        self.assertEqual(desired.unit_of({"kind": "image", "app": "kv-store"}), ("kv-store", "vps"))
+        self.assertEqual(desired.unit_of({"kind": "image", "app": "codex-gateway"}), ("codex-gateway", "vps"))
         self.assertEqual(desired.unit_of({"kind": "extension", "app": "recall"}), ("recall-extension", "extension"))
         self.assertEqual(desired.unit_of({"kind": "website", "app": "website"}), ("website", "website"))
         self.assertEqual(desired.unit_of({"kind": "worker", "app": "tasks"}), ("tasks", "worker"))
@@ -159,6 +160,15 @@ class Plans(unittest.TestCase):
         self.assertEqual(checks, set())
         with self.assertRaisesRegex(desired.DesiredError, "DEPLOY_PLAN_INVALID"):
             desired.plan_units({"releases": []})
+
+    def test_an_older_plan_may_release_a_service_main_no_longer_has(self):
+        """Its run may turn green after the change that removes the service: the units beside it still count."""
+        older = plan(S0, T1, ["tasks"])
+        gone = {"app": "gone-service", "kind": "image", "target": "//gone-service:gone-service"}
+        older["release_catalog"], older["releases"] = [*CATALOG, gone], [*older["releases"], gone]
+        with redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(desired.plan_units(older), ({"tasks": "worker"}, set()))
+        self.assertEqual(said.getvalue(), "DEPLOY_PLAN_IMAGE_RETIRED gone-service\n")
 
 
 class Fold(unittest.TestCase):
@@ -248,6 +258,43 @@ class Judge(unittest.TestCase):
                 observed = {"private": {"source": running} if running else {"state": "none"}}
                 found = desired.judge(wanted, observed, (), chain({}), NOW)["private"]
                 self.assertEqual(found, {"state": verdict, "desired": S2, "observed": running})
+
+    def test_mixed_private_receipt_waits_seven_rounds_then_clears_on_the_same_commit(self):
+        opaque = "a" * 16
+        wanted = {"units": {"private": {"source": S2}, "dashboard": {"source": S2}}}
+        units = {opaque: {"action": "deferred", "source": S1}, "b" * 16: {"action": "released", "source": S2}}
+        receipt = {"source": S2, "private_units": units}
+        observed = {"private": receipt, "dashboard": {"source": S2}}
+        for hour in range(7):
+            now = NOW + timedelta(hours=hour)
+            verdicts = desired.judge(wanted, observed, (), chain({}), now)
+            self.assertEqual(verdicts["private"]["state"], "due")
+            self.assertEqual(verdicts["dashboard"]["state"], "converged")
+            self.assertEqual(desired.lane_failure(desired.failures({}, hour, None, {}, verdicts), receipt), {})
+        failed = {"private": {"source": S2, "count": 1, "at": "2026-12-15T12:00:00Z", "run": 80}}
+        carried = desired.failures({"failures": failed}, 81, None, {"private": "success"}, verdicts)
+        self.assertEqual(carried, failed)
+        delayed, kept, _ = desired.quarantine(dict(verdicts), carried, NOW)
+        self.assertEqual(delayed["private"]["retry_at"], "2026-12-15T12:50:00Z")
+        self.assertEqual(kept, failed)
+        units[opaque] = {"action": "released", "source": S2}
+        self.assertEqual(desired.judge(wanted, observed, (), chain({}), now)["private"]["state"], "converged")
+
+    def test_only_a_current_hold_on_the_same_private_unit_suppresses_replay(self):
+        opaque = "a" * 16
+        wanted = {"units": {"private": {"source": S2}}}
+        active = desired.Hold("private:" + opaque, NOW + timedelta(hours=1), "wait")
+        other = desired.Hold("private:" + "b" * 16, active.until, "wait")
+        for action in ("held", "deferred"):
+            units = {opaque: {"action": action, "hold_until": "2026-12-16T00:00:00Z"}}
+            observed = {"private": {"source": S2, "private_units": units}}
+            for holds, now, expected in (
+                ((active,), NOW, "converged"),
+                ((other,), NOW, "due"),
+                ((active,), active.until, "due"),
+                ((), NOW, "due"),
+            ):
+                self.assertEqual(desired.judge(wanted, observed, holds, chain({}), now)["private"]["state"], expected)
 
     def test_a_hold_keeps_a_unit_or_rolls_it_back_until_it_expires(self):
         observed = {"tasks": {"source": S1}, "todofy": {"source": S2}}
@@ -778,15 +825,16 @@ class ReleasePlan(unittest.TestCase):
             "controller": "on",
             "units": {
                 "platform": {"kind": "vps", "source": S2, "image": image},
-                "kv-store": {"kind": "vps", "source": S2},
+                "codex-gateway": {"kind": "vps", "source": S2},
                 "website": {"kind": "website", "source": S2},
             },
             "convergence": {
-                unit: {"state": "due", "desired": S2, "observed": S1} for unit in ("platform", "kv-store", "website")
+                unit: {"state": "due", "desired": S2, "observed": S1}
+                for unit in ("platform", "codex-gateway", "website")
             },
         }
         api = FakeApi(self.answers([]))
-        units = {"platform", "kv-store", "website"}
+        units = {"platform", "codex-gateway", "website"}
         outputs, events = desired.release_plan(api, REPO, found, units, vps_enabled=True)
         self.assertEqual(
             {key: value for key, value in outputs.items() if value},
@@ -795,7 +843,7 @@ class ReleasePlan(unittest.TestCase):
                 "platform_source": S2,
                 "platform_image": image,
                 "platform_gitlink": S3,
-                "kv_store_deploy": "false",
+                "codex_gateway_deploy": "false",
                 "website_deploy": "true",
                 "website_source": S2,
             },
@@ -803,7 +851,7 @@ class ReleasePlan(unittest.TestCase):
         self.assertEqual(
             events,
             [
-                f"DEPLOY_IMAGE_UNPINNED kv-store source={S2[:12]}",
+                f"DEPLOY_IMAGE_UNPINNED codex-gateway source={S2[:12]}",
                 f"DEPLOY_RELEASE platform source={S2[:12]}",
                 f"DEPLOY_RELEASE website source={S2[:12]}",
             ],
@@ -849,7 +897,7 @@ class ReleasePlan(unittest.TestCase):
             {desired.kind_of(unit) for unit in set(state.units()) | {"website", "private", "infra"}},
             {"worker", "vps", "website", "private", "infra"},
         )
-        self.assertEqual(desired.kind_of("kv-store"), "vps")
+        self.assertEqual(desired.kind_of("codex-gateway"), "vps")
 
 
 class Images(unittest.TestCase):
@@ -861,7 +909,7 @@ class Images(unittest.TestCase):
 
         def find(service: str, source: str) -> str:
             asked.append((service, source))
-            if service == "kv-store":
+            if service == "codex-gateway":
                 raise desired.DesiredError("DEPLOY_IMAGE_MISSING")
             return {"newsletter": self.NEWSLETTER, "platform": self.PLATFORM}[service]
 
@@ -869,20 +917,20 @@ class Images(unittest.TestCase):
             "units": {
                 "newsletter": {"kind": "vps", "source": S1},
                 "platform": {"kind": "vps", "source": S2},
-                "kv-store": {"kind": "vps", "source": S1, "image": "ghcr.io/x/y-other@sha256:" + "3" * 64},
+                "codex-gateway": {"kind": "vps", "source": S1, "image": "ghcr.io/x/y-other@sha256:" + "3" * 64},
                 "tasks": {"kind": "worker", "source": S2},
             }
         }
         events = desired.attach_images(found, find)
         self.assertEqual(found["units"]["newsletter"]["image"], self.NEWSLETTER)
         self.assertEqual(found["units"]["platform"], {"kind": "vps", "source": S2, "image": self.PLATFORM})
-        self.assertNotIn("image", found["units"]["kv-store"])
-        self.assertEqual(events, [f"DEPLOY_IMAGE_MISSING kv-store source={S1[:12]}"])
-        self.assertEqual(asked, [("kv-store", S1), ("newsletter", S1), ("platform", S2)])
+        self.assertNotIn("image", found["units"]["codex-gateway"])
+        self.assertEqual(events, [f"DEPLOY_IMAGE_MISSING codex-gateway source={S1[:12]}"])
+        self.assertEqual(asked, [("codex-gateway", S1), ("newsletter", S1), ("platform", S2)])
         # Pinned images stay; nothing is looked up again.
         asked.clear()
         self.assertEqual(len(desired.attach_images(found, find)), 1)
-        self.assertEqual(asked, [("kv-store", S1)])
+        self.assertEqual(asked, [("codex-gateway", S1)])
 
     def test_an_image_is_its_tag_pinned_by_digest_once_its_provenance_checks_out(self):
         digest = "sha256:" + "4" * 64

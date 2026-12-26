@@ -88,11 +88,11 @@ call it. Before a change to any VPS service merges, CI starts them all in a new 
 ([the clean VPS drill](ci-cd.md#the-clean-vps-drill)); a new service is in from its first commit.
 
 [`tools/service-kit/go.bzl`](../tools/service-kit/go.bzl) and [`packages/go-service`](../packages/go-service/README.md);
-the KV store is the example, and the [platform runtime](../platform/README.md) one with several commands and callers. How it runs is [below](#releasing-to-the-vps).
+the [platform runtime](../platform/README.md) is the example. How it runs is [below](#releasing-to-the-vps).
 
 - `go_service_library` generates a proto package's Go server interface, routes and client
-  ([`kv-store/go/kvstoreapi`](../kv-store/go/kvstoreapi/BUILD.bazel)). The program implements the interface; decoding, encoding, error
-  answers and method checks are the kit's.
+  ([`platform/go/runtimeapi`](../platform/go/runtimeapi/BUILD.bazel)). The program implements the interface; decoding,
+  encoding, error answers and method checks are the kit's.
 - `go_service_declaration` turns app.toml's dependencies into Go values, so a program asks for `declared.Storage` and not
   for an address, a timeout and a retry loop.
 - `goservice.Mux` answers `/healthz` with the release that is running, which Deploy waits for, and the program's own
@@ -266,7 +266,7 @@ move). An app with a public page Access does not guard checks it in `deploy/chec
 ## Releasing to the VPS
 
 A program on the VPS says in `app.toml` how it runs
-([the KV store's](../kv-store/app.toml), [the Codex gateway's](../codex-gateway/app.toml)):
+([the Codex gateway's](../codex-gateway/app.toml), [the converter's](../books-convert/app.toml)):
 
 ```toml
 [deployment]

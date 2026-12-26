@@ -1,9 +1,8 @@
 /**
  * ops-v1 for recall (../../docs/design.md §9, contracts/ops-v1, proto/ops/v1/ops.proto): status(), built only from
  * RecallState's own SQLite with bounded reads (status.ts), codes and counts only: never a URL, host, title or text.
- * recall has no guard (its daily write budget already caps its share, and an upload it refuses waits in the
- * extension's outbox), so it refuses setGuard. Capability `op_catalog`, in every status (the snapshot readable or
- * not): the Ops entrypoint also answers ops.catalog.v1 (ops-catalog.ts).
+ * Capability `op_catalog`, in every status (the snapshot readable or not): the Ops entrypoint also answers
+ * ops.catalog.v1 (ops-catalog.ts).
  *
  * Signals: `device_stale` (a device seen in the last 30 days without an upload for 24 hours),
  * `archive_not_connected` (the Dropbox backup is not connected, or Dropbox refused its token), `archive_behind`
@@ -94,7 +93,7 @@ function signals(store: Store, now: number): SignalFacts<keyof typeof SIGNALS>[]
   return out;
 }
 
-/** What this release supports (contracts/ops-v1 `capabilities`): operation runs, no guard. */
+/** What this release supports (contracts/ops-v1 `capabilities`): operation runs. */
 export const RECALL_CAPABILITIES = ['op_catalog'] as const;
 
 /** status(): a few indexed reads and meta rows. */

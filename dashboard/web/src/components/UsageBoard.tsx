@@ -6,7 +6,7 @@ import { bars, columns, count, ring, type Colour, type Share, type TipRow } from
 import { Board, Chart, Legend, Panel } from '@ziyixi/ui-charts/react';
 import { Segmented } from '@ziyixi/ui-kit';
 import { useMemo, useState } from 'react';
-import type { QuotaPlan, QuotaRow, UsageAnomaly, UsageHistory, WorkerRow } from '../../../worker/src/api-types.ts';
+import type { QuotaRow, UsageAnomaly, UsageHistory, WorkerRow } from '../../../worker/src/api-types.ts';
 import { formatPercent, formatQuantity, formatUsedOf, formatUtcDay } from '../lib/format';
 import { QUOTA } from '../lib/labels';
 import type { Reg } from '../lib/registry';
@@ -76,12 +76,11 @@ const byFullness = (a: QuotaRow, b: QuotaRow): number =>
 
 interface QuotasProps {
   rows: readonly QuotaRow[];
-  plan: QuotaPlan;
   history: UsageHistory | undefined;
   onPick: (pick: UsagePick) => void;
 }
 
-function Quotas({ rows, plan, history, onPick }: QuotasProps) {
+function Quotas({ rows, history, onPick }: QuotasProps) {
   const drawing = useMemo(
     () =>
       bars({
@@ -98,11 +97,7 @@ function Quotas({ rows, plan, history, onPick }: QuotasProps) {
     [rows, history, onPick],
   );
   return (
-    <Panel
-      title="每项额度用了多少"
-      note={`竖线是照现在的速度到${plan === 'paid' ? '账期' : '当期'}末的位置，点一项看每天`}
-      span={7}
-    >
+    <Panel title="每项额度用了多少" note="竖线是照现在的速度到账期末的位置，点一项看每天" span={7}>
       <Chart drawing={drawing} />
     </Panel>
   );
@@ -214,14 +209,12 @@ export function UsageBoard({
   reg,
   rows,
   workers,
-  plan,
   history,
   onPick,
 }: {
   reg: Reg;
   rows: readonly QuotaRow[];
   workers: readonly WorkerRow[];
-  plan: QuotaPlan;
   /** The requests' last days; undefined until read. */
   history: UsageHistory | undefined;
   onPick: (pick: UsagePick) => void;
@@ -231,7 +224,7 @@ export function UsageBoard({
   const colours = useMemo(() => coloursOf(reg, history?.days ?? [], apps, by), [reg, history, apps, by]);
   return (
     <Board>
-      <Quotas rows={rows} plan={plan} history={history} onPick={onPick} />
+      <Quotas rows={rows} history={history} onPick={onPick} />
       <Who apps={apps} colours={colours} by={by} onBy={setBy} onPick={onPick} />
       {history === undefined ? (
         <div className="skeleton-block" aria-hidden="true" />

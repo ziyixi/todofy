@@ -1,4 +1,4 @@
-import { worker } from '../../tools/config/eslint.mjs';
+import { worker, globals, tseslint } from '../../tools/config/eslint.mjs';
 
 // The workerd suite never reads the wall clock (test/runtime/flows.ts): ticks run at the instants a test passes, owner
 // requests at the pinned DEV_NOW. Parsing and formatting fixed instants stays allowed.
@@ -6,7 +6,11 @@ const CLOCK = 'Runtime tests choose their instants (tick(at), DEV_NOW): use NOW 
 
 export default worker(
   import.meta.dirname,
-  { ignores: ['test/stubs/*.js'] },
+  {
+    files: ['test/stubs/*.js'],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: { globals: { ...globals.worker, __APPS__: 'readonly' } },
+  },
   {
     files: ['test/runtime/**/*.ts'],
     rules: {

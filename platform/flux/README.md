@@ -17,6 +17,17 @@ that is suspended or stuck holds no other.
 Settings that a private application reads at run time come the same way, from the private repository's `main` instead of
 an artifact; their objects and grants are in that repository (`private/k3s/flux`).
 
+## Newsletter settings artifact
+
+[`settings-newsletter/`](settings-newsletter/kustomization.yaml) is a staging template. Copy it and the validated
+`bundle.json` into a clean artifact directory. Use the exact bytes checked by the engine. The validation receipt and
+source files stay outside this directory. Two releases render to the same ConfigMap name, so a mounted volume can
+follow the current contents without a rollout.
+
+The controller manifests bootstrap the empty target and a dedicated account. The role covers only that ConfigMap.
+Activation requires a signed publication and its own verified source and applier. Until then the existing publisher
+and reader stay in use.
+
 ## Access
 
 Upstream's install makes kustomize-controller a cluster administrator. Here neither controller holds a cluster-wide
@@ -28,6 +39,15 @@ another namespace adds its ServiceAccount, Role and binding to `access.yaml`.
 An artifact counts only with a Sigstore attestation of `.github/workflows/deploy.yml` on `main`, the one
 `actions/attest-build-provenance` pushes beside it. Another workflow's attestation, another branch's or none leaves the
 running release as it is.
+
+## Removing a service
+
+A service that goes leaves `releases/`, and [`releases/removed.toml`](releases/removed.toml) names its `Kustomization`
+and `OCIRepository` with the reason. The next [apply of `releases`](#installing-and-changing-it) deletes them: Flux first
+deletes what the service's last release holds, and nothing else. The claim on its data, if it has one, is an entry of a
+later change, once the data is proven elsewhere. The files stay on the host only where the volume's reclaim policy is
+`Retain`, as that of the static ones is; a claim on K3s's own `local-path` class, such as `kv-store-data`, takes its
+volume and its files with it. An entry goes in the next change after its apply.
 
 ## A failed release
 

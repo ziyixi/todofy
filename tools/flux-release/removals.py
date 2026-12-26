@@ -1,6 +1,6 @@
 """Refuse a release that would delete an object nobody marked for deletion.
 
-    removals.py --unit kv-store --running <rendered YAML> --next <rendered YAML> --directory <the commit's manifests>
+    removals.py --unit newsletter --running <rendered YAML> --next <rendered YAML> --directory <the commit's manifests>
 
 Flux deletes what a service's running release holds and its next one no longer does (`prune`). A manifest can also go
 missing by accident, such as by a generator's mistake, so every object that goes must be named in `removed.toml` beside

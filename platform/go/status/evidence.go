@@ -148,17 +148,13 @@ func endsAgain(pod *kube.Pod) bool {
 // cannotStart is whether what comes before the Pod's program fails: an image cannot be pulled, or an init container ended
 // more than once and has not completed since. Kubernetes then names no running image.
 func cannotStart(pod *kube.Pod) bool {
-	noImage := func(container kube.ContainerStatus) bool {
-		waiting := container.State.Waiting
-		return waiting != nil && (waiting.Reason == "ErrImagePull" || waiting.Reason == "ImagePullBackOff")
-	}
 	unprepared := func(container kube.ContainerStatus) bool {
 		ended := container.State.Terminated
-		return noImage(container) ||
+		return container.WaitingForImage() ||
 			container.RestartCount > 0 && (container.State.Waiting != nil || ended != nil && ended.ExitCode != 0)
 	}
 	return pod.Metadata.DeletionTimestamp == nil &&
-		(slices.ContainsFunc(pod.Status.InitContainerStatuses, unprepared) || slices.ContainsFunc(pod.Status.ContainerStatuses, noImage))
+		(slices.ContainsFunc(pod.Status.InitContainerStatuses, unprepared) || slices.ContainsFunc(pod.Status.ContainerStatuses, kube.ContainerStatus.WaitingForImage))
 }
 
 func rolledOut(deployment *kube.Deployment) bool {

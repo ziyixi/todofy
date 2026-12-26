@@ -12,7 +12,6 @@ import { APPS, type ShellApp } from '@ziyixi/ui-shell';
 const OTHERS: Readonly<Record<string, string>> = {
   code: '代码',
   'code-backup': '代码',
-  kv: 'KV 存储',
   newsletter: '每日简报',
   'personal-mcp': '个人 MCP',
   'private-backup': '私有应用',
@@ -35,7 +34,6 @@ export function appName(namespace: string, extra: readonly ShellApp[]): string {
 /** The deployment's own machine keys, which the key list does not hold. */
 export const FIXED_KEYS: Readonly<Record<string, string>> = {
   'clients/vps-backup': '服务器备份（系统密钥）',
-  'clients/kv-backup': 'KV 备份（系统密钥）',
   'clients/code-backup': '代码备份（系统密钥）',
 };
 

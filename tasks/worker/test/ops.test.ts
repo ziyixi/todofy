@@ -219,13 +219,11 @@ test("Ops.status reports the Mac app's builds, and mac_app_behind once it ran si
   ]);
 });
 
-test('Ops.status returns DOWN on D1 error and setGuard rejects with invalid_input', async () => {
+test('Ops.status returns DOWN on D1 error', async () => {
   const downOps = makeOps({ dbError: true });
   const status = await downOps.status();
   expect(status.health).toBe('down');
   expect(status.signals).toEqual([{ code: 'status_unavailable', metrics: {} }]);
-
-  await expect(downOps.setGuard({} as never)).rejects.toThrow('invalid_input');
 });
 
 const RUN_ID = 'op-2026-11-28-3f9c1a2b';

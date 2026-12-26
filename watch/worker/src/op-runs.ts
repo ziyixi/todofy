@@ -13,8 +13,8 @@
  * `until` (contracts/ops-v1 IMPLEMENTATION.md §1): no scheduled check and no pending change's confirmation fetch runs
  * (scheduler.ts), while the owner's "check now", previews, the daily sweep and backups go on. It
  * changes no watch: a watch the owner paused stays paused when it ends, and one the owner resumes meanwhile is checked
- * after it, so its end resumes exactly the checks it paused. The pause is three rows of `meta` (PAUSE_KEYS), beside the
- * guard's; a run whose until is after now sets it in place of the pause in force (the last writer wins, sooner or
+ * after it, so its end resumes exactly the checks it paused. The pause is three rows of `meta` (PAUSE_KEYS);
+ * a run whose until is after now sets it in place of the pause in force (the last writer wins, sooner or
  * later), one whose until is at or before now ends it now (counter `ended`, 1 when one was in force); either reads
  * `succeeded` at once, a pausing one with `effect_until`. It is refused with `invalid_argument` (a target, or no until)
  * and `until_too_far` (more than untilMaxHours ahead).
@@ -58,7 +58,7 @@ export const PAUSE_KEYS = {
 export function activePause(store: Pick<Store, 'getMeta'>, now: number): { until: number; since: number } | null {
   return sharedActivePause(store, PAUSE_KEYS, now);
 }
-/** pause_checks' and the guard's rows in WatchState's `meta` table (ops-status.ts). */
+/** pause_checks' rows in WatchState's `meta` table. */
 export function pauseMeta(store: Store): PauseMeta {
   return {
     getMeta: (key) => store.getMeta(key),

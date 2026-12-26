@@ -33,7 +33,6 @@ position = 39
 # The Ops entrypoint (worker/src/ops.ts), which Home's binding reads: counts and ages, never a request's IDs.
 type = "ops_v1"
 binding = "TRACES_OPS"
-guard = false
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities").
 [platform]

@@ -15,9 +15,6 @@ Storage's tile.
   native snapshots ([below](#native-snapshots): Mail Hero's).
 - **The VPS's backup.** Once its first backup committed, the newest in `vps-copies` as the app `vps`
   ([VPS backup](vps-backup.md)).
-- **The KV store's backup.** Once its first backup committed, the newest base manifest in `kv-copies`
-  (`manifests/<time>-base.json`) as the app `kv`: every content-addressed object it names is read through and its size
-  and SHA-256 compared; nothing is loaded, and the drill reports no tables or rows.
 - **Storage's own backup.** From its bucket `storage-backups`, the backup `latest.json` names, by Storage's own restore
   (below), once Storage made its first backup.
 - **Storage's own second copy.** From `storage-copies` in Dropbox, through the same bounded scratch check as the
@@ -98,7 +95,7 @@ than that the backup is wrong. Ops reports:
   underscores, within ops-v1's 12 metrics), so Home's item says which drill failed and why.
 - `restore_drill_stale` (the same metrics): an app without a passed drill for 35 days, counted from its first
   drill while it has none, or a new app still without a backup 3 days after its first drill (`reason_no_backup`).
-- Counters `drill_<app>_age_hours` cover up to 17 apps alongside 15 other counters (apps with their own monthly drill —
+- Counters `drill_<app>_age_hours` cover up to 19 apps alongside 13 other counters (apps with their own monthly drill —
   `mailsort`, `personal-mcp`, `watch` — report `restore_drill_age_hours` on their own Ops status while Storage still
   drills their second copies and raises `restore_drill_failed` / `restore_drill_stale`). A test checks the deployed
   counted set against the 32-counter limit. Storage reports its two drills together. Either can produce a finding and

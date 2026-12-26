@@ -33,7 +33,7 @@ function status(facts: Partial<AppFacts> = {}): wire.OpsStatus {
 }
 
 describe('the ops-v1 status', () => {
-  it('reports a ready app: healthy, no counters, no guard, no capabilities and no backup', () => {
+  it('reports a ready app: healthy, no counters, no capabilities and no backup', () => {
     expect(status({ host: 'money.example.test' })).toEqual({
       version: 'ops-v1',
       app: 'money',

@@ -196,11 +196,6 @@ it('lowers a switch at once and raises it only with a proof, and answers a refus
     reason: 'PASSKEY_REQUIRED',
     code: 'proof_used',
   });
-  expect(await refusal(await home.post('/api/v1/opsChanges/op-synthetic:undo', { request_id: request() }))).toEqual({
-    status: 400,
-    reason: 'OPS_REFUSED',
-    code: 'change_not_found',
-  });
   // Without a request id, a mutation is refused before HomeState.
   expect((await refusal(await home.post('/api/v1/opsSwitches/agent_mode:set', { value: 'off' }))).reason).toBe(
     'BAD_REQUEST',
@@ -224,7 +219,6 @@ it("checks Origin and the CSRF header on every mutation of the inbox's pages bef
   for (const path of [
     '/api/v1/opsItems/M-1:decide',
     '/api/v1/opsSwitches/agent_mode:set',
-    '/api/v1/opsChanges/op-synthetic:undo',
     '/api/v1/opsInbox:restoreStorageBatch',
   ]) {
     const bare = await home.fetch(path, {
@@ -248,7 +242,7 @@ it("checks Origin and the CSRF header on every mutation of the inbox's pages bef
 it('does not offer a passkey challenge for a Storage restore under a draft policy', async () => {
   const home = await start();
   // The owner has a passkey: the policy is what refuses the challenge.
-  await home.prove({ kind: 'quota_plan', value: 'paid' });
+  await home.prove({ kind: 'register_passkey' });
   expect(await refusedPurpose(home, { kind: 'restore_trash', batch: 'tasks-copies:sample-1' })).toMatchObject({
     status: 400,
     code: 'purpose_closed',
@@ -295,13 +289,12 @@ it("reads an app's record: Home's declared operations; an unknown entry is NOT_F
     'refresh',
     'canary_run',
     'website_sync',
-    'switch_quota_plan',
     'usage_window',
     'backup_verify',
   ]);
-  expect(record.operations.find((operation) => operation.id === 'switch_quota_plan')).toMatchObject({
-    tier: 'T2',
-    home_only: true,
+  expect(record.operations.find((operation) => operation.id === 'usage_window')).toMatchObject({
+    tier: 'T1',
+    home_only: false,
     runs: [],
   });
   expect(record.items).toEqual([]);

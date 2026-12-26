@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -572,12 +573,12 @@ class AssetTest(unittest.TestCase):
             "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
         }
 
-        def answers(*found: bytes | OSError) -> Any:
+        def answers(*found: bytes | OSError | http.client.HTTPException) -> Any:
             left = list(found)
 
             def fetch(_: object, *, timeout: float) -> Any:
                 answer = left.pop(0)
-                if isinstance(answer, OSError):
+                if isinstance(answer, (OSError, http.client.HTTPException)):
                     raise answer
                 return contextlib.closing(io.BytesIO(answer))
 
@@ -592,6 +593,7 @@ class AssetTest(unittest.TestCase):
             ("cut off", without_digest, [data[:-1]], "asset_mismatch"),
             ("changed", asset, [data[::-1]], "asset_mismatch"),
             ("never answered", asset, [down] * 3, "asset_unreachable"),
+            ("incomplete response", asset, [http.client.IncompleteRead(b"cut")] * 3, "asset_unreachable"),
             (
                 "over http",
                 {**asset, "browser_download_url": "http://github.example.test/a.zip"},

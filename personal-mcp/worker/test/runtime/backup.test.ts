@@ -359,7 +359,6 @@ it('backs up every table and KV key in bounded steps, then restores them row for
         'second_copy',
         'second_copy_pull',
         'own_restore_drill',
-        'guard',
         'job:personal-mcp-backup',
       ],
     },
@@ -507,6 +506,16 @@ it('repeats a failed restore step without duplicates, fails after three, refuses
   expect([restored.subscriptions, restored.deliveries]).toEqual([[], []]);
   const after = await rt.call<{ health: string; modes: { maintenance: boolean } }>('target', 'getOpsStatus');
   expect(after.modes.maintenance).toBe(false);
+});
+
+it('refuses to start a scratch restore in the primary store', async () => {
+  const { runtime } = await startStore();
+  const response = await runtime.dispatchFetch('https://store.internal/owner', {
+    method: 'POST',
+    body: JSON.stringify({ method: 'drillStart' }),
+  });
+  expect(response.status).toBe(500);
+  expect(await response.json()).toEqual({ error: 'not_drill_scratch' });
 });
 
 it('drills the newest backup in its scratch object with its own restore, which empties itself, and reports the drill in Ops', async () => {

@@ -146,7 +146,7 @@ def valid_date(value: str) -> bool:
 
 
 def parse_areas(value: str) -> list[str] | None:
-    """Comma-separated lowercase area slugs (`kv-store, storage`), or None if empty or malformed."""
+    """Comma-separated lowercase area slugs (`tasks, storage`), or None if empty or malformed."""
     parts = [part.strip() for part in value.split(",")]
     if not parts or any(not AREA_SLUG.fullmatch(part) for part in parts):
         return None
@@ -319,7 +319,7 @@ def header_rules(document: Document) -> list[Finding]:
     if "Updated" in values and not valid_date(values["Updated"][0]):
         add(values["Updated"][1], "needs `Updated:` to be a date, YYYY-MM-DD")
     if "Area" in values and parse_areas(values["Area"][0]) is None:
-        add(values["Area"][1], "needs `Area:` to be comma-separated lowercase slugs (e.g. `kv-store, storage`)")
+        add(values["Area"][1], "needs `Area:` to be comma-separated lowercase slugs (e.g. `tasks, storage`)")
     if "Check" in values and not valid_check(values["Check"][0]):
         add(
             values["Check"][1],

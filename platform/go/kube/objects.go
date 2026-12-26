@@ -80,6 +80,12 @@ type ContainerStatus struct {
 	} `json:"state"`
 }
 
+// WaitingForImage reports a registry or image pull failure that the kubelet will retry.
+func (container ContainerStatus) WaitingForImage() bool {
+	waiting := container.State.Waiting
+	return waiting != nil && (waiting.Reason == "ErrImagePull" || waiting.Reason == "ImagePullBackOff")
+}
+
 // Pod is a core/v1 Pod.
 type Pod struct {
 	Metadata Meta    `json:"metadata"`

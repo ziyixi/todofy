@@ -43,7 +43,6 @@ flowchart TB
     Platform["Platform Daemon + Observer + Backup"]
     Newsletter["Newsletter Engine (Daily Briefing)"]
     Codex["Codex Gateway (Subscribed Structured Inference)"]
-    KV["KV Store (Shared KV · Blobs · Full-Text Search)"]
     Convert["Books Convert (PDF to Reflowable Book)"]
   end
 
@@ -83,9 +82,7 @@ flowchart TB
   Convert -->|Asks for books to convert| Life
   Platform --> Newsletter
   Platform --> Codex
-  Platform --> KV
   Platform --> Convert
-  KV -->|Create-only deduplicated backups| Storage
   Platform -->|HMAC report| Fleet
   Fleet --> Home
   Traces --> Home
@@ -152,7 +149,6 @@ All public applications declared via `<app>/app.toml` (see [docs/service-catalog
 | [storage](storage/README.md) | Application-isolated Dropbox object gateway, second copies, and restore drills | Cloudflare |
 | [traces](traces/README.md) | Request timelines across services, two weeks live and a year archived by day | Cloudflare |
 | [platform](platform/README.md) | Flux manifests, status API, observer, and VPS backup jobs | VPS (k3s) |
-| [kv-store](kv-store/README.md) | Shared VPS key-value, content-addressed blob, and full-text search store | VPS (k3s) |
 | [codex-gateway](codex-gateway/README.md) | Sandboxed VPS Codex structured inference service | VPS (k3s) |
 | [ui](ui/README.md) | Design system showcase for `@ziyixi/ui-tokens` and `@ziyixi/ui-kit` | Cloudflare |
 
@@ -205,7 +201,7 @@ bazel test //.github/scripts:docs_test
 bazel run //:format
 bazel run //:format_ts -- tasks/worker/src/
 bazel run //:format_py -- tools/format.py
-bazel run //:format_go -- kv-store/go/
+bazel run //:format_go -- platform/go/
 
 # Regenerate cloud configs, catalog, Deploy release jobs, and rebuild order after editing app.toml / config/*.toml
 bazel run //tools/cloud-config:generate_cli

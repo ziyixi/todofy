@@ -4,7 +4,6 @@
  * code.
  */
 import type { RegistrySignalCard } from '../../../worker/src/api-types.ts';
-import { GUARD_REASONS } from './labels';
 import { entryOf, type Reg } from './registry';
 
 const indexes = new WeakMap<Reg, ReadonlyMap<string, RegistrySignalCard>>();
@@ -46,10 +45,6 @@ export const LOSSES: readonly Loss[] = ['now', 'unknown', 'later', 'nothing'];
 
 export const lossOf = (reg: Reg, source: string, code: string): Loss =>
   code === OWNER_QUESTION ? 'nothing' : (cardOf(reg, source, code)?.loss ?? 'unknown');
-
-/** Why a part is held: the owner's own shed as the guard names it, else the signal that holds it. */
-export const heldName = (reg: Reg, source: string, code: string): string =>
-  Object.hasOwn(GUARD_REASONS, code) ? (GUARD_REASONS[code] as string) : signalName(reg, source, code);
 
 /** What an error costs the owner, and what is left to them. */
 export interface SignalHelp {

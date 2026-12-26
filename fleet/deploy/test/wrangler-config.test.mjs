@@ -41,6 +41,10 @@ productionWorkerCase({
 });
 entryCase({ APP, config });
 
+test('keeps application logs without a line for every invocation', () => {
+  assert.deepEqual(config.observability.logs, { enabled: true, invocation_logs: false });
+});
+
 test('Fleet owns only its SQLite observation object, with no scheduled or business-service bindings', () => {
   assert.deepEqual(config.durable_objects, { bindings: [{ name: 'FLEET', class_name: 'FleetState' }] });
   assert.deepEqual(config.migrations, [{ tag: 'v1', new_sqlite_classes: ['FleetState'] }]);

@@ -35,13 +35,12 @@ import { buildSha, MAILSORT_OBJECT, modeCeiling, REQUEST_ID_HEADER, upstreamFetc
 import type { AccessToken } from './gmail.ts';
 import { ALARM_ERROR_RETRY_MS, ALARM_SUBREQUESTS, MAX_BODY_BYTES, WAKE_MS } from './limits.ts';
 import type { OpRunOutcome } from '@ziyixi/ops-kit';
-import { modeHosts, OPERATION_TABLE } from './op-runs.ts';
-import { setGuard, sortStatus, type GuardOutcome } from './ops-status.ts';
+import { OPERATION_TABLE } from './op-runs.ts';
+import { sortStatus } from './ops-status.ts';
 import { runPass, type PassResult } from './pipeline.ts';
 import { API_DOMAIN, localize, REASONS, sortError } from './reasons.ts';
 import { restore, startStoreDrill, storeDrillDue } from './restore.ts';
 import { Budget, noteTokenOk, openSession } from './session.ts';
-import { readSettings, writeSettings } from './settings.ts';
 import { senderHashesToBackfill, Store, type RowMeter } from './store.ts';
 import { countArrivals, matchTiers, type Arrivals, type LetterQuery, type LetterTier } from './tier-match.ts';
 
@@ -91,15 +90,6 @@ export class MailsortState extends DurableObject<Env> {
       bucket: env.BACKUPS,
       copies: env.BACKUP_COPIES,
       operations: OPERATION_TABLE,
-      hosts: modeHosts({
-        ceiling: () => modeCeiling(this.env),
-        setMode: (mode, now) => {
-          const settings = readSettings(this.store);
-          if (settings.mode === mode) return false;
-          writeSettings(this.store, { ...settings, mode }, now);
-          return true;
-        },
-      }),
     });
     // The drill's scratch gets its tables when a drill starts (drillStart).
     if (this.isDrillScratch()) return;
@@ -379,10 +369,6 @@ export class MailsortState extends DurableObject<Env> {
     return countArrivals(this.store, after);
   }
 
-  opsSetGuard(input: unknown): GuardOutcome {
-    return this.transact(() => setGuard(this.store, input, !this.waitsForBackup()));
-  }
-
   /**
    * ops.catalog.v1 runOp(input) (op-runs.ts), from Ops, which read the input strictly first: the ledger records or
    * answers the run, and a started backup_now brings the alarm forward, whose next step starts the job. While the store
@@ -395,8 +381,6 @@ export class MailsortState extends DurableObject<Env> {
     if (!('ok' in outcome)) return outcome;
     const run = outcome.ok;
     if (run.state === 'queued' || run.state === 'running') await this.ensureAlarm();
-    // A mode operation changed the owner's mode: the next pass runs under it soon, as after UpdateSettings.
-    else if (run.state === 'succeeded' && run.counters.changed === 1) await this.wake();
     return outcome;
   }
 

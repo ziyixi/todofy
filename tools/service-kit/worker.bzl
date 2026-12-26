@@ -315,7 +315,7 @@ def worker_tests(vitest, data = {}, npm = [], alone = []):
     js_library(name = "source_runtime_tsconfig_json", srcs = tsconfig)
     copied_source_files(name = "types_srcs", srcs = native.glob(["**/*.ts", "**/*.json"], allow_empty = True, exclude = ["runtime/**", "smoke/**"]))
     copied_source_files(name = "runtime_types_srcs", srcs = native.glob(["runtime/**/*.ts"], allow_empty = True))
-    copied_source_files(name = "lint_sources", srcs = native.glob(["**/*.ts"]) + native.glob(["**/*.mts"], allow_empty = True))
+    copied_source_files(name = "lint_sources", srcs = native.glob(["**/*.ts"]) + native.glob(["**/*.mts", "stubs/*.js"], allow_empty = True))
     copied_source_files(name = "lint_data", srcs = native.glob(["*/tsconfig.json"], allow_empty = True))
     smoke = native.glob(["smoke/**"], allow_empty = True)
     if smoke:

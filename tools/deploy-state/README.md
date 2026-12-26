@@ -120,12 +120,13 @@ every Deploy release reads what to run.
   (`gitlink`, read once per green commit). It runs the commit the lane last settled (`releases.json`), so it is `due`
   from a new green commit until the lane has settled it, usually within minutes. Pause-only opaque per-application
   holds (`unit = "private:<16hex>"`, generated locally via the private obfuscation helper) may be listed in
-  `config/deploy.toml`; the private release applies them, not this record. A rollback `source` is refused there too.
+  `config/deploy.toml`. The private release applies them. A rollback `source` is refused there too.
   The newest verified `environment=private` receipt may also carry salted `private_units` (per unit its commit and
-  what the lane did with it: `released`, `unchanged` or `held`, with the reason) and `private_workflows` (scheduled
+  what the lane did with it, one of `released`, `unchanged`, `held` or `deferred`, with the reason) and `private_workflows` (scheduled
   private workflow status) keyed by 16-hex HMAC identifiers, which Home unblinds via `PRIVATE_CATALOG`. Plaintext
   per-application records stay in the private repository's own `deploy-state` branch
-  ([Admit, release and Home](../../docs/ci-cd.md#admit-release-and-home)).
+  ([Admit, release and Home](../../docs/ci-cd.md#admit-release-and-home)). A held or deferred unit with no
+  current hold of its own makes the private application due even on the same commit. Waiting adds no failure.
 - **The VPS images.** Each VPS unit's entry also names the image its commit should run (`image`, by digest). CI
   publishes it as `ghcr.io/ziyixi/todofy-<unit>:service-<commit>` with build provenance, or as `<unit>-<commit>` in the
   platform's package ([why](../../docs/service-kit.md#releasing-to-the-vps)). The record reads the tag's manifest and
@@ -135,7 +136,7 @@ every Deploy release reads what to run.
   commit (or `after`) changes; a failed lookup logs `<code> <unit> source=<commit>` and is tried again by the next
   record.
 - **Unchanged public services.** `same_content.py` compares a newly selected push with the verified running
-  release of Books Convert, Codex Gateway, KV Store or Newsletter. The receipt must match the prior desired
+  release of Books Convert, Codex Gateway or Newsletter. The receipt must match the prior desired
   commit and the exact workload and image digest. A newer pending receipt prevents reuse. The candidate must
   pass the same image pinning and provenance checks as a normal release.
   - The ordered layers and runtime configuration must match. The comparison verifies the manifest, configuration
@@ -148,7 +149,7 @@ every Deploy release reads what to run.
     commit compares against the running release again. If its receipt ceases to match, the newer source returns
     to normal pinning. `DEPLOY_DESIRED_SAME` records a match. An unreadable comparison logs a fixed
     `DEPLOY_DESIRED_UNCOMPARED` code and continues with the normal release.
-  - A change to a Secret reference or version in the release files counts. The four services read existing
+  - A change to a Secret reference or version in the release files counts. The three services read existing
     operator-installed resources. After separate maintenance, use the explicit CI dispatch for a fresh release
     or the [existing restart procedure](../../docs/ci-cd.md). A dispatch takes the latest selected source
     and requires fresh verification even if the program is identical. Platform always follows its normal

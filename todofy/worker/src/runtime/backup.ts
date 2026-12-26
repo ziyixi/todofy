@@ -1,12 +1,12 @@
 /**
  * The daily backup of the ledger's D1 into the private bucket `todofy-backups` (binding BACKUPS) and its second copy in
  * Dropbox: @ziyixi/backup-kit's host on the declared job `todofy-backup`, one step at a time in the core's alarm loop. This
- * module holds what is Todofy's: the tables, how long a backup holds the ledger still, and when the guard puts it off.
+ * module holds what is Todofy's: the tables and how long a backup holds the ledger still.
  *
  * TodofyCore is the only writer of the tables. While a job runs it takes no other step and refuses the owner's writes, so
  * the rows are all of one moment and the manifest names no change marks. tools/backup_restore.py reads a backup back.
  */
-import { d1Backup, d1Gate, type D1BackupConfig, type BackupClock, type D1Table } from '@ziyixi/backup-kit';
+import { d1Backup, d1Gate, type D1BackupConfig, type D1Table } from '@ziyixi/backup-kit';
 import type { BackupReport } from '@ziyixi/backup-kit/host';
 import { d1StoreHost } from '@ziyixi/backup-kit/d1-store';
 import { step } from '@ziyixi/tracing';
@@ -98,38 +98,19 @@ export interface LedgerBackup {
   overview(): OverviewDict['backup'];
 }
 
-/** `putOff` says until when the guard puts off a new job, given when the last backup was complete (ms). */
-export function ledgerBackup(
-  storage: DurableObjectStorage,
-  env: Env,
-  putOff: (lastBackupAt: number | null) => number | null,
-): LedgerBackup {
+export function ledgerBackup(storage: DurableObjectStorage, env: Env): LedgerBackup {
   const bucket = env.BACKUPS;
   const record = () => new ScheduledJob(JOBS['todofy-backup'], storage.kv);
-  const heldUntil = (): number => {
-    const { active, lastComplete } = job.manualFacts(storage, bucket);
-    return (active ? null : putOff(lastComplete)) ?? 0;
-  };
-  const clock: BackupClock = () => {
-    const own = record();
-    return {
-      slot: (at) => own.slot(at),
-      owe: (now) => own.owe(now),
-      due: () => Math.max(own.due(), heldUntil()),
-      report: (now) => own.report(now),
-      look: async (now, work) => (heldUntil() > now ? undefined : own.look(now, work)),
-    };
-  };
   const backup: D1BackupConfig = {
     format: 'todofy-d1-backup-v1',
-    clock,
+    clock: record,
     tables: BACKUP_TABLES,
     order: 'rowid',
     // Six weeks, which the weekly backups of the former retention reached back.
     keep: 42,
     around: (name, backup, run) => step(`backup.${name}`, [`todofy-${backup}`], run),
   };
-  // The clock and guard inspect the same saved daily job. Only the host runs it.
+  // The object's own questions read the same saved daily job. Only the host runs it.
   const job = d1Backup(env.DB, backup);
   const host = d1StoreHost(storage, { db: env.DB, backup, restore: LEDGER_RESTORE, bucket, copies: env.BACKUP_COPIES });
   const maintenance = d1Gate();

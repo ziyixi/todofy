@@ -3,145 +3,95 @@
 // credentials are synthetic.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setTimeout as delay } from 'node:timers/promises';
 import { INBOX, JOB_SQL, KEPT_SQL, runtime, secretMail, waitFor } from './native-ops-runtime-harness.mjs';
 import { buildPayload, syntheticCanaryMail } from '../src/pipeline.ts';
 import { STATUS_MAX_D1_STATEMENTS } from '../src/ops-core.ts';
-import { DEFERRABLE_JOBS } from '../src/ops-guard.ts';
 
-test(
-  'workerd Ops: status and setGuard over the service binding, bounded and content-free',
-  { timeout: 120000 },
-  async (t) => {
-    const { db, ops, receive, forwardTarget, request } = await runtime(t);
-    await forwardTarget();
-    await receive();
-    await waitFor(
-      () => db.prepare('SELECT parse_state FROM messages LIMIT 1').first(),
-      (row) => row?.parse_state === 'ready',
-      'mail parsed',
-    );
-    await waitFor(
-      () => db.prepare('SELECT state FROM deliveries LIMIT 1').first(),
-      (row) => row?.state === 'delivered',
-      'mail delivered',
-    );
+test('workerd Ops: status over the service binding, bounded and content-free', { timeout: 120000 }, async (t) => {
+  const { db, ops, receive, forwardTarget, request } = await runtime(t);
+  await forwardTarget();
+  await receive();
+  await waitFor(
+    () => db.prepare('SELECT parse_state FROM messages LIMIT 1').first(),
+    (row) => row?.parse_state === 'ready',
+    'mail parsed',
+  );
+  await waitFor(
+    () => db.prepare('SELECT state FROM deliveries LIMIT 1').first(),
+    (row) => row?.state === 'delivered',
+    'mail delivered',
+  );
 
-    const normal = await ops('status', 'OpsStatus');
-    assert.equal(normal.value.app, 'mail-hero');
-    assert.ok(
-      normal.statements.length <= STATUS_MAX_D1_STATEMENTS,
-      `status used ${normal.statements.length} D1 statements`,
-    );
-    assert.ok(
-      normal.statements.every((sql) => /^\s*SELECT/i.test(sql)),
-      'status never writes',
-    );
-    assert.equal(normal.value.ui_url, 'https://mail-hero.example.net/');
-    assert.deepEqual(normal.value.modes, {
-      maintenance: false,
-      force_send_paused: false,
-      send_paused: false,
-      forwarding: true,
-      backup_active: false,
-    });
-    assert.equal(normal.value.counters.ingest_today_messages, 1);
-    assert.ok(normal.value.counters.capacity_used_bytes > 0);
-    // Only the never-backed-up signal of a fresh install may be active.
-    assert.deepEqual(
-      normal.value.signals.map((signal) => signal.code).filter((code) => code !== 'backup_stale'),
-      [],
-    );
+  const normal = await ops('status', 'OpsStatus');
+  assert.equal(normal.value.app, 'mail-hero');
+  assert.ok(
+    normal.statements.length <= STATUS_MAX_D1_STATEMENTS,
+    `status used ${normal.statements.length} D1 statements`,
+  );
+  assert.ok(
+    normal.statements.every((sql) => /^\s*SELECT/i.test(sql)),
+    'status never writes',
+  );
+  assert.equal(normal.value.ui_url, 'https://mail-hero.example.net/');
+  assert.deepEqual(normal.value.modes, {
+    maintenance: false,
+    force_send_paused: false,
+    send_paused: false,
+    forwarding: true,
+    backup_active: false,
+  });
+  assert.equal(normal.value.counters.ingest_today_messages, 1);
+  assert.ok(normal.value.counters.capacity_used_bytes > 0);
+  // Only the never-backed-up signal of a fresh install may be active.
+  assert.deepEqual(
+    normal.value.signals.map((signal) => signal.code).filter((code) => code !== 'backup_stale'),
+    [],
+  );
 
-    // Owner pause: a signal that costs nothing and a mode, so the app itself is well.
-    await db.prepare('UPDATE app_settings SET send_paused=1 WHERE id=1').run();
-    const paused = await ops('status', 'OpsStatus');
-    assert.equal(paused.value.health, 'ok');
-    assert.equal(paused.value.modes.send_paused, true);
-    assert.ok(paused.value.signals.some((signal) => signal.code === 'send_paused'));
-    await db.prepare('UPDATE app_settings SET send_paused=0 WHERE id=1').run();
+  // Owner pause: a signal that costs nothing and a mode, so the app itself is well.
+  await db.prepare('UPDATE app_settings SET send_paused=1 WHERE id=1').run();
+  const paused = await ops('status', 'OpsStatus');
+  assert.equal(paused.value.health, 'ok');
+  assert.equal(paused.value.modes.send_paused, true);
+  assert.ok(paused.value.signals.some((signal) => signal.code === 'send_paused'));
+  await db.prepare('UPDATE app_settings SET send_paused=0 WHERE id=1').run();
 
-    // An active alert row carries its activation time into `since`.
-    await db
-      .prepare(
-        `INSERT INTO alerts(code,active,severity,metrics_json,first_seen_at,last_seen_at,last_event_day,active_since)
+  // An active alert row carries its activation time into `since`.
+  await db
+    .prepare(
+      `INSERT INTO alerts(code,active,severity,metrics_json,first_seen_at,last_seen_at,last_event_day,active_since)
     VALUES('parse_failed',1,'warning','{}','2026-09-01T00:00:00.000Z','2026-09-29T00:00:00.000Z','2026-09-29','2026-09-28T07:00:00.000Z')`,
-      )
-      .run();
-    await db.prepare("UPDATE messages SET parse_state='failed',parse_error='synthetic_error'").run();
-    const failed = await ops('status', 'OpsStatus');
-    assert.deepEqual(
-      failed.value.signals.find((signal) => signal.code === 'parse_failed'),
-      {
-        code: 'parse_failed',
-        metrics: { count: 1, cause_synthetic_error: 1 },
-        since: '2026-09-28T07:00:00.000Z',
-      },
-    );
+    )
+    .run();
+  await db.prepare("UPDATE messages SET parse_state='failed',parse_error='synthetic_error'").run();
+  const failed = await ops('status', 'OpsStatus');
+  assert.deepEqual(
+    failed.value.signals.find((signal) => signal.code === 'parse_failed'),
+    {
+      code: 'parse_failed',
+      metrics: { count: 1, cause_synthetic_error: 1 },
+      since: '2026-09-28T07:00:00.000Z',
+    },
+  );
 
-    // setGuard: idempotent, bounded, rejects with the code only, expires by itself.
-    const until = new Date(Date.now() + 6 * 3600_000).toISOString();
-    const shed = await ops('setGuard', 'GuardState', { level: 'shed', reason: 'd1_reads_high', until });
-    assert.equal(shed.statements.length, 0, 'the guard is Durable Object storage only');
-    assert.deepEqual(shed.value.deferred, [...DEFERRABLE_JOBS]);
-    assert.deepEqual(
-      (await ops('setGuard', 'GuardState', { level: 'shed', reason: 'd1_reads_high', until })).value,
-      shed.value,
-      'same request, same set_at',
-    );
-    const status = await ops('status', 'OpsStatus');
-    assert.deepEqual(status.value.guard, shed.value);
-    assert.ok(
-      status.value.signals.some((signal) => signal.code === 'guard_shed' && signal.metrics.seconds_left > 21000),
-    );
-    for (const input of [
-      { level: 'shed', reason: 'd1_reads_high', until: new Date(Date.now() + 37 * 3600_000).toISOString() },
-      { level: 'shed', reason: 'Free text', until },
-      { level: 'normal', reason: 'x', until },
-      { level: 'shed', reason: 'x', until, subject: 'x' },
-    ]) {
-      assert.deepEqual((await ops('setGuard', 'GuardState', input)).error, 'invalid_input', JSON.stringify(input));
-    }
-    assert.deepEqual((await ops('status', 'OpsStatus')).value.guard, shed.value, 'refused requests change nothing');
-    const brief = await ops('setGuard', 'GuardState', {
-      level: 'shed',
-      reason: 'brief_test',
-      until: new Date(Date.now() + 1500).toISOString(),
-    });
-    assert.equal(brief.value.level, 'shed');
-    await delay(1800);
-    const expired = await ops('status', 'OpsStatus');
-    assert.deepEqual(
-      expired.value.guard,
-      { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
-      'expired without an alarm',
-    );
-    assert.ok(!expired.value.signals.some((signal) => signal.code === 'guard_shed'));
-    await ops('setGuard', 'GuardState', { level: 'shed', reason: 'd1_reads_high', until });
-    assert.deepEqual(
-      (await ops('setGuard', 'GuardState', { level: 'normal', reason: 'quota_recovered', until: null })).value.level,
-      'normal',
-    );
-    assert.equal((await ops('status', 'OpsStatus')).value.guard.level, 'normal');
-    // Unknown methods are not part of the entrypoint; internal helpers are not reachable.
-    assert.match((await ops('buildStatus', 'OpsStatus')).error, /not_an_error|does not implement|not a function|RPC/i);
-    // A snapshot lease shows as a mode and an info signal.
-    const headers = { 'Content-Type': 'application/json' };
-    const begun = await request('/__test/coordinator/backup/begin', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ lease_seconds: 300 }),
-    });
-    const backup = await ops('status', 'OpsStatus');
-    assert.equal(backup.value.modes.backup_active, true);
-    assert.ok(backup.value.signals.some((signal) => signal.code === 'backup_active'));
-    await request('/__test/coordinator/backup/cancel', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ backup_id: begun.backup_id }),
-    });
-  },
-);
+  // Unknown methods are not part of the entrypoint; internal helpers are not reachable.
+  assert.match((await ops('buildStatus', 'OpsStatus')).error, /not_an_error|does not implement|not a function|RPC/i);
+  // A snapshot lease shows as a mode and an info signal.
+  const headers = { 'Content-Type': 'application/json' };
+  const begun = await request('/__test/coordinator/backup/begin', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ lease_seconds: 300 }),
+  });
+  const backup = await ops('status', 'OpsStatus');
+  assert.equal(backup.value.modes.backup_active, true);
+  assert.ok(backup.value.signals.some((signal) => signal.code === 'backup_active'));
+  await request('/__test/coordinator/backup/cancel', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ backup_id: begun.backup_id }),
+  });
+});
 
 test(
   'workerd Ops: op_catalog over the service binding: refusals, idempotency, not_found and a backup_now to its end',
@@ -647,98 +597,30 @@ test(
     // Only the run's own idempotency lookup (a queued run keeps its event_id in maintenance).
     assert.equal(result.statements.length, 1);
     assert.match(result.statements[0], /^SELECT event_id FROM deliveries WHERE action_request_id=\?$/);
-    assert.equal(
-      (
-        await ops('setGuard', 'GuardState', {
-          level: 'shed',
-          reason: 'maintenance_window',
-          until: new Date(Date.now() + 3600_000).toISOString(),
-        })
-      ).value.level,
-      'shed',
-      'the guard is object storage and may be set during maintenance',
-    );
     assert.deepEqual(await counts(), before);
     assert.equal((await db.prepare('SELECT count(*) n FROM deliveries').first()).n, 0);
   },
 );
 
 test(
-  'workerd Ops: shed defers exactly the three cleanup jobs within their bound and never ingest, parsing or delivery',
-  { timeout: 180000 },
+  'workerd Ops: a maintenance cycle runs every cleanup job beside the repair, a pending purge and the alerts',
+  { timeout: 60000 },
   async (t) => {
-    const { db, calls, ops, request, receive, forwardTarget, unthrottle, cycle, ranJobs } = await runtime(t);
-    await forwardTarget();
-    const kept = (groups) =>
-      Object.keys(KEPT_SQL).filter((name) => groups.some((group) => group.some((sql) => sql.includes(KEPT_SQL[name]))));
-    const all = Object.keys(JOB_SQL);
-    // Normal: every job runs (the canary cleanup statement runs even with nothing to do).
-    let groups = await cycle();
-    assert.deepEqual(ranJobs(groups), all);
-    const until = new Date(Date.now() + 30 * 3600_000).toISOString();
-    await ops('setGuard', 'GuardState', { level: 'shed', reason: 'd1_reads_high', until });
-    // The raw inventory is due again (it normally waits a day between idle scans).
-    await db.prepare("DELETE FROM maintenance WHERE id='raw_reconcile_after'").run();
-    groups = await cycle();
-    assert.deepEqual(ranJobs(groups), [], 'shed defers the three jobs that ran within 48 h');
-    assert.deepEqual(kept(groups), Object.keys(KEPT_SQL), 'repair, purge resumption and alert evaluation keep running');
-
-    // Ingest, parsing and delivery (with retries) of real mail and the canary are unaffected.
-    await unthrottle();
-    await receive();
-    const real = await waitFor(
-      () =>
-        db
-          .prepare(
-            "SELECT m.parse_state,d.state FROM messages m LEFT JOIN deliveries d ON d.message_id=m.id WHERE m.origin='cloudflare'",
-          )
-          .first(),
-      (row) => row?.state === 'delivered',
-      'real mail parsed and delivered while shed',
+    const { cycle, ranJobs } = await runtime(t);
+    const groups = await cycle();
+    assert.deepEqual(ranJobs(groups), Object.keys(JOB_SQL));
+    const kept = Object.keys(KEPT_SQL).filter((name) =>
+      groups.some((group) => group.some((sql) => sql.includes(KEPT_SQL[name]))),
     );
-    assert.equal(real.parse_state, 'ready');
-    await unthrottle();
-    const canary = await ops('startCanary', 'StartCanaryResult', { run_id: 'canary-under-shed' });
-    assert.equal(canary.value.state, 'queued');
-    await waitFor(
-      () => db.prepare('SELECT state FROM deliveries WHERE event_id=?').bind(canary.value.event_id).first(),
-      (row) => row?.state === 'delivered',
-      'canary delivered while shed',
-    );
-    assert.equal(calls.length, 2);
-    const status = await ops('status', 'OpsStatus');
-    assert.equal(status.value.guard.level, 'shed');
-    assert.deepEqual(status.value.guard.deferred, all);
-
-    // Each job's own bound: once its last run is 48 h old it runs, even while the guard is renewed.
-    await request('/__probe/sql', {
-      method: 'POST',
-      body: JSON.stringify({
-        sql: 'UPDATE ops_job_runs SET at=? WHERE job IN (?,?)',
-        values: [Date.now() - 48 * 3600_000, 'lifecycle_retention', 'canary_cleanup'],
-      }),
-    });
-    groups = await cycle();
-    assert.deepEqual(ranJobs(groups), ['lifecycle_retention', 'canary_cleanup']);
-    groups = await cycle();
-    assert.deepEqual(ranJobs(groups), [], 'and is deferred again after that run');
-    // Normal again: everything runs on the next cycle, nothing was rescheduled.
-    await ops('setGuard', 'GuardState', { level: 'normal', reason: 'quota_recovered', until: null });
-    await db.prepare("DELETE FROM maintenance WHERE id='raw_reconcile_after'").run();
-    groups = await cycle();
-    assert.deepEqual(ranJobs(groups), all);
+    assert.deepEqual(kept, Object.keys(KEPT_SQL));
   },
 );
 
 test(
-  'workerd Ops: under a renewed shed guard a whole raw scan and the retention backlog still finish once their bound is reached',
+  'workerd Ops: a raw scan and a retention backlog larger than one pass go on until they are done',
   { timeout: 180000 },
   async (t) => {
-    const { db, bucket, ops, request, cycle, ranJobs } = await runtime(t);
-    const probe = (sql, values) => request('/__probe/sql', { method: 'POST', body: JSON.stringify({ sql, values }) });
-    const lastRun = async (job) => (await probe('SELECT at FROM ops_job_runs WHERE job=?', [job]))[0]?.at ?? null;
-    const setRun = (job, at) =>
-      probe('INSERT INTO ops_job_runs(job,at) VALUES(?,?) ON CONFLICT(job) DO UPDATE SET at=excluded.at', [job, at]);
+    const { db, bucket, cycle, ranJobs } = await runtime(t);
     // 250 raw objects that are not message keys: three list pages, and no parse job for any of them.
     for (let i = 0; i < 250; i++) await bucket.put(`raw/!filler-${String(i).padStart(3, '0')}`, 'x');
     // 45 unsettled messages: the retention sweep reads 20 a pass, so it needs three passes to catch up.
@@ -753,36 +635,27 @@ test(
           .bind(`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, received, received),
       ),
     );
+    const cursor = async (id) =>
+      (await db.prepare('SELECT value FROM maintenance WHERE id=?').bind(id).first())?.value ?? '';
     const jobs = ['raw_reconcile', 'lifecycle_retention'];
-    // Each last completed 48 h ago: the bound is reached although the guard stays on.
-    const old = Date.now() - 48 * 3600_000;
-    for (const job of jobs) await setRun(job, old);
-    const ran = [];
-    for (let pass = 0; pass < 6; pass++) {
-      // The dashboard renews the guard every time; the next raw page is due (its 10 minutes have passed).
-      await ops('setGuard', 'GuardState', {
-        level: 'shed',
-        reason: 'd1_reads_high',
-        until: new Date(Date.now() + 30 * 3600_000 + pass * 1000).toISOString(),
-      });
+    const unfinished = [];
+    for (let pass = 0; pass < 3; pass++) {
+      // The next raw page is due (its 10 minutes have passed).
       await db.prepare("DELETE FROM maintenance WHERE id='raw_reconcile_after'").run();
-      ran.push(ranJobs(await cycle()).filter((job) => jobs.includes(job)));
-      if (pass === 0) {
-        assert.equal(await lastRun('raw_reconcile'), old, 'one page is not a run of the job');
-        assert.equal(await lastRun('lifecycle_retention'), old, 'a pass that left a backlog is not a run of the job');
-        // Even a recent complete pass does not hold back the rest of a pass in progress.
-        await setRun('raw_reconcile', Date.now());
-      }
+      assert.deepEqual(
+        ranJobs(await cycle()).filter((job) => jobs.includes(job)),
+        jobs,
+      );
+      unfinished.push([(await cursor('raw_reconcile_cursor')) !== '', (await cursor('retention_sweep_cursor')) !== '']);
     }
     assert.deepEqual(
-      ran,
-      [jobs, jobs, jobs, [], [], []],
-      'every page and every batch until caught up, then deferred again',
-    );
-    assert.equal(
-      (await db.prepare("SELECT value FROM maintenance WHERE id='raw_reconcile_cursor'").first()).value,
-      '',
-      'the scan reached the end of the bucket',
+      unfinished,
+      [
+        [true, true],
+        [true, true],
+        [false, false],
+      ],
+      'the scan reached the end of the bucket and the sweep caught up, in the third pass',
     );
     assert.equal(
       (
@@ -792,11 +665,5 @@ test(
       ).n,
       45,
     );
-    assert.equal(
-      (await db.prepare("SELECT value FROM maintenance WHERE id='retention_sweep_cursor'").first()).value,
-      '',
-      'the sweep caught up',
-    );
-    for (const job of jobs) assert.ok((await lastRun(job)) > Date.now() - 600_000, `${job} recorded its complete run`);
   },
 );

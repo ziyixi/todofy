@@ -25,7 +25,6 @@ worker_sources(
         "extract/plain.ts",
     ],
     deps = [
-        "//contracts:ops-v1/runtime",
         "//watch/worker:node_modules/@cloudflare/puppeteer",
         "//watch/worker/page:program",
     ],

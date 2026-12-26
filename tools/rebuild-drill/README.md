@@ -32,11 +32,11 @@ The old account advances a second at a time while its mail snapshot holds a 30-m
 ten-minute maintenance cycle for the next phase to be repair. Each held delivery must then arrive within
 the usual five minutes.
 
-The KV store, Newsletter and the platform backup job run on temporary disks. The drill tries to restore them
-before Dropbox is connected, then verifies that the new disk can serve the recovered data and make the next backup.
+Newsletter and the platform backup job run on temporary disks. The drill tries to restore them before Dropbox is
+connected, then verifies that the new disk can serve the recovered data and make the next backup.
 Newsletter stops its writer before the backup. The drill records all restored rows before restarting the engine,
 so archive retries cannot change the comparison. It then verifies delivery, restart and the next backup.
-Two synthetic Git repositories go through the daily code backup and its bundled restore script. All three cases
+Two synthetic Git repositories go through the daily code backup and its bundled restore script. Both cases
 use the local Storage Worker with new test credentials on the second account. The VPS jobs use the machine clock
 and the code backup uses the simulated clock. The comparison adjusts machine timestamps for `SERVICE_TEST_TIME`.
 Reported ages include the time the simulation advances.
@@ -44,7 +44,7 @@ Reported ages include the time the simulation advances.
 Storage recovers its quota, tiers, historical usage and a trashed batch from its independent copy. The drill
 checks the original connection time after the new account can serve reads, rejects old application keys and
 exercises read-only, append and read/write access with new ones. Storage row samples stay out of the report.
-The local KV and host mirrors are counted separately when their source programs participate.
+The local host mirror is counted separately when its source program participates.
 
 Recall connects its own simulated Dropbox app folder on the same loopback hosts. It reads the archive directly.
 The drill compares all prior feed changes by digest, checks search in two languages, opens the text and picture,

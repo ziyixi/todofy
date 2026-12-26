@@ -367,6 +367,42 @@ describe('the manifest', () => {
 });
 
 describe('a cleanup run', () => {
+  it('stops at the check step if a root changed after reading the manifest', async () => {
+    const state = world();
+    state.cleanup.start('sample', ID, 'retention', NOW);
+    await state.cleanup.step(state.dropbox.dropbox, state.store.quota, NOW);
+    expect(state.cleanup.active()?.phase).toBe('checking');
+    state.dropbox.put(path('sample', 'control/head.json'), '{"packs":["kept","old-0"]}');
+    await state.cleanup.step(state.dropbox.dropbox, state.store.quota, NOW + STEP_MS);
+    expect(state.cleanup.batch('sample', ID)).toMatchObject({ phase: 'failed', code: 'root_changed', moved: 0 });
+  });
+
+  it('keeps an overdue purge waiting while another batch is between steps', async () => {
+    const state = world();
+    state.cleanup.start('sample', ID, 'retention', NOW);
+    await run(state, NOW);
+    const purgeAt = state.cleanup.due();
+    state.cleanup.start('sample', 'manifest-2026-11-29', 'later', purgeAt - 1);
+    state.dropbox.failures = 1;
+    await state.cleanup.step(state.dropbox.dropbox, state.store.quota, purgeAt - 1);
+    expect(state.cleanup.due()).toBeGreaterThan(purgeAt);
+    await state.cleanup.step(state.dropbox.dropbox, state.store.quota, purgeAt);
+    expect(state.cleanup.batch('sample', ID)).toMatchObject({ phase: 'trashed', purged: 0 });
+    expect(state.dropbox.calls).not.toContain('files/delete_v2');
+  });
+
+  it('purges only entries still marked as trashed, leaving a held revision and its quota intact', async () => {
+    const state = world(2);
+    state.cleanup.start('sample', ID, 'retention', NOW);
+    await run(state, NOW);
+    // Model a persisted hold on one entry, independently of the batch-level check.
+    state.store.storage.sql.exec("UPDATE cleanup_entries SET state = 'held' WHERE position = 0");
+    await run(state, state.cleanup.due());
+    expect(state.cleanup.batch('sample', ID)?.purged).toBe(1);
+    expect(state.dropbox.files.has(path('sample', trashKey(ID, 'packs/old-0.bin')))).toBe(true);
+    expect(state.store.quota.row('sample').bytes).toBe(10_000 - 'pack-1'.length);
+  });
+
   it('checks, moves every entry into the trash in bounded steps, waits the grace period, then deletes them', async () => {
     const state = world(MOVES_PER_STEP + 5);
     state.cleanup.start('sample', ID, 'op-2026-11-28-00000001', NOW);
@@ -544,7 +580,7 @@ describe('a cleanup run', () => {
 
   it('refuses a plan that does not root the drill-proven backup, while that backup exists', async () => {
     const proven = 'manifests/2026-11-01T040000Z-base.json';
-    const text = '{"format":"kv-backup-v1"}';
+    const text = '{"format":"sample-backup-v1"}';
     const step = (state: ReturnType<typeof world>, at: number) =>
       state.cleanup.step(state.dropbox.dropbox, state.store.quota, at, () => proven);
     // The same key as a root in another namespace is another object.
@@ -553,7 +589,7 @@ describe('a cleanup run', () => {
       roots: [...manifest.roots, { namespace: 'home', key: proven, revision: 'rev1' }],
     }));
     unpinned.dropbox.put(path('sample', proven), text);
-    unpinned.cleanup.start('sample', ID, 'kv-rolling', NOW);
+    unpinned.cleanup.start('sample', ID, 'rolling', NOW);
     // An outage does not say that the manifest is gone, nor, while the backup is looked up, that the backup is.
     unpinned.dropbox.failures = 1;
     await step(unpinned, NOW);
@@ -579,7 +615,7 @@ describe('a cleanup run', () => {
       JSON.stringify({ ...pinned.manifest, roots }),
     );
     for (const state of [pinned, world(2)]) {
-      state.cleanup.start('sample', ID, 'kv-rolling', NOW);
+      state.cleanup.start('sample', ID, 'rolling', NOW);
       await step(state, NOW);
       expect(state.cleanup.batch('sample', ID)).toMatchObject({ phase: 'checking' });
     }
@@ -758,6 +794,41 @@ describe('the batches the console is told of', () => {
 });
 
 describe('restore_trash', () => {
+  it('does not release a hold on a different batch in the same namespace', async () => {
+    const state = world(1);
+    state.cleanup.start('sample', ID, 'retention', NOW);
+    await run(state, NOW);
+    const batch = state.cleanup.batch('sample', ID);
+    if (batch === null) throw new Error('no batch');
+    const other = 'manifest-2026-11-29';
+    state.cleanup.start('sample', other, 'later', NOW + 30_000);
+    state.store.storage.sql.exec("UPDATE cleanup_batches SET phase = 'held' WHERE manifest_id = ?", other);
+    state.store.storage.sql.exec(
+      "INSERT INTO cleanup_entries (namespace, manifest_id, position, key, revision, size_bytes, content_hash, state) VALUES ('sample', ?, 0, 'other.bin', 'rev0', 5, ?, 'held')",
+      other,
+      hash('other'),
+    );
+    state.cleanup.startRestore(batch, 'restore', NOW + 60_000);
+    await run(state, NOW + 60_000);
+    expect(state.cleanup.batch('sample', ID)?.phase).toBe('restored');
+    expect(state.cleanup.entries({ namespace: 'sample', manifest_id: other })).toMatchObject([{ state: 'held' }]);
+  });
+
+  it('holds a missing trash entry when the original key has different bytes of the same size', async () => {
+    const state = world(1);
+    state.cleanup.start('sample', ID, 'retention', NOW);
+    await run(state, NOW);
+    const batch = state.cleanup.batch('sample', ID);
+    if (batch === null) throw new Error('no batch');
+    const key = 'packs/old-0.bin';
+    state.dropbox.files.delete(path('sample', trashKey(ID, key)));
+    state.dropbox.put(path('sample', key), 'pack-x');
+    state.cleanup.startRestore(batch, 'restore', NOW + 60_000);
+    await run(state, NOW + 60_000);
+    expect(state.cleanup.batch('sample', ID)).toMatchObject({ phase: 'held', restored: 0, conflicts: 1 });
+    expect(state.dropbox.files.get(path('sample', key))?.text).toBe('pack-x');
+  });
+
   it('moves a trashed batch back before its grace period ends, and holds an entry whose key is taken again', async () => {
     const state = world(3);
     state.cleanup.start('sample', ID, 'op-2026-11-28-00000007', NOW);

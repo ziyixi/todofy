@@ -53,7 +53,7 @@ describe('the jobs of the applications', () => {
     const overview = jobOverview(
       DECLARED_JOBS,
       // Fleet tells of the jobs on the VPS; an application of an older release says nothing of jobs.
-      { links: doc([record('links-backup', true)]), fleet: doc([record('kv-store-backup')]), tasks: doc() },
+      { links: doc([record('links-backup', true)]), fleet: doc([record('platform-backup')]), tasks: doc() },
       [record('home-backup')],
       NOW,
     );
@@ -63,7 +63,7 @@ describe('the jobs of the applications', () => {
     expect(told).toEqual(
       expect.arrayContaining([
         ['home-backup', '2026-11-29T12:00:00.000Z'],
-        ['kv-store-backup', '2026-11-29T11:30:00.000Z'],
+        ['platform-backup', '2026-11-29T11:30:00.000Z'],
         ['links-backup', '2026-11-29T11:30:00.000Z'],
       ]),
     );

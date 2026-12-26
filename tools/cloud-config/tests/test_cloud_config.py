@@ -280,14 +280,14 @@ NEWSLETTER_URL = "https://news.old.test/"
         self.assertEqual(updated, expected + recorded)
 
     def test_only_the_images_baked_audiences_need_no_worker(self):
-        # The inference gateway's, KV store's and the console's: Newsletter's image bakes it before its Worker takes it.
+        # The inference gateway's and the console's: Newsletter's image bakes it before its Worker takes it.
         root = self.fixture()
         baseline = generate.generated_files(root)["demo/wrangler.toml"]
 
         def recorded(name):
             return RESOURCE.replace("[d1_databases]", f'"{name}" = "{"f" * 64}"\n[d1_databases]')
 
-        for name in ("codex-gateway", "kv-store", "newsletter-console"):
+        for name in ("codex-gateway", "newsletter-console"):
             with self.subTest(audience=name):
                 (root / "config/resources.toml").write_text(recorded(name))
                 self.assertEqual(generate.generated_files(root)["demo/wrangler.toml"], baseline)

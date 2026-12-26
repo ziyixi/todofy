@@ -38,10 +38,10 @@ DRILL = (
 )
 # Allowances the policy keeps that this commit's workloads no longer use but the main commit they replace still does
 # (README "The baseline"): a change that drops a use leaves its allowance here and in the policy, and a later change,
-# once main no longer uses it, removes it from both. By allowlist; none today.
+# once main no longer uses it, removes it from both. By allowlist.
 RETIRING: dict[str, frozenset[Any]] = {
     "service_accounts": frozenset(),
-    "claims": frozenset(),
+    "claims": frozenset({"kv-store-data"}),
     "host_ports": frozenset(),
     "apparmor_profiles": frozenset(),
     "seccomp_profiles": frozenset(),

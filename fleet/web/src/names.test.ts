@@ -14,7 +14,7 @@ describe('names of what a report lists', () => {
   });
   it('finds the app of a job by its alias alone', () => {
     const of = (key: string) => appOfAlias(key, [ROW]);
-    expect(of('kv-store-backup')).toBe('kv-store');
+    expect(of('platform-backup')).toBe('platform');
     expect(of('sample-restore-drill')).toBe('sample');
     expect(of('constructor-backup')).toBe('-');
   });

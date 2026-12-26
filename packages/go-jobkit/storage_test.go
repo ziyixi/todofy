@@ -44,8 +44,8 @@ func TestARequestMayBringItsOwnRoundTripper(t *testing.T) {
 	}
 }
 
-func TestStorageDoesNotCommitAfterPartFailureOrAcceptEmptyCleanup(t *testing.T) {
-	fake := newFakeStorage([]int{401}, 2, "")
+func TestStorageDoesNotCommitAfterPartFailure(t *testing.T) {
+	fake := newFakeStorage([]int{401}, 2)
 	store, err := gojobkit.NewStorageObjects(testOrigin, testKey, gojobkit.StorageOptions{Transport: fake.transport})
 	if err != nil {
 		t.Fatal(err)
@@ -55,9 +55,6 @@ func TestStorageDoesNotCommitAfterPartFailureOrAcceptEmptyCleanup(t *testing.T) 
 	}
 	if err := store.PutAlone("b/manifest", []byte("{}")); err == nil || err.Error() != "upload_refused" || store.Objects != 0 {
 		t.Fatalf("manifest after failed part: %v, %d objects", err, store.Objects)
-	}
-	if _, err := store.SubmitCleanupManifest(gojobkit.CleanupManifest{ManifestID: "synthetic", Namespace: "copies"}); err == nil || err.Error() != "cleanup_invalid" || store.Objects != 0 {
-		t.Fatalf("empty cleanup: %v, %d objects", err, store.Objects)
 	}
 }
 
@@ -80,17 +77,5 @@ func TestStorageBoundsTheWholeListingAndEachCall(t *testing.T) {
 	}
 	if _, err := store.Keys("b/"); err == nil || err.Error() != "list_too_long" || pages != gojobkit.MaxListPages {
 		t.Fatalf("incomplete listing: err=%v pages=%d", err, pages)
-	}
-}
-
-func TestStorageRejectsANonnumericListedSize(t *testing.T) {
-	store, err := gojobkit.NewStorageObjects(testOrigin, testKey, gojobkit.StorageOptions{Transport: func(gojobkit.RequestSpec) gojobkit.Response {
-		return gojobkit.Response{Status: 200, Body: []byte(`{"objects":[{"key":"b/a","revision":"r","content_hash":"abc","size_bytes":"0"}],"next_cursor":""}`)}
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.ListObjects("b/"); err == nil || err.Error() != "list_invalid" {
-		t.Errorf("size read as a string: %v", err)
 	}
 }

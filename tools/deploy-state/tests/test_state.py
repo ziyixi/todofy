@@ -343,10 +343,11 @@ class Releases(unittest.TestCase):
             "1111111111111111": row("unchanged", "unchanged", A),
             "fedcba9876543210": row("unchanged", "unchanged", C),
         }
-        words = {"2222222222222222": row("skipped", "x", A), "3333333333333333": row("deferred", "x", A)}
+        rows["3333333333333333"] = row("deferred", "busy", A)
+        words = {"2222222222222222": row("skipped", "x", A), "4444444444444444": row("unknown", "x", A)}
         record = {"id": 9, "sha": B, "payload": {"units": rows | words}}
         api = FakeApi(self.lane([]) | deployments("", [record], "private") | statuses(9, ["success"]))
-        # The other words were never written, or no longer are: the lane releases, leaves unchanged or holds.
+        # A successful batch may still owe one unit. Other actions are not part of the receipt contract.
         self.assertEqual(state.private_release(api, REPO)["private_units"], rows)
 
     def test_two_verified_receipts_of_one_commit_are_no_retry(self):
@@ -388,7 +389,7 @@ class Checks(unittest.TestCase):
                         {"name": "tasks deploy / tasks production release", "conclusion": "success"},
                         {"name": "Model Router deploy / model-router production release", "conclusion": "failure"},
                         {"name": "Model Router deploy / ${{ inputs.app }} receipt only", "conclusion": "skipped"},
-                        {"name": "KV store deploy", "conclusion": "skipped"},
+                        {"name": "Codex gateway deploy", "conclusion": "skipped"},
                         {"name": "Platform deploy", "conclusion": "success"},
                         {"name": "Dashboard deploy", "conclusion": None},
                         {"name": "Elsewhere deploy", "conclusion": "success"},
@@ -446,13 +447,13 @@ class Checks(unittest.TestCase):
             | self.runs("infra-apply.yml", "success", [])
             | deploy_state_branch({"units": {"infra": {"applied": {"source": B, "verified_at": "t", "run": "u"}}}})
         )
-        known = {"tasks", "model-router", "kv-store", "platform", "dashboard"}
+        known = {"tasks", "model-router", "codex-gateway", "platform", "dashboard"}
         found = state.checks(api, REPO, known)
         self.assertEqual(found["ci"]["conclusion"], "success")
         # A unit's most telling job: a failed release beats its skipped receipt-only variant; other names are no unit.
         self.assertEqual(
             found["ci"]["deploy_jobs"],
-            {"kv-store": "skipped", "model-router": "failure", "platform": "success", "tasks": "success"},
+            {"codex-gateway": "skipped", "model-router": "failure", "platform": "success", "tasks": "success"},
         )
         self.assertEqual(found["ci_pending"], {"source": C, "started_at": "s", "run": "u"})
         self.assertEqual(found["reconcile"]["source"], B)

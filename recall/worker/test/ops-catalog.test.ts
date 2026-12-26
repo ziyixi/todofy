@@ -94,10 +94,10 @@ describe('the operations app.toml declares', () => {
   const manifest = parse(readFileSync(new NodeURL('../../app.toml', import.meta.url), 'utf8')) as unknown as {
     operations_test: string;
     operations: Declared[];
-    entries: { status: { type: string; guard: boolean } }[];
+    entries: { status: { type: string } }[];
   };
 
-  it('are exactly the ones this code runs, with the facts it enforces (capability op_catalog, no guard)', () => {
+  it('are exactly the ones this code runs, with the facts it enforces (capability op_catalog)', () => {
     expect(manifest.operations_test, 'the catalog names this test').toBe('recall/worker/test/ops-catalog.test.ts');
     const runs = manifest.operations.filter((op) => op.method === 'run_op');
     expect(runs.map((op) => op.id)).toEqual(OPERATIONS);
@@ -134,10 +134,8 @@ describe('the operations app.toml declares', () => {
     expect(pauseRefusal({ target: 'archive', until: iso(HOUR) }, NOW)).toBe('invalid_argument');
     for (const via of ['home', 'agent', 'owner_mcp', 'owner_home'])
       expect(run(ledger(), pauseFields({ via })).run.state, via).toBe('succeeded');
-    // No guard: no shed, and the entry Home reaches says so.
-    expect(manifest.operations.filter((op) => op.method === 'set_guard')).toEqual([]);
-    expect(RECALL_CAPABILITIES).not.toContain('guard');
-    expect(manifest.entries.map((entry) => entry.status)).toMatchObject([{ type: 'ops_v1', guard: false }]);
+    // The entry Home reaches it through.
+    expect(manifest.entries.map((entry) => entry.status)).toMatchObject([{ type: 'ops_v1' }]);
 
     // What the table says is what the code does: no target, no until, once a UTC day, from whoever asks.
     const { perUtcDay } = OPERATION_TABLE.archive_sync_now;

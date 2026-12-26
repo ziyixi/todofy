@@ -24,7 +24,6 @@ const env: Env = { NAME: 'synthetic' };
 const context = { props: { app: 'other' } } as unknown as ExecutionContext;
 const ID = 'op-2026-11-28-0000a001';
 const RUN = { run_id: ID, op: 'backup_now', state: 'queued' } as unknown as OpRun;
-const GUARD = { level: 'normal' } as unknown as wire.GuardState;
 const status = (at: Env) => Promise.resolve({ app: at.NAME } as unknown as wire.OpsStatus);
 const fails = (message: string) => () => Promise.reject(new Error(message));
 
@@ -47,26 +46,6 @@ describe('status', () => {
   it('is unavailable when the app cannot answer, whatever it says', async () => {
     for (const message of ['SQLITE_ERROR: no such table', 'invalid_input'])
       await expect(declared({ status: fails(message) }).status()).rejects.toThrow(/^unavailable$/);
-  });
-});
-
-describe('setGuard', () => {
-  const shed = { level: 'normal' } as wire.SetGuardInput;
-
-  it('is refused by an app that keeps no guard', async () => {
-    await expect(declared({}).setGuard(shed)).rejects.toThrow(/^invalid_input$/);
-  });
-
-  it("answers the app's guard, given as it is or as an outcome", async () => {
-    expect(await declared({ setGuard: () => Promise.resolve(GUARD) }).setGuard(shed)).toBe(GUARD);
-    expect(await declared({ setGuard: () => Promise.resolve({ ok: GUARD }) }).setGuard(shed)).toBe(GUARD);
-  });
-
-  it("keeps the contract's codes and turns any other failure into unavailable", async () => {
-    const refused = declared({ setGuard: () => Promise.resolve({ error: 'invalid_input' }) });
-    await expect(refused.setGuard(shed)).rejects.toThrow(/^invalid_input$/);
-    await expect(declared({ setGuard: fails('invalid_input') }).setGuard(shed)).rejects.toThrow(/^invalid_input$/);
-    await expect(declared({ setGuard: fails('reset') }).setGuard(shed)).rejects.toThrow(/^unavailable$/);
   });
 });
 

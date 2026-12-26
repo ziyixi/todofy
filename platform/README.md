@@ -16,7 +16,7 @@ bazel test //platform:check
 flowchart LR
   Deploy[GitHub Actions: Deploy] -->|attested artifact| Registry[GitHub packages]
   Registry --> Flux[Flux in k3s]
-  Flux --> Services[Newsletter, Platform, Codex gateway, KV store, Book conversion]
+  Flux --> Services[Newsletter, Platform, Codex gateway, Book conversion]
   Services --> Status[Status API]
   Status -->|Access / Tunnel| Deploy
   Services --> Observer[Observer CronJob]
@@ -49,10 +49,9 @@ Deploy waits for them before it records the release. Flux keeps trying a release
 | `../tools/flux-release/` | What Deploy runs around a Flux release: fill in the commit, wait for the running Pod, and the reconcile's comparison |
 | `../tools/vps-bootstrap/` | One-time privileged installer and public bundle preparation |
 
-Newsletter, this runtime, the Codex gateway, the [KV store](../kv-store/README.md) and
-[book conversion](../books-convert/README.md) have separate images and separate releases, each with a directory of its
-own under `k3s/`. The images carry their source SHA and are promoted from the exact
-tested image tar; releases name registry digests. The runtime, the observer, the backup job and the cluster's
+Newsletter, this runtime, the Codex gateway and [book conversion](../books-convert/README.md) have separate images and
+separate releases, each with a directory of its own under `k3s/`. The images carry their source SHA and are promoted from
+the exact tested image tar; releases name registry digests. The runtime, the observer, the backup job and the cluster's
 Tunnel connector are the platform's release. No application executable or Python dependency is installed on the host. If
 k3s stops, Fleet marks observations stale or missing rather than guessing unit states.
 
@@ -64,7 +63,6 @@ A gateway release does not touch Newsletter, and the gateway is the only Pod tha
 the existing Codex login volume.
 The cluster's Tunnel (`k3s/platform/services-tunnel.yaml`) routes its exact inference prefix through a separate
 path-scoped Access application. Gateway process health is separate from login, quota and actual inference results.
-The KV store has its own volume (`kv-store-data`), path-scoped Access application and backup CronJobs.
 
 The owner separately authorizes the one-time bootstrap. See [rebuild](../docs/rebuild.md) for configuration, secrets and
 recovery limits.

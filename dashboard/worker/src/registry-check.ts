@@ -17,7 +17,6 @@ import { ACCENTS, FLOW_STAGES_MAX, ICON_KEYS } from './idl.ts';
 import { file_ops_catalog_v1_op_catalog, RunOpInputSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import { file_ops_v1_ops } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fieldRules, formatMatches } from '@ziyixi/proto/wire-json';
-import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 import { OWNER_ZONE, outboundPerRefresh, outboundPerTick, stageScripts, workerCallsPerTick } from './registry.ts';
 import { cardOf, HOME_SOURCES } from './signal-cards.ts';
 
@@ -210,24 +209,6 @@ function checkExpectedSignals(add: Add, where: string, operation: OperationDef, 
   add(new Set(keys).size === keys.length, `${where}: expected signal twice`);
 }
 
-/** ops-v1's guard (`set_guard`): the entry's setGuard, the T1 operation shed, at most the contract's bound ahead. */
-function checkGuard(add: Add, where: string, operation: OperationDef, status: EntryDef['status'] | undefined): void {
-  add(
-    operation.id === 'shed' &&
-      operation.tier === 'T1' &&
-      operation.undo === 'expires' &&
-      operation.target === null &&
-      operation.via === null &&
-      operation.per_utc_day === null,
-    `${where}: the guard is the T1 operation shed`,
-  );
-  add(
-    operation.until_max_hours !== null && operation.until_max_hours * 3600 === OPS_LIMITS.guardMaxAheadSeconds,
-    `${where}: the guard's bound is ops-v1's`,
-  );
-  add(status?.type === 'ops_v1' && status.guard, `${where}: set_guard needs a guarded ops_v1 entry`);
-}
-
 /**
  * An operation's problems. `home` is Home's own code (op-queue.ts HOME_OPERATIONS), on Home's own entry only; `run_op`
  * needs the entry's own Ops binding.
@@ -243,13 +224,7 @@ function checkOperation(
   checkOperationFields(add, where, operation);
   checkExpectedSignals(add, where, operation, cards);
   const status = entry?.status;
-  add(
-    operation.effect_mode === null ||
-      (isOpsCode(operation.effect_mode) && operation.undo === 'manual' && status?.type === 'ops_v1'),
-    `${where}: effect_mode is a mode of the entry's ops-v1 status, for a change undone by hand`,
-  );
-  if (operation.method === 'set_guard') checkGuard(add, where, operation, status);
-  else if (operation.method === 'home') add(status?.type === 'self', `${where}: home needs Home's own entry`);
+  if (operation.method === 'home') add(status?.type === 'self', `${where}: home needs Home's own entry`);
   else {
     add(
       (status?.type === 'none' && status.reason === 'binding_pending') ||
@@ -288,7 +263,7 @@ function checkGroups({ add, registry }: Check): void {
 
 /**
  * What an entry's status needs; an ops_v1 status's binding goes to `bindings`. `scripts`: the entry's Workers. A VPS
- * app has no Worker: Fleet provides its status (VpsOps), which takes no guard; the probe beside an ops_v1 status
+ * app has no Worker: Fleet provides its status (VpsOps); the probe beside an ops_v1 status
  * reaches the app's own Worker, never a fleet-provided one. Not monitored (`none`) is declared: one of the reasons and
  * a short Chinese note, never a silent default.
  */
@@ -298,10 +273,7 @@ function checkStatus(add: Add, where: string, entry: EntryDef, scripts: number, 
     case 'ops_v1':
       bindings.push(status.binding);
       add(BINDING.test(status.binding), `${where}: binding name`);
-      add(
-        scripts > 0 || (status.provider === 'fleet' && !status.guard),
-        `${where}: ops_v1 needs a worker or explicit fleet provider`,
-      );
+      add(scripts > 0 || status.provider === 'fleet', `${where}: ops_v1 needs a worker or explicit fleet provider`);
       if (status.probe !== undefined) {
         add(scripts > 0, `${where}: a probe beside ops_v1 needs a worker`);
         for (const problem of probeProblems(where, entry, status.probe, scripts)) add(false, problem);
@@ -521,8 +493,7 @@ function checkCards({ add, registry, entries }: Check): void {
 }
 
 /**
- * The operations (app.toml `[[operations]]`): each on an entry Home reaches it through, and the guard on every guarded
- * entry; then the budgets: subrequests per invocation, and calls into other Workers (Cloudflare: 32 Worker invocations
+ * The operations (app.toml `[[operations]]`): each on an entry Home reaches it through; then the budgets: subrequests per invocation, and calls into other Workers (Cloudflare: 32 Worker invocations
  * per request).
  */
 function checkOperations({ add, registry, entries }: Check): void {
@@ -530,11 +501,6 @@ function checkOperations({ add, registry, entries }: Check): void {
     add(false, `operation ${key}: duplicate`);
   for (const operation of registry.operations) {
     checkOperation(add, operation, entries.get(operation.entry), registry.signals);
-  }
-  for (const entry of registry.entries) {
-    const guarded = entry.status.type === 'ops_v1' && entry.status.guard;
-    const shed = registry.operations.some((op) => op.entry === entry.id && op.method === 'set_guard');
-    add(guarded === shed, `entry ${entry.id}: a guarded entry declares the operation shed, and only a guarded one`);
   }
   add(
     outboundPerTick(registry) <= MAX_OUTBOUND_PER_TICK,

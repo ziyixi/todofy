@@ -36,13 +36,12 @@ function keepSizes<T extends Sized>(items: readonly T[], before: readonly T[], i
 /** The answer `data`, with the storage readings it lacks kept from `previous`, the stored answer. */
 export function keepStorage(data: UsageData, previous: UsageDoc): UsageData {
   const fetchedAt = isoOrNull(previous.fetched_at);
-  const rows = keepRows(data.rows, previous.rows, fetchedAt);
+  const rows = keepRows(data.paid_rows, previous.paid_rows, fetchedAt);
   const kept = (id: QuotaResource): boolean => rows.some((row) => row.id === id && row.measured_at !== undefined);
   const { d1, r2 } = data.resources;
   return {
     ...data,
-    rows,
-    paid_rows: keepRows(data.paid_rows, previous.paid_rows ?? [], fetchedAt),
+    paid_rows: rows,
     resources: {
       ...data.resources,
       d1: kept('d1_storage')

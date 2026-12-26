@@ -18,10 +18,12 @@ CONTROLLERS = {"source-controller", "kustomize-controller"}
 PLATFORM_IMAGE = "ghcr.io/ziyixi/todofy-platform"
 
 
-def rendered(name: str) -> list[dict]:
+def rendered(name: str, *, bundle: str | None = None) -> list[dict]:
     # kustomize refuses a file that a symlink (Bazel's runfiles) places outside its root.
     with tempfile.TemporaryDirectory() as directory:
         tree = copytree(ROOT / "flux" / name, Path(directory) / name)
+        if bundle is not None:
+            (tree / "bundle.json").write_text(bundle, encoding="utf-8")
         result = subprocess.run(["kubectl", "kustomize", str(tree)], capture_output=True, text=True, check=True)
     return [item for item in yaml.safe_load_all(result.stdout) if item]
 
@@ -83,6 +85,30 @@ class Flux(unittest.TestCase):
             else:
                 self.assertTrue(all(group.endswith(".fluxcd.io") for group in rule["apiGroups"]))
 
+    def test_both_settings_revisions_render_to_the_single_bootstrapped_map(self):
+        name = "settings-newsletter"
+        (seed,) = (cm for cm in self.of("ConfigMap") if cm["metadata"]["name"] == name)
+        self.assertNotIn("data", seed)
+        self.assertNotIn("binaryData", seed)
+        (account,) = (sa for sa in self.of("ServiceAccount") if sa["metadata"]["name"] == name)
+        self.assertFalse(account["automountServiceAccountToken"])
+        self.assertEqual(account["metadata"]["namespace"], SYSTEM)
+        (role,) = (role for role in self.of("Role") if role["metadata"]["name"] == "flux-newsletter-settings")
+        self.assertEqual(role["metadata"]["namespace"], "personal-cloud")
+        self.assertEqual(
+            role["rules"],
+            [{"apiGroups": [""], "resources": ["configmaps"], "resourceNames": [name], "verbs": ["get", "patch"]}],
+        )
+        for revision in ["a", "b"]:
+            bundle = json.dumps(
+                {"revision": revision * 40, "files": {"sample": "合成 " + revision}}, ensure_ascii=False
+            )
+            (target,) = rendered(name, bundle=bundle)
+            self.assertEqual(target["kind"], "ConfigMap")
+            self.assertEqual(target["metadata"], {"name": name, "namespace": "personal-cloud"})
+            self.assertEqual(seed["metadata"]["namespace"], target["metadata"]["namespace"])
+            self.assertEqual(target["data"], {"bundle.json": bundle})
+
     def test_the_controllers_are_pinned_confined_and_shown_in_fleet(self):
         deployments = {item["metadata"]["name"]: item for item in self.of("Deployment")}
         self.assertEqual(set(deployments), CONTROLLERS)
@@ -103,7 +129,22 @@ class Flux(unittest.TestCase):
         # releases.yaml is written by hand.
         directory = ROOT / "flux/releases"
         listed = yaml.safe_load((directory / "kustomization.yaml").read_text())["resources"]
-        self.assertEqual(listed, sorted({item.name for item in directory.iterdir()} - {"kustomization.yaml"}))
+        self.assertEqual(listed, sorted(item.name for item in directory.glob("*.yaml") if item.stem != "kustomization"))
+
+    def test_what_an_apply_deletes_is_gone_from_the_releases(self):
+        # The private code that applies the directory refuses such an entry too, but only once it is on main.
+        path = ROOT / "flux/releases/removed.toml"
+        entries = tomllib.loads(path.read_text()) if path.exists() else {}
+        # Nor may it be a claim or a volume that the bootstrap still declares: a wrong name would take a live one.
+        storage = yaml.safe_load_all((ROOT / "k3s/bootstrap/storage.yaml").read_text())
+        held = {f"{item['kind']}/{item['metadata']['name']}" for item in [*self.releases, *storage]}
+        for entry, reason in entries.items():
+            with self.subTest(entry=entry):
+                self.assertRegex(
+                    entry, r"^(Kustomization|OCIRepository|PersistentVolumeClaim|PersistentVolume)/[a-z0-9][-a-z0-9]*$"
+                )
+                self.assertNotIn(entry, held)
+                self.assertTrue(reason.strip())
 
     def test_fleet_shows_whether_each_release_arrived(self):
         for item in self.of("Kustomization"):
@@ -147,7 +188,7 @@ class Flux(unittest.TestCase):
         # tools/cloud-config/generate.py does not write them, so a move (docs/rebuild.md) is told each file it left.
         profile = tomllib.loads((ROOT.parent / "config/cloud.toml").read_text())
         owned = {
-            r"ghcr\.io/([^/\s]+/[^/\s]+?)-(?:codex-gateway|kv-store|newsletter|platform)\b": profile["repository"],
+            r"ghcr\.io/([^/\s]+/[^/\s]+?)-(?:codex-gateway|newsletter|platform)\b": profile["repository"],
             r"github\\\.com/([^/\s]+/[^/\s]+)/": profile["repository"],
             r'"repository": "([^"]+)"': profile["repository"],
             r"NEWSLETTER_CONFIG_REPOSITORY\n\s+value: (\S+)": profile["repository"],

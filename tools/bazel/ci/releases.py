@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
-from http.client import HTTPMessage
+from http.client import HTTPException, HTTPMessage
 from pathlib import Path
 from typing import IO, TextIO
 
@@ -134,6 +134,9 @@ def github_request(
             if error.code < 500 or delay is None:
                 raise
             error.close()
+        except HTTPException:
+            if delay is None:
+                raise ConnectionError("Incomplete GitHub response") from None
         except (urllib.error.URLError, TimeoutError, ConnectionError):
             if delay is None:
                 raise

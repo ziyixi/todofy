@@ -37,10 +37,10 @@ describe('the operations app.toml declares', () => {
   const manifest = parse(readFileSync(new NodeURL('../../app.toml', import.meta.url), 'utf8')) as unknown as {
     operations_test: string;
     operations: Declared[];
-    entries: { status: { type: string; guard: boolean } }[];
+    entries: { status: { type: string } }[];
   };
 
-  it('are exactly the ones this code runs, with the facts it enforces (capability op_catalog, no guard)', () => {
+  it('are exactly the ones this code runs, with the facts it enforces (capability op_catalog)', () => {
     expect(manifest.operations_test, 'the catalog names this test').toBe(
       'model-router/worker/test/ops-catalog.test.ts',
     );
@@ -67,10 +67,8 @@ describe('the operations app.toml declares', () => {
     // pause_background_callers writes three values of the object and calls nothing; its pause is the status's signal.
     expect(pause?.cost).toEqual({ source_requests: 0, storage_requests: 0, model_microusd: 0 });
     expect(pause?.expected_signals).toEqual([{ source: 'model-router', code: 'op_paused' }]);
-    // No guard: no shed, and the entry Home reaches says so.
-    expect(manifest.operations.filter((op) => op.method === 'set_guard')).toEqual([]);
-    expect(MODEL_ROUTER_CAPABILITIES).not.toContain('guard');
-    expect(manifest.entries.map((entry) => entry.status)).toMatchObject([{ type: 'ops_v1', guard: false }]);
+    // The entry Home reaches it through.
+    expect(manifest.entries.map((entry) => entry.status)).toMatchObject([{ type: 'ops_v1' }]);
   });
 });
 

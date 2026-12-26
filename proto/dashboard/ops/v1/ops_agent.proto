@@ -1496,14 +1496,16 @@ message DecideResponse {
 
 // A tightening command of the owner.
 message OwnerCommand {
-  // switch, tighten, undo, owner_question or usage_window.
+  reserved 8;
+  reserved "change_id";
+
+  // switch, tighten, owner_question or usage_window.
   string kind = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {
       allowed: [
         "switch",
         "tighten",
-        "undo",
         "owner_question",
         "usage_window"
       ]
@@ -1536,8 +1538,6 @@ message OwnerCommand {
   }];
   // Until when (tighten, usage_window; this or hours).
   optional string until = 7 [(common.wire.v1.field).format = "Timestamp"];
-  // The change to undo (undo).
-  optional string change_id = 8 [(common.wire.v1.field).format = "Id"];
   // The owner's relayed words (owner_question).
   optional string note = 9 [(common.wire.v1.field).format = "ShortText"];
 }
@@ -1570,7 +1570,7 @@ message CommandResponse {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "HomePath"
   ];
-  // What it applied: the switch, the operation, undo or owner_question.
+  // What it applied: the switch, the operation or owner_question.
   optional string applied = 4 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Code"

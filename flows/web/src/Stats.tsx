@@ -99,19 +99,19 @@ export function ByDay({
 }
 
 export function Costs({ flows, span = 3 }: { flows: readonly Flow[]; span?: number }) {
-  const total = flows.reduce((sum, f) => sum + f.monthCostUsd, 0);
-  const paid = flows.filter((f) => f.monthCostUsd > 0 || f.limits?.modelUsdPerMonth);
+  const total = flows.reduce((sum, f) => sum + f.costLastThirtyDaysUsd, 0);
+  const paid = flows.filter((f) => f.costLastThirtyDaysUsd > 0 || f.limits?.modelUsdPerThirtyDays);
   return (
     <Panel span={span} title="近 30 天模型费用">
       <strong className="big-cost">{cost(total)}</strong>
       {paid.map((f) => {
-        const max = f.limits?.modelUsdPerMonth ?? 0;
+        const max = f.limits?.modelUsdPerThirtyDays ?? 0;
         return (
           <div className="cost-meter" key={f.name}>
             <div>
               <span>{f.title}</span>
               <span>
-                {cost(f.monthCostUsd)}
+                {cost(f.costLastThirtyDaysUsd)}
                 {max > 0 && ' / ' + cost(max)}
               </span>
             </div>
@@ -119,8 +119,8 @@ export function Costs({ flows, span = 3 }: { flows: readonly Flow[]; span?: numb
               <ProgressBar
                 label={f.title + '近 30 天费用'}
                 max={max}
-                value={Math.min(max, f.monthCostUsd)}
-                valueText={cost(f.monthCostUsd)}
+                value={Math.min(max, f.costLastThirtyDaysUsd)}
+                valueText={cost(f.costLastThirtyDaysUsd)}
               />
             )}
           </div>
