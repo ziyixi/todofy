@@ -45,6 +45,7 @@ export interface Harness {
   /** test-worker.ts's calls. */
   at(time: string): Promise<void>;
   settle(): Promise<number>;
+  retryDelay(): Promise<number | null>;
   loseEverything(): Promise<void>;
   /** The bucket's keys, and what deletes or empties it. */
   keys(prefix?: string): Promise<string[]>;
@@ -134,6 +135,7 @@ export async function startHarness(): Promise<Harness> {
     at: async (time) => {
       await probe('state.at', [time]);
     },
+    retryDelay: async () => (await probe('state.retryDelay', [])) as number | null,
     settle: async () => (await probe('state.settle', [])) as number,
     loseEverything: async () => {
       await probe('state.loseEverything', []);
