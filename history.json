@@ -1,7 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
-{"checked_at": "2026-12-26T08:24:10Z", "merged_at": "2026-12-26T08:12:36Z", "source": "895e885c743f27c51791ec95b9a40fc75ac5b016", "units": {"codex-gateway": "2026-12-26T08:26:53Z"}},
+{"checked_at": "2026-12-26T08:24:10Z", "merged_at": "2026-12-26T08:12:36Z", "source": "895e885c743f27c51791ec95b9a40fc75ac5b016", "units": {"codex-gateway": "2026-12-26T08:26:53Z", "todofy": "2026-12-26T08:28:01Z"}},
 {"checked_at": "2026-12-26T08:14:56Z", "merged_at": "2026-12-26T08:03:03Z", "source": "c6ab5022bae1aeca829cdb57de3435abce59eb68", "units": {"website-relay": "2026-12-26T08:16:25Z"}},
 {"checked_at": "2026-12-26T08:07:20Z", "merged_at": "2026-12-26T07:58:10Z", "source": "f6cfb37f432481eb29053a5de32d5d72d33bbde4", "units": {"api": "2026-12-26T08:10:14Z", "books": "2026-12-26T08:09:21Z", "links": "2026-12-26T08:09:18Z", "recall": "2026-12-26T08:09:22Z"}},
 {"checked_at": "2026-12-26T07:58:47Z", "merged_at": "2026-12-26T07:51:54Z", "source": "600f70f0ac338f79bcad5c62eaca335e2ba8d75b", "units": {"api": "2026-12-26T08:01:38Z", "watch": "2026-12-26T08:00:47Z"}},
