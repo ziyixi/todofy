@@ -4,6 +4,30 @@ import { readTask } from './seed';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 1000 } });
 
+async function expectSavedTab(page: Page, tab: 'Review' | 'Week') {
+  await expect(page.getByRole('tab', { name: tab, exact: true })).toHaveAttribute('aria-selected', 'true');
+  // Plan reports a patch after rendering. The shell stores the merged view in a separate effect.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const saved: unknown = JSON.parse(localStorage.getItem('tasks.plan-view') ?? '{}');
+        return (saved as { tab?: string }).tab;
+      }),
+    )
+    .toBe(tab.toLowerCase());
+}
+
+test('a quick series of tab changes keeps the final selection across a reload', async ({ page }) => {
+  await stubPlanning(page);
+  await page.goto('/#/plan');
+  for (const name of ['Week', 'Review', 'Week']) {
+    await page.getByRole('tab', { name, exact: true }).click();
+  }
+  await expectSavedTab(page, 'Week');
+  await page.reload();
+  await expectSavedTab(page, 'Week');
+});
+
 async function drag(page: Page, source: Locator, target: Locator) {
   await source.scrollIntoViewIfNeeded();
   const from = (await source.boundingBox())!;
@@ -78,6 +102,7 @@ test('completed prerequisites and deadline windows surface in Parked, and planni
     data: { etag: before.etag, request_id: crypto.randomUUID() },
   });
   expect(response.status(), await response.text()).toBe(200);
+  await expectSavedTab(page, 'Review');
   await page.reload();
   const ready = parked.locator('[data-outcome-id="readiness-after"]');
   await expect(ready).toBeVisible();
