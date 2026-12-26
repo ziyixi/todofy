@@ -15,6 +15,7 @@ import unittest
 import urllib.parse
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 import jobkit
 
@@ -158,7 +159,9 @@ class EventTests(unittest.TestCase):
         self.assertNotIn("must not", json.dumps(events))
 
     def test_sigterm_is_the_deadline_and_the_handler_is_restored(self):
-        before = signal.getsignal(signal.SIGTERM)
+        # A previous job might itself have left the deadline handler installed.
+        previous = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        self.addCleanup(signal.signal, signal.SIGTERM, previous)
 
         def stopped():
             os.kill(os.getpid(), signal.SIGTERM)
@@ -166,7 +169,7 @@ class EventTests(unittest.TestCase):
 
         status, events = self.run_job(stopped)
         self.assertEqual((status, events[-1]["code"]), (1, "deadline"))
-        self.assertIs(signal.getsignal(signal.SIGTERM), before)
+        self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
 
     def test_a_job_name_is_lowercase_with_dashes(self):
         with self.assertRaises(ValueError):
@@ -199,6 +202,15 @@ class RequestTests(unittest.TestCase):
         )
         self.assertEqual(len(once.headers), 1)
         self.assertEqual(jobkit.retry_delay(jobkit.Response(429, {"retry-after": "600"}), 0, 60), 60)
+
+        dated = jobkit.Response(429, {"retry-after": "Wed, 21 Oct 2015 07:28:00 GMT"})
+        self.assertEqual(jobkit.retry_delay(dated, 1, 60), 8)
+
+    def test_a_job_deadline_interrupts_the_request_without_a_retry(self):
+        with patch.object(jobkit.OPENER, "open", side_effect=jobkit.JobError("deadline")) as opened:
+            with self.assertRaisesRegex(jobkit.JobError, "^deadline$"):
+                jobkit.request(ORIGIN + "/x", sleep=lambda _: self.fail("retried after the deadline"))
+            opened.assert_called_once()
 
     def test_the_urllib_transport_bounds_the_body_follows_no_redirect_and_reports_no_answer_as_zero(
         self,
@@ -296,6 +308,18 @@ class StorageTests(unittest.TestCase):
         store.flush()
         self.assertEqual(storage.batches[-1], ["b/tail"])
 
+    def test_long_keys_split_the_header_before_the_body_or_object_limit(self):
+        storage = Storage()
+        store = jobkit.StorageObjects(ORIGIN, KEY, transport=storage)
+        keys = [f"b/{i}/" + "x" * 190 for i in range(30)]
+        for key in keys:
+            store.put(key, b"x")
+        store.flush()
+        self.assertEqual(len(storage.batches), 2)
+        self.assertEqual(storage.batches[0] + storage.batches[1], keys)
+        for headers in storage.headers:
+            self.assertLessEqual(len(headers["x-storage-batch"]), store.HEADER_BYTES)
+
     def test_a_retryable_batch_is_sent_again_a_bounded_number_of_times(self):
         storage = Storage([503, 429, 0])
         slept = []
@@ -305,6 +329,7 @@ class StorageTests(unittest.TestCase):
         for statuses, code in (
             ([503] * 4, "upload_refused"),
             ([401], "upload_refused"),
+            ([202], "upload_refused"),
             ([0] * 4, "upload_unreachable"),
         ):
             store = jobkit.StorageObjects(ORIGIN, KEY, transport=Storage(statuses), sleep=lambda _: None)
@@ -312,6 +337,20 @@ class StorageTests(unittest.TestCase):
                 store.put("b/manifest.json", b"{}", alone=True)
         with self.assertRaisesRegex(jobkit.JobError, "^object_empty$"):
             store.put("b/empty", b"")
+
+    def test_list_requires_the_last_page_and_an_explicit_cursor(self):
+        storage = Storage(page=1)
+        storage.objects = {"a/1": b"a", "a/2": b"b"}
+        store = jobkit.StorageObjects(ORIGIN, KEY, transport=storage)
+        store.MAX_LIST_PAGES = 1
+        with self.assertRaisesRegex(jobkit.JobError, "^list_too_long$"):
+            store.keys("a/")
+
+        def incomplete(*args, **kwargs):
+            return jobkit.Response(200, {}, b'{"objects":[]}')
+
+        with self.assertRaisesRegex(jobkit.JobError, "^list_invalid$"):
+            jobkit.StorageObjects(ORIGIN, KEY, transport=incomplete).keys("a/")
 
     def test_lists_and_bounded_reads(self):
         storage = Storage(page=2, proven_backup="manifests/2026-12-01T040000Z-base.json")
