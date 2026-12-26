@@ -3,8 +3,8 @@
   "convergence": {
     "api": {
       "desired": "6e084efc3c6815a8f8961770d13e24592a48d922",
-      "observed": "3516a9a0775e75c70301b0f9a636735a42598abf",
-      "state": "due"
+      "observed": "6e084efc3c6815a8f8961770d13e24592a48d922",
+      "state": "converged"
     },
     "books": {
       "desired": "90459a3a8323635da3c39ef301e59a20cd789eb0",
@@ -73,8 +73,8 @@
     },
     "money": {
       "desired": "6e084efc3c6815a8f8961770d13e24592a48d922",
-      "observed": "ed6807a8b5bfd0f4f5a3aa10a77a1f879ebe2fd7",
-      "state": "due"
+      "observed": "6e084efc3c6815a8f8961770d13e24592a48d922",
+      "state": "converged"
     },
     "newsletter": {
       "desired": "b265f9ef67926fac321b8097d8c53ec60494b3f9",
@@ -168,7 +168,7 @@
   },
   "holds": [],
   "retried": {},
-  "run": 51888520221,
+  "run": 51889334305,
   "units": {
     "api": {
       "kind": "worker",
