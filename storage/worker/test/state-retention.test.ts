@@ -2,11 +2,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { Cleanup } from '../src/cleanup.ts';
 import { DRILL_KEY } from '../src/drill.ts';
-import type { Env } from '../src/env.ts';
+import { STATE_NAME, type Env } from '../src/env.ts';
+import { OWN_DRILL_OBJECT } from '../src/restore.ts';
 import { digest } from '../src/keys.ts';
 import { kvClient, KV_NAMESPACE } from '../src/kv-backup.ts';
 import { StorageState } from '../src/state.ts';
-import { closeStores, stateStore } from './backup-fixture.ts';
+import { backupJob, closeStores, MemoryBucket, seed, stateStore } from './backup-fixture.ts';
 
 vi.mock('cloudflare:workers', () => {
   class Host {
@@ -25,19 +26,20 @@ const NS = 'home-copies';
 const ID = 'rolling-20261213t113500z';
 afterEach(closeStores);
 
-async function setup() {
+async function setup(bucket?: R2Bucket) {
   vi.spyOn(Date, 'now').mockReturnValue(NOW);
   const fixture = stateStore();
-  fixture.store.set('connection', {
-    appKey: 'synthetic',
-    refreshToken: 'synthetic',
-    generation: 'synthetic',
-    connectTime: NOW,
-  });
+  if (!bucket)
+    fixture.store.set('connection', {
+      appKey: 'synthetic',
+      refreshToken: 'synthetic',
+      generation: 'synthetic',
+      connectTime: NOW,
+    });
   const setAlarm = vi.fn().mockResolvedValue(undefined);
   let ready: Promise<void> | undefined;
   const ctx = {
-    id: { equals: () => true },
+    id: { equals: (id: string) => id === (bucket ? OWN_DRILL_OBJECT : STATE_NAME) },
     storage: {
       ...fixture.storage,
       getAlarm: () => Promise.resolve(NOW + 86_400_000),
@@ -50,7 +52,8 @@ async function setup() {
     },
   } as unknown as DurableObjectState;
   const env = {
-    STORAGE: { idFromName: () => ctx.id },
+    STORAGE: { idFromName: (id: string) => id },
+    STORAGE_BACKUPS: bucket,
     BACKUP_OBJECT_CALLERS: '{"home":"home-copies"}',
     BACKUP_ROLLING_RETENTION: '["home-copies"]',
   } as unknown as Env;
@@ -58,6 +61,21 @@ async function setup() {
   await ready;
   return { state, fixture, cleanup: new Cleanup(fixture.storage), setAlarm };
 }
+
+it('arms the next restore step when the scratch object runs its alarm', async () => {
+  const bucket = new MemoryBucket();
+  const source = stateStore();
+  // Default data spans more than one restore step.
+  seed(source);
+  await backupJob(source, bucket, NOW - 86_400_000);
+  const { state, setAlarm } = await setup(bucket.bucket);
+  expect(await state.drillStart()).toBeNull();
+  expect(setAlarm).toHaveBeenCalledWith(NOW);
+  setAlarm.mockClear();
+  await state.alarm();
+  expect(setAlarm).toHaveBeenCalledOnce();
+  expect(setAlarm).toHaveBeenCalledWith(NOW + 1000);
+});
 
 it('brings a later alarm forward for a first retention plan, then waits for scans and active batches', async () => {
   const { state, fixture, cleanup, setAlarm } = await setup();
