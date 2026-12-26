@@ -159,7 +159,7 @@ export const RECONCILE_ACTIONS: Record<ReconcileActionName, ActionCopy> = {
     title: '重新生成摘要',
     trigger: '重试摘要',
     confirm: '重新生成摘要',
-    consequence: '会重新调用模型生成摘要并计入当日 token 预算；成功后按正常流程出现在 Tasks 的 Mail 页。',
+    consequence: '会重新调用模型生成摘要并计入当日 token 预算；成功后按正常流程出现在「任务」的 Mail 页。',
     destructive: false,
   },
   dismiss: {
@@ -189,7 +189,7 @@ const BACKUP_RETRY = '一小时后自动重试；一天内都没成功就等次�
 export const BACKUP_ERRORS: Record<BackupErrorName, string> = {
   storage_error: `D1 或 R2 连续三次读写失败，这次备份已放弃。${BACKUP_RETRY}`,
   lease_expired: `30 分钟内没有完成，这次备份已放弃。${BACKUP_RETRY}`,
-  tasks_unavailable: `没有 Tasks 绑定，读不到 Tasks 的数据，这次备份已放弃。${BACKUP_RETRY}`,
+  tasks_unavailable: `未绑定「任务」，无法读取任务数据，这次备份已放弃。${BACKUP_RETRY}`,
 };
 
 export const RECOMMENDATION_STATUS: Record<ReportStatusName, Label> = {

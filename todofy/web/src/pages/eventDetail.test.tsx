@@ -55,7 +55,7 @@ describe('event detail', () => {
       }),
     });
     renderApp(`/events/${EVENT_ID}`);
-    const link = await screen.findByRole('link', { name: /6X7rM8997g3RQmvh/ });
+    const link = await screen.findByRole('link', { name: /6X7rM8997g3RQmvh.*在新窗口打开「任务」/ });
     expect(link).toHaveAttribute('href', '/task/6X7rM8997g3RQmvh');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     expect(screen.queryByRole('region', { name: '可以做的' })).not.toBeInTheDocument();

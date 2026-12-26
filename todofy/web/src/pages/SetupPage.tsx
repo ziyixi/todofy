@@ -102,8 +102,8 @@ export function SetupPage() {
               </li>
               <li>在 Mail Hero 新建 HTTPS 目标：URL 填 webhook 地址，认证选 Bearer，填入 token。</li>
               <li>
-                Mail Hero 的“测试”会真的投递一条合成事件：Todofy 会为它生成摘要，出现在 Tasks 的 Mail
-                页；确认后可在那里删除。
+                Mail Hero 的“测试”会真的投递一条合成事件：Todofy 会为它生成摘要，出现在「任务」的 Mail
+                页。确认后可在那里删除。
               </li>
             </Steps>
           </Section>
