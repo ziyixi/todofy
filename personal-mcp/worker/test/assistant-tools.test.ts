@@ -4,7 +4,7 @@ import { ALARM_PROMPT } from '../src/alarms.ts';
 import { registerAssistantTools, SETUP_INSTRUCTIONS, SKILL_PAGES, SKILL_VERSION } from '../src/assistant-tools.ts';
 import { UNNAMED } from '../src/assistants.ts';
 import { registerOpsOwnerTools } from '../src/ops-owner-tools.ts';
-import { OTHER_ASSISTANT, registerAssistantRecordTools, runStarted } from '../src/schedule-tools.ts';
+import { OTHER_ASSISTANT, registerAssistantRecordTools, resetMovedTrials, runStarted } from '../src/schedule-tools.ts';
 import type { Evidence } from '../src/schedules.ts';
 import { TASK_TEXTS_MAX, TEXT_VERSIONS } from '../src/task-texts.ts';
 import { createToolCaller, listTools } from './harness.ts';
@@ -476,4 +476,46 @@ it('moves a task with its owner, rule and runs but requires a fresh trial in the
   // Nothing is left in the old channel, so an alarm that still names it is told so.
   expect(await next('schedule_next', { channel: 'A' })).toEqual({ refused: true });
   expect(await next('schedule_next', { channel: 'B' })).toMatchObject({ task, trial: true });
+});
+
+it.each(['channel', 'write connection'])('requires a fresh trial after schedule_sync changes the %s', async (move) => {
+  const now = Date.parse('2026-12-22T07:35:00Z');
+  const { records, old, next } = setup(() => now);
+  const task = 'check';
+  const entry = { ...dueNow(task, 'trig_check'), cron: 'CRON_TZ=UTC 30 7 * * *' };
+  const here = { channel: 'A', tasks: [entry] };
+  await old('schedule_sync', here);
+  await old('schedule_text_set', { task, text: TEXT });
+  expect(await next('schedule_next', { channel: 'A' })).toMatchObject({ task, trial: true });
+  await next('schedule_finish', { task, outcome: 'done' });
+  const trial = () => records.trials.of('chatgpt', now).get(task);
+  expect(trial()?.state).toBe('passed');
+  await old('schedule_sync', here);
+  await old('schedule_sync', { channel: 'A', tasks: [{ ...entry, evidence: 'day_brief' }] });
+  expect(trial()?.state).toBe('passed');
+  const channel = move === 'channel' ? 'B' : 'A';
+  const evidence = move === 'channel' ? 'checkin' : 'ops_brief';
+  const refused = await old('schedule_sync', {
+    channel: 'B',
+    tasks: [{ ...entry, cron: 'bad', evidence: 'ops_brief' }],
+  });
+  expect(refused).toMatchObject({ refused: [{ reason: 'cron_not_read' }] });
+  expect(trial()?.state).toBe('passed');
+  await old('schedule_sync', { channel, tasks: [{ ...entry, evidence }] });
+  expect(records.schedules.registered(now)[0]).toMatchObject({ channel, evidence });
+  expect(trial()).toBeUndefined();
+  expect(await next('assistant_take_over')).toEqual({ refused: true });
+  expect(await next('schedule_next', { channel })).toMatchObject({ task, trial: true });
+});
+
+it('forgets only the trial that changed its write connection on a single edit', async () => {
+  const now = Date.parse('2026-12-22T07:35:00Z');
+  const { records, old } = setup(() => now);
+  await old('schedule_sync', { channel: 'A', tasks: [dueNow('one', 'trig_one'), dueNow('two', 'trig_two')] });
+  for (const task of ['one', 'two']) {
+    records.trials.begin(task, 'chatgpt', now);
+    records.trials.finish(task, 'chatgpt', 'done', null, now);
+  }
+  records.schedules.set({ task: 'one', evidence: 'ops_brief' }, 'claude', now, resetMovedTrials(records.trials));
+  expect([...records.trials.of('chatgpt', now).keys()]).toEqual(['two']);
 });
