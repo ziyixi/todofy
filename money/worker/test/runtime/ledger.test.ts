@@ -441,12 +441,19 @@ describe('staged daily account balance file import', () => {
       name: 'ledger',
       sessionId,
       expectedRowCount: 5,
+      etag: preview.etag,
       requestId: commitRequestId,
     });
     expect(committed).toMatchObject({ startDay, endDay, rowCount: 5, addedCount: 4, changedCount: 1, deletedCount: 1 });
     // Repeating commit with the same requestId replays idempotently.
     expect(
-      await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: 5, requestId: commitRequestId }),
+      await h.api.commitBalanceImport({
+        name: 'ledger',
+        sessionId,
+        expectedRowCount: 5,
+        etag: preview.etag,
+        requestId: commitRequestId,
+      }),
     ).toEqual(committed);
 
     // Outside-range balance, transactions, and net worth remain untouched.
@@ -474,14 +481,21 @@ describe('staged daily account balance file import', () => {
       rowOffset: 0,
       balances: stagedRows,
     });
-    expect(await h.api.previewBalanceImport({ name: 'ledger', sessionId: secondSession })).toMatchObject({
+    const next = await h.api.previewBalanceImport({ name: 'ledger', sessionId: secondSession });
+    expect(next.etag).not.toBe(preview.etag);
+    expect(next).toMatchObject({
       rowCount: 5,
       addedCount: 0,
       changedCount: 0,
       deletedCount: 0,
     });
     expect(
-      await h.api.commitBalanceImport({ name: 'ledger', sessionId: secondSession, expectedRowCount: 5 }),
+      await h.api.commitBalanceImport({
+        name: 'ledger',
+        sessionId: secondSession,
+        expectedRowCount: 5,
+        etag: next.etag,
+      }),
     ).toMatchObject({
       rowCount: 5,
       addedCount: 0,
@@ -636,7 +650,13 @@ describe('staged daily account balance file import', () => {
       deletedCount: 0,
     });
     expect(
-      await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: 5400, requestId: randomUUID() }),
+      await h.api.commitBalanceImport({
+        name: 'ledger',
+        sessionId,
+        expectedRowCount: 5400,
+        etag: preview.etag,
+        requestId: randomUUID(),
+      }),
     ).toMatchObject({ rowCount: 5400, addedCount: 5400, changedCount: 0, deletedCount: 0 });
 
     // Read all 5,400 rows back via default paginated QueryAccountBalances (pageSize 4000 -> 2 pages).
@@ -713,7 +733,12 @@ describe('staged daily account balance file import', () => {
       changedCount: 0,
       deletedCount: 0,
     });
-    const commit = await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: totalRows });
+    const commit = await h.api.commitBalanceImport({
+      name: 'ledger',
+      sessionId,
+      expectedRowCount: totalRows,
+      etag: preview.etag,
+    });
     expect(commit).toMatchObject({
       rowCount: totalRows,
       addedCount: totalRows,

@@ -286,6 +286,15 @@ export class Store extends MeteredStore {
 
   // ---- account balances ----------------------------------------------------------------------------------------------
 
+  /** Every replacement, including the daily hand-over, invalidates outstanding previews in the same transaction. */
+  balancesEtag(): string {
+    return 'b' + (this.getMeta('balances_rev') ?? '0');
+  }
+
+  private advanceBalances(): void {
+    this.setMeta('balances_rev', String(Number(this.getMeta('balances_rev') ?? '0') + 1));
+  }
+
   /** Makes the days of `range` hold exactly `rows`. Inside the caller's transaction. */
   replaceAccountBalances(range: DayRange, rows: readonly AccountBalanceRow[]): void {
     this.run(`DELETE FROM account_balances WHERE day BETWEEN ? AND ?`, range.start, range.end);
@@ -298,6 +307,7 @@ export class Store extends MeteredStore {
         row.kind,
         row.balance_cents,
       );
+    this.advanceBalances();
   }
 
   /** The account balances of `range`, oldest first, then by account, last digits and kind. */
@@ -597,6 +607,7 @@ export class Store extends MeteredStore {
        WHERE session_id = ?`,
       sessionId,
     );
+    this.advanceBalances();
     this.deleteBalanceImportSession(sessionId);
   }
 
