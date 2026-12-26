@@ -523,7 +523,6 @@
 {"checked_at": null, "merged_at": "2026-12-11T14:48:55Z", "source": "5dbb9cc57b1ceaa62496d26ac4c8f7cec38be6c6", "units": {"dashboard": "2026-12-11T15:13:54Z", "newsletter-console": "2026-12-11T14:53:08Z", "private": "2026-12-11T15:09:30Z"}},
 {"checked_at": null, "merged_at": "2026-12-11T14:29:45Z", "source": "db8e33e60186281a05ee1ea4a2abcc7c461d3dd9", "units": {"platform": "2026-12-11T14:42:41Z", "private": "2026-12-11T14:51:18Z"}},
 {"checked_at": null, "merged_at": "2026-12-11T13:57:53Z", "source": "b132d29f770acdd0fb7c252b07f46574c46ebef1", "units": {"mail-hero": "2026-12-11T14:25:13Z", "mailsort": "2026-12-11T14:25:17Z", "personal-mcp": "2026-12-11T14:27:24Z", "platform": "2026-12-11T14:28:18Z", "todofy": "2026-12-11T14:25:50Z"}},
-{"checked_at": null, "merged_at": "2026-12-11T13:54:59Z", "source": "e861aeff40928b273bb05182e29d0b026a882227", "units": {"fleet": "2026-12-11T14:08:48Z", "tasks": "2026-12-11T14:09:50Z"}},
-{"checked_at": null, "merged_at": "2026-12-11T13:34:22Z", "source": "4fd203d25b5a5ac67f3c5c94dedf69f5dcb0e37f", "units": {"codex-gateway": "2026-12-11T13:42:03Z", "tasks": "2026-12-11T13:44:01Z"}}
+{"checked_at": null, "merged_at": "2026-12-11T13:54:59Z", "source": "e861aeff40928b273bb05182e29d0b026a882227", "units": {"fleet": "2026-12-11T14:08:48Z", "tasks": "2026-12-11T14:09:50Z"}}
 ]
 }
