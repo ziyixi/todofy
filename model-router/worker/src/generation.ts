@@ -278,7 +278,8 @@ export async function beginGeneration(call: GenerationCall): Promise<Begun> {
     ? context.expireMs - started
     : Math.min(timeout, context ? context.expireMs - started : 840000);
   const limited = spendProvider(route.provider);
-  const cycle = limited ? budgetCycle(await store.budget(), started) : null;
+  const limits = limited ? await store.budget() : null;
+  const cycle = limits && budgetCycle(limits, started);
   const { value, trace } = running({
     name: `requests/${crypto.randomUUID()}`,
     model: effective.model,
@@ -288,7 +289,8 @@ export async function beginGeneration(call: GenerationCall): Promise<Begun> {
     batch: context?.request.batch ?? false,
     feature: req.feature,
   });
-  const register = () => admitAndRegister({ app, limited, started, cycle, effective, trace, store, spendHooks });
+  const register = () =>
+    admitAndRegister({ app, limited, started, limits, cycle, effective, trace, store, spendHooks });
   let release = (): void => undefined;
   if (limited) {
     const claim = { provider: limited, until: started + duration, most: mostMicrousd(effective, route), trace };
@@ -297,11 +299,12 @@ export async function beginGeneration(call: GenerationCall): Promise<Begun> {
   return { effective, app, route, started, duration, limited, cycle, value, trace, release };
 }
 
-/** What admitting and registering a generation reads: its caller, provider, cycle and running record. */
+/** What admitting and registering a generation reads: its caller, provider, budget with its cycle, and running record. */
 interface Admission {
   app: string;
   limited: SpendProvider | null;
   started: number;
+  limits: Budget | null;
   cycle: Cycle | null;
   effective: GenerateRequest;
   trace: RequestRecord;
@@ -311,9 +314,8 @@ interface Admission {
 
 /** The provider's stop for the cycle and the caller's own stops, then the running request row (none for a private caller). */
 async function admitAndRegister(admission: Admission): Promise<void> {
-  const { app, limited, started, cycle, effective, trace, store, spendHooks } = admission;
-  if (limited && cycle !== null) {
-    const limits = await store.budget();
+  const { app, limited, started, limits, cycle, effective, trace, store, spendHooks } = admission;
+  if (limited && limits !== null && cycle !== null) {
     const accountCost = await spendHooks.readCycleCost(limited, cycle);
     if (accountCost >= providerStop(limits, limited, started))
       throw new RpcError(

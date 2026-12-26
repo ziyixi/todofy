@@ -29,7 +29,15 @@ import {
   type GetUsageRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { Store, DAY, CONTENT_DAYS, millis, pendingPrivateCost, timestamp } from './store.ts';
-import { SPEND_PROVIDERS, budgetCallers, budgetCycle, callerBudget, cycleTotal, providerStop } from './budget.ts';
+import {
+  SPEND_PROVIDERS,
+  budgetCallers,
+  budgetCycle,
+  callerBudget,
+  cycleTotal,
+  providerStop,
+  type Cycle,
+} from './budget.ts';
 import { usageDetail, usageSummary } from './console-usage.ts';
 import { validateConfig, providerOutputSchema, lifetime } from './schema.ts';
 import {
@@ -118,6 +126,7 @@ interface PendingTurn {
   feature?: string;
 }
 const BATCH_PREFIX = 'batch-turn:';
+const utcHour = (at: number): string => new Date(at).toISOString().slice(0, 13);
 /** A batch turn's provider state in the body bucket: the user input (for the request record) and the turn so far. */
 interface StoredTurn {
   input: string;
@@ -657,31 +666,42 @@ export class RouterEngine extends DurableObject<Env> {
   }
   /**
    * The cycle's estimates are D1's recorded totals plus what D1 does not hold (a failed write, the reserved amount of a
-   * call without known usage), kept under <provider>_unrecorded:<cycle> and, for the caller's own,
-   * caller_unrecorded:<app>:<cycle>. A failed read of the cycle refuses the call.
+   * call without known usage), kept by the UTC hour it was booked in under <provider>_unrecorded:<hour> and, for the
+   * caller's own, caller_unrecorded:<app>:<hour>: like D1's rows they count wherever a cycle starts. A failed read of
+   * the cycle refuses the call.
    */
   private spendHooks(app: string): SpendHooks {
     return {
       readCallerCycleCost: async (cycle) => {
-        const unrecorded = (await this.ctx.storage.get<number>(`caller_unrecorded:${app}:${cycle.name}`)) ?? 0;
+        const unrecorded = await this.unrecorded(`caller_unrecorded:${app}:`, cycle);
         return (await orUnreadable(this.store.cycleCallerTotal(app, cycle))) + unrecorded;
       },
       readInflight: (started) => orUnreadable(this.store.runningCount(app, started)),
       admitting: (_claim, work) =>
         serialized(this.admissions, app, async () => ({ value: await work(), release: () => undefined })),
       readCycleCost: async (provider, cycle) => {
-        const unrecorded = (await this.ctx.storage.get<number>(`${provider}_unrecorded:${cycle.name}`)) ?? 0;
+        const unrecorded = await this.unrecorded(`${provider}_unrecorded:`, cycle);
         return (await orUnreadable(this.store.cycleCost(provider, cycle))) + unrecorded;
       },
-      recordCycleCost: async (provider, { name }, cost, recordedInD1) => {
+      recordCycleCost: async (provider, _cycle, cost, recordedInD1) => {
         if (recordedInD1) return;
-        for (const key of [`${provider}_unrecorded:${name}`, `caller_unrecorded:${app}:${name}`])
+        const hour = utcHour(Date.now());
+        for (const key of [`${provider}_unrecorded:${hour}`, `caller_unrecorded:${app}:${hour}`])
           await this.ctx.storage.put(key, ((await this.ctx.storage.get<number>(key)) ?? 0) + cost);
       },
       // The object's calls run on after their caller left, and no other request books them.
       books: () => true,
       gone: () => false,
     };
+  }
+  /** The amounts kept under `prefix` in a cycle's hours. */
+  private async unrecorded(prefix: string, { startMs, endMs }: Cycle): Promise<number> {
+    const start = utcHour(startMs);
+    // Before the budget had cycles, the amounts of a UTC month were one, under <month>. A cycle counts all of it for the
+    // months it touches: the one it ends in sorts before that month's hours, the one it starts in is read by itself.
+    const hours = await this.ctx.storage.list<number>({ start: prefix + start, end: prefix + utcHour(endMs) });
+    const month = (await this.ctx.storage.get<number>(prefix + start.slice(0, 7))) ?? 0;
+    return [...hours.values()].reduce((sum, cost) => sum + cost, month);
   }
   /** Historical filters apply only to the chart. Read the current limits through the same hooks as admission. */
   async usage(request: GetUsageRequest) {

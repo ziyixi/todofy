@@ -59,6 +59,26 @@ describe('Spend limits and caller policies on the Router', () => {
     expect(harness.calls).toHaveLength(0);
   });
 
+  it('counts what D1 does not hold by the hour it was booked in, and all of a month an earlier release kept as one', async () => {
+    const isolated = await startHarness();
+    try {
+      const { startMs, endMs } = budgetCycle(testBudget, Date.now());
+      const key = (at: number, length = 13) => `openai_unrecorded:${new Date(at).toISOString().slice(0, length)}`;
+      await isolated.hook('keep', {
+        [key(startMs - 1)]: 1,
+        [key(startMs)]: 20,
+        [key(endMs - 1)]: 300,
+        [key(endMs)]: 4000,
+        [key(startMs, 7)]: 50_000,
+        [key(endMs, 7)]: 600_000,
+      });
+      const { providerBudgets } = await isolated.owner.getUsage({ days: 1 });
+      expect(providerBudgets.find((row) => row.key === 'openai')?.estimatedCostMicrousd).toBe(650_320);
+    } finally {
+      await isolated.dispose();
+    }
+  });
+
   it('stops new API calls at the estimated limit before registering or calling a provider', async () => {
     const half = Math.ceil(providerStop(testBudget, 'openai', Date.now()) / 2);
     await seedCost(harness, half);

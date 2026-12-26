@@ -93,9 +93,9 @@ function configuredNote(classifier: Classifier | undefined): HTMLElement {
 
 function billingNote(selected: ClassificationProvider): HTMLElement | null {
   if (selected === ClassificationProvider.CODEX)
-    return el('p', { class: 'hint' }, '使用 Codex 订阅额度，不计入 Claude API 月费用。');
+    return el('p', { class: 'hint' }, '使用 Codex 订阅额度，不计入 Claude API 费用。');
   if (selected === ClassificationProvider.OPENAI || selected === ClassificationProvider.GOOGLE)
-    return el('p', { class: 'hint' }, '按 API 计费，用量和费用见 Model Router。Claude 的本地月上限仅适用于 Claude。');
+    return el('p', { class: 'hint' }, '按 API 计费，用量、费用和上限见 Model Router。');
   return null;
 }
 

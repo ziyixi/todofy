@@ -868,8 +868,8 @@ function modelFailed(pass: Pass, prepared: readonly PreparedMail[], error: unkno
     }
   });
   tally.code = errorCode;
-  // A configuration fix comes from the owner, and only Model Router knows when its budget lets this app on again: try
-  // hourly, or at once after a settings save (api-settings.ts), also one that came while this request was on its way.
+  // A configuration fix comes from the owner: try hourly, or at once after a settings save (api-settings.ts), also one
+  // that came while this request was on its way. A spent budget is asked hourly too: only Model Router knows its cycle.
   if (failure?.kind === 'configuration')
     return readSettings(store).etag === pass.settings.etag ? at + CONFIGURATION_RETRY_MS : null;
   if (failure?.kind === 'infrastructure' && !reselected(pass)) {

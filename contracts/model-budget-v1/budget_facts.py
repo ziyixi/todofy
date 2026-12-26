@@ -82,7 +82,8 @@ def check_start(cycle: object) -> None:
 def cycle_budget(budget: dict, name: str, own: object) -> dict:
     """The base budget with what the cycle that starts on `name` sets again: a whole budget for that cycle."""
     try:
-        starts = datetime.date.fromisoformat(name).day == budget["cycle"]["day"]
+        date = datetime.date.fromisoformat(name)
+        starts = date.isoformat() == name and date.day == budget["cycle"]["day"]
     except ValueError:
         starts = False
     if not isinstance(own, dict) or not starts:
