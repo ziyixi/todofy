@@ -71,6 +71,14 @@ describe('pauses', () => {
     expect(applyPause(meta, keys, 'op-3', NOW, NOW + 2000)).toEqual({ ended: 1 });
     expect(rows.size).toBe(0);
     expect(applyPause(meta, keys, 'op-4', NOW, NOW + 3000)).toEqual({ ended: 0 });
+
+    const start = NOW + 3 * HOUR_MS;
+    applyPause(meta, keys, 'op-5', start + 2 * HOUR_MS, start);
+    applyPause(meta, keys, 'op-6', start + HOUR_MS, start + 1000);
+    expect(activePause(meta, keys, start + 1000)).toEqual({ since: start, until: start + HOUR_MS });
+    const next = start + HOUR_MS;
+    applyPause(meta, keys, 'op-7', next + HOUR_MS, next);
+    expect(activePause(meta, keys, next)).toEqual({ since: next, until: next + HOUR_MS });
   });
 
   it('report their effect only for an until after the run started', () => {
