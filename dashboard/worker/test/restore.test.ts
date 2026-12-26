@@ -40,6 +40,7 @@ import {
   RESTORE_RUNNING,
   drillRecord,
   homeBackup,
+  homeDrillDue,
   restoreState,
   restoreStep,
   type DrillRecord,
@@ -794,6 +795,21 @@ describe('HomeState ticks', () => {
 });
 
 describe('the monthly restore drill', () => {
+  it('waits for a first complete backup and retries a failed drill on a new build', async () => {
+    const empty = homeStore();
+    expect(homeDrillDue(empty.storage, new MemoryBucket().bucket, SLOT, 'first')).toBe(Infinity);
+    const { source, bucket } = await backedUp(1);
+    const now = SLOT + 60_000;
+    source.storage.kv.put(DRILL_KEY, {
+      since: SLOT,
+      running: null,
+      last_passed_at: null,
+      last: { started_at: SLOT, finished_at: now, backup: PREFIX, code: 'missing', rows: 0, build: 'first' },
+    } satisfies DrillRecord);
+    expect(homeDrillDue(source.storage, bucket.bucket, now, 'first')).toBeGreaterThan(now);
+    expect(homeDrillDue(source.storage, bucket.bucket, now, 'second')).toBe(now);
+  });
+
   it("restores the newest backup into its scratch object with Home's own restore, which empties itself, and keeps the outcome", async () => {
     const { source, bucket } = await backedUp(5);
     const namespace = new Objects();
