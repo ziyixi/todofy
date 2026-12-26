@@ -5,7 +5,10 @@ Run it after the branch head's `CI gate` passed, right before the squash merge:
     git fetch origin main <branch>
     python3 tools/bazel/ci/merge_ready.py <head> [--main origin/main]
 
-This mode compares only Git history; it never reads GitHub. It prints one line and exits with its status:
+The candidate main commit must match the tip advertised by origin, including when --main names an
+explicit revision. MAIN_STALE means fetch and decide again. MAIN_UNAVAILABLE means the remote check
+could not be completed. A standalone local repository with no remotes can compare against its own
+branch by explicitly passing --main main. The command prints one line and exits with its status:
 
     MERGE_READY reason=UP_TO_DATE head=<sha> main=<sha>
     MERGE_READY reason=NO_SHARED_FILES head=<sha> main=<sha> main_commits=<n>
@@ -53,6 +56,17 @@ def commit(revision: str) -> str:
     return result.stdout.strip()
 
 
+def verify_main(revision: str, expected: str) -> None:
+    """Check the advertised tip without moving any local refs or exposing the remote's diagnostics."""
+    if revision == "main" and not git("remote").stdout.strip():
+        return
+    tip = git("ls-remote", "--refs", "--exit-code", "origin", "refs/heads/main", check=False)
+    if tip.returncode != 0 or not tip.stdout.strip():
+        raise GitError("MAIN_UNAVAILABLE")
+    if tip.stdout.splitlines() != [f"{expected}\trefs/heads/main"]:
+        raise GitError("MAIN_STALE")
+
+
 def is_ancestor(older: str, newer: str) -> bool:
     result = git("merge-base", "--is-ancestor", older, newer, check=False)
     if result.returncode not in (0, 1):
@@ -77,6 +91,7 @@ def decide(head_revision: str, main_revision: str) -> tuple[int, list[str]]:
     """The exit status and the lines to print."""
     head = commit(head_revision)
     main = commit(main_revision)
+    verify_main(main_revision, main)
     ids = f"head={head} main={main}"
     if is_ancestor(main, head):
         return 0, [f"MERGE_READY reason=UP_TO_DATE {ids}"]
