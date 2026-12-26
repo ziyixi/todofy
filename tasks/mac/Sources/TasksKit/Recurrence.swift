@@ -863,9 +863,10 @@ public enum Recurrence {
         if options.endMode == .count && options.count == 1 { return "Final occurrence" }
         let base = validCalendarDay(anchorDate) ? anchorDate : firstDate(rule, from: today)
         guard !base.isEmpty else { return "No upcoming occurrence" }
-        let effectiveAnchor = (options.afterCompletion && validCalendarDay(today)) ? today : base
-        let afterDate = (validCalendarDay(today) && today > base) ? today : base
-        let next = nextDate(options, anchor: effectiveAnchor, after: afterDate)
-        return next.isEmpty ? "No further occurrences" : "Next: \(shortStartDate(next, today: today))"
+        let day = validCalendarDay(today) ? today : base
+        let afterDate = options.afterCompletion || day > base ? day : base
+        let next = nextDate(options, anchor: base, after: afterDate)
+        let label = afterDate < base ? "Next (if done today)" : "Next"
+        return next.isEmpty ? "No further occurrences" : "\(label): \(shortStartDate(next, today: today))"
     }
 }
