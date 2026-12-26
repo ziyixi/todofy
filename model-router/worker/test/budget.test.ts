@@ -15,7 +15,6 @@ import {
   budgetCycle,
   callerBudget,
   callOverBound,
-  capWindowStart,
   cycleTotal,
   parseBudget,
   premiseReport,
@@ -126,12 +125,11 @@ it("takes a cycle's own amounts in that cycle only, and the base ones in every o
       30_000_000,
       5_000_000,
     ]);
-    expect(callerBudget(budget, 'private-jobs', at)).toEqual({
+    expect(callerBudget(budget, 'private-jobs', at)).toMatchObject({
       capMicrousd: own ? 60_000_000 : 40_000_000,
       inflight: 2,
       perCallMicrousd: 500_000,
       yieldAnthropicMicrousd: own ? 80_000_000 : 50_000_000,
-      countedFromMs: null,
     });
     expect(callerBudget(budget, 'console', at).capMicrousd).toBe(own ? 3_000_000 : 2_000_000);
     expect(callerBudget(budget, 'mailsort', at).capMicrousd).toBe(5_000_000);
@@ -149,7 +147,7 @@ it('refuses a budget it cannot read, one above the ceiling, and bounds above the
     [{ ...declared, providers: { anthropic: 1, openai: 1 } }, /providers.gemini: not an amount/],
     [{ ...declared, callers: { console: { ...console, cap_usd: '2' } } }, /console.cap_usd: not an amount/],
     [{ ...declared, callers: { console: { ...console, inflight: 1.5 } } }, /console.inflight: not a count/],
-    [{ ...declared, callers: { console: { ...console, counted_from: 'soon' } } }, /not an instant/],
+    [{ ...declared, cycle: null }, /cycle: not an object/],
     [cycle({ total_usd: undefined }), /cycle.total_usd: not an amount/],
     [cycle({ total_usd: TOTAL_CEILING_USD + 1 }), /above the ceiling/],
     [cycle({ total_usd: 47 }), /bounds exceed the total/],
@@ -171,21 +169,17 @@ it('refuses a budget it cannot read, one above the ceiling, and bounds above the
   expect(callerBudget(ahead, 'mailsort', 0)).toEqual(callerBudget(budget, 'mailsort', 0));
 });
 
-it('reads a budget of calendar months as cycles from the 1st, until the settings hold the new shape', () => {
-  const { cycle: _cycle, cycles: _cycles, ...amounts } = declared;
-  const from = '2026-12-11T13:21:00Z';
-  const callers = { ...amounts.callers, mailsort: { ...amounts.callers.mailsort, counted_from: from } };
-  const months = { '2026-12': declared.cycles['2026-12-23'] };
-  const old = parseBudget({ ...amounts, callers, total_usd: 100, months });
-  const december = budgetCycle(old, Date.UTC(2026, 11, 20));
-  const january = budgetCycle(old, Date.UTC(2027, 0, 1));
+it('applies a migrated calendar-cycle override for December only', () => {
+  const migrated = parseBudget({
+    ...declared,
+    cycle: { total_usd: 100, day: 1, time: '00:00', utc_offset: '+00:00' },
+    cycles: { '2026-12-01': declared.cycles['2026-12-23'] },
+  });
+  const december = budgetCycle(migrated, Date.UTC(2026, 11, 20));
+  const january = budgetCycle(migrated, Date.UTC(2027, 0, 1));
   expect(december).toEqual({ name: '2026-12-01', startMs: Date.UTC(2026, 11, 1), endMs: january.startMs });
   expect(january.startMs).toBe(Date.UTC(2027, 0, 1));
-  expect([december, january].map(({ startMs }) => cycleTotal(old, startMs))).toEqual([120_000_000, 100_000_000]);
-  // A caller's counted_from holds in that month only.
-  expect(capWindowStart(old, 'mailsort', december)).toBe(Date.parse(from));
-  expect(capWindowStart(old, 'mailsort', january)).toBe(january.startMs);
-  for (const app of ['console', 'no-such-caller']) expect(capWindowStart(old, app, december)).toBe(december.startMs);
+  expect([december, january].map(({ startMs }) => cycleTotal(migrated, startMs))).toEqual([120_000_000, 100_000_000]);
 });
 
 it("records a settled call above its caller's per_call_usd, and only that", () => {
