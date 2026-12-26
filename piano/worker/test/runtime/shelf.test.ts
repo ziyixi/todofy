@@ -51,6 +51,12 @@ describe('the files of a piece', () => {
       expect([head.status, head.headers.get('etag')]).toEqual([200, answer.headers.get('etag')]);
       expect((await piano.fetch(`/files/${A}`, { method: 'DELETE' })).status).toBe(405);
       expect((await piano.fetch(`/upload/${A}/0`)).status).toBe(405);
+
+      await piano.backUp();
+      expect((await piano.copied()).filter((key) => key.startsWith('evidence/')).sort()).toEqual([
+        `evidence/scores/${A}/000`,
+        `evidence/scores/${A}/001`,
+      ]);
     }));
 
   it('are taken only as they were announced, and only from the owner’s page', () =>

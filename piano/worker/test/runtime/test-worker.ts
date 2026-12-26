@@ -16,6 +16,30 @@ export class PianoState extends Shipped {
     await this.wake();
   }
 
+  /** Deliver an Alarm with one failed Storage read, with the backup already due. */
+  async retryDelay(): Promise<number | null> {
+    const { storage } = this.ctx;
+    await storage.deleteAlarm();
+    const realNow = Date.now;
+    const now = realNow();
+    new ScheduledJob(JOBS['piano-backup'], storage.kv).owe(now);
+    Object.defineProperty(storage.kv, 'get', {
+      configurable: true,
+      value() {
+        Reflect.deleteProperty(storage.kv, 'get');
+        throw new Error('synthetic read failure');
+      },
+    });
+    Date.now = () => now;
+    try {
+      await this.alarm();
+      const retry = await storage.getAlarm();
+      return retry === null ? null : retry - now;
+    } finally {
+      Date.now = realNow;
+    }
+  }
+
   /** What was deleted, or is on its way, is `days` days older. */
   async pass(days: number): Promise<void> {
     const ms = days * 86_400_000;
