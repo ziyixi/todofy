@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -422,6 +423,9 @@ func TestRunEventsSecretAndLoopbackTransport(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		agents = append(agents, r.Header.Get("User-Agent"))
 		switch r.URL.Path {
+		case "/cut":
+			w.Header().Set("Content-Length", "12")
+			_, _ = w.Write([]byte("short"))
 		case "/big":
 			_, _ = w.Write(bytes.Repeat([]byte("x"), 100))
 		case "/moved":
@@ -438,11 +442,58 @@ func TestRunEventsSecretAndLoopbackTransport(t *testing.T) {
 		t.Fatalf("bounded body len=%d err=%v", len(resp.Body), err)
 	}
 	resp, err = gojobkit.RequestContext(t.Context(), srv.URL+"/moved", gojobkit.RequestOptions{Attempts: 1})
-	if err != nil || resp.Status != http.StatusFound {
+	if err != nil || resp.Status != http.StatusFound || resp.Headers["location"] != "/big" {
 		t.Fatalf("expected 302 without redirect, got %d err=%v", resp.Status, err)
 	}
-	if !slices.Equal(agents, []string{gojobkit.UserAgent, gojobkit.UserAgent}) {
+	resp, err = gojobkit.RequestContext(t.Context(), srv.URL+"/cut", gojobkit.RequestOptions{Attempts: 1})
+	if err != nil || resp.Status != 0 || len(resp.Body) != 0 {
+		t.Fatalf("truncated response: %+v, %v", resp, err)
+	}
+	if !slices.Equal(agents, []string{gojobkit.UserAgent, gojobkit.UserAgent, gojobkit.UserAgent}) {
 		t.Fatalf("agents=%v", agents)
+	}
+}
+
+func TestUnexpectedFailuresAreReportedByCode(t *testing.T) {
+	// A regression in panic recovery must fail this case without killing the rest of the suite.
+	if os.Getenv("JOBKIT_PANIC_TEST") == "" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestUnexpectedFailuresAreReportedByCode$")
+		cmd.Env = append(os.Environ(), "JOBKIT_PANIC_TEST=1")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("unhandled job failure: %v\n%s", err, output)
+		}
+		return
+	}
+	for _, crash := range []bool{false, true} {
+		var out bytes.Buffer
+		code, err := gojobkit.Run("broken-job", func() (map[string]any, error) {
+			if crash {
+				panic("synthetic detail")
+			}
+			return nil, errors.New("synthetic detail")
+		}, gojobkit.RunOptions{Out: &out})
+		if err != nil || code != 1 || !strings.Contains(out.String(), `"code":"internal"`) || strings.Contains(out.String(), "synthetic detail") {
+			t.Fatalf("panic=%v, code=%d err=%v events=%s", crash, code, err, out.String())
+		}
+	}
+}
+
+func TestStopOnlyCountsAsCleanWithinGrace(t *testing.T) {
+	var out bytes.Buffer
+	release := make(chan struct{})
+	defer close(release)
+	code, err := gojobkit.RunContext("stalled-job", 10*time.Millisecond, func(ctx context.Context) (map[string]any, error) {
+		_ = syscall.Kill(syscall.Getpid(), syscall.SIGTERM)
+		<-ctx.Done()
+		// A stuck job finishes cleanly only long after its grace. Normally the test releases it first.
+		select {
+		case <-release:
+		case <-time.After(time.Second):
+		}
+		return nil, nil
+	}, gojobkit.RunOptions{Out: &out, StopIsClean: true})
+	if err != nil || code != 1 || !strings.Contains(out.String(), `"code":"deadline"`) {
+		t.Fatalf("late shutdown: code=%d err=%v events=%s", code, err, out.String())
 	}
 }
 
@@ -466,12 +517,20 @@ func TestRequestRepeatsOnlyTheNamedStatusesAndStopsWithItsContext(t *testing.T) 
 	statuses := []int{503, 429, 200}
 	sent := 0
 	options := gojobkit.RequestOptions{
+		Timeout:   3 * time.Second,
 		Retryable: []int{0, 503},
 		Transport: func(spec gojobkit.RequestSpec) gojobkit.Response {
+			if spec.Timeout != 3*time.Second {
+				t.Errorf("attempt timeout %s", spec.Timeout)
+			}
 			sent++
 			return gojobkit.Response{Status: statuses[sent-1]}
 		},
-		Sleep: func(time.Duration) {},
+		Sleep: func(delay time.Duration) {
+			if delay != 4*time.Second {
+				t.Errorf("first delay %s", delay)
+			}
+		},
 	}
 	resp, err := gojobkit.RequestContext(ctx, testOrigin, options)
 	if err != nil || resp.Status != 429 || sent != 2 {

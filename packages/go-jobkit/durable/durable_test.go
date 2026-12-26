@@ -192,6 +192,25 @@ func TestCatchUpEachRunsEverySlotAndOneBadSlotHoldsNoOther(t *testing.T) {
 	w.want("12-18 a", "12-19 a", "12-21 a", "12-20 a")
 }
 
+func TestInvalidDeadlineAndPanickingHandler(t *testing.T) {
+	invalid := daily
+	invalid.TimeoutMinutes = 0
+	_, err := invalid.schedule()
+	expect(t, "missing timeout", codeOf(err), "job_invalid")
+
+	if os.Getenv("DURABLE_PANIC_TEST") == "" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestInvalidDeadlineAndPanickingHandler$")
+		cmd.Env = append(os.Environ(), "DURABLE_PANIC_TEST=1")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("handler failure: %v\n%s", err, output)
+		}
+		return
+	}
+	w := newWorld(t, "2026-12-22T11:35:00Z")
+	w.look(daily, func(*Run) (map[string]any, error) { panic("synthetic") })
+	expect(t, "failure recorded", w.states(daily), "12-22 failed internal")
+}
+
 func TestSlotIsGivenUpWithItsLastFailure(t *testing.T) {
 	w := newWorld(t, "2026-12-22T11:35:00Z")
 	refused := func(*Run) (map[string]any, error) { return nil, gojobkit.NewJobError("read_refused") }
@@ -199,6 +218,11 @@ func TestSlotIsGivenUpWithItsLastFailure(t *testing.T) {
 	w.now = at("2026-12-22T23:35:00Z")
 	expect(t, "look", w.look(daily, refused)["code"], "job_late")
 	expect(t, "states", w.states(daily), "12-22 missed read_refused")
+	_, told := w.left(daily)
+	expect(t, "final state", told.GetRecentRuns()[0].GetState().String(), "STATE_FAILED")
+	work, err := os.ReadDir(workDir(w.dir, daily))
+	expect(t, "work directory", err, nil)
+	expect(t, "files of abandoned slot", len(work), 0)
 }
 
 func TestExitCodeSaysWhetherTheJobIsLateNotWhetherOneTryFailed(t *testing.T) {
@@ -211,7 +235,10 @@ func TestExitCodeSaysWhetherTheJobIsLateNotWhetherOneTryFailed(t *testing.T) {
 	expect(t, "the day before", event("2026-12-21T11:35:00Z", w.steps("a")), "done")
 	expect(t, "first try", event("2026-12-22T11:35:00Z", refused), "done")
 	expect(t, "an hour later", event("2026-12-22T12:35:00Z", refused), "done")
-	expect(t, "late", event("2026-12-22T14:35:00Z", refused), "failed")
+	w.now = at("2026-12-22T14:35:00Z")
+	late := w.look(daily, refused)
+	expect(t, "late", late["event"], "failed")
+	expect(t, "cause", late["code"], "read_refused")
 	expect(t, "given up", event("2026-12-23T00:35:00Z", refused), "failed")
 	expect(t, "the next slot", event("2026-12-23T11:35:00Z", w.steps("a")), "done")
 }
@@ -423,8 +450,20 @@ func TestStartOverForgetsStepsAndFilesOnce(t *testing.T) {
 	expect(t, "work directories", len(work), 0)
 
 	w.now = at("2026-12-23T11:35:00Z")
-	always := func(*Run) (map[string]any, error) { return nil, StartOver() }
+	attempts := 0
+	always := func(run *Run) (map[string]any, error) {
+		attempts++
+		scratch := filepath.Join(run.Dir(), "scratch")
+		if _, err := os.Stat(scratch); !os.IsNotExist(err) {
+			t.Errorf("leftover after restart: %v", err)
+		}
+		if err := os.WriteFile(scratch, []byte("part"), 0o600); err != nil {
+			return nil, err
+		}
+		return nil, StartOver()
+	}
 	expect(t, "code", w.look(daily, always)["code"], "job_starts_over_twice")
+	expect(t, "tries in one look", attempts, 2)
 }
 
 func TestForgottenRunStartsOver(t *testing.T) {
