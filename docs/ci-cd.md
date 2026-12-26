@@ -738,6 +738,12 @@ on that release's history), even when the live sources already match the pin. Th
 before that job); a deferral or failure likewise counts for the pin of its run's source. Short of that, a deferral of this pin
 (`PRIVATE_REVISION_RELEASE_DEFERRED`) and then a CI or lane run in flight on `main`
 (`PRIVATE_REVISION_RELEASE_IN_FLIGHT`) are warnings, and anything else fails with `PRIVATE_REVISION_RELEASE_PENDING`.
+A daily comparison may see an in-progress deployment while some applications still report their earlier versions.
+It reports the same in-flight warning only when the workflow created the record for the checked commit and pin, the
+publishing units identify a single active lane that passed admission for that source, and every reported endpoint
+matches the deployment map. Held and deferred units keep their earlier run IDs. An unverified record cannot prove
+a release. The comparison after the lane finishes still requires a successful receipt and a settled pin.
+
 The deferral warning lasts 36 hours from the pin's first deferral since the settled run, however recent its newest
 deferral is. Only a lane run at the pin that failed (or was cancelled after `admit` answered) after the pin's newest
 deferral ends it: the release was tried after it was last deferred and did not settle. A failure between two deferrals
