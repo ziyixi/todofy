@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	gojobkit "github.com/ziyixi/todofy/packages/go-jobkit"
@@ -143,14 +144,26 @@ func TestTheStorageClientKeepsTheDeclaredLimits(t *testing.T) {
 	storage, err := spec.OpenObjects("sto_key", func(_ DependencySpec, send gojobkit.Transport) gojobkit.Transport {
 		return func(request gojobkit.RequestSpec) gojobkit.Response { calls++; return send(request) }
 	})
-	if err != nil || storage.Timeout != 1059*time.Millisecond || storage.Attempts != 4 {
+	if err != nil || storage.Timeout != 1059*time.Millisecond || storage.Deadline != 1099*time.Millisecond || storage.Attempts != 4 {
 		t.Fatalf("%+v, %v", storage, err)
 	}
-	// The deadline ends the wait before the second attempt, which would come a second later.
-	started := time.Now()
-	if _, err := storage.Keys("backups/"); err == nil || err.Error() != "storage_unreachable" || calls != 1 || time.Since(started) > 1900*time.Millisecond {
-		t.Errorf("%v after %d calls and %s", err, calls, time.Since(started))
+	if _, err := storage.Keys("backups/"); err == nil || err.Error() != "storage_unreachable" || calls != 1 {
+		t.Errorf("%v after %d calls", err, calls)
 	}
+	// Prove the total deadline cuts the retry wait short, independently of the machine's load.
+	synctest.Test(t, func(t *testing.T) {
+		attempts := 0
+		storage.Transport = func(request gojobkit.RequestSpec) gojobkit.Response {
+			attempts++
+			time.Sleep(request.Timeout)
+			return gojobkit.Response{}
+		}
+		started := time.Now()
+		_, err := storage.Keys("backups/")
+		if elapsed := time.Since(started); err == nil || attempts != 1 || elapsed != storage.Deadline {
+			t.Errorf("%v after %d attempts and %s", err, attempts, elapsed)
+		}
+	})
 	t.Setenv("STORAGE_ORIGIN", "")
 	if _, err := spec.OpenObjects("sto_key"); err == nil {
 		t.Error("Storage without an origin was opened")
