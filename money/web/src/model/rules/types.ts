@@ -108,27 +108,22 @@ export interface BalanceDelta {
   readonly deltaCents: number;
 }
 
-export interface BalanceTransferMatch {
-  readonly fromKey: string;
-  readonly toKey: string;
-  readonly fromDisplay: string;
-  readonly toDisplay: string;
-  readonly day: string;
-  readonly cents: number;
-}
-
 export interface ClassifiedLedger {
   readonly entries: readonly ClassifiedEntry[];
   readonly review: readonly ReviewItem[];
   readonly accountKinds: ReadonlyMap<string, BalanceKind>;
-  readonly balanceTransfers: readonly BalanceTransferMatch[];
 }
 
 export const EQUITY_INCOME_NAME = '股票收入（估算）';
 export const EXACT_EQUITY_INCOME_NAME = '股票归属';
 export const RETIREMENT_INCOME_NAME = '退休金存入（估算）';
 export const EXACT_RETIREMENT_INCOME_NAME = '退休存入';
+export const HEALTH_INCOME_NAME = '健康账户存入';
 export const TREASURY_INTEREST_NAME = '国债利息（估算）';
+
+/** A security that is cash: a settlement or money market fund, always worth 1. */
+export const CASH_FUND =
+  /^(?:SPAXX|FDRXX|FZFXX|FDLXX|SPRXX|VMFXX|SWVXX|SNSXX|USD|CUR:USD|CASH)$|\bcash\b|money\s*market/i;
 
 const DAY_MS = 86_400_000;
 

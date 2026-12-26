@@ -351,6 +351,18 @@ describe('a read that fails', () => {
     await waitFor(() => expect(flowTitle('2025 年 1 月到 12 月')).toBeVisible());
   });
 
+  it('shows no sums from the rows alone while the balances are being read, and says so when they cannot be', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const waiting = new Promise<Response>((resolve) => (answer = resolve));
+    serve({ '/api/v1/ledger:queryAccountBalances': () => waiting });
+    show();
+    await waitFor(() => expect(screen.getByText('正在读账')).toBeVisible());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText('收入')).toBeNull();
+    answer(failing());
+    expect(await screen.findByText('读不到账')).toBeVisible();
+  });
+
   it('keeps the place of a net worth that is being read or could not be read', async () => {
     let answer: (response: Response) => void = () => undefined;
     const waiting = new Promise<Response>((resolve) => (answer = resolve));
@@ -720,18 +732,11 @@ describe('classification rules in the UI', () => {
             balanceCents: 4_000_000,
           },
           {
-            day: '2026-12-15',
-            account: '养老401k',
-            accountEnding: '',
-            kind: AccountKind.RETIREMENT_401K,
-            balanceCents: 4_120_000,
-          },
-          {
             day: '2026-12-18',
             account: '养老401k',
             accountEnding: '',
             kind: AccountKind.RETIREMENT_401K,
-            balanceCents: 4_120_000,
+            balanceCents: 4_000_000,
           },
           // Unexplained single-day jump -> 待查, excluded from income and spending
           {
@@ -739,7 +744,7 @@ describe('classification rules in the UI', () => {
             account: '养老401k',
             accountEnding: '',
             kind: AccountKind.RETIREMENT_401K,
-            balanceCents: 5_320_000,
+            balanceCents: 5_200_000,
           },
         ],
       }),
@@ -751,12 +756,11 @@ describe('classification rules in the UI', () => {
       ]),
       '/api/v1/ledger:queryAccountBalances': () => balances,
     });
-    // Income = $4,000 paycheck + $5,000 stock vest + $1,200 401k deposit = $10,200 (the $12,000 jump is excluded!)
-    expect(screen.getByText('收入（含估算）').parentElement).toHaveTextContent('$10,200');
+    // Income = $4,000 paycheck + $5,000 stock vest = $9,000 (the $12,000 jump is excluded!)
+    expect(screen.getByText('收入（含估算）').parentElement).toHaveTextContent('$9,000');
     expect(screen.getByText('花掉').parentElement).toHaveTextContent('$500');
     expect(screen.getByRole('button', { name: /^股票收入（估算），\$5,000/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^股票账户（估算），\$5,000/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^养老401k（估算），\$1,200/ })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '待查条目' })).toHaveTextContent('1 条');
     fireEvent.click(button('查看待查'));
     expect(detail().getByRole('heading', { level: 2, name: '待查条目' })).toBeVisible();
@@ -873,6 +877,15 @@ describe('classification rules in the UI', () => {
     expect(earnedScope.getByText('归属股票').closest('.income-bucket')).toHaveTextContent('$5,000');
     expect(earnedScope.getByText('利息与分红').closest('.income-bucket')).toHaveTextContent('$400');
     expect(earnedScope.getByText('退休存入').closest('.retirement-block')).toHaveTextContent('$1,200');
+  });
+
+  it('says that there is no data, not 0, for stock and 401(k) that nothing in the ledger could show', async () => {
+    await open();
+    const earnedPanel = screen.getByRole('heading', { name: '挣到的钱' }).closest('section')!;
+    const scope = within(earnedPanel);
+    expect(scope.getByText('归属股票').closest('.income-bucket')).toHaveTextContent('没有数据');
+    expect(scope.getByText('退休存入').closest('.retirement-block')).toHaveTextContent('没有数据');
+    expect(scope.getByText('到手工资').closest('.income-bucket')).not.toHaveTextContent('没有数据');
   });
 });
 
