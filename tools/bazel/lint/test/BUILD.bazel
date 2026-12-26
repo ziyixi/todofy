@@ -1,9 +1,15 @@
-load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("//tools/bazel:js.bzl", "copied_source_files")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "eslint_test")
 
 package(default_visibility = ["//tools/bazel/lint:__subpackages__"])
+
+js_library(
+    name = "scripts",
+    srcs = ["acceptance.mjs"],
+    visibility = ["//tools/bazel/lint:__pkg__"],
+)
 
 filegroup(
     name = "valid_sources",

@@ -2,6 +2,7 @@
 
 import contextlib
 import datetime as dt
+import http.client
 import io
 import json
 import os
@@ -975,6 +976,16 @@ class BoundedReadTests(unittest.TestCase):
         self.assertEqual(get("/repos/owner/repo/actions/runs/1"), {"workflow_id": 7})
         self.assertEqual(clock.sleeps, [2])
         self.assertEqual([timeout for _, _, timeout in opener.requests], [20, 20])
+
+    def test_a_truncated_response_uses_the_existing_read_budget(self):
+        clock = Clock()
+        cut = http.client.IncompleteRead(b"{")
+        get, _ = bounded_reads(25, opener=Opener(cut, b'{"workflow_id": 7}'), sleep=clock.sleep, clock=clock)
+        self.assertEqual(get("/runs/1"), {"workflow_id": 7})
+        self.assertEqual(clock.sleeps, [2])
+        get, _ = bounded_reads(25, opener=Opener(cut), sleep=clock.sleep, clock=clock)
+        with self.assertRaises(ConnectionError):
+            get("/runs/1")
 
     def test_downloads_are_size_bounded(self):
         clock = Clock()

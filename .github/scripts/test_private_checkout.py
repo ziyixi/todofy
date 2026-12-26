@@ -178,6 +178,17 @@ def commit_on(source, parent, name, text):
 
 
 class PrivateCheckout(unittest.TestCase):
+    def test_pin_only_changes_still_apply_the_policy_through_settings(self):
+        flow = workflow_data(ROOT / ".github/workflows/settings.yml")
+        self.assertIn("private", flow["on"]["push"]["paths"])
+        home = flow["jobs"]["home"]
+        self.assertEqual(home["if"], "github.ref == 'refs/heads/main'")
+        step = next(step for step in home["steps"] if "push-settings.ts --policy" in step.get("run", ""))
+        self.assertNotIn("if", step)
+        self.assertIn("private/ops/generate.py generate", step["run"])
+        self.assertIn("steps.pin.outputs.revision", step["env"]["PRIVATE_REVISION"])
+        self.assertIn("--revision", step["run"])
+
     def test_every_private_fetch_uses_the_quiet_action(self):
         sources = sorted((ROOT / ".github/workflows").glob("*.yml")) + sorted(
             (ROOT / ".github/actions").glob("*/action.yml")

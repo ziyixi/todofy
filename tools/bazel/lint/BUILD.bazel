@@ -18,4 +18,7 @@ exports_files(
 
 source_audit_files(deps = ["//tools/bazel/lint/test:source_audit_files"])
 
-scripts_lint(visibility = ["//tools/bazel:__pkg__"])
+scripts_lint(
+    sources = ["//tools/bazel/lint/test:scripts"],
+    visibility = ["//tools/bazel:__pkg__"],
+)

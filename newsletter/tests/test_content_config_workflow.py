@@ -1203,6 +1203,20 @@ def test_api_writes_are_single_attempts(release, method, failure):
     assert SECRET not in str(caught.value)
 
 
+def test_a_skipped_follow_up_cannot_evict_a_queued_publication():
+    config = load_workflow("content-config.yml")
+    group = " ".join(config["concurrency"]["group"].split())
+    assert "github.event_name == 'workflow_run'" in group
+    assert "github.event.workflow_run.event != 'push'" in group
+    assert "github.event.workflow_run.head_branch != 'main'" in group
+    assert "github.event.workflow_run.conclusion != 'success'" in group
+    assert (
+        "format('newsletter-content-config-idle-{0}', github.run_id)" in group
+    )
+    assert "|| 'newsletter-content-config-publish'" in group
+    assert config["concurrency"]["cancel-in-progress"] == "false"
+
+
 def test_publication_trusts_main_and_gives_each_job_its_own_permissions():
     config = load_workflow("content-config.yml")
     assert config["permissions"] == {"contents": "read"}

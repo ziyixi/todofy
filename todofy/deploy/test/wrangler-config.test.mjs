@@ -40,7 +40,7 @@ test('its entry, D1 database and backup bucket', () => {
   assert.deepEqual(config.r2_buckets, [{ binding: 'BACKUPS', bucket_name: 'todofy-backups' }]);
   // Its spans go nowhere until the account has our own trace store's destination.
   const traces = { enabled: false };
-  assert.deepEqual(config.observability, { enabled: true, traces });
+  assert.deepEqual(config.observability, { enabled: true, logs: { enabled: true, invocation_logs: false }, traces });
 });
 
 test('vars: only the static ones, each within its bounds; nothing injected, personal or for development', () => {

@@ -216,6 +216,7 @@ def worker_package(
         sources = [worker + "/src:lint_sources"] + ([worker + "/test:lint_sources"] if has_tests else []) + native.glob(
             [
                 "scripts/**/*.mjs",
+                "*.mjs",
                 "*.js",
                 "*.ts",
             ],
