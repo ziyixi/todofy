@@ -79,8 +79,8 @@ function idOf(name: unknown): string | null {
 /**
  * The failed jobs of an answer, in GitHub's order: those that reached their time limit (`limits`), then those that failed, or
  * without either the ones cancelled on their machine; null when the answer is not a listing of a run's jobs, or when a job
- * is not over because the run was started again. A job that failed or was cancelled on its machine is the run's own
- * failure, unless it is a gate, which fails because of a job without a machine: it only started once every job that did
+ * is not over because the run was started again. A cancellation on a runner always rules out no_runner. A failure
+ * may be just a gate reporting that a job got no machine when it started only once every job that did
  * not fail had ended. (A later leg of a matrix also starts after an earlier one ended, but beside others.) Jobs the page
  * leaves out may have failed by themselves, so such a run never counts as without a machine.
  */
@@ -100,6 +100,7 @@ export function runJobs(answer: unknown, limits: JobLimits): RunJobs | null {
   });
   return {
     no_runner:
+      stopped.length === 0 &&
       answer.total_count === jobs.length &&
       others.some((job) => cancelled(job) && rowsOf(job.steps).length === 0) &&
       own.every((job) => others.every((other) => text(job.started_at) >= text(other.completed_at))),
