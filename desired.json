@@ -3,8 +3,8 @@
   "convergence": {
     "api": {
       "desired": "16a48ad42d2924ae06505e3f02af2007a5ea4ade",
-      "observed": "88d628b87cf86f21c7e0c68bbe73b96bc79e5b90",
-      "state": "due"
+      "observed": "16a48ad42d2924ae06505e3f02af2007a5ea4ade",
+      "state": "converged"
     },
     "books": {
       "desired": "5b44ce7cd7c846883b550b51411c9370f086b7c9",
@@ -77,9 +77,9 @@
       "state": "converged"
     },
     "newsletter": {
-      "desired": "3f0dcc5360186cbc6bd43a5d637a46d14cee941e",
+      "desired": "93e1f0ff8858fb9eea078d88e52c9f5c3aef156b",
       "observed": "3f0dcc5360186cbc6bd43a5d637a46d14cee941e",
-      "state": "converged"
+      "state": "due"
     },
     "newsletter-console": {
       "desired": "3f0dcc5360186cbc6bd43a5d637a46d14cee941e",
@@ -87,9 +87,9 @@
       "state": "converged"
     },
     "personal-mcp": {
-      "desired": "de3f66d06de282ea79628ec42190f5ab50cebc66",
+      "desired": "93e1f0ff8858fb9eea078d88e52c9f5c3aef156b",
       "observed": "de3f66d06de282ea79628ec42190f5ab50cebc66",
-      "state": "converged"
+      "state": "due"
     },
     "piano": {
       "desired": "90459a3a8323635da3c39ef301e59a20cd789eb0",
@@ -102,8 +102,8 @@
       "state": "converged"
     },
     "private": {
-      "desired": "16a48ad42d2924ae06505e3f02af2007a5ea4ade",
-      "observed": "3f0dcc5360186cbc6bd43a5d637a46d14cee941e",
+      "desired": "93e1f0ff8858fb9eea078d88e52c9f5c3aef156b",
+      "observed": "16a48ad42d2924ae06505e3f02af2007a5ea4ade",
       "state": "due"
     },
     "recall": {
@@ -123,8 +123,8 @@
     },
     "tasks": {
       "desired": "16a48ad42d2924ae06505e3f02af2007a5ea4ade",
-      "observed": "3516a9a0775e75c70301b0f9a636735a42598abf",
-      "state": "due"
+      "observed": "16a48ad42d2924ae06505e3f02af2007a5ea4ade",
+      "state": "converged"
     },
     "todofy": {
       "desired": "90459a3a8323635da3c39ef301e59a20cd789eb0",
@@ -161,14 +161,14 @@
   "failures": {},
   "format": "deploy-desired-v1",
   "green": {
-    "id": 51915234345,
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51915234345",
-    "source": "16a48ad42d2924ae06505e3f02af2007a5ea4ade",
-    "tree": "d103334ce6c6eb067e9e6e56cc73f246409d658c"
+    "id": 51915937538,
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51915937538",
+    "source": "93e1f0ff8858fb9eea078d88e52c9f5c3aef156b",
+    "tree": "7ebac698c458198938a4353a10e5701759e2e4be"
   },
   "holds": [],
   "retried": {},
-  "run": 51916008189,
+  "run": 51916818717,
   "units": {
     "api": {
       "kind": "worker",
@@ -283,10 +283,10 @@
       "source": "88d628b87cf86f21c7e0c68bbe73b96bc79e5b90"
     },
     "newsletter": {
-      "image": "ghcr.io/ziyixi/todofy-newsletter@sha256:52478d43a9adc1c64f74b6592a11b082561f49293644f17822ef261e458b833b",
+      "image": "ghcr.io/ziyixi/todofy-newsletter@sha256:3cf1c3e97e8fa2b95b4f578aa8666f08746228a9331ef71e0dd18e5ad2baafeb",
       "kind": "vps",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51912809207",
-      "source": "3f0dcc5360186cbc6bd43a5d637a46d14cee941e"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51915937538",
+      "source": "93e1f0ff8858fb9eea078d88e52c9f5c3aef156b"
     },
     "newsletter-console": {
       "kind": "worker",
@@ -295,8 +295,8 @@
     },
     "personal-mcp": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51907965185",
-      "source": "de3f66d06de282ea79628ec42190f5ab50cebc66"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51915937538",
+      "source": "93e1f0ff8858fb9eea078d88e52c9f5c3aef156b"
     },
     "piano": {
       "check": {
@@ -316,8 +316,8 @@
     "private": {
       "gitlink": "8597d5980192a932b40c31a642bb243a3e928433",
       "kind": "private",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51915234345",
-      "source": "16a48ad42d2924ae06505e3f02af2007a5ea4ade"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51915937538",
+      "source": "93e1f0ff8858fb9eea078d88e52c9f5c3aef156b"
     },
     "recall": {
       "check": {
