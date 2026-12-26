@@ -37,7 +37,12 @@ import './task-dialog.css';
 
 /** Ctrl or Cmd+Enter in any field submits the form, as the Save button does. */
 function submitOnModEnter(event: KeyboardEvent<HTMLFormElement>) {
-  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
+  if (
+    event.key === 'Enter' &&
+    (event.metaKey || event.ctrlKey) &&
+    !event.nativeEvent.isComposing &&
+    event.keyCode !== 229
+  ) {
     event.preventDefault();
     event.currentTarget.requestSubmit();
   }

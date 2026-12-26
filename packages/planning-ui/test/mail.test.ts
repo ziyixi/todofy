@@ -47,6 +47,7 @@ it('shows loading state and reports an error alert when reading mail categories 
       language: 'en',
       busy: false,
       actions,
+      describeError: () => 'Could not save categories.',
       onSaved: vi.fn(),
       onClose,
     }),
@@ -76,7 +77,7 @@ it('validates missing, deleted, and duplicate categories, enforces the 4-categor
   };
   const updateMailCategories = vi
     .fn<MailCategoryActions['updateMailCategories']>()
-    .mockRejectedValueOnce(new Error('Temporary save error'))
+    .mockRejectedValueOnce(new Error('synthetic internal diagnostic'))
     .mockResolvedValueOnce(savedResult);
   const actions: MailCategoryActions = {
     readMailSettings: vi.fn().mockResolvedValue(initial),
@@ -91,6 +92,7 @@ it('validates missing, deleted, and duplicate categories, enforces the 4-categor
       language: 'en',
       busy: false,
       actions,
+      describeError: () => 'Temporary save error',
       onSaved,
       onClose: vi.fn(),
     }),
@@ -143,6 +145,7 @@ it('validates missing, deleted, and duplicate categories, enforces the 4-categor
   // First save fails with error alert.
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Temporary save error'));
+  expect(screen.queryByText('synthetic internal diagnostic')).toBeNull();
   expect(onSaved).not.toHaveBeenCalled();
 
   // Second save succeeds and invokes onSaved.
@@ -172,6 +175,7 @@ it('renders Chinese copy when language is zh', async () => {
       language: 'zh',
       busy: false,
       actions,
+      describeError: () => 'Could not save categories.',
       onSaved: vi.fn(),
       onClose: vi.fn(),
     }),

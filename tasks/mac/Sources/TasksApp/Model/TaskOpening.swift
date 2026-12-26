@@ -61,6 +61,7 @@ extension AppModel {
     /// Whether the open dialog may go: what it holds is saved or kept first. False while it has to stay.
     private func leaveEditor() async -> Bool {
         guard let open = editor else { return true }
+        guard await Overlays.shared.takeTypedDate(), editor?.id == open.id else { return false }
         return await open.edit.leave()
     }
 

@@ -142,6 +142,8 @@ it('ignores held and composing Enter in deletion and sends one pending delete wi
   expect(fireEvent.keyDown(confirm, { key: 'Enter', repeat: true })).toBe(false);
   expect(fireEvent.keyDown(confirm, { key: 'Enter', isComposing: true })).toBe(false);
   fireEvent.keyDown(confirm, { key: 'Escape', isComposing: true });
+  expect(fireEvent.keyDown(confirm, { key: 'Enter', keyCode: 229 })).toBe(false);
+  fireEvent.keyDown(confirm, { key: 'Escape', keyCode: 229 });
   expect(screen.getByRole('button', { name: 'Delete task' })).toBe(confirm);
   expect(remove).not.toHaveBeenCalled();
   // jsdom does not synthesize button activation from Enter; Chromium covers that native default.
@@ -786,6 +788,8 @@ it('ignores an Enter that picks an input method candidate or repeats, and one on
   type('Synthetic name');
   fireEvent.keyDown(nameField(), { key: 'Enter', isComposing: true });
   fireEvent.keyDown(nameField(), { key: 'Enter', keyCode: 229 });
+  fireEvent.keyDown(nameField(), { key: 'Enter', keyCode: 229, metaKey: true });
+  fireEvent.keyDown(nameField(), { key: 'Enter', keyCode: 229, ctrlKey: true });
   fireEvent.keyDown(nameField(), { key: 'Enter', repeat: true });
   expect(onSave).not.toHaveBeenCalled();
 });

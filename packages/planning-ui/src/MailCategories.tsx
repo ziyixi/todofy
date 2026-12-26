@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Flag, Plus, X } from 'lucide-react';
 import { KitLanguageScope, Select } from '@ziyixi/ui-kit';
+import { failureText } from './failure';
 import { mailWords, words } from './i18n';
 import { categoryName, MAX_CATEGORIES } from './mail';
 import type { Language, MailCategories, MailCategory } from './model';
@@ -19,6 +20,7 @@ interface Props {
   language: Language;
   busy: boolean;
   actions: MailCategoryActions;
+  describeError: (failure: unknown) => string;
   /** The saved set: the host closes the dialog and says so. */
   onSaved: (saved: MailCategories) => void;
   onClose: () => void;
@@ -74,7 +76,16 @@ function useCategoryDrafts(actions: MailCategoryActions) {
  * names generated, none at all is fine). Converting a mail with a category adds them to its task.
  * It reads the categories when it opens; a save writes Tasks alone, and the dialog closes.
  */
-export function MailCategoriesDialog({ headingId, labels, language, busy, actions, onSaved, onClose }: Props) {
+export function MailCategoriesDialog({
+  headingId,
+  labels,
+  language,
+  busy,
+  actions,
+  describeError,
+  onSaved,
+  onClose,
+}: Props) {
   const text = words(language);
   const mail = mailWords(language);
   const { saved, failed, drafts, setDrafts, newKey, mounted } = useCategoryDrafts(actions);
@@ -105,7 +116,7 @@ export function MailCategoriesDialog({ headingId, labels, language, busy, action
       );
       if (mounted.current) onSaved(next);
     } catch (failure) {
-      if (mounted.current) setError(failure instanceof Error ? failure.message : text.lastError);
+      if (mounted.current) setError(failureText(failure, language, describeError));
     } finally {
       if (mounted.current) setSaving(false);
     }

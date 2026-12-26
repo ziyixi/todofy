@@ -112,7 +112,7 @@ struct DateField: View {
         let value = DateChoice(date: date.wrappedValue, time: time?.wrappedValue ?? "", rule: recurrence?.wrappedValue ?? "")
         // surface: date.panel
         overlays.open(key, from: level, at: overlays.rect(of: anchor.view)) {
-            DatePanel(value: value, deadline: deadline, showsTime: time != nil, showsRepeat: recurrence != nil,
+            DatePanel(value: value, deadline: deadline, showsTime: time != nil, showsRepeat: recurrence != nil, formField: true,
                       typedTime: typedTime, onParsed: onParsed) { choice, done in
                 date.wrappedValue = choice.date
                 time?.wrappedValue = choice.time
@@ -130,6 +130,7 @@ struct DatePanel: View {
     let deadline: Bool
     let showsTime: Bool
     let showsRepeat: Bool
+    let formField: Bool
     var typedTime: TypedTimeRule
     var onParsed: ((TasksApi.PreviewDateResponse) -> Void)?
     /// Every change; `done` when the choice ends the panel (a quick date, a day, a typed date).
@@ -148,12 +149,13 @@ struct DatePanel: View {
     /// Whether the current date was auto-filled from choosing Repeat on an undated task.
     @State private var autoDate = false
 
-    init(value: DateChoice, deadline: Bool = false, showsTime: Bool = false, showsRepeat: Bool = false,
+    init(value: DateChoice, deadline: Bool = false, showsTime: Bool = false, showsRepeat: Bool = false, formField: Bool = false,
          typedTime: TypedTimeRule = TypedTimeRule(), onParsed: ((TasksApi.PreviewDateResponse) -> Void)? = nil, onChange: @escaping (DateChoice, Bool) -> Void)
     {
         self.deadline = deadline
         self.showsTime = showsTime
         self.showsRepeat = showsRepeat
+        self.formField = formField
         self.typedTime = typedTime
         self.onParsed = onParsed
         self.onChange = onChange
@@ -180,7 +182,8 @@ struct DatePanel: View {
         let shown = month.isEmpty ? String(today.prefix(7)) + "-01" : month
         return VStack(alignment: .leading, spacing: 0) {
             // ui: date.panel/input
-            KitTextField(prompt: "tomorrow, fri, jan 5", text: $text, icon: "calendar", height: 32, autofocus: false) { parse() }
+            KitTextField(prompt: "tomorrow, fri, jan 5", text: Binding(get: { text }, set: changeText),
+                         icon: "calendar", height: 32, autofocus: false) { Task { _ = await parse() } }
                 .padding(2)
                 .accessibilityHint(help)
             Text(help).font(.system(size: 11)).foregroundStyle(Palette.muted)
@@ -369,7 +372,7 @@ struct DatePanel: View {
     }
 
     private func pick(_ date: String) {
-        dropped = nil
+        changeText("")
         autoDate = false
         value.date = date
         if date.isEmpty {
@@ -381,9 +384,22 @@ struct DatePanel: View {
         onChange(value, !stayOpen)
     }
 
-    private func parse() {
+    private func changeText(_ next: String) {
+        text = next
+        error = ""
+        dropped = nil
+        guard formField else { return }
+        let pending = !next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        Overlays.shared.typedDate(at: level, take: pending ? { await parse() } : nil)
+    }
+
+    private func parse() async -> Bool {
         let typed = text.trimmingCharacters(in: .whitespaces)
-        guard !typed.isEmpty, !parsing else { return }
+        guard !typed.isEmpty, !parsing else { return false }
+        if dropped != nil, !typedTime.asks {
+            dismiss()
+            return true
+        }
         if !deadline, showsRepeat, let local = Recurrence.preview(typed, from: model.today) {
             error = ""
             dropped = nil
@@ -401,38 +417,42 @@ struct DatePanel: View {
                 })
                 dismiss()
             }
-            return
+            return true
         }
         parsing = true
         error = ""
         dropped = nil
-        Task {
-            defer { parsing = false }
-            do {
-                let result = try await model.api.previewDate(.with {
-                    $0.text = typed
-                    $0.referenceDate = model.today
-                    $0.timeZone = model.timeZone
-                })
-                if deadline, !result.recurrence.isEmpty || !result.dueDatetime.isEmpty {
-                    error = "A deadline uses a single date. Add a time or repeat rule under Date."
-                    return
-                }
-                guard !result.dueDate.isEmpty || !result.dueDatetime.isEmpty else {
-                    error = "That date could not be read."
-                    return
-                }
-                if typedTime.kept || result.dueDatetime.isEmpty {
-                    accept(result)
-                } else {
-                    // The panel stays and says that the time is not kept; a form has the date meanwhile.
-                    if !typedTime.asks { take(result) }
-                    dropped = result
-                }
-            } catch {
-                self.error = describeError(error)
+        let popup = Overlays.shared.popups.last?.id
+        defer { parsing = false }
+        do {
+            let result = try await model.api.previewDate(.with {
+                $0.text = typed
+                $0.referenceDate = model.today
+                $0.timeZone = model.timeZone
+            })
+            guard popup == Overlays.shared.popups.last?.id, typed == text.trimmingCharacters(in: .whitespaces) else {
+                return false
             }
+            if deadline, !result.recurrence.isEmpty || !result.dueDatetime.isEmpty {
+                error = "A deadline uses a single date. Add a time or repeat rule under Date."
+                return false
+            }
+            guard !result.dueDate.isEmpty || !result.dueDatetime.isEmpty else {
+                error = "That date could not be read."
+                return false
+            }
+            if typedTime.kept || result.dueDatetime.isEmpty {
+                accept(result)
+                return true
+            } else {
+                // The panel stays and says that the time is not kept; a form has the date meanwhile.
+                if !typedTime.asks { take(result) }
+                dropped = result
+            }
+        } catch {
+            self.error = describeError(error)
         }
+        return false
     }
 
     /// The typed date goes to the field, the form or the task, and the panel stays.
