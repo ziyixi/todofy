@@ -4,7 +4,7 @@
  * shared objects copied once (by the last copy's manifest, or by a listing of the namespace), objects under a target
  * key, a newer backup taking the place of a deleted one, and nothing while held. Synthetic only.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CONTINUE_MS,
   COPY_KEY,
@@ -13,6 +13,7 @@ import {
   LIST_PAGE,
   MAX_ERRORS,
   MAX_FAILED_JOBS,
+  MAX_MANIFEST_BYTES,
   MAX_OBJECTS,
   OBJECTS_PER_STEP,
   OUTAGE_RETRY_MS,
@@ -273,6 +274,9 @@ it("ends at once on Storage's refusals, and on a key, size or object the backup 
     bucket.put(`${FIRST}manifest.json`, '{"parts": "no"}');
   }, 'manifest_invalid');
   await ending(() => {
+    bucket.put(`${FIRST}manifest.json`, JSON.stringify({ parts: [], padding: ' '.repeat(MAX_MANIFEST_BYTES) }));
+  }, 'manifest_invalid');
+  await ending(() => {
     bucket.put(`${FIRST}manifest.json`, 'not json');
   }, 'manifest_invalid');
   await ending(() => {
@@ -293,6 +297,53 @@ it("ends at once on Storage's refusals, and on a key, size or object the backup 
   await ending(() => {
     bucket.put(`${FIRST}manifest.json`, named(MAX_OBJECTS));
   }, 'part_missing');
+});
+
+it('a matching hash with the wrong byte count does not confirm a create', async () => {
+  putBackup(bucket, FIRST, [10]);
+  vi.spyOn(copies, 'create').mockImplementationOnce(async (_key, size, hash, body) => {
+    await body.cancel();
+    return { size_bytes: size + 1, content_hash: hash };
+  });
+  const at = await runCopy(deps(newest(FIRST)), T0);
+  expect(await runCopy(deps(newest(FIRST)), at)).toBe(at + RETRY_MS);
+  expect(state()).toMatchObject({ copied: null, job: { offset: 0, stat_first: true } });
+  expect(copies.objects.size).toBe(0);
+});
+
+it('credits the copy that finished while a newer backup was made', async () => {
+  putBackup(bucket, FIRST, [10]);
+  const at = await runCopy(deps(newest(FIRST)), T0);
+  putBackup(bucket, SECOND, [20]);
+  await runCopy(deps(newest(SECOND, T0 + DAY)), at + DAY);
+  expect(state()).toMatchObject({
+    copied: { prefix: FIRST, backup_at: T0 },
+    job: { prefix: SECOND, offset: 0 },
+  });
+});
+
+it('keeps a conflict on an earlier copy and starts the new one at its own first part', async () => {
+  putBackup(bucket, FIRST, [10, 20]);
+  await copies.preload(FIRST + 't/00002.ndjson.gz', synthetic(7));
+  const at = await runCopy(deps(newest(FIRST)), T0);
+  putBackup(bucket, SECOND, [30]);
+  const later = newest(SECOND, T0 + DAY);
+  const next = await runCopy(deps(later), at + DAY);
+  expect(state()).toMatchObject({
+    failed: { prefix: FIRST, code: 'copy_conflict', offset: 1 },
+    job: { prefix: SECOND, offset: 0 },
+  });
+  await drive(later, next);
+  expect(copies.objects.has(SECOND + 't/00001.ndjson.gz')).toBe(true);
+});
+
+it('only skips an object the new manifest also marks as shared', async () => {
+  putBackup(bucket, FIRST, [], ['a', 'b']);
+  await drive(newest(FIRST));
+  const manifest = putBackup(bucket, SECOND, [], ['b']);
+  bucket.put(SECOND + 'manifest.json', JSON.stringify({ ...manifest, parts: [{ key: 'shared/a', bytes: 64 }] }));
+  await drive(newest(SECOND, T0 + DAY), T0 + DAY);
+  expect(creates().filter((key) => key.startsWith('shared/'))).toEqual(['shared/a', 'shared/b', 'shared/a']);
 });
 
 it('a backup deleted for a newer one is left for it, without a failure', async () => {
