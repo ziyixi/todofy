@@ -1,7 +1,7 @@
 /**
  * The Worker ↔ HomeState contract of the views (docs/design-v2.md §5, proto/dashboard/ui/v1). The Durable Object
- * builds and serializes each view; the fetch handler only passes the string through (Workers Free: 10 ms CPU per
- * plain invocation), answering 304 when the owner's If-None-Match equals the view's ETag.
+ * builds and serializes each view. The fetch handler passes the string through and answers 304 when
+ * the owner's If-None-Match equals the view's ETag.
  */
 import type { ViewId } from './api-types.ts';
 
