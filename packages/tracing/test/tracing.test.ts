@@ -133,6 +133,19 @@ describe('inject', () => {
     expect(headers.get(TRACEPARENT)).toBe(`00-${TRACE}-${SPAN}-01`);
   });
 
+  it('leaves the request headers alone when the active span cannot provide its context', () => {
+    const span = {
+      setAttribute: () => undefined,
+      spanContext: (): never => {
+        throw new Error('context');
+      },
+    };
+    install({ getActiveSpan: () => span, enterSpan: (_name, run) => run(span) });
+    const headers = new Headers({ a: '1' });
+    inject(headers);
+    expect([...headers]).toEqual([['a', '1']]);
+  });
+
   it('sends nothing without a span, without a trace, without a tracer or with a broken one', () => {
     const headers = new Headers();
     for (const tracer of [recorder(), null, broken]) {
