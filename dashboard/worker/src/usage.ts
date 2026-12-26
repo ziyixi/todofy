@@ -1,5 +1,5 @@
 /**
- * Account-wide Workers Free usage from the Cloudflare GraphQL Analytics API (docs/design.md §5.2, §7).
+ * Account-wide Free and Paid usage from the Cloudflare GraphQL Analytics API (docs/design.md §5.2, §7).
  *
  * CF_ANALYTICS_TOKEN is used here only as the bearer token of one POST to GRAPHQL_URL (a constant,
  * not configuration); its only other use is the drift check's read-only GETs (drift.ts). It is never
