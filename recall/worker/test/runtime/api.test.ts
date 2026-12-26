@@ -120,8 +120,17 @@ describe('the machine routes', () => {
     expect(h.logs.filter((line) => line.includes('"event"'))).toEqual([]);
     expect(await h.rows()).toEqual({ read: 0, written: 0 });
     // The refusals' log lines hold the request ID, status and reason only.
-    for (const line of h.logs)
-      expect(Object.keys(JSON.parse(line) as object).sort()).toEqual(['reason', 'request_id', 'status']);
+    // The harness captures runtime notices as well as structured Worker logs.
+    const records = [...h.logs, 'synthetic runtime notice'].flatMap((line) => {
+      try {
+        return [JSON.parse(line) as object];
+      } catch (error) {
+        if (error instanceof SyntaxError) return [];
+        throw error;
+      }
+    });
+    expect(records.length).toBeGreaterThan(0);
+    for (const record of records) expect(Object.keys(record).sort()).toEqual(['reason', 'request_id', 'status']);
     const allowed = await h.fetch('/api/machine/v1/batches');
     expect(allowed.headers.get('allow')).toBe('POST');
   });

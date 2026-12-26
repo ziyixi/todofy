@@ -263,7 +263,7 @@ export function openDay(data: WindowData, day: string, from?: DetailWindow): voi
     return;
   }
   const series = deviceSeries(history, (own) => hourlySeconds(history, day, own), HOUR_SECONDS);
-  const sites = siteSeconds(history, [day]).slice(0, ROWS);
+  const sites = siteSeconds(history, [day]);
   const opened: DetailWindow = show(
     data,
     from,
@@ -287,7 +287,7 @@ export function openDay(data: WindowData, day: string, from?: DetailWindow): voi
       bars({
         label: '这天看得最久的网站',
         columns: 2,
-        parts: sites.map((each) => ({
+        parts: sites.slice(0, ROWS).map((each) => ({
           name: each.site,
           value: each.seconds,
           text: duration(each.seconds),
@@ -295,6 +295,7 @@ export function openDay(data: WindowData, day: string, from?: DetailWindow): voi
         })),
       }),
     ),
+    sites.length > ROWS ? el('p', { class: 'hint' }, `图里是看得最久的 ${String(ROWS)} 个网站`) : null,
     kitLink('打开这一天', () => void ctx.go(`/day/${day}`)),
   );
 }

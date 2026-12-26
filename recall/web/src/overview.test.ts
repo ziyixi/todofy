@@ -235,6 +235,17 @@ it('ends ‹ › at the first record and at the hour that runs', async () => {
   expect(buttonNamed(opened(), '前一小时').disabled).toBe(false);
 });
 
+it.each([12, 13])('says when a day with %i sites is cut to the longest twelve', async (count) => {
+  const fake = server();
+  fake.visits = Array.from({ length: count }, (_, i) =>
+    visit(`site${String(i)}`, [['10:00', '10:01']], { site: `s${String(i)}.example` }),
+  );
+  const root = await open(fake, '/');
+  press(mark(chartPanel(root, '每天看多久')!, '10/9'));
+  expect(text(opened()).includes('图里是看得最久的 12 个网站')).toBe(count > 12);
+  expect(opened().querySelectorAll('button.pc-chart-row')).toHaveLength(12);
+});
+
 it('opens a day by device, and leaving for its page closes the window', async () => {
   const root = await open(server(), '/');
   press(mark(chartPanel(root, '每天看多久')!, '10/9'));
