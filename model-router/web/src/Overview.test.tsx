@@ -19,10 +19,10 @@ const show = (api = mockApi()) => ({ api, ...renderApp(<Overview api={api} model
 const answering = (changes: Partial<UsageSummary>) =>
   mockApi({ getUsage: vi.fn().mockResolvedValue({ ...usage, ...changes }) });
 
-test('the first screen adds up the month and keeps subscription calls out of the money', async () => {
+test('the first screen adds up the cycle and keeps subscription calls out of the money', async () => {
   const { api } = show();
-  const spend = within(await screen.findByRole('region', { name: '本月费用花在哪' }));
-  expect(api.getUsage).toHaveBeenCalledWith(28);
+  const spend = within(await screen.findByRole('region', { name: '本期费用花在哪' }));
+  expect(api.getUsage).toHaveBeenCalledWith(31);
   expect(spend.getByText('$14.0', { selector: 'b' })).toBeInTheDocument();
   expect(spend.getByText('上限 $62.0')).toBeInTheDocument();
   expect(spend.getByRole('button', { name: /邮件 › 摘要.*\$5\.0/ })).toBeInTheDocument();
@@ -32,10 +32,10 @@ test('the first screen adds up the month and keeps subscription calls out of the
   expect(screen.getByText('4 次，不另外付费')).toBeInTheDocument();
 });
 
-test('a caller whose limit counts only a part of the month says how much of it', async () => {
+test('a caller whose limit counts only a part of the cycle says how much of it', async () => {
   const budget = { key: 'todofy', cap_microusd: 10_000_000 };
   show(answering({ caller_budgets: [{ ...budget, estimated_cost_microusd: 1_300_000 }] }));
-  const spend = within(await screen.findByRole('region', { name: '本月费用花在哪' }));
+  const spend = within(await screen.findByRole('region', { name: '本期费用花在哪' }));
   expect(spend.getByRole('button', { name: /邮件 › 摘要.*\$5\.0.*计入 \$1\.3 \/ \$10\.0/ })).toBeInTheDocument();
 });
 
@@ -43,7 +43,7 @@ test('the same charts split by model', async () => {
   const user = userEvent.setup();
   show();
   await user.click(await screen.findByRole('button', { name: '按模型' }));
-  const spend = within(screen.getByRole('region', { name: '本月费用花在哪' }));
+  const spend = within(screen.getByRole('region', { name: '本期费用花在哪' }));
   expect(spend.getByRole('button', { name: /Opus 5\.5.*\$14\.0/ })).toBeInTheDocument();
   expect(spend.getByRole('button', { name: /Sol 6\.1（订阅）.*订阅/ })).toBeInTheDocument();
 });
@@ -81,7 +81,7 @@ test('the budget window begins with the limits that are used up, and says so', a
     expect.stringMatching(/邮件 › 摘要.*到上限 \$5\.0/),
     expect.stringMatching(/试运行(?!.*到上限).*上限 \$2\.0/),
   ]);
-  expect(limits.getByText(/本月 \$14\.0，到了上限 \$14\.0/)).toBeInTheDocument();
+  expect(limits.getByText(/本期 \$14\.0，到了上限 \$14\.0/)).toBeInTheDocument();
 });
 
 test.each([
@@ -109,13 +109,13 @@ test('an unread budget is unknown, and calls written before they were counted ar
 test('an application opens in one window whose picks change it, and closing leaves the page', async () => {
   const user = userEvent.setup();
   const { api } = show();
-  const spend = within(await screen.findByRole('region', { name: '本月费用花在哪' }));
+  const spend = within(await screen.findByRole('region', { name: '本期费用花在哪' }));
   await user.click(spend.getByRole('button', { name: /邮件 › 摘要/ }));
   const app = within(await screen.findByRole('dialog', { name: '邮件 › 摘要' }));
   expect(window.location.hash).toBe('#/overview/app/todofy');
   expect(api.getUsageDetail).toHaveBeenCalledWith({
     app: 'todofy',
-    from: Date.parse('2026-09-29T00:00:00Z'),
+    from: Date.parse('2026-09-26T00:00:00Z'),
     to: Date.parse('2026-10-27T00:00:00Z'),
   });
   expect(app.getByText(/计入上限 \$5\.0 \/ \$10\.0/)).toBeInTheDocument();
@@ -151,13 +151,13 @@ test.each([
   [
     'speed/todofy',
     '邮件 › 摘要的快慢和失败',
-    /最近 7 天 20 次，失败 2 次（10%）.*1\.1 秒.*4\.2 秒.*。下面是最近 28 天的。/,
+    /最近 7 天 20 次，失败 2 次（10%）.*1\.1 秒.*4\.2 秒.*。下面是最近 31 天的。/,
   ],
   ['speed', '快慢和失败', /其中批量 40 次/],
-  ['calls', '调用次数', /本月 64 次/],
-  ['budget', '预算', /上限 \$62\.0。还剩 6 天/],
+  ['calls', '调用次数', /本期 64 次/],
+  ['budget', '预算', /上限 \$62\.0。还剩 29 天/],
   ['models', '模型', /接上了只说明有凭据/],
-  ['model/%40cf%2Fbaai%2Fbge-m3', 'BGE-M3', /最近 28 天没有调用/],
+  ['model/%40cf%2Fbaai%2Fbge-m3', 'BGE-M3', /最近 31 天没有调用/],
 ])('the address %s opens its detail', async (path, title, words) => {
   window.history.replaceState(null, '', `/#/overview/${path}`);
   show();

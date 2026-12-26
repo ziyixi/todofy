@@ -316,8 +316,6 @@ describe('classification provider', () => {
       claudeBudget: create(ClaudeBudgetSchema, {
         model: 'claude-opus-5-5',
         effort: 'medium',
-        month: '2026-10',
-        limitUsd: 20,
         spentUsd: 20,
         providerLimitReached: true,
         lastErrorCode: 'claude_spend_limit',
@@ -333,12 +331,11 @@ describe('classification provider', () => {
     expect(classifier.textContent).not.toContain('Claude 历史请求');
     expect(classifier.querySelector('.warn:not([role="status"])')).toBeNull();
     const history = card(root, 'Claude 历史用量（当前未使用）');
-    expect(history.textContent).toContain('本月费用 US$ 20.00 / 配置月上限 US$ 20.00');
+    expect(history.textContent).toContain('费用 US$ 20.00。');
     expect(history.textContent).toContain('Claude 历史请求：');
     expect(history.textContent).not.toContain('下批判断最早在');
-    expect(history.textContent).not.toContain('剩余邮件等待额度恢复');
+    expect(history.textContent).not.toContain('剩余邮件');
     expect(history.textContent).not.toContain('4 封暂缓');
-    expect(history.querySelector('[role="meter"]')?.getAttribute('data-tone')).toBeNull();
     expect(history.querySelector('.warn')).toBeNull();
   });
 

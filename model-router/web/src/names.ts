@@ -60,7 +60,7 @@ export function modelShortName(id: string, models: readonly Model[]): string {
   return model?.provider === 'codex' ? `${name}（订阅）` : name;
 }
 
-/** The provider of a monthly limit, which files Google under the name of its models. */
+/** The provider of a spend limit, which files Google under the name of its models. */
 export function providerName(key: string): string {
   return key === 'gemini' ? 'Google' : providerLabel(key);
 }

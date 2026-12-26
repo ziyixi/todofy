@@ -1,7 +1,7 @@
-/** 设置's card of what Claude cost this month, and when its next batch may run. */
+/** 设置's card of what Claude cost in the last thirty days, and when its next batch may run. */
 import { ClassificationProvider, type ServiceStatus } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { el } from '@ziyixi/ui-dom';
-import { card, meter } from '../components.ts';
+import { card } from '../components.ts';
 import { classificationProvider, classificationProviderName, claudeErrorMessage, when } from '../format.ts';
 import { nextBatchLine } from './classifier.ts';
 
@@ -13,7 +13,7 @@ function nextBatch(status: ServiceStatus, usage: ClaudeBudget, active: boolean, 
     return el(
       'p',
       { class: 'hint' },
-      `当前使用 ${classificationProviderName(classificationProvider(status.classifier?.provider))}，其用量见 Model Router 控制台；这里保留 Claude API 的费用记录与月上限。`,
+      `当前使用 ${classificationProviderName(classificationProvider(status.classifier?.provider))}，其用量见 Model Router 控制台；这里保留 Claude API 的费用记录。`,
     );
   return nextBatchLine(status, usage.nextBatchTime, now);
 }
@@ -27,7 +27,7 @@ function lastError(usage: ClaudeBudget, active: boolean): HTMLElement | null {
   );
 }
 
-/** Claude's month: monthly usage comes only from the returned budget record; an older response is not zero spend. */
+/** Claude's usage comes only from the returned budget record; an older response is not zero spend. */
 export function budgetCard(status: ServiceStatus, now: number): HTMLElement {
   const usage = status.claudeBudget;
   const active = classificationProvider(status.classifier?.provider) === ClassificationProvider.CLAUDE;
@@ -39,25 +39,20 @@ export function budgetCard(status: ServiceStatus, now: number): HTMLElement {
       el('p', { class: active ? 'hint warn' : 'hint' }, 'Claude 用量未提供，请刷新或等待服务更新。'),
     );
   const dollars = (value: number) => `US$ ${value.toFixed(2)}`;
-  const exhausted = usage.limitUsd > 0 && usage.spentUsd >= usage.limitUsd;
   const note = usage.providerLimitReached
-    ? 'Anthropic 工作区已达到消费上限，剩余邮件等待额度恢复。'
-    : exhausted
-      ? '本月模型预算已用完，剩余邮件待下个月继续。'
-      : '';
+    ? '已到模型路由给的花费上限，剩余邮件每小时再试一次，到下一期预算开始就会继续。'
+    : '';
   const waiting =
     active && status.deferredCount > 0 ? `${String(status.deferredCount)} 封暂缓，后台按额度或重试时间继续` : '';
   return card(
     title,
-    usage.month || '月份未提供',
-    el('p', { class: 'hint' }, '本月 Claude API 合计，包含本月使用的所有 Claude 模型。提示词可在设置中编辑。'),
-    el('p', {}, `本月费用 ${dollars(usage.spentUsd)} / 配置月上限 ${dollars(usage.limitUsd)}`),
-    meter(
-      usage.spentUsd,
-      usage.limitUsd,
-      '本月 Claude 费用',
-      active && (usage.providerLimitReached || exhausted) ? 'danger' : '',
+    '最近 30 天',
+    el(
+      'p',
+      { class: 'hint' },
+      '最近 30 天（UTC 日）Claude API 合计，包含用过的所有 Claude 模型。提示词可在设置中编辑。',
     ),
+    el('p', {}, `费用 ${dollars(usage.spentUsd)}。上限和它从哪天算起由模型路由统一管，见它的用量页。`),
     el(
       'p',
       { class: 'hint' },

@@ -1,6 +1,6 @@
 /**
  * The owner API's read-only views of the pipeline (api.ts): GetServiceStatus (the pipeline's state, today's counts, the
- * classifier and Claude's month), GetLabelReport (the last 7 days per label) and SummarizeMail (overview.ts, with the
+ * classifier and what Claude cost), GetLabelReport (the last 7 days per label) and SummarizeMail (overview.ts, with the
  * neighbours' counts of today).
  */
 import type { SummarizeMailRequest, SummarizeMailResponse } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
@@ -24,7 +24,7 @@ import { priorityStartedAt } from './priority.ts';
 import { authState, writeScope, type AuthState } from './session.ts';
 import { bad } from './reasons.ts';
 import { effectiveMode, readSettings, type SettingsValue } from './settings.ts';
-import { CLAUDE_MONTHLY_LIMIT_MICROS, utcDay, type Store } from './store.ts';
+import { utcDay, type Store } from './store.ts';
 import { unreadProgress } from './unread.ts';
 
 const AUTH_STATES: Readonly<Record<AuthState, ServiceStatus_AuthState>> = {
@@ -55,15 +55,13 @@ function classifierStatus(store: Store, settings: SettingsValue, configured: boo
   };
 }
 
-/** Claude's month: its spend against the app's limit, its tokens, its last request and, while selected, its next batch. */
-function claudeMonth(store: Store, month: string, claudeNext: number | null) {
-  const claude = store.claudeUsage(month);
+/** Claude's last thirty days: what it cost, its tokens, its last request and, while selected, its next batch. */
+function claudeSpend(store: Store, now: number, claudeNext: number | null) {
+  const claude = store.claudeUsage(now);
   const lastRequest = Number(store.getMeta('claude_last_request_at') ?? 0);
   return {
     model: CLAUDE_MODEL,
     effort: CLASSIFICATION_EFFORT,
-    month,
-    limitUsd: CLAUDE_MONTHLY_LIMIT_MICROS / 1_000_000,
     spentUsd: claude.cost_micros / 1_000_000,
     inputTokens: claude.input_tokens,
     outputTokens: claude.output_tokens,
@@ -86,11 +84,10 @@ export async function serviceStatus(ctx: ApiContext): Promise<ServiceStatus> {
   const alarm = await ctx.alarmAt();
   const pending = store.count(`SELECT count(*) AS n FROM pending WHERE not_before <= ?`, ctx.now);
   const deferred = store.count(`SELECT count(*) AS n FROM pending WHERE not_before > ?`, ctx.now);
-  const month = day.slice(0, 7);
   const nextBatch = Number(store.getMeta('next_model_at') ?? 0);
-  const claude = claudeMonth(
+  const claude = claudeSpend(
     store,
-    month,
+    ctx.now,
     settings.classificationProvider === 'claude' && recorded(nextBatch) ? nextBatch : null,
   );
   const choices = await classificationModels(ctx.env).catch(() => []);
@@ -119,7 +116,7 @@ export async function serviceStatus(ctx: ApiContext): Promise<ServiceStatus> {
     claudeBudget: {
       ...claude,
       lastErrorCode: store.getMeta('claude_error') ?? (connections.has(CLAUDE_MODEL) ? '' : 'claude_not_configured'),
-      providerLimitReached: store.getMeta('claude_limited_month') === month,
+      providerLimitReached: store.getMeta('claude_error') === 'claude_spend_limit',
     },
     recentErrorCodes: store.errors(),
     build: ctx.build,

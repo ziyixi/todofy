@@ -1,5 +1,5 @@
 /**
- * The 模型 page: where this month's money went, what each day cost, and how fast and reliable the calls are. Hovering
+ * The 模型 page: where the money of this budget cycle went, what each day cost, and how fast and reliable the calls are. Hovering
  * names a mark, a click opens it in one window whose address can be kept (opened.ts).
  */
 import { useQuery } from '@tanstack/react-query';
@@ -15,25 +15,25 @@ import { percent, time } from './format';
 import { providerName } from './names';
 import { openThing, useOpened } from './opened';
 import { UsageWindow } from './UsageDetail';
-import { addUp, daysToRead, isFull, monthBuckets, monthFrom, monthOf, partsOf, type Budget, type Split } from './usage';
+import { addUp, cycleBuckets, cycleFrom, DAYS_READ, isFull, partsOf, type Budget, type Split } from './usage';
 
 function budgetStep(view: View): Pick<Step, 'text' | 'state'> {
-  const { month } = view;
+  const { cycle } = view;
   const named = (budgets: readonly Budget[], name: (key: string) => string) =>
     budgets.map((budget) => ({ ...budget, name: name(budget.key) }));
   const all = [
-    ...(month.cap === undefined
+    ...(cycle.cap === undefined
       ? []
-      : [{ name: '总额', cap: month.cap, used: month.total.cost, forecast: month.forecast }]),
-    ...named(month.callers, (key) => view.nameOf('app', key)),
-    ...named(month.providers, providerName),
+      : [{ name: '总额', cap: cycle.cap, used: cycle.total.cost, forecast: cycle.forecast }]),
+    ...named(cycle.callers, (key) => view.nameOf('app', key)),
+    ...named(cycle.providers, providerName),
   ];
   const which = (some: typeof all) => (some.length === 1 ? some[0]?.name : `${some.length} 项`);
   const full = all.filter(isFull);
   if (full.length) return { text: `${which(full)}到上限`, state: 'danger' };
   if (all.some(({ used }) => used === undefined)) return { text: '有一项没读到', state: 'unknown' };
   const soon = all.filter(({ forecast = 0, cap }) => forecast > cap);
-  return soon.length ? { text: `${which(soon)}月底会超`, state: 'warn' } : { text: '都没超', state: 'ok' };
+  return soon.length ? { text: `${which(soon)}期末会超`, state: 'warn' } : { text: '都没超', state: 'ok' };
 }
 
 function modelStep(models: readonly Model[]): Pick<Step, 'text' | 'state'> {
@@ -60,10 +60,10 @@ function budgetDay(now: number): string {
 const OFTEN = 0.05;
 
 function stepsOf(view: View): Step[] {
-  const { month, buckets, models, speeds } = view;
-  const apps = partsOf(monthBuckets(buckets, month.now), 'app').length;
-  const today = addUp(buckets.filter((bucket) => Date.parse(bucket.time ?? '') === month.days.at(-1)));
-  const day = budgetDay(month.now);
+  const { cycle, buckets, models, speeds } = view;
+  const apps = partsOf(cycleBuckets(buckets, cycle), 'app').length;
+  const today = addUp(buckets.filter((bucket) => Date.parse(bucket.time ?? '') === cycle.days.at(-1)));
+  const day = budgetDay(cycle.now);
   const last = speeds
     .map((speed) => speed.last_start_time ?? '')
     .sort()
@@ -82,22 +82,23 @@ function stepsOf(view: View): Step[] {
     },
     {
       name: '记账',
-      text: last ? `到${sinceWords(last, month.now)}` : '最近 7 天没有',
+      text: last ? `到${sinceWords(last, cycle.now)}` : '最近 7 天没有',
       state: last ? 'ok' : 'idle',
       href: '#/requests',
     },
   ];
 }
 
-function factsOf({ month }: View) {
-  const { total } = month;
+function factsOf({ cycle }: View) {
+  const { total, start, end } = cycle;
   return [
-    { name: '本月请求', value: calls(total) },
+    { name: '本期请求', value: calls(total) },
     { name: '失败', value: percent(total.calls ? total.failures / total.calls : 0) },
     ...(total.subscriptionCalls
       ? [{ name: '其中订阅', value: `${count(total.subscriptionCalls)} 次，不另外付费` }]
       : []),
-    { name: '预算重置', value: time(new Date(monthOf(month.now).end).toISOString()) },
+    { name: '本期预算', value: `${time(new Date(start).toISOString())} 起` },
+    { name: '下次重置', value: time(new Date(end).toISOString()) },
   ];
 }
 
@@ -117,15 +118,15 @@ function Charts({ view }: { view: View }) {
   return (
     <Board>
       <Panel
-        title="本月费用花在哪"
-        note={split === 'app' ? '条是用掉了自己上限的多少，竖线是照最近 7 天的速度到月底' : '条是占本月费用的比例'}
+        title="本期费用花在哪"
+        note={split === 'app' ? '条是用掉了自己上限的多少，竖线是照最近 7 天的速度到期末' : '条是占本期费用的比例'}
         aside={<Segmented<Split> label="费用怎么分" size="s" options={SPLITS} value={split} onChange={setSplit} />}
       >
         <Chart drawing={ring} />
       </Panel>
       <Panel
         title="每天的费用"
-        note={`最近 ${view.month.days.length} 天，按 UTC 日；都在虚线以下，这个月就不会超`}
+        note={`最近 ${view.cycle.days.length} 天，按 UTC 日；都在虚线以下，这一期就不会超`}
         span={8}
         aside={<Legend items={legend} />}
       >
@@ -142,12 +143,12 @@ export function Overview({ api, models }: { api: RouterApi; models: readonly Mod
   const opened = useOpened();
   const usage = useQuery({
     queryKey: ['router-usage', 'summary'],
-    queryFn: () => api.getUsage(daysToRead(Date.now())),
+    queryFn: () => api.getUsage(DAYS_READ),
   });
   const view = useMemo(
     () =>
       usage.data &&
-      viewOf(monthFrom(usage.data, usage.dataUpdatedAt), {
+      viewOf(cycleFrom(usage.data, usage.dataUpdatedAt), {
         buckets: usage.data.buckets ?? [],
         speeds: usage.data.speeds ?? [],
         models,

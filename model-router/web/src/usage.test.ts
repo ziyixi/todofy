@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UsageBucket } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
-import { addUp, daysToRead, monthFrom, OTHER, partsOf, seriesOf } from './usage';
+import { addUp, cycleFrom, OTHER, partsOf, seriesOf } from './usage';
 
 const bucket: UsageBucket = {
   time: '2026-10-26T00:00:00Z',
@@ -76,19 +76,20 @@ describe('series', () => {
   });
 });
 
-describe('the month', () => {
-  it('reads four weeks at least and the whole month near its end', () => {
-    expect(daysToRead(Date.parse('2026-12-05T01:00:00Z'))).toBe(28);
-    expect(daysToRead(Date.parse('2026-12-31T23:00:00Z'))).toBe(31);
-  });
-
-  it('counts this UTC month only and looks ahead at the speed of the last seven complete days', () => {
+describe('the cycle', () => {
+  it('counts this cycle only, across a month, and looks ahead at the speed of the last seven complete days', () => {
     const week = Array.from({ length: 7 }, (_, index) =>
       on(`2026-10-${String(19 + index)}`, { estimated_cost_microusd: 700_000 }),
     );
-    const month = monthFrom(
+    const cycle = cycleFrom(
       {
-        buckets: [on('2026-09-30', { estimated_cost_microusd: 9_000_000 }), ...week, on('2026-10-26')],
+        buckets: [
+          on('2026-09-23', { estimated_cost_microusd: 9_000_000 }),
+          on('2026-09-24'),
+          ...week,
+          on('2026-10-26'),
+        ],
+        budget_month: '2026-09-24T00:00:00.000Z/2026-11-01T00:00:00.000Z',
         total_cap_microusd: 62_000_000,
         caller_budgets: [
           { key: 'todofy', cap_microusd: 5_000_000, estimated_cost_microusd: 1_000_000 },
@@ -97,11 +98,11 @@ describe('the month', () => {
       },
       NOW,
     );
-    expect(month).toMatchObject({ daysInMonth: 31, daysLeft: 6, cap: 62_000_000, total: { cost: 4_900_220 } });
-    expect(month.days).toHaveLength(28);
+    expect(cycle).toMatchObject({ length: 38, daysLeft: 6, cap: 62_000_000, total: { cost: 4_900_440 } });
+    expect(cycle.days).toHaveLength(31);
     // 5.5 days are left at 0.7 a day.
-    expect(month.forecast).toBeCloseTo(4_900_220 + 3_850_000);
-    expect(month.callers[0]?.forecast).toBeCloseTo(4_850_000);
-    expect(month.callers[1]).toEqual({ key: 'console', cap: 2_000_000 });
+    expect(cycle.forecast).toBeCloseTo(4_900_440 + 3_850_000);
+    expect(cycle.callers[0]?.forecast).toBeCloseTo(4_850_000);
+    expect(cycle.callers[1]).toEqual({ key: 'console', cap: 2_000_000 });
   });
 });

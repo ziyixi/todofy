@@ -194,7 +194,7 @@
                 "source_step": "summary"
               }
             ],
-            "definition": "flow: paper\ntitle: 论文 / PDF 进书架\nstart:\n  assistant: 以后要读的论文或 PDF\ninputs:\n  link: {title: 论文或 PDF 的链接, kind: link}\nlimits: {runs_per_day: 30, model_usd_per_month: 0.5}\nsteps:\n  - id: add\n    title: 放上书架\n    call: books.CreateBook\n    with: {source_uri: ${inputs.link}}"
+            "definition": "flow: paper\ntitle: 论文 / PDF 进书架\nstart:\n  assistant: 以后要读的论文或 PDF\ninputs:\n  link: {title: 论文或 PDF 的链接, kind: link}\nlimits: {runs_per_day: 30, model_usd_per_30_days: 0.5}\nsteps:\n  - id: add\n    title: 放上书架\n    call: books.CreateBook\n    with: {source_uri: ${inputs.link}}"
           },
           {
             "name": "flows/page_changed",

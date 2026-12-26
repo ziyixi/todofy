@@ -157,13 +157,13 @@ describe('how the entries stood', () => {
 });
 
 describe('the overview', () => {
-  it('is a dashboard.ui.v1 SystemOverview with the month’s spend and the last delivery', () => {
+  it('is a dashboard.ui.v1 SystemOverview with the budget cycle’s spend and the last delivery', () => {
     const delivered = { code: 'newsletter_delivery_accepted', since: '2026-12-15T05:00:00Z' };
     const statuses = {
       newsletter: status({}, [delivered]),
       'model-router': status({
-        anthropic_estimated_month_usd: 21.5,
-        gemini_estimated_month_usd: 30,
+        anthropic_estimated_cycle_usd: 21.5,
+        gemini_estimated_cycle_usd: 30,
         requests_today: 9,
       }),
     };

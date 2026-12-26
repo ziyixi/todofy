@@ -5,8 +5,8 @@ programs_api(
     alone = {
         "AwaitTurn": "取回一轮批量对话的结果；没说完的会接着跑，再花一次钱",
         "CloseConversation": "结束一段对话：正在跑的取消，历史删掉",
-        "Embed": "把文字算成向量，花每月的模型预算",
-        "Generate": "请模型回答一次，花每月的模型预算",
+        "Embed": "把文字算成向量，花模型预算",
+        "Generate": "请模型回答一次，花模型预算",
     },
     # The private callers' own route alone takes a batch (engine.ts `privateBatchesOnly`).
     leave_out = [

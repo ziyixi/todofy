@@ -9,7 +9,7 @@
 - 输入/输出保留 7 天（Mailsort、书架、自动化与私有调用方不存正文），元数据 90 天；R2 lifecycle 覆盖未完成的写入。每次普通推理都是新调用，由服务端生成 trace ID；没有客户端去重账本。内容过期不会自动重新执行。
 - 供应商未报告的模型或用量保持未知；Codex 订阅可按公开 API 费率显示参考价值，必须与真实 API 估价分栏，不能计入应用的 API 消费。所有应用共用 Router 的 `ANTHROPIC_API_KEY`、`GEMINI_API_KEY` 与 `OPENAI_API_KEY`，不按应用配置 key 或计费档案。供应商 key 是 Router secrets，消费上限设在供应商处；不进入 GitHub、客户端或 VPS。
 - Codex 的既有 `gpt-*` 模型 ID 保持有效；OpenAI API 使用 `openai/<native-model>`，两者在目录、请求记录和费用统计中独立。新增模型不改变应用已保存的选择，不做跨供应商自动回退。
-- owner 的月度模型预算只写在 `settings/budget.json`（供应商停止线，每个调用方的上限、在途上限与单次上界；某一月临时的额度写在 `months`，月份过后自动失效），改额度只改这一处：它是数据，不编进 Worker，合入 main 后由 [Settings](../.github/workflows/settings.yml) 工作流写进 D1，约半分钟内生效，不发布；总额的硬上限 `TOTAL_CEILING_USD` 留在代码里。`budget.ts` 按 Lean 合同 [model-budget-v1](../contracts/model-budget-v1/README.md) 准入，`//model-router:budget_gate_test` 证明各调用方上界之和不超过总额。新调用方必须同提交加进 `budget.json`；加新字段先发布能读它的代码。
+- owner 的模型预算只写在 `settings/budget.json`（一期从每月哪天几点开始 `cycle`，供应商停止线，每个调用方的上限、在途上限与单次上界；某一期自己的额度写在 `cycles`，按那一期开始的日期命名，过后自动失效），代码和别的应用都不写死周期，改额度只改这一处：它是数据，不编进 Worker，合入 main 后由 [Settings](../.github/workflows/settings.yml) 工作流写进 D1，约半分钟内生效，不发布；总额的硬上限 `TOTAL_CEILING_USD` 留在代码里。`budget.ts` 按 Lean 合同 [model-budget-v1](../contracts/model-budget-v1/README.md) 准入，`//model-router:budget_gate_test` 证明各调用方上界之和不超过总额。新调用方必须同提交加进 `budget.json`；加新字段先发布能读它的代码。
 - 应用的预算、业务重试、来源审核和发送账本留在应用。修改传输不能丢失部分用量、真实 web observations 或 Newsletter 同会话补问。
 - 验证用合成内容、独立 fake 和真实 workerd 绑定。发布和 Linux 容器检查按根 CI；生产验收不重算私人内容。
 
