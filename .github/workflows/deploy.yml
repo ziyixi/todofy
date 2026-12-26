@@ -118,9 +118,6 @@ jobs:
       codex_gateway_deploy: ${{ steps.record.outputs.codex_gateway_deploy }}
       codex_gateway_source: ${{ steps.record.outputs.codex_gateway_source }}
       codex_gateway_image: ${{ steps.record.outputs.codex_gateway_image }}
-      kv_store_deploy: ${{ steps.record.outputs.kv_store_deploy }}
-      kv_store_source: ${{ steps.record.outputs.kv_store_source }}
-      kv_store_image: ${{ steps.record.outputs.kv_store_image }}
       newsletter_deploy: ${{ steps.record.outputs.newsletter_deploy }}
       newsletter_source: ${{ steps.record.outputs.newsletter_source }}
       newsletter_image: ${{ steps.record.outputs.newsletter_image }}
@@ -1208,41 +1205,6 @@ jobs:
           unit: codex-gateway
           source-sha: ${{ needs.record.outputs.codex_gateway_source }}
           image: ${{ needs.record.outputs.codex_gateway_image }}
-          platform-access-client-id: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
-          platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-
-  kv-store-deploy:
-    name: kv-store deploy
-    needs: [record, fleet-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.record.result == 'success'
-      && github.ref == 'refs/heads/main'
-      && needs.record.outputs.kv_store_deploy == 'true'
-      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy == 'false') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    environment: production
-    permissions:
-      contents: read # the release tools and the released commit's manifests
-      actions: read # main's CI run at the released commit
-      packages: write # pushes the release artifact beside the platform image
-      id-token: write # signs the artifact's provenance, which Flux checks
-      attestations: write # records that provenance on GitHub
-      deployments: write # reads the newest verified release and records this one
-    concurrency:
-      group: kv-store-production
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Release kv-store
-        uses: ./.github/actions/deploy-flux
-        with:
-          unit: kv-store
-          source-sha: ${{ needs.record.outputs.kv_store_source }}
-          image: ${{ needs.record.outputs.kv_store_image }}
           platform-access-client-id: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
 

@@ -203,6 +203,7 @@ PRIVATE_JOB_CODES = (
     "store_newer_than_engine",
     "chain_broken",
     "digest_mismatch",
+    "text_missing",
     "gateway_url_invalid",
     "copy_unreadable",
     "edgar_unreadable",

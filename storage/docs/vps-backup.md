@@ -66,11 +66,6 @@ daily. Storage's own backups (`backups/`, `latest.json`) share the bucket and ne
 Ops reports `vps_copy_age_hours` (hours since the newest copy completed) and the warning `vps_copy_stale` (metric
 `has_copy`) once a newer backup has waited 3 days for its copy. Both need the VPS backup key and the bucket.
 
-The [KV store](../../kv-store/README.md)'s backups in `kv-copies` are copied into the same bucket behind `kv-copies/`
-(`worker/src/kv-copy.ts`): each `objects/<sha256>` once, then the manifest that names it. The newest 7 base manifests and
-the drill-proven one stay, with their deltas and every object they name. Ops reports `kv_copy_age_hours` and
-`kv_copy_stale` under the same 3-day rule.
-
 ## Restore
 
 **A new server restores itself.** The VPS installer (`tools/vps-bootstrap/install.py`) runs `platform restore`

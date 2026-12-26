@@ -5,7 +5,7 @@ Request tracing for the Go services on the VPS, on the OpenTelemetry SDK: what
 [py-tracing](../py-tracing/README.md) is the Python counterpart.
 
 ```go
-defer tracing.Start("kv-store", declared.Traces)()           // once, in main: sends the last spans on the way out
+defer tracing.Start("newsletter", declared.Traces)()           // once, in main: sends the last spans on the way out
 handler := tracing.Handler(mux)                             // a listener's requests, named by their route's pattern
 storage, err := declared.Storage.Open(key, tracing.Transport) // each attempt of a call to another service
 err = tracing.Step(ctx, "backup.upload", []string{id}, run) // a step of a piece of work

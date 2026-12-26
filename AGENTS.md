@@ -35,7 +35,6 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | dashboard（Home） | [README](dashboard/README.md) | 个人控制台：巡检、用量、运维事项 |
 | fleet | [AGENTS](fleet/AGENTS.md) | VPS、k3s 与后台服务状态，只读 |
 | flows | [AGENTS](flows/AGENTS.md) | 几个应用之间的小流程：一步步画出来、自己跑、每次做了什么都查得到 |
-| kv-store | [README](kv-store/README.md) | VPS 共享 KV、内容寻址 Blob 与 FTS5 存储服务 |
 | links | [AGENTS](links/AGENTS.md) | 短链接与启动器 |
 | mail-hero | [AGENTS](mail-hero/AGENTS.md) | 固定地址收件、归档与 webhook 投递 |
 | mailsort | [AGENTS](mailsort/AGENTS.md) | Gmail 按阅读时效分级与归档 |

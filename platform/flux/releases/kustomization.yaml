@@ -6,7 +6,6 @@ resources:
   # BEGIN service-catalog flux-releases
   - books-convert.yaml
   - codex-gateway.yaml
-  - kv-store.yaml
   - newsletter.yaml
   # END service-catalog flux-releases
   - releases.yaml

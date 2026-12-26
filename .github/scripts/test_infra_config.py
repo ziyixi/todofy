@@ -540,7 +540,7 @@ class MatchesTheApps(unittest.TestCase):
         self.assertIn("aud_tag   = [cloudflare_zero_trust_access_application.codex_gateway.aud]", code)
 
     def test_platform_services_tunnel_routes_data_plane_workloads_by_cluster_dns(self):
-        """The cluster's tunnel routes codex-gateway, kv-store, the Newsletter console read API, the platform's status
+        """The cluster's tunnel routes codex-gateway, the Newsletter console read API, the platform's status
         API and the Kubernetes API to in-cluster addresses with their application audiences, and exports only its tunnel
         ID via sensitive handoff. The host's older tunnel routes nothing, and the hostnames leave it first."""
         code = (INFRA / "platform.tf").read_text()
@@ -592,12 +592,6 @@ class MatchesTheApps(unittest.TestCase):
                 ),
                 (
                     "services",
-                    "^/api/kv/v1/",
-                    "http://kv-store.personal-cloud.svc.cluster.local:8080",
-                    "cloudflare_zero_trust_access_application.kv_store.aud",
-                ),
-                (
-                    "services",
                     "^/api/newsletter/v1/",
                     "http://newsletter.personal-cloud.svc.cluster.local:8081",
                     'cloudflare_zero_trust_access_application.owner["newsletter-console"].aud',
@@ -625,15 +619,6 @@ class MatchesTheApps(unittest.TestCase):
         ).group(1)
         self.assertIn('"${cloudflare_zero_trust_tunnel_cloudflared.platform_services.id}.cfargotunnel.com"', hostnames)
         self.assertIn("depends_on = [cloudflare_zero_trust_tunnel_cloudflared_config.platform_services]", hostnames)
-        kv_app = re.search(
-            r'resource "cloudflare_zero_trust_access_application" "kv_store" \{(.*?)^\}',
-            code,
-            re.DOTALL | re.MULTILINE,
-        ).group(1)
-        self.assertEqual(
-            re.findall(r'uri = "([^"]+)"', kv_app),
-            ["${local.platform_services_hostname}/api/kv/v1/*"],
-        )
         handoff = re.search(r'^output "platform_services_bootstrap" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE).group(
             1
         )

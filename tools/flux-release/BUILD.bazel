@@ -8,7 +8,6 @@ package(default_visibility = ["//tools/flux-release:__subpackages__"])
 _RELEASED = [
     "books-convert",
     "codex-gateway",
-    "kv-store",
     "newsletter",
     "platform",
 ]

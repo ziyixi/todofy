@@ -1,3 +1,0 @@
-load("//proto/bazel:package.bzl", "api_package")
-
-api_package()

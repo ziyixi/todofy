@@ -2,7 +2,7 @@
 
 Agents use it to read only the notes that concern them, and the weekly doc upkeep to close what is done:
 
-    python3 tools/handoff/handoff_reap.py --repo . --list [--area kv-store]
+    python3 tools/handoff/handoff_reap.py --repo . --list [--area tasks]
     python3 tools/handoff/handoff_reap.py --repo . --check [--area ci]
     python3 tools/handoff/handoff_reap.py --repo . --apply
 

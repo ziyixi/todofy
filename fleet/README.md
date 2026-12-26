@@ -125,7 +125,7 @@ observer 读到上次运行为何结束时名字带上原因、值是退出码�
 服务或定时任务的 Pod 等待镜像（`ErrImagePull`、`ImagePullBackOff`，observer 只报 `image_pull_failed`）超过 10 分钟为
 `workload_image_pull_failed`（计数是这样的行数），按该应用的恢复手册重新发布一次即可；
 清单不完整为 `workload_inventory_incomplete`。由 Fleet 提供 Home 状态的 VPS 应用（Newsletter、Codex 推理，
-由 app.toml 生成）各自承担自己工作负载的提醒和计数 `workloads`、`workloads_unready`、`jobs_failed`；其余（平台、KV 存储、书架转换、
+由 app.toml 生成）各自承担自己工作负载的提醒和计数 `workloads`、`workloads_unready`、`jobs_failed`；其余（平台、书架转换、
 私有应用、未归属）算在服务器（Fleet）自己的状态上。
 主机上的 k3s 比 observer 镜像里的 `platform/versions.json` 旧时（observer 只报 `current`/`outdated`/`unknown`），服务器（Fleet）的
 状态出现 `host_component_outdated`。k3s 由[官方升级镜像](../platform/flux/README.md#k3s)随平台发布升级，升级后下一轮报告即消失，

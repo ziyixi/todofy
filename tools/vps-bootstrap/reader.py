@@ -64,7 +64,6 @@ def resources(namespace: str) -> list[dict]:
                     "resourceNames": [
                         "books-convert-release",
                         "codex-gateway-release",
-                        "kv-store-release",
                         "newsletter-release",
                         "platform-release",
                     ],

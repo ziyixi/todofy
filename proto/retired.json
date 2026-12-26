@@ -9,7 +9,8 @@
     {"path": "codex/monitor/v1/", "package": "codex.monitor.v1", "since": "2026-10-27", "reason": "the Model Router's request records are the one Codex usage ledger; the gateway, Platform, Fleet and Home stopped producing and reading the telemetry"},
     {"path": "brief/ui/v1/", "package": "brief.ui.v1", "since": "2026-10-28", "reason": "the app that served it was removed"},
     {"path": "traces/query/v1/", "package": "traces.query.v1", "since": "2026-12-22", "reason": "replaced by traces.query.v2 (counts of the whole year, pages over any stretch of time) hours after its first release; Home is its only caller and moves with the store"},
-    {"path": "platform/ops/v1/", "package": "platform.ops.v1", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"}
+    {"path": "platform/ops/v1/", "package": "platform.ops.v1", "since": "2026-12-22", "reason": "Home's signed operations channel to the VPS was removed: its only two operations acted on the copy of issues in Notion, which nothing writes any more"},
+    {"path": "kvstore/v1/", "package": "kvstore.v1", "since": "2026-12-24", "reason": "the service that served it was removed: its one caller keeps its data in its own database"}
   ],
   "files": [
     {"path": "todofy/ui/v1/plus_service.proto", "since": "2026-10-21", "reason": "Todofy's Mail entry (todofy.mail.v1) and Tasks (tasks.ui.v1: ConvertMailItem, the mail categories, the weekly review) replaced PlusService; no Worker serves or calls it"},

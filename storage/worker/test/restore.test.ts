@@ -7,7 +7,6 @@
 import { Code } from '@ziyixi/proto/rpc-status';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BACKUP_KEY, LATEST, MANIFEST, SECRET_METADATA_KEYS } from '../src/backup.ts';
-import { KV_CLIENT_ID } from '../src/kv-backup.ts';
 import { failure } from '../src/errors.ts';
 import { OpRunStore } from '../src/op-runs.ts';
 import {
@@ -21,6 +20,7 @@ import {
   startRestore,
 } from '../src/restore.ts';
 import { Usage } from '../src/usage.ts';
+import { VPS_CLIENT_ID } from '../src/vps-backup.ts';
 import {
   MemoryBucket,
   backupJob,
@@ -239,9 +239,9 @@ describe('a restore', () => {
   it('starts after backup clients called the new object: their failed calls are no data, nor worth a backup', async () => {
     const { source, bucket } = await backedUp(200);
     const target = stateStore();
-    // As state.ts does before Dropbox is connected: the KV store's flush is counted as failed, an upload makes its row.
+    // As state.ts does before Dropbox is connected: the VPS backup's listing is counted as failed, an upload makes its row.
     const usage = new Usage();
-    usage.failed(KV_CLIENT_ID, 'list', failure(Code.FAILED_PRECONDITION, 'NOT_CONFIGURED'), SLOT);
+    usage.failed(VPS_CLIENT_ID, 'list', failure(Code.FAILED_PRECONDITION, 'NOT_CONFIGURED'), SLOT);
     usage.flush(
       target.store,
       (write) => {
@@ -252,8 +252,8 @@ describe('a restore', () => {
     target.quota.startTier('home-copies', 'a');
     expect(dump(target.database)).toMatchObject({
       namespaces: [['home-copies', 'a', 0, 0, 0, 0]],
-      recent_failures: [[0, SLOT, KV_CLIENT_ID, 'list', 'NOT_CONFIGURED', 400, 0]],
-      usage_daily: [['2026-11-28', KV_CLIENT_ID, 'list', 'failed', 1, 0, 0, 0, 0]],
+      recent_failures: [[0, SLOT, VPS_CLIENT_ID, 'list', 'NOT_CONFIGURED', 400, 0]],
+      usage_daily: [['2026-11-28', VPS_CLIENT_ID, 'list', 'failed', 1, 0, 0, 0, 0]],
     });
     // Its daily job writes no backup of it: latest.json keeps naming the lost object's.
     await backupJob(target, bucket, SLOT + 86_400_000);

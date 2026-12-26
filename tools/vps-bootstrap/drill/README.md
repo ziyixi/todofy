@@ -75,8 +75,7 @@ Everything is synthetic and nothing reaches production:
 - [fake_storage.py](fake_storage.py) answers the backup job's and the restore's Storage routes over a local directory,
   with the key derived from the synthetic Fleet key, over HTTPS on the node address's port 443 (the backup code takes
   an https origin without a port) with a certificate from the run's CA. It listens on port 9443, and two NAT rules hand
-  it the node address's 443, because some hosted runners have a program of their own on that port. The KV store's key
-  opens a second namespace there, empty at first.
+  it the node address's 443, because some hosted runners have a program of their own on that port.
 - [fake_router.py](fake_router.py) answers the one Router call Newsletter makes before it starts (its startup check
   lists the Router's models and needs the ones its settings name), over HTTPS on the node address with a certificate
   from a CA made for the run. No model runs; Todofy's `.invalid` address only degrades that startup check, as an outage

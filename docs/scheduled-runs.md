@@ -76,8 +76,9 @@ written.
 ## The weekly upkeep
 
 One run on Monday afternoon does what were four runs a week and seven a day apart: it follows four runbooks in one
-session, lands them in one pull request per repository and leaves one report. Each runbook stays the authority on its
-own scope, limits and Never list; this section replaces their branch names, trailers, reports and the order of work.
+session, lands them in one pull request that pins the private half and leaves one report. Each runbook stays the
+authority on its own scope, limits and Never list; this section replaces their branch names, trailers, reports and the
+order of work.
 
 1. **Begin** as above. Every part looks back to `last_done`, at most 28 days.
 2. **Leftovers.** An open pull request of an earlier run (`claude/weekly-*`, or the older `claude/docs-*`,

@@ -24,13 +24,6 @@
       "adapter": "service"
     },
     {
-      "workload_key": "kv-store",
-      "deployment": "kv-store",
-      "container": "kv-store",
-      "release_configmap": "kv-store-release",
-      "adapter": "service"
-    },
-    {
       "workload_key": "newsletter",
       "deployment": "newsletter",
       "container": "newsletter",

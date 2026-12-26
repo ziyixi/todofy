@@ -12,13 +12,13 @@ TIME = "2026-12-21T00:00:00Z"
 NOW = datetime.fromisoformat(TIME)
 
 
-def target(unit: str = "kv-store", source: str = SOURCE) -> pb.ReleaseTarget:
+def target(unit: str = "books-convert", source: str = SOURCE) -> pb.ReleaseTarget:
     return pb.ReleaseTarget(
         workload_key=workload_key(unit), source_sha=source, image_digest=DIGEST, request_id=release_id(source, unit)
     )
 
 
-def workload(unit: str = "kv-store", source: str = SOURCE) -> pb.WorkloadStatus:
+def workload(unit: str = "books-convert", source: str = SOURCE) -> pb.WorkloadStatus:
     release = target(unit, source)
     release = pb.ReleaseTarget(
         workload_key=release.workload_key,

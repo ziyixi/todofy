@@ -1,6 +1,6 @@
 """Wait until the cluster runs the release Flux took, then write its receipt.
 
-    observe.py --unit kv-store --source <commit> --image <image@digest> --artifact <sha256:…> --evidence-file <path>
+    observe.py --unit codex-gateway --source <sha> --image <image@digest> --artifact <sha256:…> --evidence-file <path>
 
 The status API answers for the running Pod: its image digest, the commit it was built from and the release it was
 started for must all be this release's. The receipt names them and the artifact Flux took, as its etag;
@@ -23,7 +23,7 @@ from transport import ReleaseFailure
 from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
 
 ROOT = Path(os.environ.get("BUILD_WORKSPACE_DIRECTORY", Path(__file__).resolve().parents[2]))
-# Flux looks for a new artifact every minute; the rest is the Pod's own start, the KV store's restore included.
+# Flux looks for a new artifact every minute; the rest is the Pod's own start.
 TIMEOUT_SECONDS = 1200
 # The old Pod of these first finishes its work: Newsletter the step it is in, the gateway its open conversations.
 DRAINING_SECONDS = 3000

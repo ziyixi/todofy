@@ -60,6 +60,7 @@ PLATFORM_OBJECTS = frozenset(
         "cloudflare_r2_bucket_lifecycle.model_router_backups",
         "cloudflare_zero_trust_access_service_token.codex_gateway",
         "cloudflare_zero_trust_access_service_token.k3s_api",
+        # Being deleted: it leaves this list, and infra_state.py's, once an apply has deleted it.
         "cloudflare_zero_trust_access_service_token.kv_store",
         "cloudflare_zero_trust_access_service_token.personal_mcp_automation",
         "cloudflare_zero_trust_access_service_token.personal_mcp_ops",

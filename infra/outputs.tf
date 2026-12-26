@@ -11,7 +11,6 @@ output "access_aud" {
     { for key, app in cloudflare_zero_trust_access_application.personal_mcp_ops : key => app.aud },
     { for app in cloudflare_zero_trust_access_application.mail_hero_backup : "mail-hero-backup" => app.aud },
     { "codex-gateway" = cloudflare_zero_trust_access_application.codex_gateway.aud },
-    { "kv-store" = cloudflare_zero_trust_access_application.kv_store.aud },
   )
 }
 

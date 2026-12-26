@@ -1002,14 +1002,14 @@ class Outputs(InfraTestCase):
             self.assertEqual(infra_state.access_app_notices(odd), [])
 
     def test_a_machine_applications_aud_to_record_is_printed_until_recorded(self):
-        kv_aud = "c" * 64
-        planned = dict(OUTPUTS, access_aud={"value": {**OUTPUTS["access_aud"]["value"], "kv-store": kv_aud}})
+        new_aud = "c" * 64
+        planned = dict(OUTPUTS, access_aud={"value": {**OUTPUTS["access_aud"]["value"], "codex-gateway": new_aud}})
         document = plan_at([(ADDRESSES[0], ["no-op"], False)], planned_outputs=planned)
-        notice = f'record in config/resources.toml [access_audiences]: "kv-store" = "{kv_aud}"'
+        notice = f'record in config/resources.toml [access_audiences]: "codex-gateway" = "{new_aud}"'
         cases = (
             ({}, [notice]),
-            ({"kv-store": "d" * 64}, [notice]),
-            ({"kv-store": kv_aud}, []),
+            ({"codex-gateway": "d" * 64}, [notice]),
+            ({"codex-gateway": new_aud}, []),
         )
         for recorded_auds, notices in cases:
             with (
@@ -1022,7 +1022,7 @@ class Outputs(InfraTestCase):
                 ),
             ):
                 self.assertEqual(infra_state.access_app_notices(document), notices)
-        odd_planned = dict(OUTPUTS, access_aud={"value": {"kv-store": "not-an-aud"}})
+        odd_planned = dict(OUTPUTS, access_aud={"value": {"codex-gateway": "not-an-aud"}})
         odd = plan_at([(ADDRESSES[0], ["no-op"], False)], planned_outputs=odd_planned)
         with synthetic_configs(), mock.patch.object(infra_state, "read_access_records", lambda repo=None: ({}, {})):
             self.assertEqual(infra_state.access_app_notices(odd), [])
@@ -1474,7 +1474,6 @@ class ApplyCommand(InfraTestCase):
                 "platform_services_bootstrap",
                 "codex_gateway_bootstrap",
                 "k3s_api_bootstrap",
-                "kv_store_bootstrap",
                 "personal_mcp_automation_bootstrap",
                 "personal_mcp_ops_bootstrap",
                 "tasks_mac_bootstrap",

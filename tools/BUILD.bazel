@@ -87,7 +87,6 @@ APP_TEST_DATA = [
     "//dashboard:config",
     "//fleet:config",
     "//flows:config",
-    "//kv-store:config",
     "//links:config",
     "//mail-hero:config",
     "//mailsort:config",
@@ -114,7 +113,6 @@ APP_TEST_DATA = [
 VPS_APPS = [
     "//books-convert",
     "//codex-gateway",
-    "//kv-store",
     "//newsletter",
     "//platform",
 ]

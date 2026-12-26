@@ -147,7 +147,6 @@ async function retireCopy(account: Cloud): Promise<void> {
 
 const COUNTED_ON = 'counts of what was written after the backup, by every app; works() reads the tiers and switches';
 const included = chosen('REBUILD_ONLY');
-const kv = included('kv-store');
 const host = included('newsletter');
 const MIRROR = 'Local mirror progress starts afresh when the fixed client reports its next backup.';
 /** The day a row counts, UTC. */
@@ -159,16 +158,15 @@ export const storage: AppRebuild = {
   bucket: 'STORAGE_BACKUPS',
   omitSamples: true,
   lost: (_, copied) => ({
-    ...(kv ? { 'StorageState kv:kv_copy': MIRROR } : {}),
-    ...(host ? { 'StorageState kv:vps_copy': MIRROR } : {}),
-    ...(kv || host
-      ? { STORAGE_BACKUPS: 'Local mirrors of the fixed clients. Their own drills recover the data from Dropbox.' }
+    ...(host
+      ? {
+          'StorageState kv:vps_copy': MIRROR,
+          STORAGE_BACKUPS: 'Local mirror of the fixed client. Its own drill recovers the data from Dropbox.',
+        }
       : {}),
     'StorageState clients': 'Client IDs still link usage to namespaces. Every copied authorization is disabled.',
     'StorageState kv:code_backup':
       'The new account starts counting committed code backups when its fixed client is installed.',
-    'StorageState kv:kv_backup':
-      'The new account starts counting committed KV backups when its fixed client is installed.',
     'StorageState kv:vps_backup':
       'The new account starts counting committed host backups when its fixed client is installed.',
     'StorageState metadata':
@@ -217,11 +215,10 @@ export const storage: AppRebuild = {
     await account.until('the object scan', scanned, 10 * 60_000);
   },
   async beforeSnapshot(account) {
-    // No other application data may be hidden among the two local backup mirrors.
+    // No other application data may be hidden in the local backup mirror.
     const files = (await account.files('storage', 'STORAGE_BACKUPS')).filter(({ key }) => !BACKUP_FILES.test(key));
-    expect(files.every(({ key }) => key.startsWith('kv-copies/') || key.startsWith('vps-copies/'))).toBe(true);
-    expect(files.some(({ key }) => key.startsWith('kv-copies/'))).toBe(kv);
-    expect(files.some(({ key }) => key.startsWith('vps-copies/'))).toBe(host);
+    expect(files.every(({ key }) => key.startsWith('vps-copies/'))).toBe(true);
+    expect(files.length > 0).toBe(host);
     // A credential revoked after the copy was made is not a grant on the next account.
     const owner = console_(account);
     const current = (await overview(account)).clients.find(({ label }) => label === LABELS.write);

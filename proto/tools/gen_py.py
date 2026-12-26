@@ -67,7 +67,6 @@ PYTHON_PACKAGES = {
     "common.errors.v1": True,
     "newsletter.ui.v1": True,
     "storage.objects.v1": True,
-    "kvstore.v1": True,
     "books.convert.v1": True,
     "prototest.v1": False,
 }

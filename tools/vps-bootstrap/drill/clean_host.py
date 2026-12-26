@@ -485,7 +485,6 @@ def drill(work: Path, source_bundle: Path, phases: Phases) -> dict:
         subprocess.run(rule, check=True, capture_output=True, timeout=30)
     phases.enter("stand_ins")
     storage = fake_storage.Storage(work / "storage", (work / "storage.key").read_text().strip())
-    kv_storage = fake_storage.Storage(work / "kv-storage", (work / "kv-storage.key").read_text().strip())
     pulls: dict[str, int] = {}
     layouts: dict[str, list[Path]] = {}
     for item in images.values():
@@ -494,7 +493,7 @@ def drill(work: Path, source_bundle: Path, phases: Phases) -> dict:
     router, router_server = start_router(paths, settings)
     servers = [
         registry.serve(registry.Layouts(layouts), REGISTRY_PORT, pulls),
-        fake_storage.serve(storage, kv_storage, port=STORAGE_LISTEN_PORT, tls=(paths["certificate"], paths["key"])),
+        fake_storage.serve(storage, port=STORAGE_LISTEN_PORT, tls=(paths["certificate"], paths["key"])),
         router_server,
     ]
     namespace = manifest["profile"]["namespace"]
@@ -522,7 +521,7 @@ def drill(work: Path, source_bundle: Path, phases: Phases) -> dict:
         phases.enter("services")
         services = services_drill.Cluster(run_kubectl, namespace)
         found = services_drill.run(services, references, "https://" + address, trust_ca, work / "services")
-        phases.log("services", {**found, "kv_storage": dict(kv_storage.counts)})
+        phases.log("services", found)
         phases.enter("reinstall")
         code, events = install(bundle, credentials)
         require(code == 0 and phase(events, "bootstrap") == "already_initialized", "REINSTALL_NOT_IDEMPOTENT")

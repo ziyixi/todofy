@@ -282,7 +282,6 @@ class StorageObjects:
         self.sleep = sleep
         self.transport = transport
         self.pending: list[tuple[dict[str, Any], bytes]] = []
-        self.proven_backup: str | None = None
         self.objects = 0
         self.bytes = 0
         self.batches = 0
@@ -365,8 +364,9 @@ class StorageObjects:
         self.bytes += len(body)
         self.batches += 1
 
-    def _list_pages(self, prefix: str) -> list[dict[str, Any]]:
-        found: list[dict[str, Any]] = []
+    def keys(self, prefix: str) -> list[str]:
+        """Every key under `prefix`, page by page (at most MAX_LIST_PAGES pages)."""
+        found: list[str] = []
         cursor = ""
         for _ in range(self.MAX_LIST_PAGES):
             body = json.dumps({"prefix": prefix, "cursor": cursor, "page_size": self.PAGE_SIZE}).encode()
@@ -379,9 +379,6 @@ class StorageObjects:
             )
             if answer.status != 200 or len(answer.body) > 1 << 20:
                 raise JobError("list_refused" if answer.status else "storage_unreachable")
-            proven = answer.headers.get("x-storage-proven-backup")
-            if proven:
-                self.proven_backup = proven
             try:
                 page = json.loads(answer.body)
                 objects = page["objects"]
@@ -393,39 +390,10 @@ class StorageObjects:
             for item in objects:
                 if not isinstance(item, dict) or not isinstance(item.get("key"), str):
                     raise JobError("list_invalid")
-                found.append(item)
+                found.append(item["key"])
             if cursor == "":
                 return found
         raise JobError("list_too_long")
-
-    def keys(self, prefix: str) -> list[str]:
-        """Every key under `prefix`, page by page (at most MAX_LIST_PAGES pages)."""
-        return [str(item["key"]) for item in self._list_pages(prefix)]
-
-    def list_objects(self, prefix: str) -> list[dict[str, Any]]:
-        """Every object's metadata (`key`, `revision`, `size_bytes`, `content_hash`) under `prefix`."""
-        items: list[dict[str, Any]] = []
-        for item in self._list_pages(prefix):
-            revision = item.get("revision")
-            size_bytes = item.get("size_bytes")
-            item_hash = item.get("content_hash")
-            if (
-                not isinstance(revision, str)
-                or isinstance(size_bytes, bool)
-                or not isinstance(size_bytes, int)
-                or size_bytes < 0
-                or not isinstance(item_hash, str)
-            ):
-                raise JobError("list_invalid")
-            items.append(
-                {
-                    "key": str(item["key"]),
-                    "revision": revision,
-                    "size_bytes": size_bytes,
-                    "content_hash": item_hash,
-                }
-            )
-        return items
 
     def read(self, key: str, limit: int) -> bytes:
         """One object's bytes, at most `limit` of them (a larger object is `object_too_large`)."""

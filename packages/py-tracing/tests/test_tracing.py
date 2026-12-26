@@ -204,7 +204,7 @@ class TracingTests(unittest.TestCase):
         def context(span: int) -> SpanContext:
             return SpanContext(0xAB << 120 | 1, span, is_remote=False, trace_flags=TraceFlags(1))
 
-        began, resource = 1_797_000_000_123_456_789, Resource({"service.name": "kv-store"})
+        began, resource = 1_797_000_000_123_456_789, Resource({"service.name": "newsletter"})
         spans = [
             ReadableSpan(
                 "POST /v1/blobs/{digest}",

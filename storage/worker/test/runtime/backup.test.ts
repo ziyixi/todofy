@@ -309,19 +309,19 @@ it('restores after backup clients called the new object, and keeps their counts 
   await backupJob(source, memory, SLOT);
   const parts = json<Manifest>(memory, PREFIX + MANIFEST).tables.flatMap((table) => table.parts);
   const held = parts.find((part) => part.key.includes('usage_daily'))?.key ?? '';
-  const kvKey = 'sto_' + 'q'.repeat(43);
-  current = await harness(false, { kvKey });
+  const vpsKey = 'sto_' + 'q'.repeat(43);
+  current = await harness(false, { vpsKey });
   const bucket = await current.backups();
   for (const [key, object] of memory.objects)
     if (key !== held) await bucket.put(key, object.data, { customMetadata: object.customMetadata });
 
-  // Before the owner's call, and before Dropbox is connected: a second copy's upload and the KV store's hourly listing.
+  // Before the owner's call, and before Dropbox is connected: a second copy's upload and the VPS backup's listing.
   const upload = new Uint8Array([1, 2, 3]);
   expect(await current.backupObjects('allowed', 'create', ['backups/x', 3, HASH(upload)], upload)).toEqual({
     error: 'NOT_CONFIGURED',
   });
   const list = async () => {
-    const response = await current?.machine('list', kvKey, {
+    const response = await current?.machine('list', vpsKey, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ prefix: 'objects/', cursor: '', page_size: 100 }),
@@ -380,9 +380,14 @@ async function leftBehind(
 
 it('brings its own backup back from the Dropbox the owner connects, and serves nobody before', async () => {
   const key = 'sto_' + 's'.repeat(43);
-  const kvKey = 'sto_' + 'q'.repeat(43);
+  const vpsKey = 'sto_' + 'q'.repeat(43);
   // Retention and drills are on: neither may touch a copy for a store that is only new.
-  current = await harness(false, { kvKey, ownCopy: true, retention: '["home-copies","storage-copies"]', drills: true });
+  current = await harness(false, {
+    vpsKey,
+    ownCopy: true,
+    retention: '["home-copies","storage-copies"]',
+    drills: true,
+  });
   const { provider } = current;
   const source = await leftBehind(current, key);
   const before = new Map(provider.files);
@@ -405,9 +410,9 @@ it('brings its own backup back from the Dropbox the owner connects, and serves n
     });
     return answer === undefined ? undefined : await reason(answer);
   };
-  // Before Dropbox is connected: an app's copy, the KV store's hourly listing, a client's key and a new one all wait.
+  // Before Dropbox is connected: an app's copy, the VPS backup's listing, a client's key and a new one all wait.
   expect(await copy()).toEqual({ error: 'NOT_CONFIGURED' });
-  for (const as of [kvKey, key, 'sto_' + 'x'.repeat(43)]) expect(await list(as)).toBe('NOT_CONFIGURED');
+  for (const as of [vpsKey, key, 'sto_' + 'x'.repeat(43)]) expect(await list(as)).toBe('NOT_CONFIGURED');
   expect(await create()).toBe('NOT_CONFIGURED');
   expect(await (await current.owner('overview')).json()).not.toHaveProperty('settings.connected');
   expect(await current.ops('status')).toMatchObject({
@@ -429,7 +434,7 @@ it('brings its own backup back from the Dropbox the owner connects, and serves n
   }>();
   expect(overview.settings).toMatchObject({ connected: true, app_key: 'syntheticappkey' });
   expect(overview.clients ?? []).toHaveLength(0);
-  expect(await list(kvKey)).toBe(200);
+  expect(await list(vpsKey)).toBe(200);
   const fresh = await current.client('sample');
   expect(await list(fresh.api_key)).toBe(200);
   const refused = await current.machine('stat', key, {
