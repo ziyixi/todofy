@@ -357,21 +357,15 @@ describe('backup and restore of the real WatchState', () => {
     try {
       // An API call arms an alarm on any object; the retired one's fires once and is never armed again.
       expect((await h.named('watch-v0', true)).alarm).not.toBeNull();
-      const started = Date.now();
-      while ((await h.named('watch-v0', false)).alarm !== null) {
-        expect(Date.now() - started).toBeLessThan(15_000);
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
+      await expect
+        .poll(async () => (await h.named('watch-v0', false)).alarm, { interval: 100, timeout: 15_000 })
+        .toBeNull();
       expect(h.logs).toContain('{"event":"retired"}');
       // The Worker's own object goes on: its alarm is armed again after it runs.
       await h.api.getServiceStatus({ name: 'serviceStatus' });
       const first = await h.alarmAt();
       expect(first).not.toBeNull();
-      const until = Date.now();
-      while ((await h.alarmAt()) === first) {
-        expect(Date.now() - until).toBeLessThan(15_000);
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
+      await expect.poll(() => h.alarmAt(), { interval: 100, timeout: 15_000 }).not.toBe(first);
       expect(await h.alarmAt()).not.toBeNull();
     } finally {
       await h.dispose();

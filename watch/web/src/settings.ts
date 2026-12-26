@@ -147,6 +147,12 @@ export function sourceFor(mimeType: string): 'html' | 'feed' | 'json' | null {
   return /[/+]json$/.test(mimeType) ? 'json' : null;
 }
 
+/** Neither a page nor a feed or JSON. Plain text can still hold data the owner chooses to read. */
+export function fileRefusal(mime: string): string | null {
+  if (!mime || sourceFor(mime) !== null || /^text\/(?:plain|javascript|markdown)$/.test(mime)) return null;
+  return '这个网址不是网页，是一个文件，盯不了';
+}
+
 type Source = NonNullable<Watch['source']>;
 type Trigger = NonNullable<Watch['trigger']>;
 

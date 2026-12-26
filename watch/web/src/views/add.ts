@@ -29,7 +29,7 @@ import {
   storedPick,
   type Pick,
 } from '../picker/picks.ts';
-import { sourceFor } from '../settings.ts';
+import { fileRefusal } from '../settings.ts';
 
 /** Opening a page usually takes less. */
 const SLOW_MS = 20_000;
@@ -42,22 +42,22 @@ interface Page {
   readonly allowHttp: boolean;
   /** The watch whose block is picked again. */
   readonly watch: Watch | null;
+  /** Picks apply to one picture. Its interval and notification preference apply to the address. */
+  picked?: number;
+  routine?: Routine;
 }
-
-/** Text that may hold a feed or JSON whatever it is called: the owner chooses the data source. */
-const PLAIN_TEXT = /^text\/(?:plain|javascript|markdown)$/;
 
 /** Why there is no picture, and what can be done instead. */
 function refusal(ctx: ViewContext, { uri, watch }: Page, { failure, fetch }: CapturePageResponse): HTMLElement {
   const type = failure === FailureReason.WRONG_CONTENT_TYPE ? (fetch?.mimeType ?? '') : null;
   // A PDF, a picture, a calendar: no data source reads it.
-  const file = type !== null && type !== '' && sourceFor(type) === null && !PLAIN_TEXT.test(type);
+  const file = type === null ? null : fileRefusal(type);
   const data = type === null ? null : '这个网址不是网页，是一份数据';
-  const why = file ? '这个网址不是网页，是一个文件，盯不了' : (data ?? openFailureText(failure, fetch));
+  const why = file ?? data ?? openFailureText(failure, fetch);
   const on = () => {
     // Another watch of the same page would leave the one that lost its block failing.
     if (watch !== null) return backTo(ctx, watch);
-    if (file) return null;
+    if (file !== null) return null;
     const label = type === null ? '改成盯整页文字' : '当成数据来盯';
     return kitButton(label, () => ctx.go(wholePath(uri, type ?? '')), { size: 's' });
   };
@@ -105,8 +105,6 @@ class Picker {
   private readonly ctx: ViewContext;
   private readonly page: Page;
   private readonly creator = new Creator();
-  /** How many blocks the owner has picked or changed: another picture starts without them. */
-  picked = 0;
 
   constructor(ctx: ViewContext, page: Page) {
     this.ctx = ctx;
@@ -128,7 +126,10 @@ class Picker {
       shot,
       single: watch !== null,
       picks: known ? [storedPick(shot, watch, found)] : [],
-      routine: watch === null ? FIRST_ROUTINE : routineOf(watch),
+      routine: this.page.routine ?? (watch === null ? FIRST_ROUTINE : routineOf(watch)),
+      onRoutine: (routine) => {
+        this.page.routine = routine;
+      },
       hints:
         watch === null
           ? { title: '这一页里像是会变的', blocks: shot.likely }
@@ -137,7 +138,7 @@ class Picker {
       pickOf: (index, taken) => (watch === null ? pickOf(shot, index, taken) : storedPick(shot, watch, index)),
       onPicks: (pins) => {
         glass.pins(pins);
-        this.picked = pins.length;
+        this.page.picked = pins.length;
       },
       onShow: (index) => glass.show(index),
       onSave: (picks, routine) => {
@@ -151,7 +152,7 @@ class Picker {
     });
     fill(this.side, panel.element);
     // A watch's own block is found on the next picture too.
-    this.picked = 0;
+    this.page.picked = 0;
     if (known) glass.show(found);
   }
 
@@ -198,13 +199,17 @@ const policyOf = ({ watch, allowHttp }: Page): Partial<FetchPolicy> =>
   watch?.fetchPolicy === undefined ? { allowHttp } : { ...watch.fetchPolicy };
 
 /** Another picture of the page: the owner is asked first when that drops what was picked. */
-async function takeAgain(ctx: ViewContext, body: HTMLElement, page: Page, picked: number): Promise<void> {
+async function canReplace(ctx: ViewContext, picked: number): Promise<boolean> {
   const question = {
     title: '重新拍一张？',
     body: `选好的 ${String(picked)} 块要在新的画面上重新选。`,
     confirmLabel: '重新拍',
   };
-  if (picked === 0 || (await ctx.host.confirm(question))) await openPage(ctx, body, page, true);
+  return picked === 0 || (await ctx.host.confirm(question));
+}
+
+async function takeAgain(ctx: ViewContext, body: HTMLElement, page: Page): Promise<void> {
+  if ((await canReplace(ctx, page.picked ?? 0)) && body.isConnected) await openPage(ctx, body, page, true);
 }
 
 /** What the page answers; in words, why no answer came. */
@@ -252,7 +257,7 @@ async function openPage(ctx: ViewContext, body: HTMLElement, page: Page, refresh
   const next = answer.fetch?.nextFetchTime;
   const picker = new Picker(ctx, page);
   const again = kitLink('重新拍', () => {
-    if ((ms(next) ?? 0) <= ctx.host.now()) void takeAgain(ctx, body, page, picker.picked);
+    if ((ms(next) ?? 0) <= ctx.host.now()) void takeAgain(ctx, body, page);
     else toast(`同一个网页 15 分钟内只开一次，${when(next)} 后可以重新拍`, { tone: 'info' });
   });
   const about = [answer.title, answer.truncated ? CUT : '', `拍于 ${when(answer.fetch?.fetchTime)}`];
@@ -290,6 +295,14 @@ function addressForm(ctx: ViewContext, shared: string, body: HTMLElement): HTMLE
   open.type = 'submit';
   const form = el('form', { class: 'pick-address' }, textField(uri), open, plain);
   form.noValidate = true;
+  let current: Page | undefined;
+  async function reopen(address: string, plain: boolean) {
+    if (!(await canReplace(ctx, current?.picked ?? 0)) || !body.isConnected) return;
+    const page: Page = { uri: address, allowHttp: plain, watch: null };
+    if (current?.uri === address && current.routine) page.routine = current.routine;
+    current = page;
+    await openPage(ctx, body, page);
+  }
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const address = fullAddress(uri.value);
@@ -301,7 +314,7 @@ function addressForm(ctx: ViewContext, shared: string, body: HTMLElement): HTMLE
     open.disabled = true;
     // The tick stays under an address that needs none: it counts only for one without encryption.
     const plainAddress = allowHttp && address.startsWith('http:');
-    void openPage(ctx, body, { uri: address, allowHttp: plainAddress, watch: null }).finally(() => {
+    void reopen(address, plainAddress).finally(() => {
       open.disabled = false;
     });
   });

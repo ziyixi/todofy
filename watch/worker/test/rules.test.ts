@@ -341,9 +341,10 @@ describe('feeds', () => {
     ['open CDATA', `<rss><channel><item><title>${'<![CDATA['.repeat(60_000)}</title></item></channel></rss>`],
     ['a prefix without an end', `<rss><channel><item><${'a'.repeat(400_000)}</item></channel></rss>`],
   ])('reads a hostile feed in linear time: %s', (_, body) => {
-    const start = performance.now();
+    const start = process.threadCpuUsage();
     parseFeed(body, true);
-    expect(performance.now() - start).toBeLessThan(1_500);
+    const { user, system } = process.threadCpuUsage(start);
+    expect((user + system) / 1000).toBeLessThan(1_500);
   });
 });
 
@@ -371,9 +372,10 @@ describe('markdown, numbers and entities', () => {
   it.each(['[', '![', '<!--', '<a', '](', '[a](', '`', '*', '[a](b "'])(
     'reads a hostile run of %s in linear time',
     (part) => {
-      const start = performance.now();
+      const start = process.threadCpuUsage();
       markdownLines(part.repeat(Math.ceil(400_000 / part.length)), true, 'https://m.example.com/doc');
-      expect(performance.now() - start).toBeLessThan(1_500);
+      const { user, system } = process.threadCpuUsage(start);
+      expect((user + system) / 1000).toBeLessThan(1_500);
     },
   );
 
@@ -457,9 +459,10 @@ describe('the health gate', () => {
       expect(challenge(200, `<html><body>${mark}${article}</body></html>`), mark).toBe(true);
     const script = `<script>_incapsula_resource;${'word '.repeat(200)}</script>`;
     expect(challenge(200, `<html><body>${script}</body></html>`)).toBe(true);
-    const start = performance.now();
+    const start = process.threadCpuUsage();
     challenge(200, `<i>_incapsula_resource</i>${'<script>'.repeat(30_000)}`);
-    expect(performance.now() - start).toBeLessThan(1_000);
+    const { user, system } = process.threadCpuUsage(start);
+    expect((user + system) / 1000).toBeLessThan(1_000);
   });
 
   it('checks the content type per source, mojibake, too short and the status', () => {
