@@ -393,11 +393,13 @@ def test_clean_text_unescapes_and_strips_tags(raw, expected):
 def test_clean_text_stays_linear_on_unclosed_blocks():
     # A lazy-regex strip took tens of seconds here and blocked the event
     # loop, so neither the internal deadline nor the node timeout could fire.
-    started = time.monotonic()
+    # Charge only the synchronous work on this thread. Time when a busy
+    # runner deschedules the test cannot show a quadratic parser.
+    started = time.thread_time()
     for opener in ("<script ", "<style>", "<!--", "<jats:title>"):
         assert researcher.clean_text("x" + opener * 20_000) == "x"
     assert len(researcher.clean_text("<a " * 50_000)) == 8000
-    assert time.monotonic() - started < 2
+    assert time.thread_time() - started < 2
 
 
 def test_feed_quirks_cdata_doctype_text_and_leading_whitespace():

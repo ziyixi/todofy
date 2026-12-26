@@ -182,6 +182,39 @@ async def test_partial_context_names_an_unavailable_source(
     valid(result)
 
 
+@pytest.mark.parametrize("slow", ["context", "recommendation"])
+async def test_stalled_source_keeps_the_other_within_context_budget(
+    monkeypatch, slow
+):
+    calls = []
+    monkeypatch.setattr(todofy, "_CONTEXT_SECONDS", 0.02)
+
+    async def handler(request):
+        calls.append(request.url.path)
+        if request.url.path.endswith("/" + slow):
+            await asyncio.Event().wait()
+        return answer(request, recommendation(), context(MEETING))
+
+    async with asyncio.timeout(2):
+        result = await adapter(handler).fetch(TODAY)
+    valid(result)
+    assert len(calls) == 2
+    assert result["state"] == "current"
+    if slow == "recommendation":
+        assert result["summary"] == "今天没读到邮件里的事项。"
+        assert len(result["items"]) == 1
+    else:
+        assert "今天没读到任务清单。" in result["summary"]
+        assert len(result["items"]) == 2
+
+
+def test_reader_errors_use_the_tasks_name():
+    for code in todofy._MESSAGES:
+        message = todofy.unavailable_digest(code)
+        assert "Tasks" in message["summary"]
+        assert "Todofy" not in message["source_label"]
+
+
 async def test_missing_report_and_task_list_are_unavailable_together():
     partial = context() | {"unavailable": ["today"]}
     result = await adapter(

@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { newsletterContext, type NewsletterContextEnv } from '../src/newsletter-context.ts';
 import type { OpsOwnerToolEnv } from '../src/ops-owner-tools.ts';
 import { remembering } from './records.ts';
@@ -169,6 +169,25 @@ it('hands over the memories meant for the newsletter, and of one that only silen
     'https://memory.internal/api/v1/memories',
     'https://memory.internal/api/v1/memories?page_token=second',
   ]);
+});
+
+it('bounds each source separately and keeps a healthy task list when the other bindings never return', async () => {
+  vi.useFakeTimers();
+  try {
+    const { env } = backend(() => Response.json({ tasks: [task('today', { deadline: '2031-03-12' })] }));
+    const HOME_OPS_OWNER = {
+      readBrief: () => new Promise<never>(() => {}),
+    } as unknown as OpsOwnerToolEnv['HOME_OPS_OWNER'];
+    const stuck = { fetch: () => new Promise<never>(() => {}) } as unknown as Fetcher;
+    const pending = newsletterContext({ ...env, ASSISTANT_MEMORY: stuck, HOME_OPS_OWNER }, NOW);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const result = await pending;
+    expect(result.today.tasks).toHaveLength(1);
+    expect(result.unavailable.toSorted()).toEqual(['agreements', 'missing']);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('names a source it cannot read and still answers the other', async () => {
