@@ -62,6 +62,8 @@ async function drilled(broken: boolean): Promise<wire.OpsStatus> {
 it("restores an app's second copy into the scratch object, and reports it passed", async () => {
   const status = await drilled(false);
   expect(status.counters).toMatchObject({ drill_home_age_hours: 0 });
+  // Storage plans this namespace. Its client cannot read the drill pin.
+  expect(await current?.backupObjects('allowed', 'provenBackup', [])).toEqual({ ok: null });
   // Storage's own backup is not this drill's: its own drill waits for a backup Storage made (the next test).
   expect(status.counters.drill_storage_age_hours).toBeUndefined();
   expect(status.signals.filter((signal) => signal.code.startsWith('restore_drill'))).toEqual([]);

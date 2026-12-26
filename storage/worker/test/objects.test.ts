@@ -209,6 +209,12 @@ describe('streamed conditional writes', () => {
     await expect(
       writeContent(request({ 'if-none-match': '*', 'content-length': '3' }), { ...client, access: 1 }, provider),
     ).rejects.toMatchObject({ reason: 'READ_ONLY' });
+    // Authorization comes before validating the caller's missing write precondition.
+    await expect(
+      writeContent(request({}), { ...client, access: Client_Access.READ_ONLY }, provider),
+    ).rejects.toMatchObject({
+      reason: 'READ_ONLY',
+    });
     await expect(writeContent(request({ 'content-length': '3' }), client, provider)).rejects.toMatchObject({
       reason: 'WRITE_PRECONDITION_REQUIRED',
     });

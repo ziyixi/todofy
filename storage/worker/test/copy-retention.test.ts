@@ -18,6 +18,7 @@ import {
   GRACE_MS,
   INTERVAL_MS,
   KEEP,
+  listFiles,
   manifestBody,
   manifestId,
   MAX_EVIDENCE_READS,
@@ -232,6 +233,15 @@ function deps(dropbox: MemoryDropbox, kv: MemoryKv, proven: Record<string, strin
 }
 
 describe('retentionStep', () => {
+  it('lists only live files when deciding what a folder holds', async () => {
+    const json: MemoryDropbox['json'] = (method, args) => {
+      expect(method).toBe('files/list_folder');
+      expect(args).toMatchObject({ recursive: true, include_deleted: false });
+      return Promise.resolve({ entries: [], has_more: false });
+    };
+    expect(await listFiles({ json }, 'tasks-copies', 'backups')).toEqual([]);
+  });
+
   it('plans the namespace due first, writes its manifest, starts its batch and is due again a day later', async () => {
     const dropbox = new MemoryDropbox();
     for (const listed of daily(12)) dropbox.add('tasks-copies', listed);
@@ -398,6 +408,10 @@ describe('retentionStep', () => {
     // On hold (no drill passed) nothing is deleted.
     await retentionStep({ ...tasks, proven: () => undefined }, NOW + 3 * INTERVAL_MS);
     expect(dropbox.folders.has(name(prefix(30)))).toBe(true);
+    // The drill record exists, but the backup it names is missing.
+    await retentionStep({ ...tasks, proven: () => prefix(15) }, NOW + 4 * INTERVAL_MS);
+    expect(retentionState(kv).namespaces['tasks-copies']?.code).toBe('proven_missing');
+    expect(dropbox.folders.has(name(prefix(30)))).toBe(true);
   });
 
   it('starts no cleanup whose manifest was not written, and follows a cut plan an hour later', async () => {
@@ -474,6 +488,11 @@ describe('retentionStep', () => {
       code: 'unavailable',
       errors: 1,
     });
+    // Both are due now, but the other namespace has been waiting longer.
+    await retentionStep(held.value, later + RETRY_MS);
+    const state = retentionState(kv).namespaces;
+    expect(state['watch-copies']?.errors).toBe(1);
+    expect(state['tasks-copies']?.errors).toBe(1);
   });
 });
 

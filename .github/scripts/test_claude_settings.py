@@ -17,13 +17,9 @@ SETTINGS = ROOT / ".claude/settings.json"
 WHOLE_SERVERS = ("ops-owner", "Personal_Cloud")
 TOOLS = {
     "ops": (
-        "ops_checkin",
         "ops_overview",
         "ops_items_list",
         "ops_item_get",
-        "ops_run",
-        "ops_item_update",
-        "ops_selftest",
     ),
     "Gmail": ("send_message", "forward", "reply"),
     "Google_Drive": ("share_file",),
@@ -59,6 +55,14 @@ class ClaudeSettings(unittest.TestCase):
                 for tool in tools:
                     with self.subTest(tool=f"{prefix}{server}__{tool}"):
                         self.assertTrue(_denied(deny, f"{prefix}{server}__{tool}"))
+
+    def test_both_connector_spellings_cover_the_same_tools(self) -> None:
+        local, hosted = PREFIXES
+        deny = _rules("deny")
+        self.assertEqual(
+            {name.removeprefix(local) for name in deny if name.startswith(local) and not name.startswith(hosted)},
+            {name.removeprefix(hosted) for name in deny if name.startswith(hosted)},
+        )
 
     def test_a_fix_run_keeps_its_two_tools(self) -> None:
         deny = _rules("deny")

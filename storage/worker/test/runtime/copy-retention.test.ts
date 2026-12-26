@@ -92,6 +92,16 @@ it('keeps the newest seven copies and the drilled one, and trashes the older one
   );
   const manifests = [...files.keys()].filter((path) => path.startsWith(COPY + '.storage-cleanup/'));
   expect(manifests).toHaveLength(1);
+  // Only the manifest went through Storage. The synthetic source files were preloaded in the provider.
+  const manifest = files.get(manifests[0] ?? '');
+  expect(manifest).toBeDefined();
+  const overview = await (
+    await app.owner('overview')
+  ).json<{
+    quota: { namespaces: { name: string; used_bytes?: number }[] };
+  }>();
+  const namespace = overview.quota.namespaces.find(({ name }) => name === 'namespaces/home-copies');
+  expect(namespace?.used_bytes).toBe(manifest?.bytes.byteLength);
   expect(manifests[0]).toMatch(/\/\.storage-cleanup\/rolling-\d{8}t\d{6}z\.json$/);
 }, 120_000);
 
