@@ -91,7 +91,7 @@ that login expires.
 | `Run.funnel` | One row per discovery direction of the run's graph |
 | `Run.consensus_leads` | 3 (the candidates node offers at most three) |
 | `Run.must_know_candidates` | 5 per discovery direction of the run's graph (each hands off at most five candidates) |
-| `ReferenceCheck.events` | 30; `source_urls` 2 each |
+| `ReferenceCheck.events` | 30 |
 | `SummarizeModelUsage` | `totals` and `nodes` over the asked range; `days` over every recorded issue date |
 | `SourceCatalog.config_history` | 10 revisions |
 | `FeedSource.recent` | The latest 7 scheduled runs |
@@ -126,8 +126,8 @@ that login expires.
   tokens and completeness but no failure, partial or cost counts.
 - **Shared with Fleet and Home.** The unknown-record counts use the monitoring snapshot's predicates, the drain state
   the deployment gate's rows, and the queued and in-flight counts (`ServiceState.queued_count`, `inflight_count`,
-  Fleet's 排队 and 进行中) the gate's own predicates, so the numbers agree with Fleet. `queued_run_count` and `running_run_count` count collection runs only and are not
-  Fleet's numbers. `ConfigState` carries the fields of Fleet's configuration observation, read by the same Newsletter helper
+  Fleet's 排队 and 进行中) the gate's own predicates, so the numbers agree with Fleet. The console no longer publishes separate totals for collection runs.
+  `ConfigState` carries the fields of Fleet's configuration observation, read by the same Newsletter helper
   as the monitoring status, and its `state` is Fleet's rule (`configState`) evaluated when the view was read.
 - **The first page.** `Overview.latest_run` is the newest run of the daily schedule (a later manual or replayed run does
   not take its place), `latest_edition` the newest daily edition, and each strip day that date's scheduled run, or else

@@ -477,8 +477,8 @@ def test_queued_and_in_flight_work_agree_with_the_gate(world):
     service = world.reader.overview(healthy=True).service
     assert service.queued_count == sum(gate["queued"].values()) >= 2
     assert service.inflight_count == sum(gate["inflight"].values()) >= 5
-    # The run counts stay the collection runs' own.
-    assert service.running_run_count == 1
+    # Only the gate's totals are published.
+    assert (service.queued_run_count, service.running_run_count) == (0, 0)
 
 
 def test_a_stopping_engine_still_answers(world):
