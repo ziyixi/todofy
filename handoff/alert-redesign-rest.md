@@ -14,7 +14,8 @@ Home's brake, the plan switch and undo are gone. Two changes remain; each is its
    branch go. `platform/flux/controllers/access.yaml` is on the owner's list of guarded paths.
 2. **The last old fields.** The `guard` field that every app still answers with its normal value, `GuardState`,
    `GuardLevel` and Home's `NO_GUARD` (`dashboard/worker/src/ops-client.ts`), one release after Home accepts a status
-   without it. The retired fields that `dashboard/worker/src/ops-policy.ts` still takes, with their fixture and test: the
+   without it. With it go the empty tables `ops_guard` and `ops_job_runs` of Mail Hero's and Todofy's objects and the
+   `guard_*` rows of Watch and Mailsort. The retired fields that `dashboard/worker/src/ops-policy.ts` still takes, with their fixture and test: the
    generator writes none of them. The old severity words on Mail Hero's page and in documents, and the tools in
    `.claude/settings.json` that no longer exist.
 

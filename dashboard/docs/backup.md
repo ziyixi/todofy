@@ -1,7 +1,7 @@
 # Backup and restore
 
-HomeState (object `home-v1`) holds Home's own state in SQLite: the cached observations, the guard's acknowledgements,
-the canary runs, the reminder occurrences and their sequence, the website sync receipts, and the inbox's items
+HomeState (object `home-v1`) holds Home's own state in SQLite: the cached observations, the canary runs,
+the reminder occurrences and their sequence, the website sync receipts, and the inbox's items
 and audit. It backs itself up every day into its own private R2 bucket `home-backups` (binding `BACKUPS`), copies
 the newest backup into Dropbox ([below](#second-copy)), and a restore loads a backup into a new, empty HomeState from
 inside the object. Format and rules are Personal MCP's ([its backup](../../personal-mcp/docs/backup.md)); the job
