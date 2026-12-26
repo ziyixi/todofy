@@ -314,7 +314,7 @@ describe('buildThreePartSummary', () => {
     expect(earned.retirement.transferCents).toBe(70_000);
   });
 
-  it('counts what a bank sent to a Roth IRA as put aside, not what moved there from another retirement account', () => {
+  it('counts what a bank or a brokerage sent to a Roth IRA, not what moved there from another retirement account', () => {
     const sent = (account: string, amountCents: number) =>
       entry({
         day: '2026-03-02',
@@ -325,15 +325,22 @@ describe('buildThreePartSummary', () => {
         accountEnding: '',
       });
     const { earned } = summaryOf(
-      [sent('Example Checking', 50_000), sent('Managed Roth', 400_000), sent('Old 401k', 900_000)],
+      [
+        sent('Example Checking', 50_000),
+        sent('Example Brokerage', 20_000),
+        { ...sent('Example Brokerage', -20_000), account: 'Example Roth', merchant: 'Deposit from brokerage' },
+        sent('Managed Roth', 400_000),
+        sent('Old 401k', 900_000),
+      ],
       [
         ...level('Example Checking', 'checking', 1_000_000),
         ...level('Example Roth', 'roth_ira', 2_000_000),
+        ...level('Example Brokerage', 'investment', 1_000_000),
         ...level('Managed Roth', 'roth_ira', 1_000_000),
         ...level('Old 401k', 'retirement_401k', 1_000_000),
       ],
     );
-    expect(earned.retirement).toMatchObject({ payrollCents: 0, transferCents: 50_000 });
+    expect(earned.retirement).toMatchObject({ payrollCents: 0, transferCents: 70_000 });
   });
 
   it('tells "no data" from 0 for the stock and the 401(k) that only balances could show', () => {

@@ -1,6 +1,6 @@
 import type { Row } from './book.ts';
 import { monthOf } from './months.ts';
-import { accountUses, moves, placed, placeName, UNNAMED } from './savings.ts';
+import { accountUses, moves, otherSides, placed, placeName, UNNAMED } from './savings.ts';
 
 function row(day: string, cents: number, kind: Row['kind'], merchant: string, account: string): Row {
   const bank = { name: account, ending: '' };
@@ -135,6 +135,13 @@ describe('moves', () => {
       row('2026-01-12', -60_000, 'transfer', 'Deposit', 'Reserve'),
     ];
     expect(of(...both)).toEqual([['Reserve', 60_000]]);
+  });
+
+  it('never takes a row that moves nothing for the other side of a transfer', () => {
+    const fund = { ...row('2026-01-12', 5_000, 'transfer', 'Example Fund', 'Health'), skipMove: true };
+    const sent = row('2026-01-12', 5_000, 'transfer', 'Transfer to Reserve', 'Checking');
+    const back = row('2026-01-12', -5_000, 'transfer', 'Example Fund', 'Reserve');
+    expect([...otherSides([...EVERYDAY, fund, sent, back])]).toEqual([[sent, back]]);
   });
 
   it('takes money back out of its place', () => {

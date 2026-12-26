@@ -114,6 +114,19 @@ describe('the page', () => {
     await waitFor(() => expect(spent()).toHaveTextContent('$300'));
   });
 
+  it('keeps the numbers it has, and says so, when the rows of a new hand-over cannot be read', async () => {
+    let [updateTime, broken] = ['2026-12-21T16:21:30Z', false];
+    const rows = [earned('2026-12-01', 'Example Employer', 500_000), paid('2026-12-03', '小店', 40_000)];
+    await open({
+      '/api/v1/ledger': () => ledgerAnswer({ transactionCount: 2, updateTime: at(updateTime) }),
+      '/api/v1/transactions:search': (url) => (broken ? failing() : answerRows(rows)(url)),
+    });
+    [updateTime, broken] = ['2026-12-21T16:30:00Z', true];
+    fireEvent(window, new Event('visibilitychange'));
+    expect(await screen.findByText(/^刚交来的账没读到：.*。下面还是原来的账$/)).toBeVisible();
+    expect(screen.getByText('花掉').parentElement).toHaveTextContent('$400');
+  });
+
   it('leaves out the net worth while it knows none, and names only the months it has', async () => {
     serve({
       '/api/v1/ledger': () => ledgerAnswer({ startDay: '2026-12-01' }),
@@ -273,12 +286,13 @@ describe('a choice of months', () => {
     fireEvent.click(button('今年'));
     fireEvent.click(button('12 个月'));
     await refresh('2026-04-30');
-    expect(flowTitle('最近 12 个月')).toBeVisible();
+    // Other months are other rows: until they are read, the page says that it is reading.
+    await waitFor(() => expect(flowTitle('最近 12 个月')).toBeVisible());
     expect(button('12 个月')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(button(/^5 月，收入/));
     expect(flowTitle('2025 年 5 月')).toBeVisible();
     await refresh('2026-05-31');
-    expect(flowTitle('最近 12 个月')).toBeVisible();
+    await waitFor(() => expect(flowTitle('最近 12 个月')).toBeVisible());
   });
 
   it('is still there after a reload, in an earlier year too', async () => {
@@ -765,6 +779,21 @@ describe('classification rules in the UI', () => {
     fireEvent.click(button('查看待查'));
     expect(detail().getByRole('heading', { level: 2, name: '待查条目' })).toBeVisible();
     expect(detail().getByText(/养老401k单日余额跳动/)).toBeVisible();
+  });
+
+  it('says of the pay alone that it is what is left after the tax', async () => {
+    await open({
+      '/api/v1/transactions:search': answerRows([
+        earned('2026-12-01', '公司工资', 400_000),
+        earned('2026-12-02', '存款利息', 10_000),
+      ]),
+    });
+    fireEvent.click(button(/^存款利息，\$/));
+    expect(detail().getByRole('heading', { level: 2, name: '存款利息' })).toBeVisible();
+    expect(detail().queryByText(/^这是到手的数/)).toBeNull();
+    fireEvent.click(detail().getByRole('button', { name: '关闭' }));
+    fireEvent.click(button(/^公司工资，\$/));
+    expect(detail().getByText(/^这是到手的数/)).toBeVisible();
   });
 
   it('shows the three-part income, transfers, and market view with exact holdings vesting and retirement', async () => {

@@ -794,6 +794,35 @@ describe("the owner's ledger", () => {
     expect((await read())[0]).toBeGreaterThan(second);
   });
 
+  it('gives a new time when balances or holdings were replaced, for the sums are made of them too', async () => {
+    const read = async () => {
+      const { updateTime } = await h.api.getLedger({ name: 'ledger' });
+      return updateTime === undefined ? 0 : timestampMs(updateTime);
+    };
+    const [day, account] = [ago(2), { account: 'Example Brokerage', account_ending: '0042' }];
+    await h.replaceAccountBalances({
+      ...{ start_day: day, end_day: day },
+      balances: [{ day, ...account, kind: 'investment', balance_cents: 100_000 }],
+    });
+    const balances = await read();
+    expect(balances).toBeGreaterThan(TODAY - 60_000);
+    await h.replaceAccountHoldings({
+      ...{ start_day: day, end_day: day },
+      holdings: [{ day, ...account, security: 'EXMP', units_micros: '10000000', price_micros: '100000000' }],
+    });
+    const holdings = await read();
+    expect(holdings).toBeGreaterThan(balances);
+    const sessionId = randomUUID();
+    const row = { account: 'Example Checking', accountEnding: '0001', kind: AccountKind.CHECKING, balanceCents: 5_000 };
+    await h.api.stageBalanceImport({
+      ...{ name: 'ledger', sessionId, startDay: day, endDay: day },
+      balances: [{ day, ...row }],
+    });
+    expect(await read()).toBe(holdings);
+    await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: 1 });
+    expect(await read()).toBeGreaterThan(holdings);
+  });
+
   it('pages through the days, oldest first', async () => {
     await h.replace(
       days(

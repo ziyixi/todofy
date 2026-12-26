@@ -151,11 +151,11 @@ Transfers are found from both sides where the ledger has both (`sides.ts`), else
 same amount in an account without a row (`balance-transfers.ts`). A name both sides share outweighs a nearer day, and a
 transfer that names another account is never put into this one.
 
-What the rules need of the holdings: a stock plan's shares are compared from one row to the next, at most 14 days apart,
-so a plan without a row for longer falls back to its balance. A row with 0 units only carries a price: the daily price of
-a broad fund is what the 401(k) steps are measured against. The finance app gives today's units but daily prices of the
-past, so the plan's shares of days before the first hand-over were worked out once, from its balance divided by the
-price. The income of those days is not marked 「估算」, although it rests on that division.
+What the rules need of the holdings: a stock plan's shares are compared from one row to the next, at most 14 days
+apart, so a plan without a row for longer falls back to its balance. A row with 0 units only carries a price: the daily
+price of a broad fund is what the 401(k) steps are measured against. The finance app gives today's units but daily
+prices of the past, so the plan's shares of days before the first hand-over were worked out once, from its balance
+divided by the price. The income of those days is not marked 「估算」, although it rests on that division.
 
 ## Page
 
@@ -180,7 +180,8 @@ The main board presents the flow chart and three clean panels so income, transfe
   same-security cross-account transfers) shown for visibility and counted in neither income nor spending.
 - **账面涨跌** (`MarketPanel`, placed right beside **净资产** `WorthPanel`): market valuation change, explicitly tagged
   「不算收入」 and never counted as income. It is what remains of the change in net worth after the savings, so it is
-  「估算」 whenever the income is.
+  「估算」 whenever the income is. Loan payments, purchases the finance app leaves out of its totals and money that went
+  to an account nobody connected are in it too, and the panel says so.
 
 One line of facts tops the page, followed by the flow, the earned/transfers row, the months and why-more-or-less charts,
 and the net worth + market change row. The rest is a click away, in one window at a time, its chart first. The line of
@@ -219,11 +220,13 @@ memory only. The address and the history entry never record names, amounts or po
   A ledger that does not reach back a year is compared with the months before; one with nothing to compare shows where
   most of the money went.
 - **Net worth.** Each month's change less what was saved (income less spending) is the rest. That is mostly the market.
-  Stock that vested and 401(k) deposits are income, so they are in the rest only where the ledger has neither balances
-  nor holdings of the account. A month of which the ledger lacks a day has no split, and without any net worth the chart is left out. A bank that does not answer the finance app for a
-  day takes its account out of the net worth until the next one. No month ends on such a day: values that leave their
-  level by 3% or more and are back on it within three days are passed over (`steady` in `model/worth.ts`). Paydays and
-  bills are taken off first, so they are never such a jump. The newest days can't be judged yet.
+  Loan payments, purchases the finance app leaves out of its totals and money sent to an account nobody connected are
+  in it too. Stock that vested and 401(k) deposits are income, so they are in the rest only where the ledger has
+  neither balances nor holdings of the account. A month of which the ledger lacks a day has no split, and without any
+  net worth the chart is left out. A bank that does not answer the finance app for a day takes its account out of the
+  net worth until the next one. No month ends on such a day: values that leave their level by 3% or more and are back
+  on it within three days are passed over (`steady` in `model/worth.ts`). Paydays and bills are taken off first, so
+  they are never such a jump. The newest days can't be judged yet.
 
 The categories the finance app leaves out of its own totals are left out here and counted among the ledger's steps.
 Spending without a category is not one of them: the finance app's total passes over it, but it was spent, so it counts
