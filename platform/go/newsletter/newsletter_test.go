@@ -40,6 +40,20 @@ func monitor(t *testing.T) newsletter.Monitor {
 	return opened
 }
 
+func TestWithoutATokenNeitherEndpointIsAsked(t *testing.T) {
+	services := fakes.Serve(t, map[string]any{statusPath: engine(nil)})
+	reader, err := newsletter.OpenMonitor("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.Status(t.Context()); err == nil {
+		t.Error("read a status without a token")
+	}
+	if reader.DailyRun(t.Context()) != nil || len(services.Asked()) != 0 {
+		t.Errorf("contacted the engine without a token: %v", services.Asked())
+	}
+}
+
 func TestReadsBothVersionsOfTheStatus(t *testing.T) {
 	services := fakes.Serve(t, map[string]any{statusPath: engine(map[string]any{"config_sync": map[string]any{"revision": 1}})})
 	status, err := monitor(t).Status(context.Background())
@@ -67,11 +81,12 @@ func TestRefusesAStatusInAnotherForm(t *testing.T) {
 	services := fakes.Serve(t, map[string]any{})
 	for name, answer := range map[string]any{
 		"refused": 401, "not JSON": "<html>", "an array": "[]", "another version": engine(map[string]any{"version": 3}),
-		"a field more":  engine(map[string]any{"more": 1}),
-		"a field less":  engine(map[string]any{"queued_count": nil}),
-		"a text":        engine(map[string]any{"queued_count": "1"}),
-		"below zero":    engine(map[string]any{"inflight_count": -1}),
-		"another state": engine(map[string]any{"drain_state": "asleep"}),
+		"a field more":   engine(map[string]any{"more": 1}),
+		"a field less":   engine(map[string]any{"queued_count": nil}),
+		"health as text": engine(map[string]any{"worker_healthy": "false"}),
+		"a text":         engine(map[string]any{"queued_count": "1"}),
+		"below zero":     engine(map[string]any{"inflight_count": -1}),
+		"another state":  engine(map[string]any{"drain_state": "asleep"}),
 	} {
 		services.Set(statusPath, answer)
 		if status, err := monitor(t).Status(context.Background()); err == nil {
