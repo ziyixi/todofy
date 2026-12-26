@@ -62,6 +62,7 @@ py_library(
 py_library(
     name = "bootstrap_inventory",
     srcs = ["bootstrap_inventory.py"],
+    data = ["//infra:config"],
     imports = ["."],
     deps = [":private_input"],
 )

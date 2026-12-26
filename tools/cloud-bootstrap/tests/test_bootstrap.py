@@ -916,6 +916,22 @@ class Cloud(unittest.TestCase):
         self.assertIsNone(digests({"sensitive": False}, recorded, True))
         self.assertNotIn("access_client_digests", exported())
 
+    def test_adoption_matches_every_declared_application_bucket(self):
+        storage = (ROOT / "infra/storage.tf").read_text()
+        # The string-to-string entries of this one map use TOML-compatible assignments.
+        names = tomllib.loads(storage.split("r2_buckets = {", 1)[1].split("}", 1)[0])
+        expected = {f'cloudflare_r2_bucket.app["{name}"]': f"{ACCOUNT}/{name}/default" for name in names}
+        imports = inventory.known_imports({"account_id": ACCOUNT, "zone_id": ZONE}, {})
+        self.assertIn('cloudflare_r2_bucket.app["watch-evidence"]', expected)
+        self.assertEqual(
+            {key: value for key, value in imports.items() if key.startswith("cloudflare_r2_bucket.")}, expected
+        )
+
+    def test_bucket_inventory_refuses_incomplete_maps(self):
+        for text in ("", "r2_buckets = {\n}", 'r2_buckets = {\n"ok" = "one"\nother = var.name\n}'):
+            with self.subTest(text=text), self.assertRaises(BootstrapError):
+                inventory.application_buckets(text)
+
     def test_watch_evidence_bucket_is_adopted_by_exact_name(self):
         imports = inventory.known_imports({"account_id": ACCOUNT, "zone_id": ZONE}, {})
         self.assertEqual(imports['cloudflare_r2_bucket.app["watch-evidence"]'], ACCOUNT + "/watch-evidence/default")

@@ -86,6 +86,24 @@ def resource_values(plan: dict) -> dict[str, dict]:
     return dict(collect(plan.get("planned_values", {}).get("root_module", {})))
 
 
+def application_buckets(storage: str) -> list[str]:
+    """Read the flat name-to-description map used by the bucket resource in storage.tf."""
+    block = re.search(r"(?ms)^[ \t]*r2_buckets\s*=\s*\{\n(.*?)^[ \t]*\}", storage)
+    if block is None:
+        raise BootstrapError("BUCKET_INVENTORY_INVALID")
+    names = []
+    for line in block.group(1).splitlines():
+        if not line.strip() or line.lstrip().startswith(("#", "//")):
+            continue
+        entry = re.fullmatch(r'\s*"([a-z0-9-]+)"\s*=\s*"[^"]*"\s*,?\s*(?:(?:#|//).*)?', line)
+        if not entry:
+            raise BootstrapError("BUCKET_INVENTORY_INVALID")
+        names.append(entry.group(1))
+    if not names or len(names) != len(set(names)):
+        raise BootstrapError("BUCKET_INVENTORY_INVALID")
+    return names
+
+
 def known_imports(resources: dict, values: dict, extra: dict | None = None) -> dict[str, str]:
     account, zone = resources["account_id"], resources["zone_id"]
     scope = "accounts/" + account
@@ -99,7 +117,8 @@ def known_imports(resources: dict, values: dict, extra: dict | None = None) -> d
             if name == "mail-hero-backup":
                 address += "[0]"
             imports[address] = scope + "/" + resources["standalone_access_app_ids"][name]
-    for name in ("mail-hero-store", "mail-hero-backups", "todofy-backups", "watch-evidence"):
+    storage = Path(__file__).absolute().parents[2] / "infra/storage.tf"
+    for name in application_buckets(storage.read_text()):
         imports["cloudflare_r2_bucket.app[" + json.dumps(name) + "]"] = account + "/" + name + "/default"
     for address, identifier in {**resources.get("managed_ids", {}), **(extra or {})}.items():
         if (
