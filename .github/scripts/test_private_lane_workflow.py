@@ -135,9 +135,19 @@ class Workflow(unittest.TestCase):
                 "workflow_run": {"workflows": [self.ci["name"]], "branches": ["main"], "types": ["completed"]},
                 # Daily at 07:23 PST / 08:23 PDT: picks up a release a busy lock deferred.
                 "schedule": [{"cron": "23 15 * * *"}],
-                # The one input that reaches the lane's decisions, and Deploy's request for the reconcile after the run.
+                # Manual options and Deploy's request for reconcile after the run.
                 "workflow_dispatch": {
                     "inputs": {
+                        "through_busy_times": {
+                            "description": "Allow a manual release during busy times on this first attempt only",
+                            "type": "boolean",
+                            "default": "false",
+                        },
+                        "bypass_reason": {
+                            "description": "Short reason code without names or personal details",
+                            "type": "string",
+                            "default": "",
+                        },
                         "force_home": {
                             "description": "Treat Home's private inputs as changed, so Home's artifact is built",
                             "type": "boolean",
@@ -647,6 +657,7 @@ class Workflow(unittest.TestCase):
             {
                 "revision": "${{ needs.select.outputs.revision }}",
                 "source": "${{ needs.select.outputs.source }}",
+                "through_busy_times": "${{ needs.select.outputs.through_busy_times == 'true' }}",
                 "require_forward": "true",
             },
         )
@@ -991,6 +1002,7 @@ class Workflow(unittest.TestCase):
                 "GH_TOKEN": "${{ github.token }}",
                 "LANE_CI_RUN_ID": "${{ github.event.workflow_run.id }}",
                 "LANE_FORCE_HOME": "${{ inputs.force_home }}",
+                "LANE_THROUGH_BUSY_TIMES": "${{ inputs.through_busy_times }}",
             },
         )
         # The dispatch input reaches select's environment only, and the event its gate, the concurrency group and
@@ -1000,9 +1012,15 @@ class Workflow(unittest.TestCase):
         header, body = text.split("\njobs:\n", 1)
         group = self.workflow["concurrency"]["group"]
         self.assertIn(group.splitlines()[-1], header)
-        self.assertEqual(re.findall(r"\binputs\.[a-z_]+", text), ["inputs.force_home", "inputs.start_reconcile"])
+        self.assertEqual(
+            re.findall(r"\binputs\.[a-z_]+", text),
+            ["inputs.force_home", "inputs.through_busy_times", "inputs.start_reconcile"],
+        )
         self.assertIn("&& inputs.start_reconcile", self.jobs["start-reconcile"]["if"])
-        self.assertEqual(re.findall(r"\binputs\.[a-z_]+", json.dumps(step["env"])), ["inputs.force_home"])
+        self.assertEqual(
+            re.findall(r"\binputs\.[a-z_]+", json.dumps(step["env"])),
+            ["inputs.force_home", "inputs.through_busy_times"],
+        )
         self.assertNotRegex(text, r"\bvars\.")
         self.assertEqual(
             sorted(set(re.findall(r"github\.event\.[a-z_.]+", header))),

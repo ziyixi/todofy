@@ -896,7 +896,9 @@ ten minutes from a run's last call.
 
 Two hours after the last round they start the same task with the same token and a text of its own (`home_down`), once in six
 hours while Home stays down; the row `home_round_woken` holds that for both, and is written before the call, so they never
-both send one. They do not read the agent mode, which stands in the object that may have stopped. The run then looks for
+both send one. The row holds a unique claim in its body. A caller that loses the database response reads the claim back
+and sends only if it owns it, even when the checks started in the same millisecond. A refused wake releases only that
+claim. An ambiguous provider response keeps it. They do not read the agent mode, which stands in the object that may have stopped. The run then looks for
 the cause without Home: the last release, its checks and its logs.
 
 **The owner's decisions** (`gate-owner.ts`). `owner_done` (the step is taken), `answer` (yes or no to a run's question),

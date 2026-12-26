@@ -509,6 +509,16 @@ it('repeats a failed restore step without duplicates, fails after three, refuses
   expect(after.modes.maintenance).toBe(false);
 });
 
+it('refuses to start a scratch restore in the primary store', async () => {
+  const { runtime } = await startStore();
+  const response = await runtime.dispatchFetch('https://store.internal/owner', {
+    method: 'POST',
+    body: JSON.stringify({ method: 'drillStart' }),
+  });
+  expect(response.status).toBe(500);
+  expect(await response.json()).toEqual({ error: 'not_drill_scratch' });
+});
+
 it('drills the newest backup in its scratch object with its own restore, which empties itself, and reports the drill in Ops', async () => {
   const rt = await startStore();
   await rt.call('owner', 'seed', 0, 5);

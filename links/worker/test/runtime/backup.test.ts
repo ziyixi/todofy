@@ -4,6 +4,7 @@
  * its empty database row for row. The job itself (steps, retries, retention, manual ones) and what a restore refuses
  * are packages/backup-kit's and tested there. Synthetic rows only.
  */
+import type { FakeState } from '@ziyixi/backup-copy/testing';
 import { LATEST, MANIFEST } from '@ziyixi/backup-kit';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { BACKUP_FORMAT, BACKUP_TABLES } from '../../src/backup.ts';
@@ -17,7 +18,7 @@ const REQUESTS = 30;
 let h: Harness;
 let bucket: R2Bucket;
 beforeAll(async () => {
-  h = await startHarness({ backups: true });
+  h = await startHarness({ backups: true, copies: true });
   bucket = (await h.mf.getR2Bucket('BACKUPS', 'links')) as unknown as R2Bucket;
   const keys = Array.from({ length: LINKS }, (_, n) => n);
   // Quotes, backslashes, newlines, CJK and emoji in every text column a person writes; some links deleted or expiring.
@@ -99,6 +100,14 @@ it('backs up from its Alarm once Home asked for the status, and a new account re
 
   const { key } = JSON.parse((await (await bucket.get(LATEST))?.text()) ?? '') as { key: string };
   expect(key).toMatch(/^backups\/\d{4}-\d{2}-\d{2}T\d{6}Z\/$/);
+  const storage = await h.mf.getWorker('storage');
+  await vi.waitFor(
+    async () => {
+      const state = (await (await storage.fetch('http://storage/state')).json()) as FakeState;
+      expect(state.objects.map((object) => object.key)).toContain(key + MANIFEST);
+    },
+    { timeout: 20_000, interval: 100 },
+  );
   const mark = {
     update_time: 2000 + LINKS - 1,
     rows: { links: LINKS, link_revisions: LINKS * REVISIONS_PER_LINK + 2, request_log: REQUESTS },

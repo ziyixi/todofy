@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { answerBackup, verifyBackupReceipt } from '../src/backup.ts';
+import { signToken, validateTarget, verifyToken } from '../src/security.ts';
 import { fetchHandler } from '../src/owner.ts';
 import { reasonOf } from './owner-api.mjs';
-import { environment, session } from './native-env.mjs';
+import { environment, message, session } from './native-env.mjs';
 
 test('native API defaults are archive with the storage-v1 retention, maintenance blocks mutations only', async () => {
   const env = environment(),
@@ -181,4 +183,60 @@ test('maintenance rejects every browser mutation route and reports effective pau
     overview.data.warnings.some((item) => item.includes('收信继续')),
     false,
   );
+});
+
+test('requires the owner session for a raw attachment request', async () => {
+  const env = environment();
+  delete env.DEV_AUTH_BYPASS;
+  env.PUBLIC_HOST = 'mail.example.org';
+  env.ACCESS_AUDIENCE = 'a'.repeat(64);
+  const id = await message(env);
+  const response = await fetchHandler(new Request(`https://mail.example.org/api/v2/messages/${id}/raw`), env);
+  assert.equal(response.status, 401);
+});
+
+test('allows the configured delivery origin only and expires a confirmation at its stated time', async (t) => {
+  const env = environment();
+  assert.equal(validateTarget(env, 'https://consumer.example.org/send').hostname, 'consumer.example.org');
+  for (const url of ['https://otherconsumer.example.org/send', 'https://consumer.example.org:8443/send']) {
+    assert.throws(() => validateTarget(env, url), { code: 'target_not_allowed' });
+  }
+  t.mock.timers.enable({ apis: ['Date'], now: 1_700_000_000_000 });
+  const payload = { exp: 1_700_000_001, action: 'confirm' };
+  const token = await signToken(env, payload);
+  assert.deepEqual(await verifyToken(env, token), payload);
+  t.mock.timers.tick(1000);
+  assert.equal(await verifyToken(env, token), null);
+});
+
+test('a backup action requires the complete configured token and an exact route', async () => {
+  const env = environment();
+  const token = 'a'.repeat(40);
+  const call = async (path, supplied = token) => {
+    const url = new URL('https://mail.example.org/api/internal/backup/' + path);
+    const request = new Request(url, { headers: { authorization: 'Bearer ' + supplied } });
+    return (await answerBackup({ request, env, url })).response;
+  };
+  assert.equal((await call('native/status')).status, 503);
+  env.BACKUP_TOKEN = 'short-fixture';
+  assert.equal((await call('native/status', env.BACKUP_TOKEN)).status, 503);
+  env.BACKUP_TOKEN = token;
+  assert.equal((await call('native/status', token.slice(0, 20) + 'b' + token.slice(21))).status, 401);
+  assert.equal((await call('native/status/extra')).status, 404);
+  assert.equal((await call('native/status')).status, 204);
+  env.COORDINATOR.get = () => {
+    throw new Error('synthetic upstream details');
+  };
+  const unavailable = await call('native/status');
+  assert.equal(unavailable.status, 503);
+  const failure = (await unavailable.json()).error;
+  assert.equal(failure.code, 'service_unavailable');
+  assert.doesNotMatch(failure.message, /synthetic upstream details/);
+  const receipt = {
+    backup_id: 'fixture',
+    manifest_sha256: '1'.repeat(64),
+    remote_locator: 'example',
+    verified_at: '2026-10-01T00:00:00Z',
+  };
+  assert.equal(await verifyBackupReceipt({ BACKUP_RECEIPT_KEY: 'a'.repeat(64) }, receipt, '0'.repeat(64)), false);
 });

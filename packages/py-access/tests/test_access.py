@@ -55,6 +55,17 @@ class VerifyTests(unittest.TestCase):
             with self.subTest(caller=caller):
                 fx.verifier(caller=caller).verify(fx.assertion(caller=caller))
 
+    def test_verification_pins_the_algorithm_before_key_lookup_and_during_decode(self):
+        verifier = fx.verifier(caller="identity")
+        with mock.patch.object(verifier.jwks, "get_signing_key_from_jwt") as lookup:
+            with self.assertRaises(access.InvalidAccessTokenError):
+                verifier.verify(refused("identity")["algorithm"])
+            lookup.assert_not_called()
+        assertion = fx.assertion(caller="identity")
+        with mock.patch.object(jwt, "decode", wraps=jwt.decode) as decode:
+            verifier.verify(assertion)
+        self.assertEqual(decode.call_args.kwargs["algorithms"], ["RS256"])
+
     def test_anything_else_is_refused(self):
         for caller in CALLERS:
             for name, token in refused(caller).items():
@@ -202,6 +213,14 @@ class PolicyFileTests(unittest.TestCase):
         self.assertIsNone(access.policy_verifier(self.path, caller="identity"))
         self.path.write_text(json.dumps({**policy, "access_client_digest": "z" * 64}))
         self.assertIsNone(access.policy_verifier(self.path, caller="service"))
+
+    def test_policy_limit_includes_trailing_whitespace(self):
+        policy = json.dumps({"access_issuer": fx.ISSUER, "access_audience": fx.AUDIENCE}).encode()
+        exact = policy.ljust(access.MAX_POLICY_BYTES)
+        self.path.write_bytes(exact)
+        self.assertIsNotNone(access.policy_verifier(self.path, caller="identity"))
+        self.path.write_bytes(exact + b" ")
+        self.assertIsNone(access.policy_verifier(self.path, caller="identity"))
 
     def test_a_missing_invalid_or_oversized_file_is_no_policy(self):
         self.assertIsNone(access.policy_verifier(self.path, caller="identity"))

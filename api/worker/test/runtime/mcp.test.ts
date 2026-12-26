@@ -78,9 +78,20 @@ it('lets an agent find a method, read about it and call it', () =>
     // What the app says to a wrong call is what the agent reads.
     const broken = await use('read', { method: `${SERVICE}.ListWatches`, input: { filter: 'refused' } });
     expect(broken.isError).toBe(true);
+    const large = await use('read', { method: `${SERVICE}.ListWatches`, input: { filter: 'large' } });
+    expect(large.isError).toBe(true);
+    expect(large.text).toContain('smaller page_size');
     const lost = await use('read', { method: `${SERVICE}.ListWatches`, input: { filter: 'breaks' } });
     expect(lost).toMatchObject({ isError: true });
     expect(lost.text).toContain('UNAVAILABLE');
+  }));
+
+it('finds a single method granted without a service-wide grant', () =>
+  withEntry(async (entry) => {
+    const method = `${SERVICE}.ListChanges`;
+    const { key } = await entry.program({ methods: [method] });
+    const { json } = agent(entry, key);
+    expect(await json('find_methods', { app: 'watch' })).toMatchObject({ methods: [{ method }] });
   }));
 
 it('changes something only for a key that may, once for each number', () =>
@@ -105,7 +116,12 @@ it('changes something only for a key that may, once for each number', () =>
     expect(JSON.parse(first.body)).toEqual({ etag: 'a', display_name: 'An invented name' });
     expect(first.query['request_id']).toMatch(/^[0-9a-f-]{36}$/);
     expect(await json('change', update)).toEqual(first);
-    expect(await use('read', { method, input: update.input })).toMatchObject({ isError: true });
+    const next = (await json('change', { ...update, idempotency_key: 'number-2' })) as Asked;
+    expect(next.calls).toBe(first.calls + 1);
+    expect(next.query['request_id']).not.toBe(first.query['request_id']);
+    const refused = await use('read', { method, input: update.input });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('call it with change');
     const { idempotency_key: _, ...unnumbered } = update;
     expect((await use('change', unnumbered)).isError).toBe(true);
   }));

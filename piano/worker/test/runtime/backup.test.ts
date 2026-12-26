@@ -33,11 +33,7 @@ async function backedUp(piano: Piano): Promise<Everything> {
   await piano.api.createPiece({ pieceId: HALF, piece: { title: 'B', kind: Kind.PDF, fileSizes: [4] } });
   await put(piano, HALF, 0, 'four');
   const before = await everything(piano);
-  await piano.startBackup();
-  await until('the copy', async () => {
-    const { lastBackup } = await piano.backups.getBackupStatus({ name: 'backupStatus' });
-    return lastBackup !== '' && (await piano.copied()).includes(`${lastBackup}manifest.json`);
-  });
+  await piano.backUp();
   return before;
 }
 
@@ -61,6 +57,11 @@ async function comesBack(piano: Piano, before: Everything): Promise<void> {
   await put(piano, HALF, 0, 'four');
   expect(await piano.api.finishUpload({ name: `pieces/${HALF}` })).toMatchObject({ state: State.READY });
 }
+
+it('retries a failed Alarm in one minute with the backup still due', () =>
+  withPiano(async (piano) => {
+    expect(await piano.retryDelay()).toBe(60_000);
+  }));
 
 it('holds every table and the owner’s files, and tells Home about nothing', () =>
   withPiano(async (piano) => {
