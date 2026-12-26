@@ -74,8 +74,10 @@ interface FormProps {
   readonly onClose: () => void;
 }
 
-export function MemoryForm({ memory, memories, now, onClose }: FormProps) {
-  const [draft, setDraft] = useState(memory === null ? EMPTY : draftOf(memory));
+export function MemoryForm({ memory: current, memories, now, onClose }: FormProps) {
+  // The address keys the form. Refreshing the list must not give an open draft a newer revision.
+  const [memory] = useState(current);
+  const [draft, setDraft] = useState(() => (memory === null ? EMPTY : draftOf(memory)));
   const set = (part: Partial<Draft>) => setDraft((before) => ({ ...before, ...part }));
   const save = useChange(
     () => {

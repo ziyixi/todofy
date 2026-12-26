@@ -81,6 +81,21 @@ describe('the page', () => {
     });
   });
 
+  it('keeps the revision from which a draft was opened when the list refreshes', async () => {
+    let current = MEETINGS;
+    const seen = serve({ 'GET /api/v1/memories': () => ({ memories: [current, TRIP] }) });
+    const page = show();
+    fireEvent.click((await openWindow()).getByRole('button', { name: '修改' }));
+    const form = await waitFor(() => inWindow('修改'));
+    fireEvent.change(form.getByLabelText('一句话说清楚'), { target: { value: '会议改到下午' } });
+    current = { ...MEETINGS, etag: 'r3', summary: '会议改到下午', topic: '其他更新' };
+    await page.refresh();
+    expect(await form.findByRole('button', { name: '其他更新' })).toBeVisible();
+    fireEvent.click(form.getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]?.body).toMatchObject({ etag: 'r2', summary: '会议改到下午', quote: '会议改到下午' });
+  });
+
   it('writes a new memory under a name of its own', async () => {
     const seen = serve();
     show();

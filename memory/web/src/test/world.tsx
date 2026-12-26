@@ -118,11 +118,12 @@ export function show(hash = '') {
   vi.useFakeTimers({ now: new Date(NOW), toFake: ['Date'] });
   window.location.hash = hash;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const page = render(
     <QueryClientProvider client={client}>
       <KitProvider>
         <App />
       </KitProvider>
     </QueryClientProvider>,
   );
+  return { ...page, refresh: () => client.refetchQueries({ queryKey: ['memories'] }) };
 }
