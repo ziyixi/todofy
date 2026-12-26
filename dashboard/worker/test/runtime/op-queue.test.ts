@@ -425,6 +425,19 @@ describe('an interrupted shed', () => {
 });
 
 describe("Home's own operations", () => {
+  it('reports an interrupted refresh as lost instead of assuming it finished', async () => {
+    const { home } = await start();
+    const refresh = row({ app: 'home', op: 'refresh' });
+    await home.probeRecord([refresh]);
+    await home.probeSelect(
+      "UPDATE ops_runs SET state = 'sent', calls = 1, sends = 1, next_at = ? WHERE run_id = ?",
+      T + MIN,
+      refresh.run_id,
+    );
+    await home.probeAlarm(T + MIN);
+    expect(await runs(home)).toMatchObject([{ state: 'lost', code: 'interrupted' }]);
+  });
+
   it('refresh: the due statuses and probes, then the digest', async () => {
     const { h: flows, home } = await start();
     await home.probeRecord([row({ app: 'home', op: 'refresh', at: T + 11 * MIN })]);
@@ -475,6 +488,25 @@ describe("Home's own operations", () => {
     await flows.tick(T + 30 * MIN);
     await home.probeAlarm(T + 31 * MIN);
     expect(await runs(home)).toMatchObject([{ state: 'succeeded', code: null }]);
+  });
+
+  it('refuses a second canary while the first is still running', async () => {
+    const { h: flows, home } = await start();
+    await home.probeRecord([row({ app: 'home', op: 'canary_run' })]);
+    await home.probeAlarm(T);
+    await home.probeRecord([row({ app: 'home', op: 'canary_run', at: T + MIN, request_id: 'later' })]);
+    await home.probeAlarm(T + MIN);
+    expect(await runs(home)).toContainEqual(expect.objectContaining({ state: 'refused', code: 'canary_active' }));
+    expect(await flows.callsOf('mail-hero', 'startCanary')).toHaveLength(1);
+  });
+
+  it('caps the duration of a queued usage window when the request exceeds the current maximum', async () => {
+    const { home } = await start();
+    const until = T + 90 * HOUR;
+    await home.probeRecord([row({ app: 'home', op: 'usage_window', undo: 'expires', until, params: { until } })]);
+    await home.probeAlarm(T);
+    expect(await runs(home)).toMatchObject([{ state: 'succeeded', effect_until: T + 72 * HOUR }]);
+    expect(await home.probeSelect('SELECT ends_at FROM usage_windows')).toEqual([{ ends_at: T + 72 * HOUR }]);
   });
 
   it("website_sync: the relay's request with the run's id, sent once", async () => {
