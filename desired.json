@@ -103,8 +103,8 @@
     },
     "private": {
       "desired": "c6ab5022bae1aeca829cdb57de3435abce59eb68",
-      "observed": "f6cfb37f432481eb29053a5de32d5d72d33bbde4",
-      "state": "due"
+      "observed": "c6ab5022bae1aeca829cdb57de3435abce59eb68",
+      "state": "converged"
     },
     "recall": {
       "desired": "f6cfb37f432481eb29053a5de32d5d72d33bbde4",
@@ -153,8 +153,8 @@
     },
     "website-relay": {
       "desired": "c6ab5022bae1aeca829cdb57de3435abce59eb68",
-      "observed": "90459a3a8323635da3c39ef301e59a20cd789eb0",
-      "state": "due"
+      "observed": "c6ab5022bae1aeca829cdb57de3435abce59eb68",
+      "state": "converged"
     }
   },
   "dispatch": 51612580390,
@@ -168,7 +168,6 @@
   },
   "holds": [],
   "retried": {},
-  "run": 51920405010,
   "units": {
     "api": {
       "kind": "worker",
