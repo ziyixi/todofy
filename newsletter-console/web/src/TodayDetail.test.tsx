@@ -39,6 +39,17 @@ describe("the first screen's window (TodayDetail)", () => {
     expect(requested).toEqual(['/api/v1/overview', RECENT_DAYS, '/api/v1/sourceCatalog']);
   });
 
+  it.each([
+    ['direction-01-ai-ml', 'AI方向', '条线索'],
+    ['feeds', '搜集', '个订阅源'],
+    ['candidates', '候选', '条候选'],
+  ])('marks unfinished %s figures as provisional', async (route, title, unit) => {
+    serve(working());
+    show(`#/?open=${route}`);
+    const detail = await window_(title);
+    expect(await detail.findByText(new RegExp(`^截至目前 .*${unit}`))).toBeVisible();
+  });
+
   it('shows what stopped a day, with its run', async () => {
     serve(world());
     show('#/?open=day-2026-10-28');
