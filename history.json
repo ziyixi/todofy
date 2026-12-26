@@ -1,7 +1,8 @@
 {
 "format": "release-history-v1",
 "commits": [
-{"checked_at": "2026-12-26T21:03:07Z", "merged_at": "2026-12-26T20:42:19Z", "source": "a4e28a2ea487690f1b60ad2004baf491f083d134", "units": {"mailsort": "2026-12-26T21:05:17Z", "model-router": "2026-12-26T21:04:24Z", "newsletter-console": "2026-12-26T21:05:14Z"}},
+{"checked_at": "2026-12-26T21:14:44Z", "merged_at": "2026-12-26T21:02:28Z", "source": "4742c9d1e30390d97e3902d6032856bdfa8745fb", "units": {"ui": "2026-12-26T21:16:54Z"}},
+{"checked_at": "2026-12-26T21:03:07Z", "merged_at": "2026-12-26T20:42:19Z", "source": "a4e28a2ea487690f1b60ad2004baf491f083d134", "units": {"dashboard": "2026-12-26T21:16:37Z", "mailsort": "2026-12-26T21:05:17Z", "model-router": "2026-12-26T21:04:24Z", "newsletter-console": "2026-12-26T21:05:14Z"}},
 {"checked_at": "2026-12-26T20:52:28Z", "merged_at": "2026-12-26T20:40:20Z", "source": "db86cab95cbf5f7065d2afa24a3980752d3c23a2", "units": {"b1d258fae267e79d": "2026-12-26T20:56:51Z"}},
 {"checked_at": "2026-12-26T20:16:02Z", "merged_at": "2026-12-26T20:12:49Z", "source": "af471e1f48c1754ba2de8a26e2a2c4f915994f9d", "units": {"api": "2026-12-26T20:19:31Z", "money": "2026-12-26T20:18:34Z"}},
 {"checked_at": "2026-12-26T19:54:07Z", "merged_at": "2026-12-26T19:51:11Z", "source": "1b1f9ac042f14b374e571b7330ff6fba4d28830f", "units": {"api": "2026-12-26T19:55:40Z", "b1d258fae267e79d": "2026-12-26T20:00:25Z", "c034e5e1c379cbd6": "2026-12-26T20:00:25Z", "c27a5a9b5d99f1e1": "2026-12-26T20:00:25Z", "dashboard": "2026-12-26T20:15:40Z"}},
@@ -509,7 +510,6 @@
 {"checked_at": "2026-12-12T00:42:08Z", "merged_at": "2026-12-12T00:34:31Z", "source": "e5eba92480cdaf8e485ed7215d2d593baffe0d24", "units": {"dashboard": "2026-12-12T00:52:25Z"}},
 {"checked_at": null, "merged_at": "2026-12-11T23:46:41Z", "source": "3b20e1d2b9b9ee29640e10be4c651b35087cd6a0", "units": {"personal-mcp": "2026-12-11T23:53:36Z"}},
 {"checked_at": null, "merged_at": "2026-12-11T23:39:21Z", "source": "b0378a3dd1e8760d09d85e0734529a5de195d7af", "units": {"tasks": "2026-12-11T23:46:16Z"}},
-{"checked_at": "2026-12-11T22:28:41Z", "merged_at": "2026-12-11T22:26:03Z", "source": "0b0cb5e652867187f93ccdda76c72a18ff6ce59b", "units": {"website": "2026-12-11T22:31:52Z"}},
-{"checked_at": null, "merged_at": "2026-12-11T20:44:12Z", "source": "11d8b66fd31c3f8ece5ec7f67a21dc4efe10b604", "units": {"dashboard": "2026-12-11T21:16:48Z", "fleet": "2026-12-11T21:00:41Z", "links": "2026-12-11T21:01:35Z", "mail-hero": "2026-12-11T21:01:32Z", "mailsort": "2026-12-11T21:02:32Z", "model-router": "2026-12-11T21:01:43Z", "newsletter-console": "2026-12-11T21:02:31Z", "personal-mcp": "2026-12-11T21:05:23Z", "private": "2026-12-11T21:13:07Z", "recall": "2026-12-11T21:00:43Z", "storage": "2026-12-11T21:00:42Z", "tasks": "2026-12-11T21:03:35Z", "todofy": "2026-12-11T21:02:39Z", "watch": "2026-12-11T21:04:27Z", "website": "2026-12-11T21:03:20Z", "website-relay": "2026-12-11T21:00:39Z"}}
+{"checked_at": "2026-12-11T22:28:41Z", "merged_at": "2026-12-11T22:26:03Z", "source": "0b0cb5e652867187f93ccdda76c72a18ff6ce59b", "units": {"website": "2026-12-11T22:31:52Z"}}
 ]
 }
