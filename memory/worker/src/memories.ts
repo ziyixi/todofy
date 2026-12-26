@@ -255,7 +255,7 @@ function applyMergeRedirect(writing: Writing, before: MemoryRow, target: MemoryR
   const { store } = writing;
   const absorbedJson = JSON.stringify(absorbed);
   if (absorbedJson !== target.related) {
-    revise(writing, target.id, { ...contentOf(target), related: absorbedJson }, target);
+    amend(writing, target, { ...contentOf(target), related: absorbedJson });
   }
   const referrers = new Set(store.referencedBy(before.id));
   for (const row of store.memories()) if (row.merged_into === before.id) referrers.add(row.id);
@@ -302,8 +302,7 @@ export function saveMemory(writing: Writing, request: SaveMemoryRequest): Saved 
       ? mergeRelatedLists(listOf(target.related), listOf(before.related), new Set([id, target.id]))
       : null;
   if (before !== undefined && !changed(next, before)) {
-    store.confirm(id, now);
-    return { outcome: Outcome.CONFIRMED, row: { ...before, confirmed_at: now } };
+    return { outcome: Outcome.CONFIRMED, row: { ...before, confirmed_at: store.confirm(before, now) } };
   }
   checkRoom(rows, before === undefined, next.topic);
   if (before === undefined && !request.separate) {
@@ -367,5 +366,5 @@ export function deleteMemory(writing: Writing, request: { readonly name: string;
       amend(writing, source, { ...contentOf(source), related: nextLinks, merged_into: nextMergedInto });
     }
   }
-  store.remove(row.id);
+  store.remove(row.id, JSON.stringify({ ...NEW, retired: 1 }));
 }

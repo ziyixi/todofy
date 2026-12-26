@@ -42,9 +42,16 @@ export function askKey(members: readonly (readonly [string, number])[]): string 
     .join('+');
 }
 
-export const snapshotOf = (row: MemoryRow): string => JSON.stringify(contentOf(row));
+// Old snapshots have only the content. No-change confirmations do not create a revision.
+type Snapshot = Content & { confirmed_at?: number };
+export const snapshotOf = (row: MemoryRow): string =>
+  JSON.stringify({ ...contentOf(row), confirmed_at: row.confirmed_at });
 
-export const parseSnapshot = (json: string): Content => JSON.parse(json) as Content;
+export const parseSnapshot = (json: string): Snapshot => JSON.parse(json) as Snapshot;
+
+/** Every change adds one revision. Never expose the internal deletion marker as a revision id. */
+export const afterRevision = (row: DreamChangeRow): number =>
+  row.after_revision < 0 ? row.before_revision + 1 : row.after_revision;
 
 /** Deterministic SHA-256 hex digest of an ApplyMemoryDreamRequest for dream_id idempotency verification. */
 export async function canonicalRequestHash(request: ApplyMemoryDreamRequest): Promise<string> {
@@ -109,7 +116,7 @@ function changeMessage(row: DreamChangeRow, today: string): DreamChange {
     kind: row.kind as ChangeKind,
     reason: row.reason,
     beforeRevisionId: String(row.before_revision),
-    afterRevisionId: String(row.after_revision),
+    afterRevisionId: String(afterRevision(row)),
     beforeSummary: before.summary,
     afterSummary: after.summary,
     beforeRelated: listOf(before.related),

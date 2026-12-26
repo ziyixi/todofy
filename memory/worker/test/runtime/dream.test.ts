@@ -338,7 +338,7 @@ describe('Memory Dream: invariants, idempotency, rollback, and backups', () => {
       const reappeared = await assistant.recallMemories({ includeTidy: true });
       expect(reappeared.tidy).toContain('tea-one / tea-two');
 
-      // Asks-only call (0 operations) writes only dream_asks (noop=true, 0 dream_runs) and suppresses again.
+      // An asks-only call keeps a hidden receipt and suppresses the pair again.
       const asksOnly = await assistant.applyMemoryDream({
         dreamId: UUID_4,
         recordedAsks: [{ kind: 'similar_pair', memoryIds: ['tea-two', 'tea-one'] }],
