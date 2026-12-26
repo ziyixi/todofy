@@ -481,3 +481,41 @@ it('never hands a task with a short time to live out between its two times', asy
   expect(await ring('2026-12-22 10:28', 'ops')).toEqual(['twice']);
   expect(await ring('2026-12-22 12:33', 'ops')).toEqual([]);
 });
+
+it.each([
+  ['no make-up', { make_up: 'none' }],
+  ['default rule', {}],
+  ['short lifetime', { valid_minutes: 60 }],
+] as const)('the first available alarm is on time with %s', async (_title, rule) => {
+  const { assistant, at, runs, records } = await setup();
+  at('2026-12-21 12:01');
+  const task = 'soon';
+  const input = { task, name: 'Synthetic reminder', at: '2026-12-21T20:02:00Z', channel: 'day', ...rule };
+  const reply = await assistant('schedule_set', input);
+  expect(reply['off_slot']).toEqual([{ time: '12:02', nearest: '15:00', done_at: '15:00' }]);
+  expect(reply.alarms.find((alarm) => alarm.channel === 'day' && alarm.time === '15:00')?.tasks).toContain(task);
+  expect((await assistant('schedule_next', { channel: 'day' }))['task']).toBeNull();
+  at('2026-12-21 15:00');
+  expect(records.schedules.reminder(task)?.rings_at).toBe(Date.parse('2026-12-21T23:00:00Z'));
+  const told = await assistant('schedule_next', { channel: 'day' });
+  expect(told).toMatchObject({ task, trial: false });
+  expect(told['work']).toContain('这个频道的闹钟到现在才响');
+  expect(told['work']).not.toContain('补发');
+  await assistant('schedule_finish', { task, outcome: 'done' });
+  expect(runs(task)).toEqual([['2026-12-21T20:02:00.000Z', 'done']]);
+});
+
+it('renaming or editing a reminder keeps its first alarm until its time is reset', async () => {
+  const { assistant, at, records } = await setup();
+  at('2026-12-21 12:01');
+  const task = 'soon';
+  await assistant('schedule_set', { task, name: 'Synthetic', at: '2026-12-21T20:02:00Z', channel: 'day' });
+  at('2026-12-21 15:01');
+  for (const change of [{ name: 'Updated' }, { make_up: 'none' }]) {
+    expect((await assistant('schedule_set', { task, ...change }))['created']).toBe(false);
+    expect(records.schedules.reminder(task)?.rings_at).toBe(Date.parse('2026-12-21T23:00:00Z'));
+  }
+  const later = await assistant('schedule_set', { task, at: '2026-12-21T23:02:00Z' });
+  expect(later['off_slot']).toMatchObject([{ done_at: '19:00' }]);
+  expect(records.schedules.reminder(task)?.rings_at).toBe(Date.parse('2026-12-22T03:00:00Z'));
+});
