@@ -138,7 +138,7 @@ test('the daily backup: the private bucket links-backups and one SQLite Durable 
   assert.deepEqual(config.r2_buckets, [{ binding: 'BACKUPS', bucket_name: 'links-backups' }]);
   assert.deepEqual(config.durable_objects, { bindings: [{ name: 'BACKUP_ALARM', class_name: 'LinksBackup' }] });
   assert.deepEqual(config.migrations, [{ tag: 'v1', new_sqlite_classes: ['LinksBackup'] }]);
-  // An empty list, not a missing one: only it removes the five-minute trigger the backup had (Workers Free has five).
+  // An explicit empty list removes the old five-minute backup trigger.
   assert.deepEqual(config.triggers, { crons: [] });
 });
 
