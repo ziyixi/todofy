@@ -215,16 +215,13 @@ def gates(own: list[dict[str, Any]], others: list[dict[str, Any]]) -> bool:
 def unassigned(answer: object) -> bool:
     """Whether a failed run failed only because GitHub found no machine for one of its jobs.
 
-    Such a job is cancelled without a runner and without a step. A job that failed or was cancelled on a machine is the
-    run's own failure, unless it is a gate, which fails because of the one without a machine: it only started once every
-    job that did not fail had ended. (A matrix's later leg also starts after an earlier one ended, but beside others.)
+    Such a job is cancelled without a runner and without a step. A cancellation on a runner rules this out, even
+    after every other job ended. A gate may fail just because a job got no machine (see gates).
     """
     rows = jobs_of(answer) or []
-    own = [
-        job
-        for job in rows
-        if job.get("conclusion") in FAILED or (job.get("conclusion") == "cancelled" and job.get("runner_id"))
-    ]
+    if any(job.get("conclusion") == "cancelled" and job.get("runner_id") for job in rows):
+        return False
+    own = [job for job in rows if job.get("conclusion") in FAILED]
     others = [job for job in rows if job not in own and job.get("conclusion") != "skipped"]
     waited = any(job.get("conclusion") == "cancelled" and not job.get("steps") for job in others)
     return waited and gates(own, others)

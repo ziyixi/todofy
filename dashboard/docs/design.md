@@ -178,6 +178,7 @@ in the bundled copy, by the job's name) was ended by it. Such a run counts as `t
 first; any other cancelled run is passed over and not asked about again, and a run out of time is found behind it. Deploy starts the failed jobs of a run out of time
 again once ([CI/CD](../../docs/ci-cd.md)), and a success then closes the item.
 
+A cancellation on a runner, even of a gate, rules out a run failing only for lack of a machine.
 A run that failed only because GitHub found no machine for a job (it cancels such a job after about 15 minutes, before
 its first step; a gate that fails after it counts as its consequence) is no failure of the workflow. While that is a
 workflow's latest decisive run, the digest has one `actions_no_runner` warning instead (`workflows_waiting`,

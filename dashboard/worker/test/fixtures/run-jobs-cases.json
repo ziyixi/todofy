@@ -4,7 +4,8 @@
     "* / Test (*)": [60, 90],
     "Build and test": [30],
     "Check the inputs": [10],
-    "Gate": [5]
+    "Gate": [5],
+    "CI gate": [5]
   },
   "cases": [
     {
@@ -1170,6 +1171,152 @@
           {
             "job": "Test-2",
             "step": "Run-the-tests"
+          }
+        ]
+      },
+      "out_of_time": false,
+      "starts_again": false
+    },
+    {
+      "name": "a gate timed out after another job got no machine",
+      "answer": {
+        "total_count": 3,
+        "jobs": [
+          {
+            "name": "Check the inputs",
+            "status": "completed",
+            "conclusion": "success",
+            "runner_id": 1000000001,
+            "started_at": "2026-12-20T10:00:01Z",
+            "completed_at": "2026-12-20T10:00:20Z",
+            "steps": [
+              {
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success",
+                "number": 1
+              }
+            ]
+          },
+          {
+            "name": "Build and test",
+            "status": "completed",
+            "conclusion": "cancelled",
+            "runner_id": 0,
+            "started_at": "2026-12-20T10:00:21Z",
+            "completed_at": "2026-12-20T10:15:22Z",
+            "steps": []
+          },
+          {
+            "name": "CI gate",
+            "status": "completed",
+            "conclusion": "cancelled",
+            "runner_id": 1000000001,
+            "started_at": "2026-12-20T10:15:22Z",
+            "completed_at": "2026-12-20T10:20:27Z",
+            "steps": [
+              {
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success",
+                "number": 1
+              },
+              {
+                "name": "Read the results",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "number": 2
+              },
+              {
+                "name": "Upload the report",
+                "status": "completed",
+                "conclusion": "skipped",
+                "number": 3
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "no_runner": false,
+        "count": 1,
+        "named": [
+          {
+            "job": "CI-gate",
+            "step": "Read-the-results"
+          }
+        ]
+      },
+      "out_of_time": true,
+      "starts_again": true
+    },
+    {
+      "name": "a gate was stopped on a runner after another job got no machine",
+      "answer": {
+        "total_count": 3,
+        "jobs": [
+          {
+            "name": "Check the inputs",
+            "status": "completed",
+            "conclusion": "success",
+            "runner_id": 1000000001,
+            "started_at": "2026-12-20T10:00:01Z",
+            "completed_at": "2026-12-20T10:00:20Z",
+            "steps": [
+              {
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success",
+                "number": 1
+              }
+            ]
+          },
+          {
+            "name": "Build and test",
+            "status": "completed",
+            "conclusion": "cancelled",
+            "runner_id": 0,
+            "started_at": "2026-12-20T10:00:21Z",
+            "completed_at": "2026-12-20T10:15:22Z",
+            "steps": []
+          },
+          {
+            "name": "CI gate",
+            "status": "completed",
+            "conclusion": "cancelled",
+            "runner_id": 1000000001,
+            "started_at": "2026-12-20T10:15:22Z",
+            "completed_at": "2026-12-20T10:16:00Z",
+            "steps": [
+              {
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success",
+                "number": 1
+              },
+              {
+                "name": "Read the results",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "number": 2
+              },
+              {
+                "name": "Upload the report",
+                "status": "completed",
+                "conclusion": "skipped",
+                "number": 3
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "no_runner": false,
+        "count": 1,
+        "named": [
+          {
+            "job": "CI-gate",
+            "step": "Read-the-results"
           }
         ]
       },
