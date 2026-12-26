@@ -142,6 +142,9 @@ python3 tools/cloud-bootstrap/bootstrap.py plan --mode adopt \
 
 `plan` 只读取明确的 zone、选中 IdP、邮件 rule 和 state，运行 Tofu plan。它不创建桶、注册 workers.dev、修改 Cloudflare/state、写私有文件或 GitHub secrets。允许 import/no-op；已有资源任何变更都会拒绝，先解决差异再收编。
 
+应用桶清单取自 `infra/storage.tf` 的 `r2_buckets`。收编使用每个桶的原名，扩展时会排除明确列为新建的地址。
+清单缺失或无法完整读取时，先修正声明再重跑计划。
+
 实际收编使用同一个输入运行 `cloud --mode adopt`。它先按标准 `tofu import` 收编 state 中缺失的固定地址，已有 state 先备份；这一步只读取 Cloudflare、写加密 state，使 IdP 引用确定下来。随后完整计划必须 no-op，才结束初始化。失败可从同一文件续跑，已导入项跳过。OAuth secret、历史数据库、对象和应用 key 保留。收编并不要求运行 `secrets`；现有 GitHub/Worker secrets 仍有效。需要重新生成 VPS 私有文件时补入已有共享 key，不能替换为新随机 key。
 
 ## 日常漂移
