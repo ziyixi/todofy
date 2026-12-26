@@ -95,6 +95,17 @@ def test_readiness_moves_past_every_transition_to_the_pending_mail(stack: OpsSta
     polled = stack.hooks.get("/rw/api/mail/v1/mailItems:pollReady", params={"cursor": baseline.cursor})
     page = answer(polled, pb.PollMailReadyResponse)
     assert [item.event_id for item in page.mail_items] == [ready] and int(page.cursor) > int(baseline.cursor)
+    # The next transition can arrive after the first response. Its ID must still be ahead of the cursor.
+    following = str(uuid.uuid4())
+    seed_mail(stack, following, int(time.time()), "下一封就绪的合成邮件。")
+    stack.d1(
+        f"INSERT INTO event_transitions (event_id, at, to_state, actor) VALUES ('{following}', 2, 'complete', 'worker')"
+    )
+    resumed = stack.hooks.get("/rw/api/mail/v1/mailItems:pollReady", params={"cursor": page.cursor})
+    next_page = answer(resumed, pb.PollMailReadyResponse)
+    assert [item.event_id for item in next_page.mail_items] == [following]
+    assert int(next_page.cursor) > int(page.cursor)
+
     ahead = stack.hooks.get("/rw/api/mail/v1/mailItems:pollReady", params={"cursor": "9223372036854775807"})
     assert refusal(ahead) == (400, "FAILED_PRECONDITION", "CURSOR_RESET_REQUIRED")
 

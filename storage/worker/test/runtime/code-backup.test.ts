@@ -41,6 +41,16 @@ async function status(): Promise<{ counters: Record<string, number>; signals: { 
   return answer.ok as { counters: Record<string, number>; signals: { code: string }[] };
 }
 
+it('keeps the previous code writer in the code namespace during rotation', async () => {
+  const previous = 'sto_' + 'p'.repeat(43);
+  current = await harness(false, { vpsKey: VPS_KEY, codeKey: KEY, previousCodeKey: previous });
+  await current.connect();
+  const part = { key: PREFIX + 'part.bin', data: bytes('part') };
+  expect((await current.machine('content', previous, batch([part]))).status).toBe(200);
+  expect(current.provider.files.has('/namespaces/code-copies/' + part.key)).toBe(true);
+  expect(current.provider.files.has('/namespaces/vps-copies/' + part.key)).toBe(false);
+});
+
 it('lets the code backup key create in its own namespace only, and counts its newest run and drill', async () => {
   current = await harness(false, { vpsKey: VPS_KEY, codeKey: KEY });
   await current.connect();

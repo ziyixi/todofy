@@ -16,6 +16,9 @@ import {
 } from '@ziyixi/proto/http-client';
 import type { Status } from '@ziyixi/proto/rpc-status';
 
+/** One browser request, through the last response byte. */
+const REQUEST_MS = 120_000;
+
 /** The header every mutation carries; the Worker checks it (and Origin) before it reads the body. */
 export const CSRF_HEADER = 'X-CSRF-Token';
 
@@ -93,6 +96,7 @@ export function sameOriginSend(onResponse?: (response: Response) => Promise<void
         credentials: 'same-origin',
         cache: 'no-store',
         redirect: 'error',
+        signal: AbortSignal.timeout(REQUEST_MS),
         ...(call.body === undefined ? {} : { body: call.body }),
       });
     } catch {

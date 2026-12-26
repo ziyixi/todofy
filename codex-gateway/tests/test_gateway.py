@@ -77,6 +77,11 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("state", first.json())
         self.assertNotIn("reported_model", first.json())
 
+    async def test_api_schema_and_documentation_routes_are_absent(self):
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            with self.subTest(path=path):
+                self.assertEqual((await self.client.get(path)).status_code, 404)
+
     async def test_removed_legacy_and_context_read_routes_are_absent(self):
         for path in ("/api/codex/v1/inference:run", "/api/codex/v1/inference:check"):
             self.assertEqual(
@@ -130,20 +135,25 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.executor.calls, [])
 
     async def test_media_type_and_utf8_wire_size_are_bounded(self):
+        # Use a valid request so a decoding error cannot mask a missing header or size check.
+        payload = json.dumps(BODY).encode()
         for content_type in ("text/plain", ""):
             response = await self.client.post(
                 PATH,
-                content=b"{}",
+                content=payload,
                 headers={**access_headers(), "content-type": content_type},
             )
             self.assertEqual(response.status_code, 400)
-        response = await self.client.post(
-            PATH,
-            content=b"x" * (MAX_BODY_BYTES + 1),
-            headers={**access_headers(), "content-type": "application/json"},
-        )
+            self.assertEqual(response.headers.get("cache-control"), "no-store")
+            self.assertEqual(response.headers.get("x-content-type-options"), "nosniff")
+        headers = {**access_headers(), "content-type": "application/json"}
+        boundary = payload.ljust(MAX_BODY_BYTES)
+        response = await self.client.post(PATH, content=boundary + b" ", headers=headers)
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.executor.calls, [])
+        accepted = await self.client.post(PATH, content=boundary, headers=headers)
+        self.assertEqual(accepted.status_code, 200)
+        self.assertEqual(len(self.executor.calls), 1)
 
     async def test_health_is_liveness_with_baked_release_identity_only(self):
         response = await self.client.get("/healthz")
@@ -336,6 +346,11 @@ class EnvironmentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="codex-gateway-features-") as directory:
             home = pathlib.Path(directory)
             overrides = runtime_overrides(home)
+            for settings in (overrides, runtime_overrides(home, web_research=True)):
+                self.assertIn('forced_login_method="chatgpt"', settings)
+                self.assertIn('approval_policy="never"', settings)
+                self.assertIn('sandbox_mode="read-only"', settings)
+                self.assertIn("mcp_servers={}", settings)
             command = [str(codex_cli_bin.bundled_codex_path())]
             for item in overrides:
                 command.extend(["--config", item])

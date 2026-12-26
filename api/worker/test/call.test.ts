@@ -44,3 +44,41 @@ it('gives up on an answer that stops halfway just the same', async () => {
   const settled = await call('CreateWatch', Promise.resolve(new Response(new ReadableStream())));
   expect(settled).toEqual([{ call: 1, status: 200, durationMs: CALL_MS, answer: 'again' }]);
 });
+
+it('returns a change only after recording its answer', async () => {
+  const found = methodNamed('watch/watch.ui.v1.WatchUiService.CreateWatch');
+  if (found === undefined) throw new Error('missing fixture method');
+  const writing = Promise.withResolvers<undefined>();
+  const saved = Promise.withResolvers<undefined>();
+  const state = {
+    admit: () => Promise.resolve({ call: 1 }),
+    settle: () => {
+      writing.resolve(undefined);
+      return saved.promise;
+    },
+  };
+  const env = {
+    API_STATE: { idFromName: () => 'api-v1', get: () => state },
+    PROGRAMS_WATCH: { fetch: () => Promise.resolve(Response.json({})) },
+  };
+  const pending = perform(env as unknown as Env, {
+    ...found,
+    caller: { id: 'one', digest: 'digest' },
+    number: 'number-1',
+    body: null,
+    contentType: null,
+    address: '/api/v1/watches',
+  });
+  await writing.promise;
+  const first = await Promise.race([
+    pending.then(() => 'answered'),
+    new Promise<string>((next) =>
+      setImmediate(() => {
+        next('writing');
+      }),
+    ),
+  ]);
+  saved.resolve(undefined);
+  expect((await pending).status).toBe(200);
+  expect(first).toBe('writing');
+});
