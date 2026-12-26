@@ -1,5 +1,5 @@
 /**
- * The monthly budget, which the Worker reads at run time from D1 (`settings`, migration 0010) instead of carrying it in
+ * The cycle budget, which the Worker reads at run time from D1 (`settings`, migrations 0010 and 0011) instead of carrying it in
  * its bundle: the Settings workflow writes the row when model-router/settings/ changes on main, so a value changes
  * without a release. A budget the Worker cannot read or refuses leaves the last one it accepted in force
  * (@ziyixi/settings-kit), which the table keeps too, for the next isolate; only a Worker that never accepted one refuses

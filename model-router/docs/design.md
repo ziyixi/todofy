@@ -73,7 +73,7 @@ OpenAI API 共享一枚 Router secret。
 列表里的时间对齐。`ListRequests` 的 `state=unsuccessful` 一次列出失败、已取消和已中断。
 
 owner 的模型预算是每期一个总额，唯一的声明在 `settings/budget.json`，改额度或改周期只改这一处。它是数据，不编进 Worker：合入
-main 后 Settings 工作流把它写进 D1 的 `settings` 表（迁移 0010），`settings.ts` 每 30 秒至多读一次，不需要发布：
+main 后 Settings 工作流把它写进 D1 的 `settings` 表。迁移 0011 只转换 0010 尚未发布的种子及其已接收副本，保留种子的 UTC 起止和额度。已发布配置不变。`settings.ts` 每 30 秒至多读一次，不需要发布：
 
 - `cycle`：总额 `total_usd`，和一期从每月哪天几点开始：`day`（1 到 28）、`time`、`utc_offset`。现在是每月 23 日 16:00
   （UTC−08:00），Claude API 的赠送额度那时重新变成 100 美元（owner 2026-12-25）。时差写死，不跟夏令时走：一期总从 UTC 24 日
