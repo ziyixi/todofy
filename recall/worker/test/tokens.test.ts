@@ -16,6 +16,8 @@ import {
   archiveConfirmations,
   backupMessage,
   connected,
+  drillPass,
+  drillReport,
   finishConnect,
   readArchive,
   redirectUri,
@@ -38,7 +40,7 @@ import {
   type Outcome,
   type Planning,
 } from '../src/ingest.ts';
-import { DAY, HOUR, ITEM_CLOCK_LEEWAY_MS, MINUTE, SECOND, VISIT_MAX_MS } from '../src/limits.ts';
+import { DAY, DRILL_STALE_MS, HOUR, ITEM_CLOCK_LEEWAY_MS, MINUTE, SECOND, VISIT_MAX_MS } from '../src/limits.ts';
 import { checkBearer, forgetHeldDigests, machineRoute } from '../src/machine.ts';
 import { ownerPatterns, readDenylist } from '../src/settings.ts';
 import { hostKey, SCHEMA_VERSION } from '../src/store.ts';
@@ -183,6 +185,7 @@ describe("the Worker's check", () => {
     storeToken(store, 'ingest', digest('recall_ingest_legacy'), T0, false);
     const phone = addNamedToken(store, 'Phone', digest('recall_ingest_phone'), T0);
     addNamedToken(store, 'Desktop', digest('recall_ingest_desktop'), T0);
+    expect(heldDigests(store, T0).export).toEqual([]);
     const { env } = worker(() => heldDigests(store, Date.now()));
     expect(await checkBearer(request('recall_ingest_phone'), env, 'ingest')).toBe('ok');
     expect(deleteNamedToken(store, phone?.name.split('/')[1] ?? '')).toBe(true);
@@ -353,7 +356,12 @@ describe('backup helpers', () => {
 
     store.setMeta('archive_seq', '5');
     expect(archiveConfirmations(store)).toEqual({ target: 'acct syntheticappkey1', syncedSeq: 5 });
+    store.setMeta('archive_drill', JSON.stringify({ first_ms: T0, last_ms: null, outcome: null, passed_ms: null }));
+    const late = T0 + DRILL_STALE_MS + 1;
+    expect(drillReport(store, T0 + DRILL_STALE_MS).stale).toBe(false);
+    expect(drillReport(store, late)).toMatchObject({ stale: true, passedAgeHours: null });
     store.setMeta('archive_failures', '2');
+    expect(await drillPass({ ...baseCtx, now: late })).toBe('idle');
     expect(retentionPause(store)).toBe('dropbox_failing');
     expect(archiveConfirmations(store)).toBeNull();
     store.deleteMeta('archive_failures');
