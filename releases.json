@@ -105,11 +105,11 @@
     },
     "memory": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51887341926",
-      "source": "3516a9a0775e75c70301b0f9a636735a42598abf",
-      "verified_at": "2026-12-26T03:02:18Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51942167855",
+      "source": "abcafb92cbb9cc28917deec2c8f0420b8564c63a",
+      "verified_at": "2026-12-26T11:38:45Z",
       "versions": {
-        "memory": "1b7e53eb-311c-4e0b-9b08-0ce3e7aad61c"
+        "memory": "376b5757-2256-4027-adf2-2e1b5650c513"
       }
     },
     "model-router": {
