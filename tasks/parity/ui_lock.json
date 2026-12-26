@@ -9,7 +9,7 @@
 
   "gtd": {"web": "55b210f004295920", "mac": "a1231cd640419352", "one_sided": "web: The web wrote counts in the browser's language; the Mac's have no separators to translate"},
 
-  "kit": {"web": "1f1b5dfde9aa3c54", "mac": "ac06c9c17e61f652", "one_sided": "mac: The Mac popup now takes pending form dates on outside clicks and saves. Web already handles this in SchedulePicker and useTypedDates."},
+  "kit": {"web": "a54bdc0469de654c", "mac": "c760c58452787cfb"},
 
   "lists": {"web": "663e90b7d230ae02", "mac": "43045d912d3eb7d1"},
 

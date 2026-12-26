@@ -78,6 +78,30 @@ final class TaskTitleFieldTests: XCTestCase {
         XCTAssertEqual(name.text, "买")
     }
 
+    func testEscapeDuringCompositionLeavesThePopupOpen() throws {
+        try edit(Name()) { editor in
+            let overlays = Overlays.shared
+            overlays.show("title-test", at: .zero) { EmptyView() }
+            defer { overlays.close() }
+            guard let window = editor.window,
+                  let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: window.windowNumber, context: nil,
+                                                characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                                                isARepeat: false, keyCode: 53) else {
+                return XCTFail("Could not construct Escape")
+            }
+            editor.setMarkedText("mai", selectedRange: NSRange(location: 3, length: 0),
+                                 replacementRange: NSRange(location: NSNotFound, length: 0))
+            XCTAssertTrue(editor.hasMarkedText())
+            NSApp.sendEvent(escape)
+            XCTAssertTrue(overlays.isShowing("title-test"))
+            editor.unmarkText()
+            NSApp.sendEvent(escape)
+            XCTAssertFalse(overlays.isShowing("title-test"))
+        }
+    }
+
     func testPastedLinesAskOnlyInANewTask() throws {
         let new = Name()
         try edit(new) { insert("- Buy milk\n- Buy bread", into: $0) }
