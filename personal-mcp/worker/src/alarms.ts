@@ -43,6 +43,8 @@ export interface AlarmTask {
   task: string;
   schedule: Schedule;
   channel?: string | undefined;
+  /** When a reminder was set, so an earlier alarm cannot represent it. */
+  earliest?: number | undefined;
   /** How long after its time a missed run is still worth making up; left out when it is never made up. */
   valid_minutes?: number | undefined;
   /** A reminder set for so soon that its alarm, which may ring early, may find that it is not to be told yet. */
@@ -205,7 +207,9 @@ export function fixedAlarms(
   return slots.flatMap(({ channel, times }) => {
     const met = tasks
       .filter((task) => task.channel === channel)
-      .flatMap(({ task, schedule }) => nextRound(schedule, now).map((due) => ({ task, time: doneAt(times, due) })));
+      .flatMap(({ task, schedule, earliest }) =>
+        nextRound(schedule, now).map((due) => ({ task, time: doneAt(times, due, earliest) })),
+      );
     return times.map((time) => ({
       channel,
       time,

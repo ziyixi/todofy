@@ -279,4 +279,21 @@ describe('Rule 2: CD maturity split', () => {
       [INCOME, 3_000],
     ]);
   });
+
+  it('takes a plain transfer for the payout only right when the CD closed, and at the amount it was worth', () => {
+    const moved = (day: string, cents: number) =>
+      entry({ day, merchant: 'Deposit', amountCents: -cents, kind: TRANSFER });
+    const closed = balancesOf('Example CD', 'cd', {
+      '2026-01-01': 0,
+      '2026-01-02': 1_000_000,
+      '2026-05-19': 1_000_000,
+      '2026-05-20': 0,
+    });
+    expect(split([moved('2026-05-20', 1_015_000)], closed)).toEqual([
+      [TRANSFER, 1_000_000],
+      [INCOME, 15_000],
+    ]);
+    expect(split([moved('2026-05-02', 1_015_000)], closed)).toEqual([[TRANSFER, 1_015_000]]);
+    expect(split([moved('2026-05-20', 1_200_000)], closed)).toEqual([[TRANSFER, 1_200_000]]);
+  });
 });

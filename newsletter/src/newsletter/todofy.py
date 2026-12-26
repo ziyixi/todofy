@@ -37,23 +37,22 @@ _CONTEXT_SECONDS = 8
 # it shows, which the worker stores apart (the digest message has no field).
 REMINDER_KEYS = "reminder_keys"
 _LIMITATIONS = (
-    "来自 Todofy 最近 24 小时入库事件的上游模型概述；"
-    "不是 Todoist 的当前任务清单，"
-    "也不代表事项已经完成。上游未提供逐条事件时间或原文核验链接。"
+    "概述来自 Tasks 最近 24 小时的入库事件。"
+    "当前任务和完成状态请以清单为准。上游未提供逐条事件时间或原文核验链接。"
 )
 _REMINDER_LIMITATIONS = (
     "按日期从最近的邮件和任务清单里选出；没列出的不代表已经办完。"
 )
 _MESSAGES = {
-    "todofy_disabled": "尚未启用 Todofy；此处保留你的事件概述位置。",
-    "todofy_unavailable": "暂时无法读取 Todofy，本期不能据此判断是否有新事件。",
-    "todofy_auth_failed": "Todofy 认证未通过，本期没有取得事件概述。",
-    "todofy_timeout": "Todofy 响应超时，本期没有取得事件概述。",
+    "todofy_disabled": "尚未启用 Tasks 事件概述。",
+    "todofy_unavailable": "暂时无法读取 Tasks，本期不能据此判断是否有新事件。",
+    "todofy_auth_failed": "Tasks 认证未通过，本期没有取得事件概述。",
+    "todofy_timeout": "Tasks 响应超时，本期没有取得事件概述。",
     "todofy_invalid_response": (
-        "Todofy 返回了无法安全使用的数据，本期没有取得事件概述。"
+        "Tasks 返回了无法安全使用的数据，本期没有取得事件概述。"
     ),
     "todofy_historical_unavailable": (
-        "Todofy 当前接口只提供抓取时刻之前的 24 小时概述，不能用于历史日期。"
+        "Tasks 当前接口只提供抓取时刻之前的 24 小时概述，不能用于历史日期。"
     ),
 }
 
@@ -87,7 +86,7 @@ def _base(
         "items": [],
         "time_window_hours": 24,
         "fetched_at": fetched_at,
-        "source_label": "Todofy · 最近入库事件",
+        "source_label": "Tasks · 最近入库事件",
         "limitations": _LIMITATIONS,
         "is_fixture": fixture,
         "error_code": "",
@@ -174,8 +173,7 @@ class FakeTodofy:
             items=chosen.items,
             source_label="演示数据",
             limitations=(
-                "演示数据，用于检查个人栏目样式；"
-                "未连接 Todofy、任务或任何模型。"
+                "演示数据，用于检查个人栏目样式；未连接邮件、Tasks 或任何模型。"
             ),
         )
         result[REMINDER_KEYS] = chosen.keys
@@ -275,7 +273,7 @@ def _decode_summary(data: bytes, fetched_at: str) -> types.Payload:
         summary=summary.strip()
         if count
         else "最近 24 小时没有新的入库事件；这不代表没有未完成任务。",
-        source_label="Todofy · 近 24 小时事件综合概述",
+        source_label="Tasks · 近 24 小时事件综合概述",
     )
     return result
 
@@ -496,7 +494,7 @@ class Todofy:
             await self._read(
                 client,
                 f"/api/recommendation?top={_CANDIDATES}",
-                self._timeout,
+                min(self._timeout, _CONTEXT_SECONDS),
             )
         )
         _tasks(body)

@@ -4,12 +4,11 @@ import { makeBook } from '../book.ts';
 import { buildThreePartSummary } from '../income-summary.ts';
 import { monthOf } from '../months.ts';
 import { moves, placed } from '../savings.ts';
-import { analyzeHoldings } from './holdings.ts';
+import { analyzeHoldings, inferSecurityTransfers } from './holdings.ts';
 import { classifyLedger } from './index.ts';
 import {
   buildAccountKinds,
   EXACT_EQUITY_INCOME_NAME,
-  EXACT_RETIREMENT_INCOME_NAME,
   INCOME,
   TRANSFER,
   type BalancePoint,
@@ -18,7 +17,7 @@ import {
 } from './types.ts';
 
 describe('Holdings-driven equity vesting, retirement contributions, and guards', () => {
-  it('computes exact equity vesting (new_qty - prev_qty) * same_day_price and retirement (new_units - prev_units) * unit_price without balance-jump double counting', () => {
+  it('computes exact equity vesting (new_qty - prev_qty) * same_day_price, and nothing from the units of retirement accounts', () => {
     const balances: BalancePoint[] = [
       // Stock Plan balance rises from $40,000 -> $49,500 (includes +$2,000 price move + 50 shares * $150 = $7,500 vest)
       {
@@ -132,15 +131,8 @@ describe('Holdings-driven equity vesting, retirement contributions, and guards',
       rule: 'equity-income',
     });
 
-    const retirementIncome = classified.entries.filter((row) => row.kind === INCOME && row.sourceKind === 'retirement');
-    expect(retirementIncome).toHaveLength(1);
-    expect(retirementIncome[0]).toMatchObject({
-      day: '2026-03-02',
-      category: EXACT_RETIREMENT_INCOME_NAME,
-      amountCents: -150_000,
-      estimated: false,
-      rule: 'retirement',
-    });
+    // The units of a 401(k) grow by reinvested dividends and exchanges too: what payroll paid in is read from its balance.
+    expect(classified.entries.filter((row) => row.sourceKind === 'retirement')).toEqual([]);
 
     // Money for a Roth IRA comes from the bank, whose row says it: the units add nothing to it.
     expect(classified.entries.filter((row) => row.account === 'Example Roth IRA')).toEqual([]);
@@ -679,6 +671,194 @@ describe('holdings of a stock plan over time', () => {
     });
     const withGap = holdings.filter(({ day }) => day !== '2026-03-02');
     expect(vests({ balances, holdings: withGap })).toEqual([]);
+    // The same when the balance of that day is 0 too.
+    const zero = balances.map((point) => (point.day === '2026-03-02' ? { ...point, balanceCents: 0 } : point));
+    expect(vests({ balances: zero, holdings: withGap })).toEqual([]);
+  });
+
+  it('reads nothing from a day that has no balance and no holdings', () => {
+    const { balances, holdings } = planOf({
+      '2026-03-01': [100, 100],
+      '2026-03-02': [100, 100],
+      '2026-03-20': [100, 100],
+    });
+    const nothing = holding('2026-03-10', PLAN, 'EXMP', 0, 100);
+    expect(vests({ balances, holdings: [...holdings, nothing] })).toEqual([]);
+  });
+
+  it('takes a split for no vest', () => {
+    expect(vests(planOf({ '2026-03-01': [100, 300], '2026-03-02': [150, 200], '2026-03-03': [150, 201] }))).toEqual([]);
+  });
+});
+
+describe('cash after the last shares leave a plan', () => {
+  const plan = 'Example Stock Plan';
+  const before = '2026-03-02';
+  const sale = '2026-03-06';
+  const later = '2026-03-09';
+  const shares = holding(before, plan, 'EXMP', 100, 100);
+  const cash = (day: string, dollars: number) => holding(day, plan, 'SPAXX', dollars, 1);
+  const vests = (balances: BalancePoint[], rows: HoldingPoint[]) =>
+    classifyLedger([], balances, rows)
+      .entries.filter((row) => row.sourceKind === 'equity')
+      .map((row) => [row.day, -row.amountCents, row.estimated]);
+
+  it.each([105, 115])(
+    'uses the same-day price of %i from a different account even when the plan omits the sold position',
+    (price) => {
+      const proceeds = price * 100;
+      const balances = balancesOf(plan, 'stock_plan', { [before]: 1_000_000, [sale]: proceeds * 100 });
+      const holdings = [shares, cash(sale, proceeds), holding(sale, 'Example Prices', 'exmp', 0, price)];
+      const result = inferSecurityTransfers([], {
+        balances,
+        holdings,
+        accountKinds: buildAccountKinds(balances),
+        displayName: (account) => account,
+        alreadyExplained: new Set(),
+      });
+      expect(result.prepared.deltas.find((row) => row.security === 'EXMP')?.priceMicros).toBe(price * 1_000_000);
+      expect(vests(balances, holdings)).toEqual([]);
+      expect(vests(balances, [...holdings, holding(sale, plan, 'EXMP', 0, price)])).toEqual([]);
+    },
+  );
+
+  it.each([sale, later])('counts no price gain as income when cash arrives on %s without a sale-day quote', (paid) => {
+    const balances = balancesOf(plan, 'stock_plan', { [before]: 1_000_000, [sale]: 0, [paid]: 1_120_000 });
+    const rows = [shares, cash(paid, 11_200)];
+    expect(vests(balances, rows)).toEqual([]);
+    // Neither a recent price carried forward nor a later price is evidence of the price on the sale day.
+    expect(
+      vests(balances, [
+        ...rows,
+        holding('2026-03-05', 'Example Prices', 'EXMP', 0, 99),
+        holding(later, 'Example Prices', 'EXMP', 0, 98),
+      ]),
+    ).toEqual([]);
+  });
+
+  it.each([true, false])(
+    'keeps new shares on the day a sale settles, independent of row order (price known: %s)',
+    (known) => {
+      const balances = balancesOf(plan, 'stock_plan', { [before]: 1_000_000, [sale]: 1_170_000 });
+      const rows = [shares, holding(sale, plan, 'NEW', 5, 100), cash(sale, 11_200)];
+      if (known) rows.push(holding(sale, 'Example Prices', 'EXMP', 0, 112));
+      for (const order of [rows, rows.toReversed()]) expect(vests(balances, order)).toEqual([[sale, 50_000, false]]);
+    },
+  );
+
+  it.each([false, true])('routes the whole out-of-range deposit to review, preserving new shares (%s)', (add) => {
+    const rows = [holding(before, plan, 'EXMP', 1, 100), cash(sale, 30_100)];
+    if (add) rows.push(holding(sale, plan, 'NEW', 5, 100));
+    const balances = balancesOf(plan, 'stock_plan', { [before]: 10_000, [sale]: 3_010_000 + (add ? 50_000 : 0) });
+    for (const order of [rows, rows.toReversed()]) {
+      expect(vests(balances, order)).toEqual(add ? [[sale, 50_000, false]] : []);
+      expect(classifyLedger([], balances, order).review).toMatchObject([
+        { day: sale, cents: 3_010_000, reason: '股票清仓缺当日报价，现金入账超出前日估值区间，暂不自动计入收入' },
+      ]);
+    }
+  });
+
+  it.each([true, false])('closes a fully settled sale before the next cash deposit (quoted: %s)', (known) => {
+    const next = '2026-03-10';
+    const balances = balancesOf(plan, 'stock_plan', { [before]: 1_000_000, [sale]: 1_120_000, [next]: 3_120_000 });
+    const rows = [shares, cash(sale, 11_200), cash(next, 31_200)];
+    if (known) rows.push(holding(sale, 'Example Prices', 'EXMP', 0, 112));
+    expect(vests(balances, rows.toReversed())).toEqual([[next, 2_000_000, false]]);
+    expect(classifyLedger([], balances, rows).review).toEqual([]);
+  });
+
+  it.each([8_499, 8_500])('closes an unquoted sale at the 85% boundary after %i', (paid) => {
+    const balances = balancesOf(plan, 'stock_plan', {
+      [before]: 1_000_000,
+      [sale]: paid * 100,
+      [later]: (paid + 500) * 100,
+    });
+    const rows = [shares, cash(sale, paid), cash(later, paid + 500)];
+    expect(vests(balances, rows)).toEqual(paid === 8_500 ? [[later, 50_000, false]] : []);
+  });
+
+  it('compares the entire second payment with the remaining unquoted allowance', () => {
+    const balances = balancesOf(plan, 'stock_plan', { [before]: 1_000_000, [sale]: 400_000, [later]: 1_501_600 });
+    const rows = [shares, cash(sale, 4_000), cash(later, 15_001), holding(later, plan, 'NEW', 1, 15)];
+    expect(vests(balances, rows)).toEqual([[later, 1_500, false]]);
+    expect(classifyLedger([], balances, rows).review).toMatchObject([{ day: later, cents: 1_100_100 }]);
+  });
+
+  it('keeps an open quoted sale intact when an out-of-range unquoted deposit goes to review', () => {
+    const balances = balancesOf(plan, 'stock_plan', {
+      [before]: 1_010_000,
+      [sale]: 3_010_000,
+      [later]: 4_010_000,
+    });
+    const rows = [
+      shares,
+      holding(before, plan, 'UNQ', 1, 100),
+      holding(sale, 'Example Prices', 'EXMP', 0, 100),
+      cash(sale, 30_100),
+      cash(later, 40_100),
+    ];
+    for (const order of [rows, rows.toReversed()]) {
+      expect(vests(balances, order)).toEqual([]);
+      expect(classifyLedger([], balances, order).review).toMatchObject([{ day: sale, cents: 3_010_000 }]);
+    }
+  });
+
+  it('still enforces the minimum equity income floor when same-day cash goes to review', () => {
+    const balances = balancesOf(plan, 'stock_plan', { [before]: 10_000, [sale]: 3_010_100 });
+    const rows = [holding(before, plan, 'EXMP', 1, 100), cash(sale, 30_100), holding(sale, plan, 'NEW', 1, 1)];
+    expect(vests(balances, rows)).toEqual([]);
+    expect(classifyLedger([], balances, rows).review).toMatchObject([{ day: sale, cents: 3_010_000 }]);
+  });
+
+  it('allows a 90% and 10% split before releasing the price allowance', () => {
+    const next = '2026-03-10';
+    const balances = balancesOf(plan, 'stock_plan', {
+      [before]: 1_000_000,
+      [sale]: 1_008_000,
+      [later]: 1_120_000,
+      [next]: 1_220_000,
+    });
+    const rows = [
+      shares,
+      holding(sale, 'Example Prices', 'EXMP', 0, 112),
+      cash(sale, 10_080),
+      cash(later, 11_200),
+      cash(next, 12_200),
+    ];
+    expect(vests(balances, rows)).toEqual([[next, 100_000, false]]);
+  });
+
+  it('combines sales in either order and releases both at settlement', () => {
+    const rows = [shares, holding(before, plan, 'OTHER', 10, 100), cash(sale, 11_000), cash(later, 12_000)];
+    const balances = balancesOf(plan, 'stock_plan', { [before]: 1_100_000, [sale]: 1_100_000, [later]: 1_200_000 });
+    for (const order of [rows, rows.toReversed()]) {
+      expect(vests(balances, order)).toEqual([[later, 100_000, false]]);
+      expect(classifyLedger([], balances, order).review).toEqual([]);
+    }
+  });
+
+  it.each(['2026-03-13', '2026-03-14'])('keeps the seven-day window inclusive on %s', (paid) => {
+    const balances = balancesOf(plan, 'stock_plan', { [before]: 1_000_000, [sale]: 0, [paid]: 1_000_000 });
+    const rows = [shares, cash(paid, 10_000)];
+    expect(vests(balances, rows)).toEqual(paid.endsWith('13') ? [] : [[paid, 1_000_000, false]]);
+  });
+
+  it('keeps cash without a recent sale and matches delayed settlement only once', () => {
+    const end = '2026-03-16';
+    const balances = balancesOf(plan, 'stock_plan', {
+      [before]: 1_000_000,
+      [sale]: 0,
+      [later]: 1_150_000,
+      [end]: 1_450_000,
+    });
+    const rows = [shares, holding(sale, 'Example Prices', 'EXMP', 0, 115), cash(later, 11_500), cash(end, 14_500)];
+    expect(vests(balances, rows)).toEqual([[end, 300_000, false]]);
+    expect(
+      vests(
+        balances,
+        rows.filter((row) => row.day !== sale),
+      ),
+    ).toEqual([[end, 300_000, false]]);
   });
 });
 
@@ -691,20 +871,5 @@ describe('holdings of a 401(k) over time', () => {
     const result = analyze(balances, prices);
     expect(result.entries).toEqual([]);
     expect(result.coveredSpans.size).toBe(0);
-  });
-
-  it('does not take the daily price move of a fund given in dollars for a deposit, but sees what is moved into it', () => {
-    const fund = (day: string, dollars: number, units: number, price = 1) => [
-      holding(day, PLAN, 'Stable Trust', dollars, price),
-      holding(day, PLAN, 'EXIDX', units, 100),
-    ];
-    // The trust earns 80 of its own; its price is worked out from a rounded value.
-    for (const price of [1, 0.9995])
-      expect(
-        analyze(balances, [...fund('2026-03-01', 20_000, 300), ...fund('2026-03-02', 20_080, 300, price)]).entries,
-      ).toEqual([]);
-    // 40 units are exchanged into the trust, and payroll buys 10 more on the same day.
-    const exchanged = analyze(balances, [...fund('2026-03-01', 20_000, 300), ...fund('2026-03-02', 24_000, 270)]);
-    expect(exchanged.entries.map((row) => -row.amountCents)).toEqual([100_000]);
   });
 });

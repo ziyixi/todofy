@@ -89,6 +89,20 @@ it('lays a call out by its method and hands the answer over as the app wrote it'
   expect(new Set(callers)).toEqual(new Set(['synthetic']));
 });
 
+it('leaves the watch interval and availability flag at their wire defaults in preview', async () => {
+  const { calls, call } = echo();
+  await call('watch_preview', {
+    watch: {
+      ...settings,
+      source: { embedded: { kind: 'json_ld' } },
+      trigger: { availability: {} },
+      check_interval_minutes: 0,
+    },
+  });
+  expect(calls[0]?.body).toMatchObject({ watch: { trigger: { availability: {} } } });
+  expect(calls[0]?.body).not.toHaveProperty('watch.trigger.availability.only_when_available', true);
+});
+
 it('sends of an update only what was given, with the mask that says so', async () => {
   const { calls, call } = echo();
   await call('watch_update', { watch: { name: WATCH, etag: 'one', intent: 'Report it' }, request_id: uuid(1) });

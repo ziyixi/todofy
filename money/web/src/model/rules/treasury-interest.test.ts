@@ -292,5 +292,38 @@ describe('Rule 9: Treasury / bond account interest estimation', () => {
       expect(interest(few, [], held)).toEqual([['2026-01-20', 19 * PER_DAY]]);
       expect(interest(few, [], [...held, holding('2026-01-10', NAME, 'EXMP', 500, 100)])).toEqual([]);
     });
+
+    it('takes off the interest that has rows, whichever month they are dated in', () => {
+      const paid = (day: string, cents: number) =>
+        entry({ day, merchant: 'Interest', amountCents: -cents, kind: INCOME, account: NAME });
+      const held = [holding('2026-01-10', NAME, '912797AA1', 1_000, 100)];
+      expect(interest(bills(), [paid('2026-02-02', 5_000)], held)).toEqual([
+        ['2026-01-31', 30 * PER_DAY],
+        ['2026-02-28', 23 * PER_DAY],
+        ['2026-03-31', 31 * PER_DAY],
+      ]);
+      // An account known by its growth alone has none of its own.
+      expect(interest(bills(), [paid('2026-02-02', 5_000)])).toEqual([]);
+    });
+
+    it('is no account of notes, bonds or their funds, whose price moves', () => {
+      const few = bills().slice(0, 20);
+      for (const security of ['TLT', 'IEF', '91282CAA1'])
+        expect(interest(few, [], [holding('2026-01-10', NAME, security, 1_000, 100)])).toEqual([]);
+    });
+
+    it('is no CD and no retirement account', () => {
+      const held = [holding('2026-01-10', NAME, '912797AA1', 1_000, 100)];
+      for (const kind of ['retirement_401k', 'roth_ira', 'stock_plan'] as const)
+        expect(
+          interest(
+            bills().map((point) => ({ ...point, kind })),
+            [],
+            held,
+          ),
+        ).toEqual([]);
+      const cd = bills().map((point) => ({ ...point, account: 'Example Certificate of Deposit' }));
+      expect(interest(cd)).toEqual([]);
+    });
   });
 });

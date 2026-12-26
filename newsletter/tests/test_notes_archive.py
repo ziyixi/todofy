@@ -5,6 +5,7 @@ The checks cover rendering, ordering, idempotent re-sends and backoff, not the
 notes application's own behaviour (its tests live with its gateway).
 """
 
+import asyncio
 import base64
 import dataclasses
 import json
@@ -259,6 +260,62 @@ async def test_materials_go_first_and_editions_link_them(rig):
     archive._next_scan = 0
     assert await drain(archive) == 0
     assert len(fake.requests) == 2
+
+
+async def test_changes_while_copying_still_need_their_own_receipt(
+    rig, monkeypatch
+):
+    journal, archive, fake, _ = rig
+    journal.enqueue("material", material())
+    send = archive.relay.archive
+
+    async def changed(request):
+        reply = await send(request)
+        journal.enqueue(
+            "material", material(summary="New version while copying.")
+        )
+        return reply
+
+    with monkeypatch.context() as patch:
+        patch.setattr(archive.relay, "archive", changed)
+        assert await archive.step()
+    assert await drain(archive) == 1
+    assert len(fake.bodies) == 2
+    assert "New version while copying." in fake.bodies[-1]["markdown"]
+
+
+async def test_one_refused_copy_leaves_the_next_ready(rig):
+    journal, archive, fake, _ = rig
+    journal.enqueue("material", material())
+    next_key = MATERIAL + "-next"
+    journal.enqueue("material", dataclasses.replace(material(), key=next_key))
+    fake.fail.append(httpx.Response(413))
+    assert await archive.step()
+    assert await archive.step()
+    assert [body["key"] for body in fake.bodies] == [next_key]
+
+
+async def test_unexpected_copy_error_does_not_stop_the_loop(rig, monkeypatch):
+    _, archive, _, _ = rig
+    attempts = 0
+    pauses = []
+
+    async def interrupted():
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("synthetic failure")
+        raise asyncio.CancelledError
+
+    async def pause(delay):
+        pauses.append(delay)
+
+    monkeypatch.setattr(archive, "step", interrupted)
+    monkeypatch.setattr(notes_archive.asyncio, "sleep", pause)
+    with pytest.raises(asyncio.CancelledError):
+        await archive.run()
+    assert attempts == 2
+    assert pauses == [10]
 
 
 async def test_a_new_version_is_sent_again(rig):

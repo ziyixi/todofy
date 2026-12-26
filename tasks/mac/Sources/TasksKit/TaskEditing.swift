@@ -34,6 +34,7 @@ public final class TaskEditing {
 
     private var savedForm: TaskForm?
     private let timeZone: String
+    @ObservationIgnored private let read: @MainActor (TaskItem) async throws -> TaskItem
     @ObservationIgnored private let send: Write
     @ObservationIgnored private let sendChild: WriteChild
     @ObservationIgnored private let keep: @MainActor (KeptDraft) -> Void
@@ -42,16 +43,20 @@ public final class TaskEditing {
     /// The write that is on its way: the form's, or a new child's.
     @ObservationIgnored private var writing: Task<Bool, Never>?
     @ObservationIgnored private var leaving = false
+    /// Closing the dialog or clicking Complete cannot accept a conflicting edit on the owner's behalf.
+    @ObservationIgnored private var needsSave = false
 
     /// `lost` is the add of a kept draft whose answer was lost.
     public init(task: TaskItem?, form: TaskForm? = nil, goalTitle: String = "", lost: WriteAttempt<TaskForm, TaskItem>? = nil,
-                timeZone: String, write: @escaping Write, writeChild: @escaping WriteChild,
+                timeZone: String, read: @escaping @MainActor (TaskItem) async throws -> TaskItem,
+                write: @escaping Write, writeChild: @escaping WriteChild,
                 keep: @escaping @MainActor (KeptDraft) -> Void)
     {
         current = task
         self.form = form ?? TaskForm(task: task, timeZone: timeZone)
         self.goalTitle = goalTitle
         self.timeZone = timeZone
+        self.read = read
         send = write
         sendChild = writeChild
         retried = RetriedWrite(lost: lost)
@@ -107,17 +112,49 @@ public final class TaskEditing {
         return await write.value
     }
 
+    /// Only a definite version refusal starts a merge. Timeouts and lost replies stay with RetriedWrite.
+    private func sendForm() async throws -> (TaskForm, TaskItem) {
+        let shown = form
+        do {
+            let result = try await retried.write(content, over: current, send)
+            return (shown, result)
+        } catch let status as RpcStatusError where status.reason == "ETAG_MISMATCH" && status.httpStatus < 500 {
+            guard let base = retried.landed ?? current else { throw status }
+            let fresh = try await read(base)
+            guard fresh.id == base.id, !fresh.etag.isEmpty else { throw status }
+            let edited = form != shown
+            let merged = content.merging(from: TaskForm(task: base, timeZone: timeZone),
+                                         onto: TaskForm(task: fresh, timeZone: timeZone))
+            retried.replacedBase()
+            current = fresh
+            form = merged.form
+            if form.draft.keyResultId == fresh.keyResultId { goalTitle = fresh.keyResultTitle }
+            if !merged.conflicts.isEmpty || edited {
+                needsSave = true
+                throw TaskEditConflict(parts: merged.conflicts)
+            }
+            // Retry once against exactly the task just read, with a new request ID.
+            let rebased = form
+            let result = try await retried.write(content, over: fresh, send)
+            return (rebased, result)
+        }
+    }
+
     /// Sends the form; false when it could not be saved.
     private func write() async -> Bool {
         guard content.hasTitle else { return false }
         return await run { [self] in
-            let shown = form
-            let result = try await retried.write(content, over: current, send)
-            // What was saved is the form's new baseline; what was changed meanwhile stays.
+            let (shown, result) = try await sendForm()
             if current != nil {
+                let saved = TaskForm(task: result, timeZone: timeZone)
+                if form == shown {
+                    form = saved
+                } else {
+                    form = form.merging(from: shown, onto: saved).form
+                }
                 current = result
-                if form == shown { form = TaskForm(task: result, timeZone: timeZone) }
             }
+            needsSave = false
         }
     }
 
@@ -149,7 +186,7 @@ public final class TaskEditing {
             form.draft.title = ""
             form.draft.description = ""
             added += 1
-        } else {
+        } else if !formChanged {
             savedForm = form
         }
         return true
@@ -163,7 +200,7 @@ public final class TaskEditing {
 
     /// Any other way out: true once the form is saved or kept, false while the dialog has to stay.
     public func leave() async -> Bool {
-        guard !leaving else { return false }
+        guard !leaving, !needsSave else { return false }
         leaving = true
         defer { leaving = false }
         if writing == nil, isNew {
@@ -181,7 +218,7 @@ public final class TaskEditing {
 
     /// Runs another write of the saved task (completing it) after a typed child and the form's own changes are saved.
     public func after(_ work: () async -> TaskItem?) async {
-        guard !busy, await writeChild() else { return }
+        guard !busy, !needsSave, await writeChild() else { return }
         if formChanged { guard await write() else { return } }
         busy = true
         defer { busy = false }

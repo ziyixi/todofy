@@ -1,5 +1,5 @@
 import { balancesOf, daysFrom, eachDay, holding } from '../../test/ledger.ts';
-import { lastingStep, PriceLookup, securityPrices, yardstickFor } from './market.ts';
+import { lastingStep, PriceLookup, securityPrices, yardsticksFor } from './market.ts';
 
 const DAYS = daysFrom('2026-01-01', 60);
 const price = (index: number) => 100 + index / 10 + (index % 5) * 1.2;
@@ -17,23 +17,32 @@ const prices = securityPrices([
 describe('the yardstick of an account', () => {
   it('is the security whose price moves with it, also when the balance is a day behind', () => {
     for (const lag of [0, 1]) {
-      const found = yardstickFor(
+      const [found] = yardsticksFor(
         level((index) => 500 * price(Math.max(0, index - lag))),
         prices,
       );
-      expect(found.follows).toBe(true);
-      expect(found.prices).toBe(prices.get('EXIDX'));
-      expect(found.miss).toBeLessThan(0.001);
+      expect(found?.follows).toBe(true);
+      expect(found?.prices).toBe(prices.get('EXIDX'));
+      expect(found?.miss).toBeLessThan(0.001);
     }
   });
 
   it('is none when no price moves with it: then its own daily move is the doubt', () => {
-    const found = yardstickFor(
+    const found = yardsticksFor(
       level((index) => 50_000 + (index % 2) * 500),
       prices,
     );
-    expect(found.follows).toBe(false);
-    expect(found.miss).toBeCloseTo(0.01, 3);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.follows).toBe(false);
+    expect(found[0]?.miss).toBeCloseTo(0.01, 3);
+  });
+
+  it('has no doubt about an account that stands still between deposits', () => {
+    const [found] = yardsticksFor(
+      level((index) => 50_000 + Math.floor(index / 14) * 1_000),
+      new Map(),
+    );
+    expect(found?.miss).toBe(0);
   });
 
   it('shows what was added between two windows, not what the price did', () => {

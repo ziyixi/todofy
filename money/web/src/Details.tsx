@@ -21,6 +21,7 @@ import {
 } from './model/book.ts';
 import { halvesOf, LARGE } from './model/compare.ts';
 import { REST, shownGroup, shownGroups } from './model/flow.ts';
+import { isSalary } from './model/income-summary.ts';
 import { monthName, monthOf, monthsIn, rangeName, within, yearOf } from './model/months.ts';
 import { estimatedPlaces, placed } from './model/savings.ts';
 import type { Open, View } from './model/views.ts';
@@ -228,7 +229,11 @@ function SourceDetail({ page, view: { name, of } }: Props<'source'>) {
       <Section title="最近几笔">
         <Entries rows={latest(rows, 6)} />
       </Section>
-      <p className="quiet">这是到手的数。工资单里先扣掉的税和未同步的养老金不经过银行，账上看不到。</p>
+      {rows.some(isSalary) ? (
+        <p className="quiet">
+          这是到手的数。工资单里先扣掉的税不经过银行，账上看不到；直扣进 401(k) 的钱在「退休存入」里单列。
+        </p>
+      ) : null}
     </>
   );
 }
@@ -398,7 +403,9 @@ function WorthDetail({ page, view: { month }, open }: Props<'worth'>) {
       <Section title="这个月花得最多的地方">
         <Merchants rows={spent} colour={1} open={open} />
       </Section>
-      <p className="quiet">公司直接存进养老账户的钱不经过银行，也算在「其余」里。</p>
+      <p className="quiet">
+        看得出是归属股票或退休存入的，已经算在收入里；没有余额可看的养老账户存入的钱，也在「账面涨跌」里。
+      </p>
     </>
   );
 }

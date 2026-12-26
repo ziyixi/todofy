@@ -89,6 +89,13 @@ describe('the totals', () => {
   const problem = (incomeCents: number, spendingCents: number, transactionCount = rows.length) =>
     totalsProblem(rows, { transactionCount, incomeCents, spendingCents });
 
+  it('subtracts reversals of income when checking the source total', () => {
+    const pay = (amountCents: number) => entry({ kind: Kind.INCOME, amountCents });
+    expect(
+      totalsProblem([pay(-1200), pay(200)], { transactionCount: 2, incomeCents: 1000, spendingCents: 0 }),
+    ).toBeNull();
+  });
+
   it('agree with the rows with or without the excluded ones, and never with half of each', () => {
     expect(problem(300_700, 10_900)).toBeNull();
     expect(problem(300_000, 1_000)).toBeNull();

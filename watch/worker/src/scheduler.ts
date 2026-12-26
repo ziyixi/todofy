@@ -3,7 +3,7 @@
  * bounds and the next alarm. WatchState arms the next one itself (setAlarm, no cron) and re-arms after an
  * error; every owner API call re-arms one when none is set.
  *
- * Budgets of one alarm (Workers Free: 50 external requests per invocation, 30 s of CPU; DO alarms may run 15 minutes):
+ * The scheduler limits the work in each alarm.
  * - at most ALARM_FETCH_BUDGET external requests; a check starts only with REQUESTS_PER_CHECK left;
  * - at most ALARM_BYTES_BUDGET body bytes (the parse is the CPU); a check starts only with FETCH_MAX_BYTES left;
  * - at most ALARM_WALL_BUDGET_MS of wall time; a check starts only ALARM_START_MARGIN_MS before it;

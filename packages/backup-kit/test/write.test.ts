@@ -80,6 +80,8 @@ it('stores a part gzipped with its SHA-256 in the manifest entry and the metadat
 
 it('writes every table but the excluded ones by rowid, the KV family and a manual-aware manifest', async () => {
   const { storage, values } = objectStorage(ROWID);
+  // SQLite deliberately reverses unordered scans. The rowid cursor still needs ascending rows.
+  storage.sql.exec('PRAGMA reverse_unordered_selects=ON');
   values.set('backup_note', { on: true });
   const backup = sqlBackup(rowidConfig);
   const bucket = new Bucket();

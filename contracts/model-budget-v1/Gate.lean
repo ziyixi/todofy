@@ -9,7 +9,7 @@ the provider stop makes moot fails the check the moment it lands. Amounts are mi
 -/
 namespace Contracts.BudgetGate
 
-/-- One budget.json caller: its monthly cap, in-flight limit, per-call bound and, if any, the account's Anthropic
+/-- One budget.json caller: its cap, in-flight limit, per-call bound and, if any, the account's Anthropic
 estimate at which it yields to the others. -/
 structure Caller where
   name : String
@@ -19,7 +19,7 @@ structure Caller where
   yieldAnthropic : Option Nat
   deriving Repr
 
-/-- One provider's monthly stop. -/
+/-- One provider's stop. -/
 structure Stop where
   provider : String
   amount : Nat
@@ -70,8 +70,8 @@ theorem gate_fits (total : Nat) (stops : List Stop) (callers : List Caller) (h :
   · exact hs
   · simp [hs] at h
 
-/-- One whole budget: the base declaration, or a UTC month (`YYYY-MM`) that sets its own total, stops, caps or yield
-levels for that month alone. Each is held to its own total. -/
+/-- One whole budget: the base declaration, or a cycle (named by the date it starts on) that sets its own total, stops,
+caps or yield levels for that cycle alone. Each is held to its own total. -/
 structure Config where
   label : String
   total : Nat
@@ -80,7 +80,7 @@ structure Config where
 
 def gateAll (configs : List Config) : Bool := configs.all fun c => gate c.total c.stops c.callers
 
-/-- A passing `gateAll` is `hfit` for every budget it holds: the base one and each month's own. -/
+/-- A passing `gateAll` is `hfit` for every budget it holds: the base one and each cycle's own. -/
 theorem gateAll_fits (configs : List Config) (h : gateAll configs = true) :
     ∀ c ∈ configs, sumBounds c.callers ≤ c.total := by
   intro c hc

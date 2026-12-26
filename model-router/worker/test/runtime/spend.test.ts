@@ -13,9 +13,9 @@ import {
 } from './harness.ts';
 import { batchReservationMicrousd } from '../../src/providers/pricing.ts';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
-import { SPEND_PROVIDERS, budgetCallers, budgetMonth, callerBudget, providerStop } from '../../src/budget.ts';
+import { SPEND_PROVIDERS, budgetCallers, budgetCycle, callerBudget, providerStop } from '../../src/budget.ts';
 
-describe('Monthly spend limits and caller policies on the Router', () => {
+describe('Spend limits and caller policies on the Router', () => {
   let harness: Awaited<ReturnType<typeof startHarness>>;
   beforeAll(async () => {
     harness = await startHarness();
@@ -34,15 +34,14 @@ describe('Monthly spend limits and caller policies on the Router', () => {
     harness.openaiReplies.length = 0;
   });
 
-  it('returns current UTC budgets across usage filters without charging the previous month', async () => {
+  it('returns the budgets of the cycle across usage filters without charging the previous one', async () => {
     const started = Date.now();
-    const date = new Date(started);
-    const prior = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1) - 1;
-    await seedCost(harness, 700000, { started: prior });
+    const { startMs, endMs } = budgetCycle(testBudget, started);
+    await seedCost(harness, 700000, { started: startMs - 1 });
     await seedCost(harness, 240000, { started });
     const summary = await harness.owner.getUsage({ days: 1, model: gemini, app: 'newsletter' });
     expect(summary.buckets).toEqual([]);
-    expect(summary.budgetMonth).toBe(budgetMonth(started));
+    expect(summary.budgetMonth.split('/').map((at) => Date.parse(at))).toEqual([startMs, endMs]);
     expect(summary.providerBudgets.map((row) => row.key)).toEqual(SPEND_PROVIDERS);
     expect(summary.callerBudgets.map((row) => row.key)).toEqual(budgetCallers(testBudget));
     for (const provider of SPEND_PROVIDERS) {
@@ -60,14 +59,32 @@ describe('Monthly spend limits and caller policies on the Router', () => {
     expect(harness.calls).toHaveLength(0);
   });
 
-  it('stops new API calls at the monthly estimated limit before registering or calling a provider', async () => {
+  it('counts what D1 does not hold by the hour it was booked in, and all of a month an earlier release kept as one', async () => {
+    const isolated = await startHarness();
+    try {
+      const { startMs, endMs } = budgetCycle(testBudget, Date.now());
+      const key = (at: number, length = 13) => `openai_unrecorded:${new Date(at).toISOString().slice(0, length)}`;
+      await isolated.hook('keep', {
+        [key(startMs - 1)]: 1,
+        [key(startMs)]: 20,
+        [key(endMs - 1)]: 300,
+        [key(endMs)]: 4000,
+        [key(startMs, 7)]: 50_000,
+        [key(endMs, 7)]: 600_000,
+      });
+      const { providerBudgets } = await isolated.owner.getUsage({ days: 1 });
+      expect(providerBudgets.find((row) => row.key === 'openai')?.estimatedCostMicrousd).toBe(650_320);
+    } finally {
+      await isolated.dispose();
+    }
+  });
+
+  it('stops new API calls at the estimated limit before registering or calling a provider', async () => {
     const half = Math.ceil(providerStop(testBudget, 'openai', Date.now()) / 2);
     await seedCost(harness, half);
     await seedCost(harness, half, { model: 'openai/gpt-6-luna', state: 'failed', legacy: true });
     const bodiesBefore = (await harness.bucket.list()).objects.length;
-    await expect(
-      harness.models.generate({ model: api, input: 'Synthetic monthly limit refusal' }),
-    ).rejects.toMatchObject({
+    await expect(harness.models.generate({ model: api, input: 'Synthetic limit refusal' })).rejects.toMatchObject({
       status: { status: 'RESOURCE_EXHAUSTED', reason: 'MODEL_SPEND_LIMIT' },
     });
     expect(harness.calls).toHaveLength(0);
@@ -76,7 +93,7 @@ describe('Monthly spend limits and caller policies on the Router', () => {
   });
 
   it('allows a call just below the estimated limit and stops the next call after its cost is recorded', async () => {
-    // Earlier failed calls in the shared harness counted their reserved amounts, so this one starts from an empty month;
+    // Earlier failed calls in the shared harness counted their reserved amounts, so this one starts from an empty cycle;
     // another caller's spend keeps the console's own cap (testBudget) out of the way.
     const isolated = await startHarness();
     try {
@@ -146,17 +163,15 @@ describe('Monthly spend limits and caller policies on the Router', () => {
     }
   });
 
-  it('counts only the current UTC month and the OpenAI API model prefix', async () => {
-    const now = new Date();
-    const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
-    const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
+  it('counts only the current cycle and the OpenAI API model prefix', async () => {
+    const { startMs: start, endMs: next } = budgetCycle(testBudget, Date.now());
     const stop = providerStop(testBudget, 'openai', Date.now());
     await seedCost(harness, stop, { started: start - 1 });
     await seedCost(harness, stop, { started: next });
     await seedCost(harness, stop, { model: sol, started: start });
     await seedCost(harness, stop - 1_000_000, { started: start, app: 'newsletter' });
     expect(
-      (await harness.models.generate({ model: api, input: 'Synthetic current-month request' })).error,
+      (await harness.models.generate({ model: api, input: 'Synthetic current-cycle request' })).error,
     ).toBeUndefined();
     expect(harness.calls).toHaveLength(1);
   });
@@ -290,6 +305,7 @@ describe('Monthly spend limits and caller policies on the Router', () => {
   it('raises the spend and key signals from the request ledger', async () => {
     const haiku = 'claude-haiku-5-5';
     const started = Date.now() - 10_000;
+    const cycle = budgetCycle(testBudget, started);
     const jobsCap = callerBudget(testBudget, 'private-jobs', started).capMicrousd;
     const consoleCap = callerBudget(testBudget, 'console', started).capMicrousd;
     const anthropicStop = providerStop(testBudget, 'anthropic', started);
@@ -320,17 +336,21 @@ describe('Monthly spend limits and caller policies on the Router', () => {
     const used = (app: string, spent: number) =>
       Math.floor((spent / callerBudget(testBudget, app, started).capMicrousd) * 100);
     expect(status.counters).toMatchObject({
-      anthropic_estimated_month_usd: roundUsd(anthropic),
-      openai_estimated_month_usd: roundUsd(openai),
-      gemini_estimated_month_usd: 0,
+      anthropic_estimated_cycle_usd: roundUsd(anthropic),
+      openai_estimated_cycle_usd: roundUsd(openai),
+      gemini_estimated_cycle_usd: 0,
+      budget_cycle_days: (cycle.endMs - cycle.startMs) / 86_400_000,
     });
+    // Rounded to a hundredth of a day; the status is read moments after `started`.
+    const left = (cycle.endMs - started) / 86_400_000;
+    expect(Math.abs((status.counters.budget_cycle_days_left ?? 0) - left)).toBeLessThan(0.02);
     expect(status.signals).toEqual(
       expect.arrayContaining([
         {
           code: 'anthropic_spend_80',
           metrics: { percent: Math.floor((anthropic / anthropicStop) * 100) },
         },
-        { code: 'api_spend_limit', metrics: { openai_estimated_month_usd: roundUsd(openai) } },
+        { code: 'api_spend_limit', metrics: { openai_estimated_cycle_usd: roundUsd(openai) } },
         {
           code: 'caller_spend_limit',
           metrics: {
@@ -393,6 +413,66 @@ describe('Private calls at the same time', () => {
       await harness.dispose();
     }
   }, 30_000);
+
+  it('refuses a cold start when the ledger cannot be read', async () => {
+    const h = await startHarness();
+    try {
+      await h.db.prepare('DROP TABLE requests').run();
+      const answer = await h.caller('private-app', generatePath, {
+        model: api,
+        input: 'Synthetic query',
+        max_output_tokens: 128,
+      });
+      expect(parseStatus(answer.status, await answer.json())?.reason).toBe('MODEL_STORAGE_UNAVAILABLE');
+      expect(h.calls).toHaveLength(0);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it.each(['unrecorded', 'pending', 'concurrent'])('includes a %s charge when reading a cycle total', async (kind) => {
+    const h = await startHarness();
+    try {
+      const app = 'private-app';
+      const now = Date.UTC(2027, 0, 15, 12);
+      const move = async (ms: number) => {
+        const response = await h.mf.dispatchFetch(origin + '/__test/advance-clock', {
+          method: 'POST',
+          body: JSON.stringify({ ms }),
+        });
+        expect(response.status).toBe(204);
+      };
+      await move(now - Date.now());
+      const cost = 662;
+      const recorded = kind === 'pending' ? 8 : 0;
+      const cap = callerBudget(testBudget, app, now).capMicrousd;
+      await seedCost(h, cap - (recorded + 1) * cost, { app, started: now });
+      const call = () => h.caller(app, generatePath, { model: api, input: 'Synthetic query', max_output_tokens: 128 });
+      if (kind === 'concurrent') {
+        expect(
+          (await h.mf.dispatchFetch(origin + '/__test/spend-during-read', { method: 'POST', body: '{}' })).status,
+        ).toBe(204);
+      } else {
+        if (kind === 'unrecorded')
+          await h.db
+            .prepare(
+              "CREATE TRIGGER reject_call BEFORE INSERT ON requests BEGIN SELECT RAISE(FAIL, 'synthetic refusal'); END",
+            )
+            .run();
+        for (let i = 0; i <= recorded; i++) {
+          const response = await call();
+          expect(response.status).toBe(200);
+          await response.arrayBuffer();
+        }
+        await move(6 * 60_000);
+      }
+      const blocked = await call();
+      expect(parseStatus(blocked.status, await blocked.json())?.reason).toBe('CALLER_SPEND_LIMIT');
+      expect(h.calls).toHaveLength(recorded + 1);
+    } finally {
+      await h.dispose();
+    }
+  });
 
   it('refuse at once a batch that does not fit beside one still being submitted', async () => {
     const harness = await startHarness();
@@ -458,3 +538,36 @@ describe('Private calls at the same time', () => {
     }
   }, 30_000);
 });
+
+it('writes the last buffered private calls to D1 without a later call', async () => {
+  const harness = await startHarness();
+  try {
+    const client = harness.forCaller('private-app');
+    // An isolate's first eight calls are rows of their own; the others wait in memory for their hourly row.
+    for (let i = 0; i < 9; i += 1) {
+      const answer = await client.generate({ model: api, input: `Synthetic call ${i}`, maxOutputTokens: 128 });
+      expect(answer.error).toBeUndefined();
+    }
+    harness.openaiReplies.push({ status: 400, body: { error: { code: 'invalid_request' } } });
+    expect(
+      (await client.generate({ model: api, input: 'Synthetic refused call', maxOutputTokens: 128 })).error,
+    ).toBeDefined();
+    const rows = async () =>
+      (
+        await harness.db
+          .prepare(
+            "SELECT state, count(*) AS calls, sum(json_extract(generation_json,'$.generation.usage.estimated_cost_microusd')) AS cost FROM requests GROUP BY state ORDER BY state",
+          )
+          .all()
+      ).results;
+    expect(await rows()).toEqual([{ state: 'succeeded', calls: 8, cost: 8 * 662 }]);
+    await vi.waitFor(async () => {
+      expect(await rows()).toEqual([
+        { state: 'failed', calls: 1, cost: 0 },
+        { state: 'succeeded', calls: 9, cost: 9 * 662 },
+      ]);
+    }, 20_000);
+  } finally {
+    await harness.dispose();
+  }
+}, 40_000);

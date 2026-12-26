@@ -30,7 +30,7 @@ export const EPISODES_MAX = 12;
 const WEEK_DAYS = 7;
 const NO_DAY = NO_SLOT.repeat(SLOTS_PER_DAY);
 const RECORDED = new RegExp(`[^${NO_SLOT}]`);
-const SPEND = /^([a-z][a-z0-9_]{0,31})_estimated_month_usd$/;
+const SPEND = /^([a-z][a-z0-9_]{0,31})_estimated_cycle_usd$/;
 
 /** An inbox item as the overview reads it. */
 export interface ItemRow {
@@ -269,7 +269,7 @@ function links(map: SystemMap, read: Amounts): MapLink[] {
   });
 }
 
-/** Model Router's own estimate of the month per provider (its status counters `<provider>_estimated_month_usd`). */
+/** Model Router's own estimate of its budget cycle per provider (its status counters `<provider>_estimated_cycle_usd`). */
 function spend(doc: StatusDoc | undefined): ModelSpend | null {
   if (doc?.status == null || doc.status_at === null) return null;
   const providers = Object.entries(doc.status.counters)

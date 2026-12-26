@@ -213,6 +213,25 @@ it('reports a rejected unblock and reloads the endpoint so the next try uses the
   await waitFor(() => expect(fake.callsOf('unblockEndpoint').at(-1)).toMatchObject({ name: NAME, etag: '6' }));
 });
 
+it('keeps the opening etag when a conflict refreshes the list behind the editor', async () => {
+  const fake = open({});
+  await screen.findByText('可用');
+  fireEvent.click(screen.getByRole('button', { name: '编辑目标' }));
+  const label = await screen.findByDisplayValue('Synthetic consumer');
+  fireEvent.change(label, { target: { value: 'My edit' } });
+  fake.fail.updateEndpoint = rpcError(Code.ABORTED, 'ETAG_MISMATCH');
+  fake.state.endpoints = [endpoint({ displayName: 'Concurrent edit', etag: '6' })];
+  fireEvent.submit(label.closest('form')!);
+  await screen.findAllByText('Concurrent edit');
+  expect(screen.getByText(/关闭窗口并重新打开/)).toBeTruthy();
+  expect(screen.getByDisplayValue('My edit')).toBe(label);
+  fireEvent.submit(label.closest('form')!);
+  await waitFor(() => expect(fake.callsOf('updateEndpoint')).toHaveLength(2));
+  expect(fake.callsOf('updateEndpoint')[1]).toMatchObject({
+    endpoint: { name: NAME, etag: '4', displayName: 'My edit' },
+  });
+});
+
 it('creates with a request ID and edits with the masked fields and the etag', async () => {
   const fake = open({});
   await screen.findByText('可用');

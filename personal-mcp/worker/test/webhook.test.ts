@@ -26,6 +26,12 @@ describe('ChatGPT webhook', () => {
       validateCallback('https://other.example.org/callback', secret, 'chatgpt.example.org');
     }).toThrow('configuration');
     expect(() => {
+      validateCallback('https://nested.chatgpt.example.org/callback', secret, 'chatgpt.example.org');
+    }).toThrow('configuration');
+    expect(() => {
+      validateCallback('https://chatgpt.example.org:8443/callback', secret, 'chatgpt.example.org');
+    }).toThrow('Callback must be HTTPS');
+    expect(() => {
       validateCallback(callback.url, 'whsec_eA==', 'chatgpt.example.org');
     }).toThrow('signing secret');
   });

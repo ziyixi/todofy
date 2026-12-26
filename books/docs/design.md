@@ -57,12 +57,12 @@ without a word in it ends as pictures only.
 | When | The book |
 | --- | --- |
 | The Router, the model or the binding is away | Goes back to the queue for ten minutes and loses no try; `conversion_stuck` reports it after two hours |
-| The month's budget for `books` is spent (`model-router/settings/budget.json`) | Fails and says so; converted again next month, it goes on where it stopped |
+| The budget cycle's share for `books` is spent (`model-router/settings/budget.json`) | Fails and says so; converted again in the next cycle, it goes on where it stopped |
 
 At the [Router's rates](../../model-router/worker/src/providers/pricing.ts), a call with 5,000 input and 2,000 output
 tokens would cost 0.15 US cents for Haiku or 3 cents for Sonnet. Two Haiku readings would cost 0.3 cents, with a review
 adding 3 cents. Real page costs and accuracy with Claude remain to be measured. Settings shows the recorded cost from
-`readings`. The Router enforces the monthly budget. A book with its own text needs no model.
+`readings`. The Router enforces the budget. A book with its own text needs no model.
 
 The following measurements are from the previous readers on December 22, 2026. Two readings by OpenAI's gpt-6-luna
 cost about 0.12 US cents and a review by gpt-6.1-terra about 1 cent.

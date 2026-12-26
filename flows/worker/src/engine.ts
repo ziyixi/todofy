@@ -127,10 +127,10 @@ function heldBack(plan: Plan, item: Fields): boolean {
   return plan.parsed.trial === true || (at > 0 && at < startsFrom(plan));
 }
 
-function checkMonthlyBudget(store: Store, plan: Plan, now: number): boolean {
-  const capMicros = Math.round(plan.parsed.limits.model_usd_per_month * 1_000_000);
+function withinCostLimit(store: Store, plan: Plan, now: number): boolean {
+  const capMicros = Math.round(plan.parsed.limits.model_usd_per_30_days * 1_000_000);
   if (capMicros <= 0) return false;
-  return store.monthly(plan.id, now, true) < capMicros;
+  return store.recentCost(plan.id, now, true) < capMicros;
 }
 
 export function nextWorkDue(store: Store, now: number): number {
@@ -358,7 +358,7 @@ async function executeStep(
 ): Promise<{ outcome: NodeOutcome; ending: Ending }> {
   const { store, plan, run, step, env, now } = ctx;
   if (step.ask) {
-    if (!checkMonthlyBudget(store, plan, now)) {
+    if (!withinCostLimit(store, plan, now)) {
       return { outcome: { ok: true, output: fallbackOutput(step.ask), costMicros: 0 }, ending: 'substituted' };
     }
     const answer = await askModel(env, step.ask, input);

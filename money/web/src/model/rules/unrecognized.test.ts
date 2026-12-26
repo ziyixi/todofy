@@ -1,5 +1,5 @@
 /** Rule 8: what is set apart as 待查. Invented accounts and round numbers. */
-import { balancesOf, entry } from '../../test/ledger.ts';
+import { balancesOf, daysFrom, eachDay, entry } from '../../test/ledger.ts';
 import { accountKey, INCOME, SPENDING, TRANSFER, type BalancePoint, type ClassifiedEntry } from './types.ts';
 import { flagUnrecognized, type UnrecognizedContext } from './unrecognized.ts';
 
@@ -95,5 +95,21 @@ describe('Rule 8: balance jumps', () => {
     });
     const salary = entry({ day: '2026-07-14', merchant: 'Example Payroll', amountCents: -400_000, kind: INCOME });
     expect(flag([salary], balances).review).toEqual([]);
+  });
+
+  it('asks about a jump although the money was spent with a row some days later', () => {
+    const level = (day: string) => (day < '2026-07-10' ? 1_000_000 : day < '2026-07-14' ? 3_000_000 : 1_800_000);
+    const balances = balancesOf('Example Checking', 'checking', eachDay(daysFrom('2026-07-08', 9), level));
+    const paid = entry({ day: '2026-07-14', merchant: 'Example Builder', amountCents: 1_200_000, kind: SPENDING });
+    const { review } = flag([{ ...paid, category: '装修' }], balances);
+    expect(review.map(({ day, cents }) => [day, cents])).toEqual([['2026-07-10', 2_000_000]]);
+  });
+
+  it('asks about cash whatever its share, and over a long weekend, but not about a price that did it', () => {
+    const large = { '2026-07-10': 25_000_000, '2026-07-11': 27_400_000 };
+    expect(flag([], balancesOf('Example Savings', 'savings', large)).review).toHaveLength(1);
+    expect(flag([], balancesOf('Example Brokerage', 'investment', large)).review).toEqual([]);
+    const gap = { '2026-07-10': 1_000_000, '2026-07-14': 3_000_000 };
+    expect(flag([], balancesOf('Example Savings', 'savings', gap)).review).toHaveLength(1);
   });
 });

@@ -95,7 +95,7 @@ const REFUSALS: Readonly<Record<ErrorCode, Refusal>> = {
   unit_count_anomaly: {
     code: 'UNIT_COUNT_ANOMALY',
     message:
-      'Nothing was stored: the quantity times the price of a holding is about 100 times what the account is worth, or what it was worth the day before. It is mostly a Treasury bill whose quantity is its face value in dollars. Leave out only the holdings like that, hand over all others and never change a quantity. Call once more.',
+      'Nothing was stored: the quantity times the price of a holding is about 100 times what the account is worth, or 100 times more or less than when that holding was last handed over in the two weeks before. It is mostly a Treasury bill whose quantity is its face value in dollars. Leave out only the holdings like that, hand over all others and never change a quantity. Call once more.',
   },
 };
 const FAILED: Refusal = {

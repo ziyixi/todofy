@@ -73,10 +73,8 @@ export type StepRow = {
 type Start = { id: string; subject?: string; inputs: Fields; item: Fields; origin: Origin; now: number; title: string };
 export type Started = RunRow | 'INVALID_INPUT' | 'FLOW_PAUSED' | 'DAILY_LIMIT';
 
-export function monthStart(now: number): number {
-  const date = new Date(now);
-  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
-}
+/** The days a flow's model costs are summed over, its own limit's too. The whole app's budget is Model Router's. */
+const COST_DAYS = 30;
 
 export class Store extends MeteredStore {
   constructor(sql: SqlStorage) {
@@ -194,12 +192,12 @@ export class Store extends MeteredStore {
     return this.count('SELECT COALESCE(SUM(cost),0) n FROM run_steps WHERE run_id=?', id);
   }
 
-  monthly(flow: string, now: number, includeReserved = false) {
+  recentCost(flow: string, now: number, includeReserved = false) {
     const sum = includeReserved ? 's.cost+s.reserved' : 's.cost';
     return this.count(
       `SELECT COALESCE(SUM(${sum}),0) n FROM run_steps s JOIN runs r ON r.id=s.run_id WHERE r.flow=? AND s.attempted>=?`,
       flow,
-      monthStart(now),
+      now - COST_DAYS * DAY,
     );
   }
 

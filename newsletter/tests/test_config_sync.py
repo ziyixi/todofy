@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import asyncio
+from collections.abc import AsyncIterator
 import contextlib
 import errno
 import json
@@ -156,17 +157,38 @@ def test_transport_failure_preserves_baseline(seeded: config_sync.ConfigSync):
     assert content_config.load_active(seeded.root)["revision"] == FIRST
 
 
+def test_the_download_deadline_includes_response_headers(
+    seeded: config_sync.ConfigSync, monkeypatch
+):
+    async def late_headers(request: httpx.Request) -> httpx.Response:
+        # Move just this event loop beyond the full download budget before
+        # the first response byte arrives, without waiting in real time.
+        loop = asyncio.get_running_loop()
+        clock = loop.time
+        monkeypatch.setattr(loop, "time", lambda: clock() + 165)
+        await asyncio.sleep(0.001)
+        return httpx.Response(200, content=b"")
+
+    seeded.source = config_sync.GitHubSource(
+        "ziyixi/newsletter", httpx.MockTransport(late_headers)
+    )
+    assert seeded.once()["error"] == "CONFIG_GITHUB_NETWORK_ERROR"
+    assert content_config.load_active(seeded.root)["revision"] == FIRST
+
+
 def test_a_download_that_drips_ends(
     seeded: config_sync.ConfigSync, monkeypatch
 ):
-    clock = iter(range(0, 10_000, 50))
-    monkeypatch.setattr(config_sync.time, "monotonic", lambda: next(clock))
     pieces: list[bytes] = []
 
-    def drip() -> Iterator[bytes]:
+    async def drip() -> AsyncIterator[bytes]:
+        loop = asyncio.get_running_loop()
+        clock = loop.time
+        monkeypatch.setattr(loop, "time", lambda: clock() + len(pieces) * 50)
         while len(pieces) < 100:
             pieces.append(b" ")
             yield pieces[-1]
+            await asyncio.sleep(0.001)
 
     seeded.source = config_sync.GitHubSource(
         "ziyixi/newsletter",

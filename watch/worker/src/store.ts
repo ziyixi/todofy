@@ -12,10 +12,9 @@
  * NOTIFICATIONS_KEPT_MS and at most NOTIFICATIONS_MAX; the hourly counts (activity.ts) for ACTIVITY_KEPT_MS;
  * operation runs for @ziyixi/ops-kit's retention, at most its MAX_RUNS started and MAX_REFUSED refused ones.
  *
- * Rows read are a budget too (Workers Free: 5,000,000 rows read and 100,000 written a day for the whole account's
- * SQLite Durable Objects, Mail Hero's included; docs/design.md §8). So the bounds are kept where they grow: after an
- * alarm, `pruneWatches` for the watches it checked, every query on an index that bounds what it visits (changes by
- * (watch_id, state, id)); the global tables at most once an hour and every watch once a UTC day (`pruneGlobal`). The
+ * Row budgets are shared across the account (docs/design.md §8). The store limits work where rows accumulate. After an
+ * alarm, `pruneWatches` covers the watches it checked. An index bounds what each query visits (changes by
+ * (watch_id, state, id)). `pruneGlobal` covers global tables hourly at most and every watch once a UTC day. The
  * store counts what it reads and writes (`meter`): the workerd tests hold each path to a row budget.
  *
  * Nothing here logs. Rows hold the owner's personal data (URLs, page text); they leave the object only through the

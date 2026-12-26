@@ -40,7 +40,9 @@ offers the core skill through `assistant_setup` and details through `guide`. The
 only what helps to fill it in ([`listing.ts`](../worker/src/listing.ts)); the SDK still validates the original schemas.
 A tool whose description is "Old name: …" stays until the counts below show that nobody calls it any more.
 `watch_preview` fetches the URL it is given and remains a write. On creation `source.html.keep_landmarks` and
-`trigger.number.direction` (up or down) use the preview and update fields. `recall_search` omits the chart summary.
+`trigger.number.direction` (up or down) use the preview and update fields. The same defaults apply for a zero interval, an empty JSON path,
+zero change counts and an unspecified availability flag. Set `only_when_available` to true for restocks only.
+`recall_search` omits the chart summary.
 If a write loses its reply, verify the state and reuse its original input and request ID when retrying.
 
 Successful calls increment a local counter by UTC date, connection and registered tool name. No arguments, response

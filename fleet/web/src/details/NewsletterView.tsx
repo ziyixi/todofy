@@ -5,7 +5,6 @@ import { Rows, type Row } from './shared.tsx';
 
 const CATEGORY_NAMES: Record<string, string> = {
   interrupted_activities: '运行中断',
-  packets: '采编记录',
   workflow_attempts: '工作流步骤',
   delivery: '邮件投递',
 };
@@ -26,7 +25,11 @@ export function NewsletterView({ newsletter, now }: { newsletter: Newsletter; no
       state: healthy === true ? 'ok' : healthy === false ? 'danger' : 'unknown',
       values: [healthy === true ? '健康' : healthy === false ? '异常' : '未知'],
     },
-    { key: 'gate', name: '接收新任务', values: [label(newsletter.drain_state)] },
+    {
+      key: 'gate',
+      name: '接收新任务',
+      values: [newsletter.drain_state === 'active' ? '可接收' : label(newsletter.drain_state)],
+    },
     {
       key: 'queued',
       name: '排队 / 进行中',

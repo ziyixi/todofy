@@ -1,7 +1,6 @@
 /**
- * SQLite rows read and written in workerd (../../../docs/design.md §8): Workers Free gives the account's SQLite
- * Durable Objects 5,000,000 rows read and 100,000 rows written a day, Mail Hero's included, and every API call and
- * alarm fails past them until 00:00 UTC. WatchState counts what each statement read and wrote (store.ts `takeMeter`,
+ * SQLite rows read and written in workerd (../../../docs/design.md §8).
+ * WatchState counts what each statement read and wrote (store.ts `takeMeter`,
  * cursor.rowsRead and rowsWritten); this suite fills every table to its bound (WATCHES_MAX watches, CHANGES_KEPT
  * changes and SNAPSHOTS_KEPT + 2 snapshots each) and holds each path to a row budget:
  *
@@ -75,7 +74,7 @@ afterAll(async () => {
   await h.dispose();
 });
 
-describe('rows read and written (Workers Free: 5,000,000 read and 100,000 written a day, for the whole account)', () => {
+describe('rows read and written within each operation’s budget', () => {
   it('an idle pass reads a few rows; the daily sweep of every watch stays bounded', async () => {
     const [count] = await h.sql<{ n: number }>('SELECT count(*) AS n FROM changes');
     expect(count?.n).toBe(WATCHES_MAX * CHANGES_KEPT);

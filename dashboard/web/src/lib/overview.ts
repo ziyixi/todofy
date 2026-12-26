@@ -1,6 +1,6 @@
 /**
  * 总览's numbers as its charts draw them (docs/design.md "The overview"), from GetSystemOverview: the owner's last
- * fourteen days of every app, a stop's amount in words, the month's model cost at its end. Pure functions.
+ * fourteen days of every app, a stop's amount in words, a budget cycle's model cost at its end. Pure functions.
  */
 import type { CellState, State, TimelineRun } from '@ziyixi/ui-charts';
 import { clock, count, monthDay } from '@ziyixi/ui-charts';
@@ -179,13 +179,16 @@ export function linkBusy(link: Pick<MapLink, 'last_day' | 'last_week'>, period: 
   return value === null ? 0 : Math.min(1, Math.log10(value + 1) / 3.5);
 }
 
-/** What the month's cost comes to at the pace so far; null in its first two days, when the pace says little. */
-export function monthEnd(usd: number, readAt: string): number | null {
-  const at = new Date(readAt);
-  const start = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1);
-  const end = Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1);
-  const spent = at.getTime() - start;
-  return spent < 2 * 86_400_000 ? null : (usd * (end - start)) / spent;
+/** What Model Router's counters say of its budget cycle: its length and what is left of it, in days. */
+export function cycleDays(counters: Readonly<Record<string, number>>): { days: number; left: number } | null {
+  const { budget_cycle_days: days, budget_cycle_days_left: left } = counters;
+  return days === undefined || left === undefined ? null : { days, left };
+}
+
+/** What the cycle's cost comes to at the pace so far; null in its first two days, when the pace says little. */
+export function cycleEnd(usd: number, { days, left }: { days: number; left: number }): number | null {
+  const spent = days - left;
+  return spent < 2 ? null : (usd * days) / spent;
 }
 
 const PROVIDERS: Readonly<Record<string, string>> = {

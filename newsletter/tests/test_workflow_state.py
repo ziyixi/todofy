@@ -768,7 +768,13 @@ def test_settles_only_timed_out_and_interrupted_attempts(tmp_path):
         assert json.loads(marker)["changed"] == 2
         observed = monitoring.snapshot(store)["unknown_by_kind"]
         assert observed["workflow_attempts"] == 0
-        assert observed["packets"] == 1
+        assert "packets" not in observed
+        assert (
+            store.db.execute(
+                "SELECT projection FROM packets WHERE id='p1'"
+            ).fetchone()[0]
+            == "unknown"
+        )
         assert observed["delivery"] == 1
         assert store.deployment.status()["unknown"]["workflow_attempts"] == 0
     finally:

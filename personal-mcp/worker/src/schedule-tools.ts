@@ -13,7 +13,15 @@ import { type McpServer, ProtocolError } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { assistantOf, type AssistantStore, UNNAMED } from './assistants.ts';
 import type { ConnectionRole } from './connections.ts';
-import { EVIDENCE, type Evidence, MAKE_UPS, type ScheduleStore, type StartAnswer, TASKS_MAX } from './schedules.ts';
+import {
+  EVIDENCE,
+  type Evidence,
+  MAKE_UPS,
+  type ScheduleStore,
+  type StartAnswer,
+  type TaskEdit,
+  TASKS_MAX,
+} from './schedules.ts';
 import { forget, workOf } from './reminders.ts';
 import { RUN_MEMORY, withMemory } from './run-memory.ts';
 import { localAnswer } from './source-tools.ts';
@@ -148,6 +156,14 @@ const WRITES_ON: Readonly<Record<Evidence, ConnectionRole>> = {
   ops_brief: 'ops_owner',
 };
 
+// A successful trial proves only the alarm channel and write connection it used.
+export const resetMovedTrials =
+  (trials: TrialStore): TaskEdit =>
+  (before, after) => {
+    if (before.channel !== after.channel || WRITES_ON[before.evidence] !== WRITES_ON[after.evidence])
+      trials.forget([after.task]);
+  };
+
 /** `schedule_finish` on the connection of `role`: a task that uses one operations connection alone ends there. */
 export function registerScheduleFinish(
   server: McpServer,
@@ -223,7 +239,7 @@ export function registerAssistantRecordTools(
           );
         const added = schedules.unknownOf(tasks);
         if (added > 0) forget(stores, schedules.dropReminders(at, added));
-        return schedules.sync(channel, tasks, at, who);
+        return schedules.sync(channel, tasks, at, who, resetMovedTrials(stores.trials));
       }),
   );
 

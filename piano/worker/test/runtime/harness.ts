@@ -95,7 +95,15 @@ export class Piano {
     return shared.readAtOnce(this.mf.dispatchFetch(HERE + url, request as never));
   }
 
-  startBackup = () => this.call('startBackup', []);
+  async backUp(): Promise<void> {
+    await this.call('startBackup', []);
+    await until('the copy', async () => {
+      const { lastBackup } = await this.backups.getBackupStatus({ name: 'backupStatus' });
+      return lastBackup !== '' && (await this.copied()).includes(`${lastBackup}manifest.json`);
+    });
+  }
+
+  retryDelay = () => this.call('retryDelay', []);
   loseEverything = () => this.call('loseEverything', []);
   pass = (days: number) => this.call('pass', [days]);
   status = async () => (await this.call('status', [])) as OpsStatus;

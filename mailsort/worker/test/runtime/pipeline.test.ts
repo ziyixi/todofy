@@ -84,8 +84,6 @@ describe('Claude priority pipeline', () => {
     expect(status.claudeBudget).toMatchObject({
       model: 'claude-opus-5-5',
       effort: 'medium',
-      month: '2026-10',
-      limitUsd: 20,
       spentUsd: 0.0288,
       inputTokens: 4800,
       outputTokens: 480,
@@ -258,36 +256,6 @@ describe('Claude priority pipeline', () => {
     expect(await h.sql(`SELECT count(*) AS n FROM ledger WHERE state = 'intended'`)).toEqual([{ n: 2 }]);
     expect(await h.sql(`SELECT count(*) AS n FROM decisions WHERE decider = 'claude'`)).toEqual([{ n: 2 }]);
     expect(h.up.claude.calls).toHaveLength(1);
-  });
-
-  it('clears only a prior-month spend error when a new month starts with no pending mail', async () => {
-    await initialize();
-    await h.sql(
-      `INSERT INTO meta (key, value) VALUES ('claude_limited_month', '2026-10'), ('claude_error', 'claude_spend_limit')`,
-    );
-    const november = Date.parse('2026-11-01T00:00:00Z');
-    await h.step(november);
-    expect(h.up.claude.calls).toEqual([]);
-    expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).claudeBudget).toMatchObject({
-      month: '2026-11',
-      lastErrorCode: '',
-      providerLimitReached: false,
-    });
-    const ops = await h.opsStatus();
-    expect((ops['signals'] as { code: string }[]).some((signal) => signal.code.startsWith('claude_'))).toBe(false);
-    await h.sql(`INSERT INTO meta (key, value) VALUES ('claude_error', 'claude_401')`);
-    await h.step(november + DAY);
-    expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).claudeBudget?.lastErrorCode).toBe('claude_401');
-  });
-
-  it('stops on the app recorded monthly cost and keeps daily Gmail caps as waits', async () => {
-    await initialize();
-    await h.sql(`INSERT INTO claude_usage (day, cost_micros) VALUES ('2026-10-01', 20000000)`);
-    deliver(h, mail(1), T0 + MINUTE);
-    await h.step(T0 + 2 * MINUTE);
-    expect(h.up.claude.calls).toEqual([]);
-    expect(await decision(h, mail(1).id)).toBeUndefined();
-    expect((await h.api.getSettings({ name: 'settings' })).effectiveMode).toBe(Mode.LIVE);
   });
 
   it('keeps missing credentials visible without consuming pending attempts', async () => {

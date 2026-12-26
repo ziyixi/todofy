@@ -3,7 +3,8 @@
 import time
 import uuid
 
-from tests.runtime.harness import Worker, wait_until
+from tests.runtime.conftest import Launch
+from tests.runtime.harness import wait_until
 
 DAY = 86400
 
@@ -16,7 +17,10 @@ def _hour(timestamp: int) -> str:
     return time.strftime("%Y-%m-%dT%H", time.gmtime(timestamp))
 
 
-def test_first_sweep_removes_only_expired_rows(worker: Worker) -> None:
+def test_first_sweep_removes_only_expired_rows(launch: Launch) -> None:
+    # A shared server can still have an alarm from another module after its rows are reset.
+    # It would sweep before these fixtures exist and put the next run a day away.
+    worker = launch()
     now = int(time.time())
     ids = {name: str(uuid.uuid4()) for name in ("old", "recent", "imported", "ledger", "gone", "forever", "later")}
     worker.d1(

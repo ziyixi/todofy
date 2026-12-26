@@ -129,6 +129,23 @@ describe('error responses and bounded JSON reads', () => {
 });
 
 describe('owner client handlers', () => {
+  it('keeps key creation out of console output', async () => {
+    const { store } = sqliteStore();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      await handlers.createClient(
+        {
+          requestId: '00000000-0000-4000-8000-000000000003',
+          client: { label: 'Synthetic', namespace: 'synthetic', access: Client_Access.READ_ONLY },
+        } as never,
+        ownerContext(store),
+      );
+      expect(log.mock.calls.length).toBe(0);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('validates pagination cursors and clamps listClients page sizes to 64', async () => {
     const { store } = sqliteStore();
     const context = ownerContext(store);

@@ -3,7 +3,7 @@ import { afterEach, expect, it } from 'vitest';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { Mode, UnreadClassification_State as State } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { MAILS, type SyntheticMail } from '../fakes/fixtures.ts';
-import { DAY, MINUTE, op, reasonOf, rejection, startHarness, T0, type Harness } from './harness.ts';
+import { DAY, HOUR, MINUTE, op, reasonOf, rejection, startHarness, T0, type Harness } from './harness.ts';
 import { checkGoogleCalls, deliver, failModifies, gmailLabels, modifies, setMode } from './helpers.ts';
 
 let h: Harness;
@@ -310,7 +310,7 @@ it('uses the remaining daily write allowance and resumes next day without changi
   expect(await h.api.getSettings({ name: 'settings' })).toEqual(before);
 });
 
-it('waits in shadow and defers provider spend exhaustion until the next UTC month', async () => {
+it('waits in shadow, and asks again an hour after a spend limit', async () => {
   await ready();
   deliver(h, mail(501), T0 - DAY);
   deliver(h, mail(502), T0 - DAY);
@@ -322,12 +322,12 @@ it('waits in shadow and defers provider spend exhaustion until the next UTC mont
   await setMode(h, Mode.LIVE);
   h.up.claude.spendLimit = true;
   await h.step(T0 + 6 * MINUTE);
-  expect(await progress()).toMatchObject({ state: State.RUNNING, pendingCount: 2, deferredCount: 2 });
+  expect(await progress()).toMatchObject({ state: State.RUNNING, pendingCount: 2, deferredCount: 0 });
   expect(h.up.claude.calls).toHaveLength(1);
   h.up.claude.spendLimit = false;
-  await h.step(T0 + DAY);
+  await h.step(T0 + 11 * MINUTE);
   expect(h.up.claude.calls).toHaveLength(1);
-  await h.step(Date.parse('2026-11-01T00:00:00Z'));
+  await h.step(T0 + 6 * MINUTE + HOUR);
   expect(await progress()).toMatchObject({ state: State.COMPLETED, appliedCount: 2 });
 });
 

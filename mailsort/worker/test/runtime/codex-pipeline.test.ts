@@ -120,9 +120,7 @@ describe('Codex priority pipeline', () => {
       await h.step(T0 + 2 * MINUTE);
       const frozen = await decision(h, first.id);
       await h.sql(`INSERT INTO claude_usage(day,requests,cost_micros) VALUES('2026-10-01',1,20000000)`);
-      await h.sql(
-        `INSERT OR REPLACE INTO meta(key,value) VALUES('claude_limited_month','2026-10'),('claude_error','claude_spend_limit')`,
-      );
+      await h.sql(`INSERT OR REPLACE INTO meta(key,value) VALUES('claude_error','claude_spend_limit')`);
       const current = await h.api.getSettings({ name: 'settings' });
       await h.api.updateSettings({
         settings: create(SettingsSchema, {
@@ -284,14 +282,15 @@ describe('Codex priority pipeline', () => {
     expect(modifies(h)).toHaveLength(3);
   });
 
-  it('escapes a Claude monthly hold with Codex without charging it and retains the hold when switching back', async () => {
+  it('escapes Claude’s spend limit with Codex without charging it, and Claude is asked again when switching back', async () => {
     await initialize();
     await h.sql(
       `INSERT INTO claude_usage (day, requests, input_tokens, output_tokens, cost_micros) VALUES ('2026-10-01', 1, 500, 100, 20000000)`,
     );
-    await h.sql(`INSERT INTO meta (key, value) VALUES ('claude_limited_month', '2026-10')`);
+    h.up.claude.spendLimit = true;
+    await h.sql(`DELETE FROM meta WHERE key = 'next_model_at'`);
     deliver(h, mail(21), T0 + MINUTE);
-    expect(await h.step(T0 + 2 * MINUTE)).toMatchObject({ code: 'claude_spend_limit', decided: 0, deferred: 1 });
+    expect(await h.step(T0 + 2 * MINUTE)).toMatchObject({ code: 'claude_spend_limit', decided: 0, deferred: 0 });
     const usage = await h.sql(`SELECT * FROM claude_usage`);
     await h.clock(T0 + 3 * MINUTE);
     await select(ClassificationProvider.CODEX);
@@ -305,7 +304,7 @@ describe('Codex priority pipeline', () => {
     deliver(h, mail(22), T0 + 5 * MINUTE);
     expect(await h.step(T0 + 6 * MINUTE)).toMatchObject({ code: 'claude_spend_limit', decided: 0 });
     expect(h.up.codex.calls).toHaveLength(1);
-    expect(h.up.claude.calls).toEqual([]);
+    expect(h.up.claude.calls).toHaveLength(2);
     expect(await h.sql(`SELECT * FROM claude_usage`)).toEqual(usage);
     expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).claudeBudget).toMatchObject({
       spentUsd: 20,

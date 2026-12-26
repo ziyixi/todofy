@@ -353,21 +353,15 @@ describe('backup and restore of the real WatchState', () => {
     try {
       // An API call arms an alarm on any object; the retired one's fires once and is never armed again.
       expect((await h.named('watch-v0', true)).alarm).not.toBeNull();
-      const started = Date.now();
-      while ((await h.named('watch-v0', false)).alarm !== null) {
-        expect(Date.now() - started).toBeLessThan(15_000);
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
+      await expect
+        .poll(async () => (await h.named('watch-v0', false)).alarm, { interval: 100, timeout: 15_000 })
+        .toBeNull();
       expect(h.logs).toContain('{"event":"retired"}');
       // The Worker's own object goes on: its alarm is armed again after it runs.
       await h.api.getServiceStatus({ name: 'serviceStatus' });
       const first = await h.alarmAt();
       expect(first).not.toBeNull();
-      const until = Date.now();
-      while ((await h.alarmAt()) === first) {
-        expect(Date.now() - until).toBeLessThan(15_000);
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
+      await expect.poll(() => h.alarmAt(), { interval: 100, timeout: 15_000 }).not.toBe(first);
       expect(await h.alarmAt()).not.toBeNull();
     } finally {
       await h.dispose();
@@ -428,6 +422,8 @@ describe('the monthly restore drill', () => {
           stability: { skipConfirmation: true },
         },
       });
+      // The scratch still has an empty table from the previous schema.
+      await h.drillSql('CREATE TABLE previous_schema(id INTEGER PRIMARY KEY)');
       // The first alarm backs the store up at once; the drill's first call comes only after that backup completed.
       let at = T0 + HOUR;
       let drillAt: number | undefined;
@@ -439,6 +435,7 @@ describe('the monthly restore drill', () => {
         else at = Math.max(at + 1000, result.next);
       }
       if (drillAt === undefined) throw new Error('no drill call');
+      expect(await h.drillSql("SELECT name FROM sqlite_schema WHERE name = 'previous_schema'")).toEqual([]);
       expect((await h.backup.getBackupStatus({ name: 'backupStatus' })).lastBackup).toBe('backups/2026-10-01T010000Z/');
       expect(await h.drillState()).toMatchObject({
         backup: 'backups/2026-10-01T010000Z/',

@@ -1,17 +1,18 @@
 /-!
 # model-budget: when the Model Router may start a call
 
-The owner's budget for every model call is one monthly total. The Router answers "may this caller start a call
-now?" before each call. This file states that answer's contract and proves what it buys:
+The owner's budget for every model call is one total per budget cycle, a month long, from the day the provider's credit
+is refilled. The Router answers "may this caller start a call now?" before each call. This file states that answer's
+contract and proves what it buys:
 
-1. **The interface.** An ordinary call starts only while the caller's recorded spend is below its monthly cap and
+1. **The interface.** An ordinary call starts only while the caller's recorded spend in the cycle is below its cap and
    fewer than its in-flight limit of its ordinary calls are running (`AdmitOk`; `admitRule`). A reserved call (a
    batch, priced at its most before it is sent) starts only while spend plus its reservation stays below the cap
    (`ReserveOk`; `reserveRule`); its reservation counts as spend until it settles, so it takes no in-flight slot.
    `main` writes both answers out as cases, and the Router's admission test must give the same answer on each.
-2. **One caller's bound** (`month_bound`): whatever order calls start and finish in, a caller whose admission keeps
+2. **One caller's bound** (`cycle_bound`): whatever order calls start and finish in, a caller whose admission keeps
    the contract, whose ordinary calls each cost at most `M` and whose reserved calls settle at or below their
-   reservation ends the month at or below `cap + k × M`.
+   reservation ends the cycle at or below `cap + k × M`.
 3. **The account** (`bill_within_budget`): when every caller keeps its contract, the declared bounds add up to at most
    the total, and the bill is at most the Router's own estimate (an external fact, checked against the invoice), the
    bill is at most the total.
@@ -23,7 +24,7 @@ namespace Contracts.Budget
 
 /-! ## 1. The interface -/
 
-/-- One caller's month so far, as admission sees it: its recorded estimated spend (settled calls plus the
+/-- One caller's cycle so far, as admission sees it: its recorded estimated spend (settled calls plus the
 reservations still running), the part of it that is reservations, and its ordinary calls running now. -/
 structure Ledger where
   spent : Nat
@@ -73,16 +74,16 @@ def step (admit : Admit) (reserve : Reserve) (l : Ledger) : Event → Ledger
   | .reserve r => if reserve l r = true then { l with spent := l.spent + r, reserved := l.reserved + r } else l
   | .settle r c => if r ≤ l.reserved then { l with spent := l.spent - r + c, reserved := l.reserved - r } else l
 
-/-- A month from zero, events in order. -/
+/-- A cycle from zero, events in order. -/
 def run (admit : Admit) (reserve : Reserve) (evs : List Event) : Ledger :=
   evs.foldl (step admit reserve) ⟨0, 0, 0⟩
 
 /-- Every ordinary call's estimated cost is at most `M`, and every reserved call settles at or below its reservation
-(the Router prices a batch at its most; both are premises the monthly check reads back). -/
+(the Router prices a batch at its most; both are premises the Router checks as calls settle). -/
 def CallsBounded (M : Nat) (evs : List Event) : Prop :=
   (∀ c, Event.finish c ∈ evs → c ≤ M) ∧ (∀ r c, Event.settle r c ∈ evs → c ≤ r)
 
-/-! ## 2. One caller: a monthly bound for every order of calls -/
+/-! ## 2. One caller: a bound for every order of calls -/
 
 /-- The invariant: reservations are part of spend, at most `k` ordinary calls run, and spend plus what the running
 ordinary calls can still add is at most `cap + k × M`. -/
@@ -153,8 +154,8 @@ theorem inv_run (cap k M : Nat) (admit : Admit) (reserve : Reserve) (h : AdmitOk
       · intro c hc; subst hc; exact hb.1 c (List.mem_cons_self ..)
       · intro r c hc; subst hc; exact hb.2 r c (List.mem_cons_self ..)
 
-/-- However calls interleave, the month ends at or below `cap + k × M`. -/
-theorem month_bound (cap k M : Nat) (admit : Admit) (reserve : Reserve) (h : AdmitOk cap k admit)
+/-- However calls interleave, the cycle ends at or below `cap + k × M`. -/
+theorem cycle_bound (cap k M : Nat) (admit : Admit) (reserve : Reserve) (h : AdmitOk cap k admit)
     (hr : ReserveOk cap reserve) (evs : List Event) (hb : CallsBounded M evs) :
     (run admit reserve evs).spent ≤ cap + k * M := by
   have := inv_run cap k M admit reserve h hr evs ⟨0, 0, 0⟩ hb ⟨Nat.le_refl _, Nat.zero_le _, by simp⟩
@@ -180,7 +181,7 @@ theorem spent_only_reserve_overshoots : (run (admitRule 10 1) (reserveSpentOnly 
 
 /-! ## 3. The account -/
 
-/-- What one caller declares: its monthly cap, its in-flight limit and its per-call bound. -/
+/-- What one caller declares: its cap, its in-flight limit and its per-call bound. -/
 structure Declared where
   name : String
   cap : Nat
@@ -206,7 +207,7 @@ theorem sumBy_le (f g : Declared → Nat) :
     have := ih (fun x hx => h x (List.mem_cons_of_mem _ hx))
     omega
 
-/-- The account's guarantee: each caller's spend is within its declared bound (`month_bound`), the bounds add up to
+/-- The account's guarantee: each caller's spend is within its declared bound (`cycle_bound`), the bounds add up to
 at most the total, and the bill is at most the estimates' sum (external), so the bill is at most the total. -/
 theorem bill_within_budget (ds : List Declared) (spent : Declared → Nat) (total bill : Nat)
     (hcaller : ∀ d ∈ ds, spent d ≤ d.bound) (hfit : sumBy Declared.bound ds ≤ total)
@@ -501,7 +502,7 @@ def main (args : List String) : IO UInt32 := do
     return 1
   let bad := Contracts.Budget.Cases.boundViolations
   if !bad.isEmpty then
-    IO.eprintln s!"traces exceeded month_bound: {bad}"
+    IO.eprintln s!"traces exceeded cycle_bound: {bad}"
     return 1
   IO.FS.writeFile out Contracts.Budget.Cases.json
   return 0

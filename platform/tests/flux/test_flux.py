@@ -18,10 +18,12 @@ CONTROLLERS = {"source-controller", "kustomize-controller"}
 PLATFORM_IMAGE = "ghcr.io/ziyixi/todofy-platform"
 
 
-def rendered(name: str) -> list[dict]:
+def rendered(name: str, *, bundle: str | None = None) -> list[dict]:
     # kustomize refuses a file that a symlink (Bazel's runfiles) places outside its root.
     with tempfile.TemporaryDirectory() as directory:
         tree = copytree(ROOT / "flux" / name, Path(directory) / name)
+        if bundle is not None:
+            (tree / "bundle.json").write_text(bundle, encoding="utf-8")
         result = subprocess.run(["kubectl", "kustomize", str(tree)], capture_output=True, text=True, check=True)
     return [item for item in yaml.safe_load_all(result.stdout) if item]
 
@@ -82,6 +84,30 @@ class Flux(unittest.TestCase):
                 self.assertEqual(set(rule["resourceNames"]), appliers)
             else:
                 self.assertTrue(all(group.endswith(".fluxcd.io") for group in rule["apiGroups"]))
+
+    def test_both_settings_revisions_render_to_the_single_bootstrapped_map(self):
+        name = "settings-newsletter"
+        (seed,) = (cm for cm in self.of("ConfigMap") if cm["metadata"]["name"] == name)
+        self.assertNotIn("data", seed)
+        self.assertNotIn("binaryData", seed)
+        (account,) = (sa for sa in self.of("ServiceAccount") if sa["metadata"]["name"] == name)
+        self.assertFalse(account["automountServiceAccountToken"])
+        self.assertEqual(account["metadata"]["namespace"], SYSTEM)
+        (role,) = (role for role in self.of("Role") if role["metadata"]["name"] == "flux-newsletter-settings")
+        self.assertEqual(role["metadata"]["namespace"], "personal-cloud")
+        self.assertEqual(
+            role["rules"],
+            [{"apiGroups": [""], "resources": ["configmaps"], "resourceNames": [name], "verbs": ["get", "patch"]}],
+        )
+        for revision in ["a", "b"]:
+            bundle = json.dumps(
+                {"revision": revision * 40, "files": {"sample": "合成 " + revision}}, ensure_ascii=False
+            )
+            (target,) = rendered(name, bundle=bundle)
+            self.assertEqual(target["kind"], "ConfigMap")
+            self.assertEqual(target["metadata"], {"name": name, "namespace": "personal-cloud"})
+            self.assertEqual(seed["metadata"]["namespace"], target["metadata"]["namespace"])
+            self.assertEqual(target["data"], {"bundle.json": bundle})
 
     def test_the_controllers_are_pinned_confined_and_shown_in_fleet(self):
         deployments = {item["metadata"]["name"]: item for item in self.of("Deployment")}

@@ -259,8 +259,8 @@ def test_personal_titles_split_into_a_margin_label_text_and_chips():
     assert [row["chips"] for row in rows] == [
         [],
         [
-            {"text": "甲银行", "open": False},
-            {"text": "丁网站", "open": False},
+            {"text": "甲银行"},
+            {"text": "丁网站"},
         ],
         [],
     ]

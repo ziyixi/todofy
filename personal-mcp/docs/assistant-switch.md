@@ -113,7 +113,8 @@ It can recur during the 90 minutes after the last finish. A channel without enab
 - It writes only what the task's text itself says.
 - It is finished with `schedule_finish` on the connection the task writes on, which shows that the vendor lets a run
   write there without asking.
-- Changing hands or moving a task to another channel with `schedule_set` clears that task’s trials.
+- Changing hands, moving channels or changing which connection finishes a trial clears that task’s trials.
+  This applies to both `schedule_set` and `schedule_sync`. A change of evidence using the same connection keeps them.
 
 ## The pattern
 

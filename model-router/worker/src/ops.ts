@@ -15,11 +15,13 @@ import { within } from '@ziyixi/worker-kit/dependency';
 import {
   BATCH_BREACH_MS,
   budgetCallers,
+  budgetCycle,
   callerBudget,
   premiseReport,
   providerStop,
   SPEND_PROVIDERS,
   type Budget,
+  type Cycle,
   type SpendProvider,
 } from './budget.ts';
 import { budgetSetting } from './settings.ts';
@@ -37,7 +39,7 @@ function engine(env: Env): DurableObjectStub<RouterEngine> {
 
 /** All reads of a status together: Home stops waiting after 10 s and would not hear what is wrong. */
 const STATUS_READ_MS = 8000;
-/** The share of the Anthropic monthly stop at which anthropic_spend_80 warns, before calls stop at the whole. */
+/** The share of the Anthropic stop at which anthropic_spend_80 warns, before calls stop at the whole. */
 const SPEND_WARN_SHARE = 0.8;
 /** An API provider's MODEL_AUTH failures since its last success, in the last day, that raise provider_auth_failed. */
 const AUTH_FAILURES = 3;
@@ -97,10 +99,10 @@ function callSignals(
 
 const usd = (microusd: number): number => Math.round(microusd / 10_000) / 100;
 
-/** The UTC month's recorded estimate of each limited provider; a failed read is left out. */
-async function monthEstimates(store: Store, now: number): Promise<[SpendProvider, number][]> {
+/** The cycle's recorded estimate of each limited provider; a failed read is left out. */
+async function cycleEstimates(store: Store, cycle: Cycle): Promise<[SpendProvider, number][]> {
   const providers = SPEND_PROVIDERS;
-  const costs = await Promise.all(providers.map((provider) => store.monthlyCost(provider, now).catch(() => null)));
+  const costs = await Promise.all(providers.map((provider) => store.cycleCost(provider, cycle).catch(() => null)));
   return providers.flatMap((provider, i): [SpendProvider, number][] => {
     const cost = costs[i];
     return cost === null || cost === undefined ? [] : [[provider, cost]];
@@ -111,25 +113,26 @@ async function monthEstimates(store: Store, now: number): Promise<[SpendProvider
 const NAMED_CALLERS_MAX = 11;
 
 /**
- * The callers whose recorded estimate for the month over every limited provider reached their cap: how many, and each
+ * The callers whose recorded estimate for the cycle over every limited provider reached their cap: how many, and each
  * as `caller_<id>` (hyphens as underscores) with the percentage of its cap it used. Null when none did. The owner's
  * own trial runs are left out: the page that asks for one shows the refusal, and no application stops.
  */
 async function callersAtLimit(store: Store, budget: Budget, now: number): Promise<Record<string, number> | null> {
   const callers = budgetCallers(budget).filter((app) => app !== CONSOLE_APP);
-  const totals = await Promise.all(callers.map((app) => store.monthlyCallerTotal(app, now).catch(() => 0)));
+  const cycle = budgetCycle(budget, now);
+  const totals = await Promise.all(callers.map((app) => store.cycleCallerTotal(app, cycle).catch(() => 0)));
   const used = callers.flatMap((app, i): [string, number][] => {
     const [spent, cap] = [totals[i] ?? 0, callerBudget(budget, app, now).capMicrousd];
     if (spent < cap) return [];
-    // A caller without a cap this month has nothing to use: any call would be over it.
+    // A caller without a cap this cycle has nothing to use: any call would be over it.
     return [[`caller_${app.replaceAll('-', '_')}`, cap > 0 ? Math.floor((spent / cap) * 100) : 100]];
   });
   return used.length === 0 ? null : { count: used.length, ...Object.fromEntries(used.slice(0, NAMED_CALLERS_MAX)) };
 }
 
 /**
- * What the month's estimates say against the budget: anthropic_spend_80 and api_spend_limit against its provider stops,
- * caller_spend_limit naming the callers at their monthly cap, the owner's console apart.
+ * What the cycle's estimates say against the budget: anthropic_spend_80 and api_spend_limit against its provider stops,
+ * caller_spend_limit naming the callers at their cap, the owner's console apart.
  */
 async function budgetSignals(
   store: Store,
@@ -149,7 +152,7 @@ async function budgetSignals(
   if (stopped.length)
     signals.push({
       code: 'api_spend_limit',
-      metrics: Object.fromEntries(stopped.map(([provider, cost]) => [`${provider}_estimated_month_usd`, usd(cost)])),
+      metrics: Object.fromEntries(stopped.map(([provider, cost]) => [`${provider}_estimated_cycle_usd`, usd(cost)])),
     });
   const callers = await callersAtLimit(store, budget, now);
   if (callers) signals.push({ code: 'caller_spend_limit', metrics: callers });
@@ -173,7 +176,8 @@ async function spendAndKeySignals(
   const budget = await setting.current(now);
   const refusedBudget = refusedSettings([setting]);
   if (!budget && !refusedBudget) throw new Error('budget_unavailable');
-  const estimates = await monthEstimates(store, now);
+  const cycle = budget && budgetCycle(budget, now);
+  const estimates = cycle ? await cycleEstimates(store, cycle) : [];
   const signals = budget ? await budgetSignals(store, budget, estimates, now) : [];
   if (refusedBudget)
     signals.push({
@@ -193,9 +197,13 @@ async function spendAndKeySignals(
     )
   )
     signals.push({ code: 'machine_credential_short' });
-  const counters = Object.fromEntries(
-    estimates.map(([provider, cost]) => [`${provider}_estimated_month_usd`, usd(cost)]),
+  const counters: Record<string, number> = Object.fromEntries(
+    estimates.map(([provider, cost]) => [`${provider}_estimated_cycle_usd`, usd(cost)]),
   );
+  if (cycle) {
+    counters.budget_cycle_days = (cycle.endMs - cycle.startMs) / DAY;
+    counters.budget_cycle_days_left = Math.round(((cycle.endMs - now) / DAY) * 100) / 100;
+  }
   return { signals, counters, down: !budget };
 }
 
@@ -216,14 +224,17 @@ async function readStatus(env: Env, now: number, maintenance: boolean): Promise<
     .bind(now - 2 * DAY, now - 15 * 60000, now - BATCH_STUCK_MS, now - PRIVATE_BATCH_STUCK_MS)
     .all<StuckCalls>();
   const { drill, pause, cleanup, ...backup } = await engine(env).report();
-  // Router's own estimates for the UTC month (design.md "Anthropic estimate"), and the spend and key signals.
+  // Router's own estimates for the budget cycle (design.md "Anthropic estimate"), and the spend and key signals.
   const store = new Store(env);
   const spend = await spendAndKeySignals(env, store, now);
   // contracts/model-budget-v1's premises, checked on the Router's own settles (budget.ts premiseReport); a failed read
   // leaves the counters out and raises nothing.
   const premises = await store
-    .premiseBreaches(new Date(now).toISOString().slice(0, 7), now - BATCH_BREACH_MS)
-    .then(async (rows) => premiseReport(await store.budget(), rows, now))
+    .budget()
+    .then(async (budget) => {
+      const breaches = await store.premiseBreaches(budgetCycle(budget, now).name, now - BATCH_BREACH_MS);
+      return premiseReport(budget, breaches, now);
+    })
     .catch(() => null);
   const calls = {
     requests_today: row?.requests ?? 0,
@@ -235,8 +246,8 @@ async function readStatus(env: Env, now: number, maintenance: boolean): Promise<
     premises === null
       ? {}
       : {
-          budget_calls_over_bound_month: premises.calls,
-          budget_batches_over_reservation_month: premises.batches,
+          budget_calls_over_bound_cycle: premises.calls,
+          budget_batches_over_reservation_cycle: premises.batches,
         };
   return {
     modes: { maintenance },

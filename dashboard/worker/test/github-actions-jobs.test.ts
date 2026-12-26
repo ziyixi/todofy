@@ -281,3 +281,25 @@ describe('the jobs of a failed run', () => {
     expect(actionsResolved(NO_ACTIONS, ACTIONS_NO_RUNNER_CODE, NOW)).toBe(false);
   });
 });
+
+it('reports a gate timeout even when another job had no machine', async () => {
+  const previous = await readAll(NO_ACTIONS, NOW - 10 * HOUR, listing(run('success', NOW - 11 * HOUR)));
+  const ci = previous.workflows['ci.yml'];
+  const sample = jobCases.cases.find(({ name }) => name === 'a gate timed out after another job got no machine');
+  if (!ci || !sample) throw new Error('missing CI baseline or jobs');
+  const late = run('cancelled', NOW - HOUR, { created_at: new Date(NOW - HOUR - 21 * MIN).toISOString() });
+  const github = byFile({ 'ci.yml': listing(late) }, fine, () => Response.json(sample.answer));
+  const { doc } = await pollActions(
+    ENV,
+    {
+      ...previous,
+      states: { ...previous.states, checked_at: NOW },
+      workflows: { ...previous.workflows, 'ci.yml': { ...ci, checked_at: 0 } },
+    },
+    NOW,
+    github.fetch,
+  );
+  expect(actionsConditions(doc, NOW)).toMatchObject([
+    { code: 'actions_ci_failed', metrics: { timed_out: 1, run_id: late.id } },
+  ]);
+});
