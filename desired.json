@@ -3,8 +3,8 @@
   "convergence": {
     "api": {
       "desired": "3516a9a0775e75c70301b0f9a636735a42598abf",
-      "observed": "ed6807a8b5bfd0f4f5a3aa10a77a1f879ebe2fd7",
-      "state": "due"
+      "observed": "3516a9a0775e75c70301b0f9a636735a42598abf",
+      "state": "converged"
     },
     "books": {
       "desired": "90459a3a8323635da3c39ef301e59a20cd789eb0",
@@ -63,8 +63,8 @@
     },
     "memory": {
       "desired": "3516a9a0775e75c70301b0f9a636735a42598abf",
-      "observed": "90459a3a8323635da3c39ef301e59a20cd789eb0",
-      "state": "due"
+      "observed": "3516a9a0775e75c70301b0f9a636735a42598abf",
+      "state": "converged"
     },
     "model-router": {
       "desired": "90459a3a8323635da3c39ef301e59a20cd789eb0",
@@ -123,8 +123,8 @@
     },
     "tasks": {
       "desired": "3516a9a0775e75c70301b0f9a636735a42598abf",
-      "observed": "4fc1b489b1d522243fe3a5343d9697109e6c5a62",
-      "state": "due"
+      "observed": "3516a9a0775e75c70301b0f9a636735a42598abf",
+      "state": "converged"
     },
     "todofy": {
       "desired": "90459a3a8323635da3c39ef301e59a20cd789eb0",
@@ -168,7 +168,7 @@
   },
   "holds": [],
   "retried": {},
-  "run": 51887341926,
+  "run": 51887414471,
   "units": {
     "api": {
       "kind": "worker",
