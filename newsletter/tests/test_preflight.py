@@ -399,3 +399,25 @@ async def test_modified_proto_fails_before_any_provider(settings, monkeypatch):
         preflight.PreflightError, match="PROTO_INTEGRITY_FAILED"
     ):
         await preflight.preflight(settings)
+
+
+async def test_router_deadline_covers_streaming_the_response():
+    class Stalled(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"{"
+            await asyncio.Event().wait()
+
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        return httpx.Response(200, stream=Stalled())
+
+    transport = model_client.ModelTransport(
+        "https://router.example.org", "synthetic", httpx.MockTransport(handler)
+    )
+    async with asyncio.timeout(2):
+        with pytest.raises(models.ModelRouterError) as caught:
+            await transport(models.HttpCall("GET", "/status", None, 0.02))
+    assert caught.value.code == "DEADLINE_EXCEEDED"
+    assert calls == ["/status"]

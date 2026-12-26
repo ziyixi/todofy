@@ -534,10 +534,13 @@ def _direction(
     ]
     scopes = [text(c.get("access_scope")) for c in handed]
     opened = _mapping(found.get("observed")).get("opened_count")
+    # A shared URL may survive under another direction's ID after
+    # deduplication. Attribute it once to each direction that handed it in.
+    urls = {text(c.get("url")) for c in handed} - {""}
     own = {
         text(c.get("id"))
         for c in funnel.pool
-        if c.get("direction") == direction
+        if c.get("direction") == direction or text(c.get("url")) in urls
     }
     drops = (
         None

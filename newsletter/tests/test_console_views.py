@@ -374,6 +374,27 @@ def test_a_run_from_before_the_funnel_says_what_it_did_not_record():
     assert views.reference_check(funnel()) is None
 
 
+def test_a_direction_keeps_credit_for_a_shared_pooled_source():
+    shared = candidate("kept", direction="elsewhere")
+    handed = candidate("original", url=shared["url"])
+    (row,) = views.direction_funnel(
+        funnel(
+            discovered={"03-world": {"candidates": [handed, handed]}},
+            pool=[shared, candidate("other", direction="elsewhere")],
+            tasks=[{"candidate_ids": ["kept"]}],
+            stories=[{"source_urls": [shared["url"]], "disposition": "brief"}],
+        ),
+        "discovery",
+        [],
+        [],
+    )
+    assert (row.pooled_count, row.selected_count, row.published_count) == (
+        1,
+        1,
+        1,
+    )
+
+
 def test_a_direction_counts_each_stage_and_its_own_calls():
     pool = [
         candidate("a"),
