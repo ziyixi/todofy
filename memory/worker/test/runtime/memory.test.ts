@@ -6,6 +6,7 @@ import {
   Memory_State as State,
 } from '@ziyixi/proto/memory/ui/v1/memory_pb';
 import { describe, expect, it } from 'vitest';
+import { addDays, ownerDay } from '../../src/days.ts';
 import { refusal, until, withMemory } from './harness.ts';
 
 const DESK = { memoryId: 'standing-desk', summary: '站着办公，桌子高 105 厘米', topic: '家里', cues: ['桌子', 'desk'] };
@@ -87,14 +88,18 @@ describe('saving', () => {
     }));
 });
 
+function recentYear() {
+  const endDay = ownerDay(Date.now());
+  return { startDay: addDays(endDay, -364), endDay };
+}
+
 describe('reading', () => {
   it('hands over the list, then what matches, and only what holds', () =>
     withMemory(async (memory) => {
       const api = memory.assistant('openai');
       expect(await api.recallMemories({})).toMatchObject({ list: '', memories: [], tidy: '' });
       // An empty memory stays empty, or an older backup could not come back into it.
-      const year = { startDay: '2026-01-01', endDay: '2026-12-31' };
-      expect((await memory.owner.queryMemoryUse(year)).uses).toEqual([]);
+      expect((await memory.owner.queryMemoryUse(recentYear())).uses).toEqual([]);
       await api.saveMemory(DESK);
       await api.saveMemory(TEA);
       const over = { memoryId: 'trip', summary: '去年去了山里', topic: '出行', firstDay: '2025-01-01' };
@@ -117,8 +122,7 @@ describe('reading', () => {
       expect((await api.recallMemories({})).tidy).toBe('');
       expect((await api.recallMemories({ scheduledRun: true })).tidy).toBe('');
       await memory.owner.recallMemories({ query: 'desk' });
-      const day = new Date(Date.now() - 8 * 3_600_000).toISOString().slice(0, 10);
-      const uses = await memory.owner.queryMemoryUse({ startDay: '2026-01-01', endDay: day });
+      const uses = await memory.owner.queryMemoryUse(recentYear());
       expect(uses.uses).toMatchObject([
         { reader: 'openai', listCount: 1, searchCount: 0, saveCount: 1 },
         { reader: 'owner', listCount: 0, searchCount: 1, saveCount: 0 },
@@ -161,7 +165,7 @@ describe('reading', () => {
       const empty = await api.recallMemories({ topic: '家里' });
       expect(empty.list).toBe('');
       expect(empty.hint).toContain('Nothing is remembered yet');
-      expect((await memory.owner.queryMemoryUse({ startDay: '2026-01-01', endDay: '2026-12-31' })).uses).toEqual([]);
+      expect((await memory.owner.queryMemoryUse(recentYear())).uses).toEqual([]);
 
       // Fill over 12,000 chars of PREFERENCE rows in one topic so an older FACT in another topic is hidden in L0.
       const pad = '合成测试长摘要'.repeat(25); // 175 chars
