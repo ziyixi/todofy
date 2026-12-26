@@ -212,15 +212,9 @@
         }
       },
       "released_source": "f2c7c3c97f96d1c38a6a9f0b76138622e58a9657",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51922792421",
-      "source": "b662c6cd5c81cd288e3416372a9cf749e4e2ea30",
-      "unverified": {
-        "created_at": "2026-12-26T08:43:43Z",
-        "run_id": 51923469355,
-        "source": "a26da8bb41ed6edc8319e7f69ef93581e83b6ee9",
-        "state": "in_progress"
-      },
-      "verified_at": "2026-12-26T08:40:16Z"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51923469355",
+      "source": "a26da8bb41ed6edc8319e7f69ef93581e83b6ee9",
+      "verified_at": "2026-12-26T08:46:37Z"
     },
     "recall": {
       "kind": "worker",
