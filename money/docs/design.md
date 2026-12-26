@@ -156,8 +156,12 @@ same amount in an account without a row (`balance-transfers.ts`). A name both si
 transfer that names another account is never put into this one.
 
 What the rules need of the holdings: a stock plan's shares are compared from one row to the next, at most 14 days
-apart, so a plan without a row for longer falls back to its balance. A row with 0 units only carries a price: the daily
-price of a broad fund is what the 401(k) steps are measured against. The finance app gives today's units but daily
+apart, so a plan without a row for longer falls back to its balance. When sold shares disappear, the sale uses the
+same security's price that day from any account, including a price-only row. A prior close is not a sale-day quote.
+Without a quote, cash arriving in that plan on the sale day or within the next seven days is left out of vesting
+income. With a quote, the usual allowance for the execution price applies to cash proceeds. New shares still count
+independently, even when cash arrives the same day. A row with 0 units only carries a price. The daily price of a
+broad fund is what the 401(k) steps are measured against. The finance app gives today's units but daily
 prices of the past, so the plan's shares of days before the first hand-over were worked out once, from its balance
 divided by the price. The income of those days is not marked 「估算」, although it rests on that division.
 

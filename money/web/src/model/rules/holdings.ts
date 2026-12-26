@@ -10,6 +10,7 @@
  * again from nothing with its next vest. A row whose units are always 0 only carries a price (market.ts), and so do all
  * rows of a 401(k): retirement.ts says why its units are not counted.
  */
+import { securityPrices, type PriceSeries } from './market.ts';
 import {
   accountKey,
   CASH_FUND,
@@ -82,6 +83,7 @@ interface HoldingDelta {
   readonly toDay: string;
   readonly deltaQtyMicros: number;
   readonly priceMicros: number;
+  readonly priceKnownOnDay: boolean;
 }
 
 /** Intermediate holdings state carried from pre-transfer security pairing to post-transfer income emission. */
@@ -302,6 +304,7 @@ function groupHoldings(holdings: readonly HoldingPoint[], balanceMap: ReadonlyMa
 
 function collectHoldingDeltas(
   series: ReadonlyMap<string, readonly HoldingPoint[]>,
+  prices: ReadonlyMap<string, PriceSeries>,
   accountKinds: ReadonlyMap<string, BalanceKind>,
   displayName: (account: string, ending: string) => string,
 ): { readonly deltas: HoldingDelta[]; readonly jumpAnomalies: number } {
@@ -325,7 +328,8 @@ function collectHoldingDeltas(
         }
       }
       const acctKey = accountKey(curr.account, curr.accountEnding);
-      const priceMicros = curr.priceMicros > 0 ? curr.priceMicros : prev.priceMicros;
+      // A missing position can still have a quote elsewhere. A prior close cannot establish sale proceeds.
+      const priceOnDay = curr.priceMicros || prices.get(curr.security.trim())?.get(curr.day);
       deltas.push({
         id: `${acctKey}\0${curr.security}\0${prev.day}\0${curr.day}`,
         acctKey,
@@ -337,7 +341,8 @@ function collectHoldingDeltas(
         fromDay: prev.day,
         toDay: curr.day,
         deltaQtyMicros: deltaQty,
-        priceMicros,
+        priceMicros: priceOnDay ?? prev.priceMicros,
+        priceKnownOnDay: priceOnDay !== undefined,
       });
     }
   }
@@ -424,8 +429,8 @@ interface Vest {
 /** What was sold and has not shown as cash yet. */
 interface Sale {
   readonly day: string;
-  readonly security: string;
-  cents: number;
+  /** Without a quote that day, no part of the cash can be called a definite vest. */
+  cents: number | null;
 }
 
 /**
@@ -439,23 +444,30 @@ function vestsOf(deltas: readonly HoldingDelta[]): Vest[] {
   return [...byDay]
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .flatMap(([day, sameDay]) => {
-      for (const { security, deltaQtyMicros, priceMicros } of sameDay)
-        if (deltaQtyMicros < 0 && !CASH_FUND.test(security)) {
-          const cents = holdingValueCents(-deltaQtyMicros, priceMicros);
-          sales.push({ day, security, cents: Math.round(cents * (1 + SALE_PRICE_SLACK)) });
+      let shares = 0;
+      let cash = 0;
+      for (const { security, deltaQtyMicros, priceMicros, priceKnownOnDay } of sameDay) {
+        const value = holdingValueCents(Math.abs(deltaQtyMicros), priceMicros);
+        if (CASH_FUND.test(security)) {
+          if (deltaQtyMicros > 0) cash += value;
+        } else if (deltaQtyMicros > 0) {
+          shares += value;
+        } else {
+          sales.push({ day, cents: priceKnownOnDay ? Math.round(value * (1 + SALE_PRICE_SLACK)) : null });
         }
-      let cents = 0;
-      for (const { security, deltaQtyMicros, priceMicros } of sameDay) {
-        if (deltaQtyMicros <= 0) continue;
-        let left = holdingValueCents(deltaQtyMicros, priceMicros);
-        for (const sale of sales) {
-          if (sale.security === security || daysBetween(sale.day, day) > SETTLE_DAYS) continue;
-          const used = Math.min(left, sale.cents);
-          sale.cents -= used;
-          left -= used;
-        }
-        cents += left;
       }
+      // Proceeds can explain cash, never newly issued shares, regardless of the order of the rows.
+      for (const sale of sales) {
+        if (daysBetween(sale.day, day) > SETTLE_DAYS) continue;
+        if (sale.cents === null) {
+          cash = 0;
+          break;
+        }
+        const used = Math.min(cash, sale.cents);
+        sale.cents -= used;
+        cash -= used;
+      }
+      const cents = shares + cash;
       const [delta] = sameDay;
       return delta === undefined || cents < MIN_HOLDING_INCOME_CENTS ? [] : [{ delta, cents }];
     });
@@ -524,7 +536,7 @@ export function inferSecurityTransfers(
 
   const balanceMap = balancesByDay(balances);
   const { series, coveredSpans, anomalyCount: rowAnomalies } = groupHoldings(holdings, balanceMap);
-  const { deltas, jumpAnomalies } = collectHoldingDeltas(series, accountKinds, displayName);
+  const { deltas, jumpAnomalies } = collectHoldingDeltas(series, securityPrices(holdings), accountKinds, displayName);
   const { pairs, usedIds: transferredIds } = pairSecurityTransfers(deltas);
   const balanceDeltas = balanceDeltasByAccount(balances, displayName);
   for (const [key, kind] of accountKinds) if (kind === 'retirement_401k') coveredSpans.delete(key);

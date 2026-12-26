@@ -844,7 +844,9 @@ describe("the owner's ledger", () => {
       balances: [{ day, ...row }],
     });
     expect(await read()).toBe(holdings);
-    await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: 1 });
+    const { etag } = await h.api.previewBalanceImport({ name: 'ledger', sessionId });
+    expect(await read()).toBe(holdings);
+    await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: 1, etag });
     expect(await read()).toBeGreaterThan(holdings);
   });
 
