@@ -66,16 +66,6 @@
         "flows": "1f4786a1-ff49-4a49-8690-c5998cf3d4f4"
       }
     },
-    "kv-store": {
-      "images": {
-        "kv-store": "sha256:d08367a0c69007da1e1203b2e0ea3f6c22545a367f6436c6bbd7b3f177232504"
-      },
-      "kind": "vps",
-      "release": "releases/e94271a7-17d6-48e0-a355-60dc678bc6d5",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51708754815",
-      "source": "dc15ebb4f7b7e3db010f6a00fb5a509a95e197d2",
-      "verified_at": "2026-12-25T02:25:00Z"
-    },
     "links": {
       "kind": "worker",
       "run": "https://github.com/ziyixi/todofy/actions/runs/52009651884",
