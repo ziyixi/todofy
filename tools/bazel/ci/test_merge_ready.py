@@ -65,6 +65,25 @@ class MergeReady(unittest.TestCase):
             os.chdir(previous)
         return status, stdout.getvalue(), stderr.getvalue()
 
+    def test_stale_tracking_tip_and_explicit_stale_base_cannot_pass(self):
+        head = self.commit("Work", {"app/a.py": "x = 1\n"})
+        self.git("remote", "add", "origin", str(self.path))
+        self.git("fetch", "--quiet", "origin", "main")
+        self.assertEqual(self.run_tool(head)[0], 0)
+        self.on("main")
+        self.commit("Same file", {"app/a.py": "other = 2\n"})
+        for args in ((), ("--main", self.base)):
+            self.assertEqual(self.run_tool(head, *args), (2, "", "MERGE_READY_ERROR MAIN_STALE\n"))
+        self.git("fetch", "--quiet", "origin", "main")
+        self.assertEqual(self.run_tool(head)[0], 1)
+
+    def test_unreachable_origin_fails_even_with_a_local_tracking_tip(self):
+        head = self.commit("Work", {"app/a.py": "x = 1\n"})
+        self.git("update-ref", "refs/remotes/origin/main", self.base)
+        self.git("remote", "add", "origin", str(self.path / "unavailable.git"))
+        for args in ((), ("--main", "main")):
+            self.assertEqual(self.run_tool(head, *args), (2, "", "MERGE_READY_ERROR MAIN_UNAVAILABLE\n"))
+
     def test_a_branch_that_already_has_main_is_ready(self):
         head = self.commit("Work", {"app/a.py": "x = 1\n"})
         status, out, _ = self.run_tool(head, "--main", "main")
