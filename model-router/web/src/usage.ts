@@ -1,12 +1,12 @@
 /**
  * The numbers the 模型 page draws, from the Router's buckets. Amounts are millionths of a US dollar and days are UTC,
- * because the budget's month is. Only API estimates are money: subscription calls are counted beside them.
+ * because the budget counts in whole ones. Only API estimates are money: subscription calls are counted beside them.
  */
 import type { MonthlyBudget, UsageBucket, UsageSummary } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
 
 export const DAY = 86_400_000;
-/** The daily chart shows at least this many days, so the start of a month is not empty. */
-const LEAST_DAYS = 28;
+/** The UTC days the page asks for and the daily chart shows: the longest cycle, so a new one does not start empty. */
+export const DAYS_READ = 31;
 /** Complete days "the present speed" averages. */
 const PACE_DAYS = 7;
 /** Parts a chart tells apart; the rest become 其他. */
@@ -52,7 +52,7 @@ export interface Budget {
   cap: number;
   /** What counts toward the limit; undefined when it could not be read. */
   used?: number;
-  /** Where it will stand at the end of the month at the present speed. */
+  /** Where it will stand at the end of the cycle at the present speed. */
   forecast?: number;
 }
 
@@ -61,30 +61,20 @@ export function isFull({ used, cap }: Pick<Budget, 'used' | 'cap'>): boolean {
   return used !== undefined && used >= cap;
 }
 
-export interface Month {
+/** The budget's cycle that runs now: what the limits count, from its first moment to the next cycle's. */
+export interface Cycle {
   now: number;
+  start: number;
+  end: number;
   /** UTC day starts, the last one today. */
   days: readonly number[];
-  daysInMonth: number;
+  length: number;
   daysLeft: number;
   total: Counts;
   cap?: number;
   forecast: number;
   callers: readonly Budget[];
   providers: readonly Budget[];
-}
-
-/** The UTC month around `now`: its first moment, the next one's, and its days. */
-export function monthOf(now: number): { start: number; end: number; length: number } {
-  const date = new Date(now);
-  const start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
-  const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
-  return { start, end, length: Math.round((end - start) / DAY) };
-}
-
-/** How many UTC days the page asks for: the whole month so far, and never less than four weeks. */
-export function daysToRead(now: number): number {
-  return Math.max(LEAST_DAYS, new Date(now).getUTCDate());
 }
 
 export const dayOf = (bucket: UsageBucket): number => Math.floor(Date.parse(bucket.time ?? '') / DAY) * DAY;
@@ -160,14 +150,14 @@ function pace(buckets: readonly UsageBucket[], today: number): number {
   return addUp(recent).cost / PACE_DAYS;
 }
 
-export function monthFrom(usage: UsageSummary, now: number): Month {
+export function cycleFrom(usage: UsageSummary, now: number): Cycle {
   const buckets = usage.buckets ?? [];
   const today = Math.floor(now / DAY) * DAY;
-  const { end, length } = monthOf(now);
-  const count = daysToRead(now);
-  const days = Array.from({ length: count }, (_, index) => today - (count - 1 - index) * DAY);
+  // The Router names the cycle by its two ends, an ISO 8601 interval.
+  const [start = 0, end = 0] = (usage.budget_month ?? '').split('/').map((at) => Date.parse(at));
+  const days = Array.from({ length: DAYS_READ }, (_, index) => today - (DAYS_READ - 1 - index) * DAY);
   const left = (end - now) / DAY;
-  const total = addUp(monthBuckets(buckets, now));
+  const total = addUp(cycleBuckets(buckets, { start }));
   const budgets = (rows: readonly MonthlyBudget[] | undefined, own: (key: string) => readonly UsageBucket[]) =>
     (rows ?? []).map(({ key = '', cap_microusd: cap = 0, estimated_cost_microusd: used }) => ({
       key,
@@ -176,8 +166,10 @@ export function monthFrom(usage: UsageSummary, now: number): Month {
     }));
   return {
     now,
+    start,
+    end,
     days,
-    daysInMonth: length,
+    length: Math.round((end - start) / DAY),
     daysLeft: Math.ceil(left),
     total,
     ...(usage.total_cap_microusd === undefined ? {} : { cap: usage.total_cap_microusd }),
@@ -189,8 +181,7 @@ export function monthFrom(usage: UsageSummary, now: number): Month {
   };
 }
 
-/** The buckets of the UTC month around `now`: what the budget covers. */
-export function monthBuckets(buckets: readonly UsageBucket[], now: number): UsageBucket[] {
-  const { start } = monthOf(now);
-  return buckets.filter((bucket) => dayOf(bucket) >= start);
+/** The buckets of the cycle: what the budget covers. A bucket is a UTC day, so a cycle that starts within one has it. */
+export function cycleBuckets(buckets: readonly UsageBucket[], { start }: Pick<Cycle, 'start'>): UsageBucket[] {
+  return buckets.filter((bucket) => dayOf(bucket) + DAY > start);
 }

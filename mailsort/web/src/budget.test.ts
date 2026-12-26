@@ -1,4 +1,4 @@
-/** 设置's card of Claude's month (views/budget.ts) against the fake API: its usage, its waits, and what is not known. */
+/** 设置's card of what Claude cost (views/budget.ts) against the fake API: its usage, its waits, and what is not known. */
 import { mountApp, type Host } from './app.ts';
 import { FakeServer, NOW, settle } from './test/fakeServer.ts';
 import {
@@ -22,14 +22,12 @@ async function open(server: FakeServer, path: string): Promise<HTMLElement> {
 }
 
 describe('the Claude budget', () => {
-  it('shows recorded monthly usage, nominal cost and the next batch without claiming the workspace balance', async () => {
+  it('shows recorded usage, nominal cost and the next batch without claiming the workspace balance', async () => {
     const s = new FakeServer();
     s.status = {
       claudeBudget: create(ClaudeBudgetSchema, {
         model: 'claude-opus-5-5',
         effort: 'medium',
-        month: '2026-10',
-        limitUsd: 20,
         spentUsd: 3.514105,
         inputTokens: 125000,
         cacheReadTokens: 100000,
@@ -41,8 +39,8 @@ describe('the Claude budget', () => {
       }),
     };
     const root = await open(s, '/settings');
-    expect(root.textContent).toContain('本月 Claude API 合计，包含本月使用的所有 Claude 模型。提示词可在设置中编辑。');
-    expect(root.textContent).toContain('本月费用 US$ 3.51 / 配置月上限 US$ 20.00');
+    expect(root.textContent).toContain('最近 30 天（UTC 日）Claude API 合计，包含用过的所有 Claude 模型。');
+    expect(root.textContent).toContain('费用 US$ 3.51。上限和它从哪天算起由模型路由统一管');
     expect(root.textContent).toContain(
       '本应用记录的 API 用量：输入总计（含缓存）125000 token · 输出（含思考）16000 token · 思考明细 5000 token',
     );
@@ -59,8 +57,6 @@ describe('the Claude budget', () => {
     s.status = {
       claudeBudget: create(ClaudeBudgetSchema, {
         model: 'claude-opus-5-5',
-        month: '2026-10',
-        limitUsd: 20,
         nextBatchTime: timestampFromMs(NOW - 19 * 60_000),
       }),
     };
@@ -73,12 +69,11 @@ describe('the Claude budget', () => {
   });
 
   it.each([
-    { spentUsd: 20, providerLimitReached: false, lastErrorCode: '', message: '本月模型预算已用完' },
     {
       spentUsd: 3,
       providerLimitReached: true,
       lastErrorCode: 'claude_spend_limit',
-      message: 'Anthropic 工作区已达到消费上限',
+      message: '已到模型路由给的花费上限',
     },
     {
       spentUsd: 3,
@@ -92,8 +87,6 @@ describe('the Claude budget', () => {
       claudeBudget: create(ClaudeBudgetSchema, {
         model: 'claude-opus-5-5',
         effort: 'medium',
-        month: '2026-10',
-        limitUsd: 20,
         ...fields,
       }),
     };

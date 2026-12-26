@@ -6,17 +6,21 @@
  * - A regular deposit repeats: it counts when the paydays around it show one too, and when it stands out from how far
  *   the yardstick misses. A single step counts when it is far beyond what prices do: a bonus put in whole, which may
  *   never show as a payday in the bank.
+ * - Where the account has its own rows for what was paid in (investments.ts), those count and nothing is estimated.
+ * - Units say no more than the balance does: funds reinvest dividends, an exchange settles over days, and a brokerage
+ *   window is given in dollars. So holdings only give the prices, best of all the account's own fund.
+ * - A lump that left another account of the owner's in the two months before is a rollover, not pay.
  * - Money for a Roth IRA leaves one of the owner's own accounts, so the bank's row is the deposit (balance-transfers.ts)
  *   and nothing is estimated here.
  */
 import { addDays, monthOf } from '../months.ts';
-import { isHoldingCoveredDay, type HoldingSpan } from './holdings.ts';
-import { lastingStep, securityPrices, yardstickFor, type DayWindow, type Yardstick } from './market.ts';
+import { lastingStep, securityPrices, yardsticksFor, type DayWindow, type Yardstick } from './market.ts';
 import {
   accountKey,
   daysBetween,
   deltaId,
   deltasOf,
+  EXACT_RETIREMENT_INCOME_NAME,
   groupBalances,
   INCOME,
   normalizeMerchant,
@@ -56,6 +60,11 @@ const CLEAR_OF_MISS = 2;
 const CLEAR_OF_MARKET = 6;
 const MIN_LUMP_CENTS = 500_000;
 const MIN_LUMP_SHARE = 0.1;
+/** Accounts whose money may be rolled over into a 401(k). */
+const ROLLOVER_KINDS = new Set<BalanceKind | undefined>(['retirement_401k', 'investment']);
+const ROLLOVER_DAYS = 60;
+const ROLLOVER_TOLERANCE = 0.1;
+const ROLLOVER_LEAST_SHARE = 0.5;
 /** The most that law lets into one person's 401(k) in a year, employer's part included (2026: $72,000). */
 const MAX_YEAR_CENTS = 7_200_000;
 
@@ -116,17 +125,19 @@ interface Step {
   readonly day: string;
   readonly cents: number;
   readonly balanceCents: number;
+  /** What the yardstick of this step may miss, in cents: less than this may be a price move. */
+  readonly doubtCents: number;
 }
 
 /**
- * The change around each day, or null where the balances or prices do not say, and where a transfer that another rule
- * matched moved the same days.
+ * The change around each day, or null where the balances or prices do not say, and where something that another rule
+ * counted moved the same days.
  */
 function stepsAt(
   days: readonly string[],
   points: readonly BalancePoint[],
-  { prices }: Yardstick,
-  transferDays: readonly string[],
+  yardsticks: readonly Yardstick[],
+  countedDays: readonly string[],
 ): (Step | null)[] {
   return days.map((day, index) => {
     const [previous, next] = [days[index - 1], days[index + 1]];
@@ -135,10 +146,14 @@ function stepsAt(
     const before: DayWindow = { from: settled > early ? settled : early, to: addDays(day, -1) };
     const end = next === undefined ? late : addDays(next, -1);
     const after: DayWindow = { from: addDays(day, ARRIVAL_DAYS), to: end < late ? end : late };
-    if (transferDays.some((each) => each > before.from && each <= after.to)) return null;
-    const cents = lastingStep(points, prices, before, after);
+    if (countedDays.some((each) => each > before.from && each <= after.to)) return null;
     const balanceCents = points.findLast((point) => point.day < day)?.balanceCents;
-    return cents === null || balanceCents === undefined ? null : { day, cents, balanceCents };
+    if (balanceCents === undefined) return null;
+    for (const yardstick of yardsticks) {
+      const cents = lastingStep(points, yardstick.prices, before, after);
+      if (cents !== null) return { day, cents, balanceCents, doubtCents: doubtShare(yardstick) * balanceCents };
+    }
+    return null;
   });
 }
 
@@ -156,10 +171,10 @@ function usualStep(steps: readonly (Step | null)[], index: number): number | nul
 }
 
 /** What was put in on one of the days, 0 for nothing. */
-function depositAt(steps: readonly (Step | null)[], index: number, share: number): number {
+function depositAt(steps: readonly (Step | null)[], index: number): number {
   const own = steps[index];
   if (own === null || own === undefined) return 0;
-  const doubt = share * own.balanceCents;
+  const doubt = own.doubtCents;
   if (own.cents >= Math.max(MIN_LUMP_CENTS, own.balanceCents * MIN_LUMP_SHARE, doubt)) return own.cents;
   const usual = usualStep(steps, index);
   const least = Math.max(MIN_REGULAR_CENTS, own.balanceCents * MIN_REGULAR_SHARE, doubt / 2);
@@ -174,10 +189,10 @@ interface Deposit {
 }
 
 /** The deposits of one account, never more in a year than law allows: what goes beyond is no payroll money. */
-function depositsOf(steps: readonly (Step | null)[], share: number): Deposit[] {
+function depositsOf(steps: readonly (Step | null)[]): Deposit[] {
   const inYear = new Map<string, number>();
   return steps.flatMap((step, index) => {
-    const cents = depositAt(steps, index, share);
+    const cents = depositAt(steps, index);
     if (step === null || cents <= 0) return [];
     const year = step.day.slice(0, 4);
     const sum = (inYear.get(year) ?? 0) + cents;
@@ -198,7 +213,12 @@ export interface RetirementContext {
   readonly accountKinds: ReadonlyMap<string, BalanceKind>;
   readonly displayName: (account: string, ending: string) => string;
   readonly alreadyExplained: ReadonlySet<string>;
-  readonly coveredByHoldings: ReadonlyMap<string, readonly HoldingSpan[]>;
+}
+
+/** A row of the account itself that says what was paid in. */
+function isOwnDeposit(entry: ClassifiedEntry, key: string): boolean {
+  if (entry.excluded || entry.category !== EXACT_RETIREMENT_INCOME_NAME) return false;
+  return accountKey(entry.account, entry.accountEnding) === key;
 }
 
 /** A row that spends inside a retirement account buys something there; it is no spending. */
@@ -215,7 +235,27 @@ function outOfSpending(entry: ClassifiedEntry, ctx: RetirementContext): Classifi
   };
 }
 
-/** Estimates payroll deposits into 401(k) accounts where no daily holdings say them exactly. */
+/** The falls in which an account of the owner's gave away most of what it held. */
+function largeFalls({ balances, displayName }: RetirementContext): BalanceDelta[] {
+  return [...groupBalances(balances).values()]
+    .filter((points) => ROLLOVER_KINDS.has(points.at(-1)?.kind))
+    .flatMap((points) => deltasOf(points, displayName(points[0]?.account ?? '', points[0]?.accountEnding ?? ''), 7))
+    .filter(
+      ({ deltaCents, prevCents }) => -deltaCents >= MIN_LUMP_CENTS && -deltaCents >= prevCents * ROLLOVER_LEAST_SHARE,
+    );
+}
+
+/** Whether a lump is money that left another retirement account: a mailed check takes weeks. */
+function isRollover({ day, cents }: Step, key: string, falls: readonly BalanceDelta[]): boolean {
+  if (cents < MIN_LUMP_CENTS) return false;
+  return falls.some((fall) => {
+    const days = daysBetween(fall.toDay, day);
+    if (fall.key === key || days < -ARRIVAL_DAYS || days > ROLLOVER_DAYS) return false;
+    return Math.abs(-fall.deltaCents - cents) <= cents * ROLLOVER_TOLERANCE;
+  });
+}
+
+/** Estimates payroll deposits into 401(k) accounts from their balances. */
 export function estimateRetirementContributions(
   entries: readonly ClassifiedEntry[],
   ctx: RetirementContext,
@@ -228,22 +268,25 @@ export function estimateRetirementContributions(
   if (plans.length === 0) return { entries: cleaned, explainedDeltas };
 
   const paydays = findPaydays(cleaned);
+  const falls = largeFalls(ctx);
   const securities = securityPrices(ctx.holdings);
   const added: ClassifiedEntry[] = [];
   for (const points of plans) {
     const first = points[0];
     if (first === undefined) continue;
     const key = accountKey(first.account, first.accountEnding);
-    const covered = ctx.coveredByHoldings.get(key);
     const place = ctx.displayName(first.account, first.accountEnding);
     const allDeltas = deltasOf(points, place, ARRIVAL_DAYS);
     const deltas = allDeltas.filter((delta) => !explainedDeltas.has(deltaId(delta)));
-    const transferDays = allDeltas.filter((delta) => explainedDeltas.has(deltaId(delta))).map(({ toDay }) => toDay);
-    const yardstick = yardstickFor(points, securities);
+    const countedDays = [
+      ...allDeltas.filter((delta) => explainedDeltas.has(deltaId(delta))).map(({ toDay }) => toDay),
+      ...cleaned.filter((entry) => isOwnDeposit(entry, key)).map(({ day }) => day),
+    ];
     const days = apart([...paydays, ...lumpDays(deltas, paydays)]);
-    const steps = stepsAt(days, points, yardstick, transferDays);
-    for (const { day, cents } of depositsOf(steps, doubtShare(yardstick))) {
-      if (isHoldingCoveredDay(covered, addDays(day, 1))) continue;
+    const steps = stepsAt(days, points, yardsticksFor(points, securities), countedDays).map((step) =>
+      step !== null && isRollover(step, key, falls) ? null : step,
+    );
+    for (const { day, cents } of depositsOf(steps)) {
       for (const delta of deltas)
         if (delta.deltaCents > 0 && delta.toDay >= addDays(day, -1) && delta.toDay <= addDays(day, AFTER_DAYS))
           explainedDeltas.add(deltaId(delta));

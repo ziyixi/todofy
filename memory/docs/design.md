@@ -70,6 +70,10 @@ to its reader each time.
 
 Each revision says who wrote it: the owner, or the assistant by the name its connection has. The page shows the
 history, brings back any revision, and alone deletes for good. The last 100 revisions of a memory are kept.
+A permanent deletion also blanks both snapshots and the reason of each Dream change for that memory in the same
+transaction. The change stays as a deletion marker so undo cannot overwrite a later memory with the same name.
+Undo reports a conflict for the whole merge group and can still restore unrelated changes in the batch. This applies to new deletions, with no sweep of
+past records or previously written backups.
 
 ## Keeping it tidy (Memory Dream)
 
@@ -85,11 +89,13 @@ enforcing server invariants in code:
 - **Idempotency, `dry_run` preview & 0-write no-op**: keyed by UUID4 `dream_id` + canonical SHA-256 request hash
   (`replayed` on match, `DREAM_ID_CONFLICT` on mismatch); passing `dry_run: true` runs every validation and invariant
   check and returns the full planned `MemoryDream.changes` preview with strictly zero SQLite writes; empty/no-op
-  batches write zero rows.
+  batches write zero rows. A batch that only records questions keeps a receipt so a retry cannot mark a newer
+  revision as asked. These receipts have no visible history entry and cannot be undone. They have their own
+  limit of 52, independent of the 52 reversible runs.
 - **Per-item `expected_etag`**: any owner edit made while Dream ran aborts the whole batch (`ETAG_MISMATCH`).
 - **Quote & meaning protection**: `DreamOperation` has no `summary`/`detail`/`quote`/date inputs. `ENRICH` changes only
   `cues`/`related`; `RETIRE_EXPIRED` requires `last_day < today`; `MERGE` preserves both quotes byte-for-byte (rejecting
-  `>500`-char overflow or permanent-vs-expiring mixes), never invents quotes for unquoted entries, rejects Chinese/English
+  `>500`-char overflow or mixes of permanent and expiring memories or different newsletter choices), never invents quotes for unquoted entries, rejects Chinese/English
   polarity contradictions (`DREAM_INVARIANT_VIOLATION`), retires the duplicate with `merged_into`, and records all
   redirected neighbors under the same `merge_group`.
 - **Full & single-item rollback (`RollbackMemoryDream`)**: restores content, `related`, `retired`, and `merged_into` as
@@ -97,7 +103,10 @@ enforcing server invariants in code:
   deletions (returning them in `conflicts`), and skips permanently deleted link targets with `warnings`.
 
 Tidying, undoing it and mending the links to a deleted memory confirm nothing: the memory keeps the time somebody last said
-that it holds, so that what is old goes on showing as old. A merged one takes the later time of the two.
+that it holds, so that what is old goes on showing as old. A merged one takes the later time of the two. Undo restores each original
+confirmation from its snapshot unless somebody confirmed it again after the merge, even without changing its revision.
+For older snapshots the stored revision supplies the time. An in-place confirmation made before an older merge may
+not be recorded there. Absorbing links during a manual merge does not confirm the target.
 
 The three Dream MCP tools (`memory_dream`, `memory_dream_list`, `memory_dream_rollback`) are declared `upfront = false`
 so daily chat carries zero extra upfront tool tokens; the owner can inspect and undo any Dream run on
@@ -118,7 +127,7 @@ One SQLite-backed Durable Object, `MemoryState` ("memory-v1"):
 | `memories` | Each memory as it is now (including `related` and `merged_into`) | yes |
 | `revisions` | Each state it had, who made it and when (including `related` and `merged_into`) | yes |
 | `memory_links` | Indexed `(source_id, target_id)` association edges, synced in the same transaction as `memories` | yes |
-| `dream_runs` | Weekly Memory Dream audit runs, `request_hash`, and rollback status (latest 52 kept) | yes |
+| `dream_runs` | Weekly Memory Dream audit runs, `request_hash`, and rollback status (latest 52 edits and 52 question receipts kept) | yes |
 | `dream_changes` | Per-item before/after JSON snapshots and `merge_group` links for full or single-item rollback | yes |
 | `dream_asks` | Canonical `(memory_id, revision)` keys for owner questions already asked, suppressing weekly re-asks | yes |
 | `uses` | For each day and reader, how often it listed, searched and saved; no query | yes |

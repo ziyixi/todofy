@@ -124,9 +124,7 @@ describe('automatic classification interval', () => {
   it.each(['claude', 'codex'] as const)('preserves a %s quota hold even without pending rows', (provider) => {
     const value = store();
     writeSettings(value, { ...DEFAULTS, classificationProvider: provider, classificationIntervalMinutes: 60 }, NOW);
-    if (provider === 'claude')
-      value.run("INSERT INTO claude_usage(day,requests,cost_micros) VALUES('2026-10-25',1,20000000)");
-    else value.setMeta('codex_error', 'codex_quota');
+    value.setMeta(`${provider}_error`, provider === 'claude' ? 'claude_spend_limit' : 'codex_quota');
     value.setMeta('next_model_at', String(NOW + 60 * 60_000));
     writeSettings(value, { ...readSettings(value), classificationIntervalMinutes: 5 }, NOW);
     expect(value.getMeta('next_model_at')).toBe(String(NOW + 60 * 60_000));

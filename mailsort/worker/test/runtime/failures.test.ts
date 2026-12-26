@@ -310,15 +310,15 @@ describe('read and model recovery', () => {
     expect(h.up.gmail.calls.some((call) => call.url.includes('invalid-gmail-id'))).toBe(false);
   });
 
-  it('retains provider spend-limited mail and ignores old embeddings until the next UTC month', async () => {
+  it('retains spend-limited mail, ignores old embeddings and asks again an hour later', async () => {
     await setup();
     h.up.claude.spendLimit = true;
     deliver(h, { ...MAILS.bankEn, id: 'abc0000000000115' }, now + MINUTE);
     now += 5 * MINUTE;
-    expect(await h.step(now)).toMatchObject({ code: 'claude_spend_limit', decided: 0, deferred: 1 });
-    const november = Date.parse('2026-11-01T00:00:00Z');
+    expect(await h.step(now)).toMatchObject({ code: 'claude_spend_limit', decided: 0, deferred: 0 });
+    const refused = now;
     expect(await decision(h, 'abc0000000000115')).toBeUndefined();
-    expect(await h.sql(`SELECT attempts, not_before FROM pending`)).toEqual([{ attempts: 0, not_before: november }]);
+    expect(await h.sql(`SELECT attempts FROM pending`)).toEqual([{ attempts: 0 }]);
     await h.sql(
       `INSERT INTO examples (id, label_id, summary, origin, create_time) VALUES ('quota-example', 'p2', 'Synthetic statement', 'confirmation', ?)`,
       now,
@@ -326,10 +326,9 @@ describe('read and model recovery', () => {
     h.up.claude.spendLimit = false;
     await step();
     deliver(h, { ...MAILS.bankEn, id: 'abc0000000000118' }, now + MINUTE);
-    await h.step(T0 + DAY);
     expect(h.up.claude.calls).toHaveLength(1);
     expect(modifies(h)).toEqual([]);
-    await h.step(november);
+    await h.step(refused + HOUR);
     expect(await decision(h, 'abc0000000000115')).toMatchObject({ outcome: 'applied', label_id: 'p2' });
     expect(await h.sql(`SELECT embedding FROM examples WHERE id = 'quota-example'`)).toEqual([{ embedding: null }]);
   });
@@ -498,16 +497,6 @@ describe('model failures', () => {
     }
   });
 
-  it('asks a model selected while a pass was about to wait for Claude’s next month at once', async () => {
-    await setup();
-    await h.sql(`INSERT INTO meta (key, value) VALUES ('claude_limited_month', '2026-10')`);
-    deliver(h, mail(1), T0 + MINUTE);
-    saveDuring((url) => url.pathname.endsWith('/history'), ['classification_provider'], CODEX);
-    expect(await h.step(T0 + 2 * MINUTE)).toMatchObject({ code: 'claude_spend_limit', deferred: 0 });
-    expect(await h.step(T0 + 2 * MINUTE + SECOND)).toMatchObject({ code: 'ok', decided: 1, applied: 1 });
-    expect(h.up.claude.calls).toEqual([]);
-  });
-
   it('retries a configuration failure at once when a save came while the request was on its way', async () => {
     await setup();
     fail('MODEL_AUTH', 16);
@@ -548,7 +537,7 @@ describe('model failures', () => {
     expect(modifies(h)).toEqual([]);
   });
 
-  it('holds a Codex spend limit hourly like configuration, not for the rest of the month', async () => {
+  it('holds a Codex spend limit hourly like configuration', async () => {
     await setup();
     await h.api.updateSettings({
       settings: create(SettingsSchema, { name: 'settings', classificationProvider: ClassificationProvider.CODEX }),
@@ -560,7 +549,6 @@ describe('model failures', () => {
     expect(await h.step(T0 + 2 * MINUTE)).toMatchObject({ code: 'codex_spend_limit', decided: 0, deferred: 0 });
     expect(await h.sql(`SELECT attempts FROM pending`)).toEqual([{ attempts: 0 }]);
     expect(await nextModelAt()).toBe(T0 + 2 * MINUTE + HOUR);
-    expect(await h.sql(`SELECT value FROM meta WHERE key = 'claude_limited_month'`)).toEqual([]);
   });
 
   it('retries a failed batch one mail at a time, so only the mail the model cannot answer is given up', async () => {

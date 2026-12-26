@@ -11,7 +11,7 @@ const FAILURES: Readonly<Record<Failure, string>> = {
   [Failure.TOO_LARGE]: '太大了，转不了',
   [Failure.CONVERTER]: '试了三次都没有转成',
   [Failure.NOT_FETCHED]: '这个网址没有给出文件',
-  [Failure.READING_LIMIT]: '这个月认字的额度用完了，下个月再转，认过的页不会重认',
+  [Failure.READING_LIMIT]: '这一期认字的额度用完了，下一期预算开始后再转，认过的页不会重认',
 };
 
 export const failureWords = (book: Book): string =>

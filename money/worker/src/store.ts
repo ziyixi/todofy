@@ -239,11 +239,16 @@ export class Store extends MeteredStore {
       );
     }
     this.setMeta('given', JSON.stringify(withRange(this.given(), range)));
+    this.setUpdateTime(now);
+  }
+
+  /** Rows, balances or holdings of some days were replaced. */
+  setUpdateTime(now: number): void {
     // Two changes within one millisecond are two times as well.
     this.setMeta('update_ms', String(Math.max(now, (this.updateTime() ?? 0) + 1)));
   }
 
-  /** When days were last replaced, or null; a page reads the rows again when it is another time. */
+  /** When days were last replaced, or null; a page reads all of them again when it is another time. */
   updateTime(): number | null {
     const value = this.getMeta('update_ms');
     return value === null ? null : Number(value);
@@ -286,6 +291,15 @@ export class Store extends MeteredStore {
 
   // ---- account balances ----------------------------------------------------------------------------------------------
 
+  /** Every replacement, including the daily hand-over, invalidates outstanding previews in the same transaction. */
+  balancesEtag(): string {
+    return 'b' + (this.getMeta('balances_rev') ?? '0');
+  }
+
+  private advanceBalances(): void {
+    this.setMeta('balances_rev', String(Number(this.getMeta('balances_rev') ?? '0') + 1));
+  }
+
   /** Makes the days of `range` hold exactly `rows`. Inside the caller's transaction. */
   replaceAccountBalances(range: DayRange, rows: readonly AccountBalanceRow[]): void {
     this.run(`DELETE FROM account_balances WHERE day BETWEEN ? AND ?`, range.start, range.end);
@@ -298,6 +312,7 @@ export class Store extends MeteredStore {
         row.kind,
         row.balance_cents,
       );
+    this.advanceBalances();
   }
 
   /** The account balances of `range`, oldest first, then by account, last digits and kind. */
@@ -597,6 +612,7 @@ export class Store extends MeteredStore {
        WHERE session_id = ?`,
       sessionId,
     );
+    this.advanceBalances();
     this.deleteBalanceImportSession(sessionId);
   }
 

@@ -96,7 +96,7 @@ GitHub's own.
 | Update the website from Notion now | Home's 立即同步 |
 | Recover or rebuild the website | Website release, `recovery` or `bootstrap` |
 | Change Newsletter content, models or efforts | Edit `newsletter/content-config/` (the models are `models.yaml`) and merge it to `main`: Newsletter Content Config publishes it at once, the service reads it within two minutes, and the next run uses it. Nothing is released |
-| Change the monthly model budget | Edit `model-router/settings/budget.json` and merge it to `main`: Settings writes it at once and the Router reads it within 30 seconds. Nothing is released |
+| Change the model budget, or the day and time its cycle starts | Edit `model-router/settings/budget.json` and merge it to `main`: Settings writes it at once and the Router reads it within 30 seconds. Nothing is released |
 | Send the daily Newsletter | Nothing in Actions: the k3s `newsletter-daily` CronJob starts it at 06:00 America/Los_Angeles and, hourly until 20:00, reruns a date that ended without an edition |
 | Know a delivery is done | CI for the `main` SHA is green (`CI gate`; its release jobs verify each Worker they publish), the Deploy run after it released every unit it named (`DEPLOY_RELEASE`; `desired.json` shows no `due`), then the Private lane run at that SHA succeeded with `Private lane settled`, then the Personal cloud reconcile that lane run started (same SHA, not skipped because `main` moved on, and no comparison summary saying a newer main revision arrived while it waited for its lock) passed, including Require resolved infrastructure drift and Require the private lane result; after a CI dispatch, the reconcile after that CI run |
 

@@ -97,8 +97,8 @@ export function sharedMailbox(domain: string): boolean {
 
 /** Bump with every schema change. Version 14 tracks which pending rows the explicit unread batch added. */
 export const SCHEMA_VERSION = 14;
-/** The provider workspace cap is the hard boundary; this is the app's additional actual-usage stop. */
-export const CLAUDE_MONTHLY_LIMIT_MICROS = 20_000_000;
+/** The UTC days of Claude's usage shown. Model Router alone limits it (model-router/settings/budget.json). */
+const CLAUDE_USAGE_DAYS = 30;
 
 export const SCHEMA_V10: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS claude_usage (
@@ -829,17 +829,17 @@ export class Store extends MeteredStore {
     );
   }
 
-  /** Reported API tokens and list-price cost, summed for one UTC calendar month. */
-  claudeUsage(month: string): ClaudeUsageRow {
+  /** Reported API tokens and list-price cost of the last CLAUDE_USAGE_DAYS UTC days, today included. */
+  claudeUsage(now: number): ClaudeUsageRow {
     return (
       this.one<ClaudeUsageRow>(
         `SELECT coalesce(sum(input_tokens), 0) AS input_tokens, coalesce(sum(output_tokens), 0) AS output_tokens,
       coalesce(sum(cache_write_tokens), 0) AS cache_write_tokens, coalesce(sum(cache_read_tokens), 0) AS cache_read_tokens,
       CASE WHEN count(thinking_tokens) = count(*) THEN coalesce(sum(thinking_tokens), 0) END AS thinking_tokens,
       coalesce(sum(cost_micros), 0) AS cost_micros, coalesce(sum(requests), 0) AS requests
-      FROM claude_usage WHERE day >= ? AND day < ?`,
-        `${month}-01`,
-        `${month}-32`,
+      FROM claude_usage WHERE day > ? AND day <= ?`,
+        utcDay(now - CLAUDE_USAGE_DAYS * DAY),
+        utcDay(now),
       ) ?? {
         input_tokens: 0,
         output_tokens: 0,

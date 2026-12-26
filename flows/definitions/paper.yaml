@@ -5,7 +5,7 @@ start:
   assistant: 用户给了一篇论文、一个 PDF 的链接，想以后读
 inputs:
   link: {title: 论文或 PDF 的链接, kind: link}
-limits: {runs_per_day: 30, model_usd_per_month: 0.5}
+limits: {runs_per_day: 30, model_usd_per_30_days: 0.5}
 about: ['${steps.ready.title}', '${inputs.link}']
 steps:
   - id: add

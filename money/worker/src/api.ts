@@ -414,6 +414,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, Call> = {
     const accounts = call.env.store.balanceImportAccounts(session.session_id);
     return Promise.resolve(
       create(PreviewBalanceImportResponseSchema, {
+        etag: call.env.store.balancesEtag(),
         sessionId: session.session_id,
         startDay: session.start_day,
         endDay: session.end_day,
@@ -453,9 +454,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MoneyUiService>, Call> = {
       if (session.row_count !== request.expectedRowCount || stagedCount !== request.expectedRowCount) {
         bad('staged row count does not match expected_row_count');
       }
+      if (request.etag !== call.env.store.balancesEtag()) throw moneyError('BALANCE_IMPORT_STALE');
       const range = { start: session.start_day, end: session.end_day };
       const diff = call.env.store.balanceImportDiff(session.session_id, range);
       call.env.store.commitBalanceImport(session.session_id, range);
+      call.env.store.setUpdateTime(call.now);
       call.env.onBalancesChanged();
       call.env.store.pruneRequests(call.now);
       const response = create(CommitBalanceImportResponseSchema, {

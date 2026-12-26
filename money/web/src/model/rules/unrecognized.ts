@@ -6,7 +6,7 @@
  */
 import { monthOf } from '../months.ts';
 import { isHoldingCoveredDay, type HoldingSpan } from './holdings.ts';
-import { explainsStep, type Flow } from './row-match.ts';
+import { explainsStep, recurringIncomeMerchants, type Flow } from './row-match.ts';
 import {
   accountKey,
   daysBetween,
@@ -33,6 +33,8 @@ export const HUGE_UNRECOGNIZED_INCOME_CENTS = 1_000_000;
 export const LARGE_BALANCE_JUMP_CENTS = 500_000;
 
 const MAX_JUMP_GAP_DAYS = 3;
+/** Where no price moves the balance, a change over a longer gap is one too. */
+const MAX_CASH_GAP_DAYS = 8;
 const SETTLED_DAYS = 7;
 const LEAST_TOLERANCE_CENTS = 500;
 const AMOUNT_TOLERANCE = 0.02;
@@ -44,19 +46,6 @@ const KNOWN_INCOME_WORDS =
   /\b(?:payroll|salary|paycheck|direct\s*dep(?:osit)?|bonus|tax\s*ref(?:und)?|irs|dividend|interest|reimburs|employer)\b|工资|薪资|奖金|退税|分红|利息|报销/i;
 const SUSPICIOUS_DEPOSIT_WORDS =
   /\b(?:unknown|unidentified|mystery|wire|ach\s+credit|misc\s+credit|credit\s+memo|cd\s+matur|rollover|check\s*#?\d*)\b|不明|未知|待查|汇款|定存到期/i;
-
-function recurringIncomeMerchants(entries: readonly ClassifiedEntry[]): Set<string> {
-  const monthsByMerchant = new Map<string, Set<number>>();
-  for (const entry of entries) {
-    if (entry.excluded || entry.kind !== INCOME) continue;
-    const key = normalizeMerchant(entry.merchant);
-    if (key === '') continue;
-    const months = monthsByMerchant.get(key) ?? new Set<number>();
-    months.add(monthOf(entry.day));
-    monthsByMerchant.set(key, months);
-  }
-  return new Set([...monthsByMerchant].filter(([, months]) => months.size >= 2).map(([key]) => key));
-}
 
 function isUnrecognizedTransaction(entry: ClassifiedEntry, recurringIncome: ReadonlySet<string>): boolean {
   if (entry.excluded || entry.estimated === true || entry.rule !== undefined) return false;
@@ -71,11 +60,18 @@ function isUnrecognizedTransaction(entry: ClassifiedEntry, recurringIncome: Read
   return false;
 }
 
-/** Whether half of a jump, or more, was gone again some days later: the source had an account wrong for a while. */
-function isTakenBack(delta: BalanceDelta, points: readonly BalancePoint[]): boolean {
+/**
+ * Whether half of a jump, or more, was gone again some days later without a row that says where to: the source had an
+ * account wrong for a while.
+ */
+function isTakenBack(delta: BalanceDelta, flows: readonly Flow[], points: readonly BalancePoint[]): boolean {
   const later = points.findLast(({ day }) => day > delta.toDay && daysBetween(delta.toDay, day) <= SETTLED_DAYS);
   if (later === undefined) return false;
-  return ((later.balanceCents - delta.prevCents) * Math.sign(delta.deltaCents)) / Math.abs(delta.deltaCents) < 0.5;
+  const since = flows
+    .filter(({ day }) => day > delta.toDay && day <= later.day)
+    .reduce((sum, { cents }) => sum + cents, 0);
+  const left = later.balanceCents - since - delta.prevCents;
+  return (left * Math.sign(delta.deltaCents)) / Math.abs(delta.deltaCents) < 0.5;
 }
 
 /**
@@ -102,6 +98,8 @@ function isAnomalousJump(delta: BalanceDelta): boolean {
   if (delta.kind === 'retirement_401k' || delta.kind === 'roth_ira') {
     return delta.prevCents <= 0 || delta.deltaCents / delta.prevCents >= 0.05 || magnitude >= 800_000;
   }
+  // Only a price makes a large account move by a large amount.
+  if (!MARKET_PRICED_KINDS.has(delta.kind)) return true;
   return delta.prevCents <= 0 || magnitude / Math.abs(delta.prevCents) >= 0.1;
 }
 
@@ -132,13 +130,14 @@ function unexplainedJumps(
   if (latest === undefined || LIABILITY_KINDS.has(latest.kind)) return [];
   const key = accountKey(latest.account, latest.accountEnding);
   const covered = KNOWN_BY_HOLDINGS.has(latest.kind) ? ctx.coveredByHoldings?.get(key) : undefined;
-  const jumps = deltasOf(points, name, MAX_JUMP_GAP_DAYS).filter(
+  const longest = MARKET_PRICED_KINDS.has(latest.kind) ? MAX_JUMP_GAP_DAYS : MAX_CASH_GAP_DAYS;
+  const jumps = deltasOf(points, name, longest).filter(
     (delta) =>
       isAnomalousJump(delta) && !ctx.explainedDeltas.has(deltaId(delta)) && !isHoldingCoveredDay(covered, delta.toDay),
   );
   if (jumps.length === 0) return [];
   const flows = flowsInto(entries, key, name);
-  return jumps.filter((delta) => !isTakenBack(delta, points) && !isExplainedByRows(delta, flows, points));
+  return jumps.filter((delta) => !isTakenBack(delta, flows, points) && !isExplainedByRows(delta, flows, points));
 }
 
 export interface UnrecognizedResult {

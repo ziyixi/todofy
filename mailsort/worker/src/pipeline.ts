@@ -58,7 +58,7 @@ import {
   type ClassificationProviderName,
   type SettingsValue,
 } from './settings.ts';
-import { CLAUDE_MONTHLY_LIMIT_MICROS, utcDay, type Store } from './store.ts';
+import { utcDay, type Store } from './store.ts';
 import { finishUnread, isUnreadPending, scanUnread } from './unread.ts';
 import { executeWrites, intend, type WriteContext, type WriteGate } from './writes.ts';
 
@@ -92,12 +92,6 @@ export interface PassResult {
 /** The start of the next UTC day. */
 export function nextUtcMidnight(now: number): number {
   return Math.floor(now / DAY) * DAY + DAY;
-}
-
-/** The first instant of the next UTC calendar month. */
-export function nextUtcMonth(now: number): number {
-  const date = new Date(now);
-  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
 }
 
 /**
@@ -598,9 +592,6 @@ function writeContext(
 export function retain(store: Store, now: number): void {
   const day = utcDay(now);
   if (store.getMeta('pruned_day') === day) return;
-  const limitedMonth = store.getMeta('claude_limited_month');
-  if (store.getMeta('claude_error') === 'claude_spend_limit' && limitedMonth !== null && limitedMonth < day.slice(0, 7))
-    store.deleteMeta('claude_error');
   store.prune(now);
   store.setMeta('pruned_day', day);
 }
@@ -723,15 +714,7 @@ async function passSteps(pass: Pass): Promise<void> {
   if (retried.stopped) throw new Error('stopped');
 
   const nextModelAt = Number(store.getMeta('next_model_at') ?? '0');
-  const month = utcDay(deps.now()).slice(0, 7);
-  const providerLimited = store.getMeta('claude_limited_month') === month;
-  if (
-    ctx.provider === 'claude' &&
-    (providerLimited || store.claudeUsage(month).cost_micros >= CLAUDE_MONTHLY_LIMIT_MICROS)
-  ) {
-    tally.deferred = deferModel(pass, nextUtcMonth(deps.now()), deps.now());
-    tally.code = 'claude_spend_limit';
-  } else if (deps.now() >= nextModelAt) await classifyDue(pass, month);
+  if (deps.now() >= nextModelAt) await classifyDue(pass);
   tally.applied += ctx.counter.applied;
 
   if (store.count(`SELECT count(*) AS n FROM ledger WHERE state IN ('intended', 'undo_intended')`) > 0) {
@@ -748,7 +731,7 @@ async function passSteps(pass: Pass): Promise<void> {
  * The model's turn: the recent Inbox (and, while writes are live, recent Spam) joins the queue unless an explicit unread
  * batch is pending, one batch of the due mail is classified, and the next turn is set.
  */
-async function classifyDue(pass: Pass, month: string): Promise<void> {
+async function classifyDue(pass: Pass): Promise<void> {
   const { deps, ctx, tally } = pass;
   const { store, gmail, budget, transact } = ctx;
   const manualBatchPending =
@@ -777,7 +760,7 @@ async function classifyDue(pass: Pass, month: string): Promise<void> {
     const result = await prepareMail(ctx, item.message_id, item.attempts, item.added_at);
     if (typeof result !== 'string') prepared.push(result);
   }
-  const hold = prepared.length > 0 ? await classifyBatch(pass, prepared, month) : null;
+  const hold = prepared.length > 0 ? await classifyBatch(pass, prepared) : null;
   // Keep draining accepted pending work. With none due, the configured normal interval begins; a mail waiting for its
   // own retry may bring the next turn forward but never puts it off, so mail that arrives meanwhile is not held up.
   const pending = store.count(`SELECT count(*) AS n FROM pending`);
@@ -795,7 +778,7 @@ async function classifyDue(pass: Pass, month: string): Promise<void> {
  * One model request for the prepared mail, then its answers applied; once Gmail stops, the rest are only recorded.
  * Answers when the model's next turn must wait for (modelFailed), else null.
  */
-async function classifyBatch(pass: Pass, prepared: readonly PreparedMail[], month: string): Promise<number | null> {
+async function classifyBatch(pass: Pass, prepared: readonly PreparedMail[]): Promise<number | null> {
   const { deps, ctx } = pass;
   const { store, budget, transact, provider } = ctx;
   const at = deps.now();
@@ -833,7 +816,7 @@ async function classifyBatch(pass: Pass, prepared: readonly PreparedMail[], mont
       store.deleteMeta('model_deferrals');
     });
   } catch (error) {
-    hold = modelFailed(pass, prepared, error, at, month);
+    hold = modelFailed(pass, prepared, error, at);
   }
   if (answer === null) return hold;
   let stopped = false;
@@ -855,19 +838,11 @@ async function classifyBatch(pass: Pass, prepared: readonly PreparedMail[], mont
  * failure's kind (Router error contract). Answers when the next turn must wait for (a configuration failure, or a
  * failure that defers the whole pass), else null.
  */
-function modelFailed(
-  pass: Pass,
-  prepared: readonly PreparedMail[],
-  error: unknown,
-  at: number,
-  month: string,
-): number | null {
+function modelFailed(pass: Pass, prepared: readonly PreparedMail[], error: unknown, at: number): number | null {
   const { ctx, tally } = pass;
   const { store, transact, provider } = ctx;
   const failure = error instanceof AiError ? error : null;
   const errorCode = `${provider}_${failure?.code ?? 'unexpected'}`;
-  // The provider's stop and the Router's monthly cap for this caller both last the UTC month.
-  const spendLimited = provider === 'claude' && failure?.code === 'spend_limit';
   transact(() => {
     if (provider === 'claude' && failure?.usage !== undefined) {
       store.addClaudeUsage(utcDay(at), failure.usage);
@@ -875,7 +850,6 @@ function modelFailed(
     }
     store.pushError(errorCode);
     recordModelError(store, provider, errorCode, failure?.refusal, at);
-    if (spendLimited) store.setMeta('claude_limited_month', month);
     // Content and timeouts are charged to each mail; an unexpected local error too, with the ordinary cap.
     if (failure !== null && failure.kind !== 'content' && failure.kind !== 'timeout') return;
     for (const item of prepared) {
@@ -894,13 +868,8 @@ function modelFailed(
     }
   });
   tally.code = errorCode;
-  if (spendLimited) {
-    const until = nextUtcMonth(at);
-    tally.deferred = deferModel(pass, until, at);
-    return until;
-  }
   // A configuration fix comes from the owner: try hourly, or at once after a settings save (api-settings.ts), also one
-  // that came while this request was on its way.
+  // that came while this request was on its way. A spent budget is asked hourly too: only Model Router knows its cycle.
   if (failure?.kind === 'configuration')
     return readSettings(store).etag === pass.settings.etag ? at + CONFIGURATION_RETRY_MS : null;
   if (failure?.kind === 'infrastructure' && !reselected(pass)) {

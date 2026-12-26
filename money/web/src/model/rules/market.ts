@@ -25,6 +25,8 @@ const MIN_PRICE_MOVE = 0.001;
 /** A security further off than this is not what the account holds. */
 const MAX_SECURITY_MISS = 0.003;
 const FLAT_PRICE = 1_000_000;
+/** An account that changes on fewer days than this is not moved by a market. */
+const MIN_MOVING_SHARE = 0.3;
 
 /** The prices a balance of `day` may have been worked out with: that day's close, or the one before. */
 export class PriceLookup {
@@ -89,20 +91,28 @@ function flatYardstick(points: readonly BalancePoint[]): Yardstick {
     const [prev, curr] = [points[index - 1], points[index]];
     if (prev === undefined || curr === undefined || prev.balanceCents <= 0) continue;
     const gap = daysBetween(prev.day, curr.day);
-    if (gap > 3 || curr.balanceCents === prev.balanceCents) continue;
-    moves.push(Math.abs(curr.balanceCents / prev.balanceCents - 1) / Math.sqrt(gap));
+    if (gap <= 3) moves.push(Math.abs(curr.balanceCents / prev.balanceCents - 1) / Math.sqrt(gap));
   }
-  return { prices: new Map(points.map(({ day }) => [day, FLAT_PRICE])), miss: median(moves), follows: false };
+  // Weekends stand still in every account; one that mostly stands still moves only when money arrives.
+  const moving = moves.filter((move) => move > 0);
+  const miss = median(moving.length < moves.length * MIN_MOVING_SHARE ? moves : moving);
+  return { prices: new Map(points.map(({ day }) => [day, FLAT_PRICE])), miss, follows: false };
 }
 
-/** The yardstick that follows `points` best. */
-export function yardstickFor(points: readonly BalancePoint[], securities: ReadonlyMap<string, PriceSeries>): Yardstick {
-  let best = flatYardstick(points);
-  for (const prices of securities.values()) {
+/**
+ * The yardsticks that `points` follow, the best first. The best may know the prices of a few weeks only, such as the
+ * account's own fund since its first daily holdings: an earlier day takes the next one that has them.
+ */
+export function yardsticksFor(
+  points: readonly BalancePoint[],
+  securities: ReadonlyMap<string, PriceSeries>,
+): Yardstick[] {
+  const flat = flatYardstick(points);
+  const following = [...securities.values()].flatMap((prices) => {
     const miss = missOf(points, prices);
-    if (miss !== null && miss <= MAX_SECURITY_MISS && miss < best.miss) best = { prices, miss, follows: true };
-  }
-  return best;
+    return miss !== null && miss <= MAX_SECURITY_MISS && miss < flat.miss ? [{ prices, miss, follows: true }] : [];
+  });
+  return [...following.sort((a, b) => a.miss - b.miss), flat];
 }
 
 export interface DayWindow {

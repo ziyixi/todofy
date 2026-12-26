@@ -1,4 +1,4 @@
-import { pairSides, transferName, type Side } from './sides.ts';
+import { namesSomeone, pairSides, transferName, type Side } from './sides.ts';
 
 const side = (day: string, cents: number, merchant: string, account: string, place?: string): Side => ({
   day,
@@ -32,9 +32,9 @@ describe('pairSides', () => {
     expect(paired).toEqual(Array(4).fill(['Checking', 'Savings']));
   });
 
-  it('takes two names that never went together before for a coincidence when one of them is an old friend', () => {
-    const old = ['2026-01-05', '2026-02-05', '2026-03-05', '2026-04-05'].map((day, index) =>
-      side(day, 10_000 * (index + 1), 'Broker Moneyline', 'Checking'),
+  it('takes a round amount between two names that never went together for a coincidence', () => {
+    const old = ['2026-01-05', '2026-02-05', '2026-03-05', '2026-04-05'].map((day) =>
+      side(day, 100_000, 'Broker Moneyline', 'Checking'),
     );
     const strangers = [
       side('2026-05-05', 100_000, 'Broker Moneyline', 'Checking'),
@@ -45,7 +45,25 @@ describe('pairSides', () => {
     expect(pairs(...strangers)).toEqual([['Checking', 'Savings']]);
   });
 
+  it('pairs two names that meet once over an amount that nothing else has', () => {
+    const usual = ['2026-01-05', '2026-02-05', '2026-03-05', '2026-04-05', '2026-05-05'].flatMap((day, index) => [
+      side(day, 100_000 * (index + 1), 'Birch Moneyline', 'Checking'),
+      side(day, -100_000 * (index + 1), 'Electronic Funds Received', 'Brokerage'),
+    ]);
+    const wire = [
+      side('2026-06-05', 4_000_000, 'Outgoing Wire Birch', 'Checking'),
+      side('2026-06-05', -4_000_000, 'Electronic Funds Received', 'Brokerage'),
+    ];
+    expect(pairs(...usual, ...wire)).toHaveLength(6);
+  });
+
   it('names whoever is behind a transfer without its references', () => {
     expect(transferName('Broker Moneyline 000123 Web ID: 99')).toBe(transferName('Broker Moneyline 555 Web ID: 42'));
+  });
+
+  it('tells two accounts apart that one kind of transfer goes to', () => {
+    expect(transferName('Online Transfer to Alpha Roth')).not.toBe(transferName('Online Transfer to Birch Savings'));
+    expect(transferName('Online Transfer 123')).toBe('online transfer');
+    expect([namesSomeone('Online Transfer 123'), namesSomeone('Online Transfer to Alpha')]).toEqual([false, true]);
   });
 });

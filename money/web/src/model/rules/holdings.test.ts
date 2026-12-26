@@ -4,12 +4,11 @@ import { makeBook } from '../book.ts';
 import { buildThreePartSummary } from '../income-summary.ts';
 import { monthOf } from '../months.ts';
 import { moves, placed } from '../savings.ts';
-import { analyzeHoldings } from './holdings.ts';
+import { analyzeHoldings, inferSecurityTransfers } from './holdings.ts';
 import { classifyLedger } from './index.ts';
 import {
   buildAccountKinds,
   EXACT_EQUITY_INCOME_NAME,
-  EXACT_RETIREMENT_INCOME_NAME,
   INCOME,
   TRANSFER,
   type BalancePoint,
@@ -18,7 +17,7 @@ import {
 } from './types.ts';
 
 describe('Holdings-driven equity vesting, retirement contributions, and guards', () => {
-  it('computes exact equity vesting (new_qty - prev_qty) * same_day_price and retirement (new_units - prev_units) * unit_price without balance-jump double counting', () => {
+  it('computes exact equity vesting (new_qty - prev_qty) * same_day_price, and nothing from the units of retirement accounts', () => {
     const balances: BalancePoint[] = [
       // Stock Plan balance rises from $40,000 -> $49,500 (includes +$2,000 price move + 50 shares * $150 = $7,500 vest)
       {
@@ -132,15 +131,8 @@ describe('Holdings-driven equity vesting, retirement contributions, and guards',
       rule: 'equity-income',
     });
 
-    const retirementIncome = classified.entries.filter((row) => row.kind === INCOME && row.sourceKind === 'retirement');
-    expect(retirementIncome).toHaveLength(1);
-    expect(retirementIncome[0]).toMatchObject({
-      day: '2026-03-02',
-      category: EXACT_RETIREMENT_INCOME_NAME,
-      amountCents: -150_000,
-      estimated: false,
-      rule: 'retirement',
-    });
+    // The units of a 401(k) grow by reinvested dividends and exchanges too: what payroll paid in is read from its balance.
+    expect(classified.entries.filter((row) => row.sourceKind === 'retirement')).toEqual([]);
 
     // Money for a Roth IRA comes from the bank, whose row says it: the units add nothing to it.
     expect(classified.entries.filter((row) => row.account === 'Example Roth IRA')).toEqual([]);
@@ -679,6 +671,97 @@ describe('holdings of a stock plan over time', () => {
     });
     const withGap = holdings.filter(({ day }) => day !== '2026-03-02');
     expect(vests({ balances, holdings: withGap })).toEqual([]);
+    // The same when the balance of that day is 0 too.
+    const zero = balances.map((point) => (point.day === '2026-03-02' ? { ...point, balanceCents: 0 } : point));
+    expect(vests({ balances: zero, holdings: withGap })).toEqual([]);
+  });
+
+  it('reads nothing from a day that has no balance and no holdings', () => {
+    const { balances, holdings } = planOf({
+      '2026-03-01': [100, 100],
+      '2026-03-02': [100, 100],
+      '2026-03-20': [100, 100],
+    });
+    const nothing = holding('2026-03-10', PLAN, 'EXMP', 0, 100);
+    expect(vests({ balances, holdings: [...holdings, nothing] })).toEqual([]);
+  });
+
+  it('takes a split for no vest', () => {
+    expect(vests(planOf({ '2026-03-01': [100, 300], '2026-03-02': [150, 200], '2026-03-03': [150, 201] }))).toEqual([]);
+  });
+});
+
+describe('cash after the last shares leave a plan', () => {
+  const plan = 'Example Stock Plan';
+  const before = '2026-03-02';
+  const sale = '2026-03-06';
+  const later = '2026-03-09';
+  const shares = holding(before, plan, 'EXMP', 100, 100);
+  const cash = (day: string, dollars: number) => holding(day, plan, 'SPAXX', dollars, 1);
+  const vests = (balances: BalancePoint[], rows: HoldingPoint[]) =>
+    classifyLedger([], balances, rows)
+      .entries.filter((row) => row.sourceKind === 'equity')
+      .map((row) => [row.day, -row.amountCents, row.estimated]);
+
+  it.each([105, 115])(
+    'uses the same-day price of %i from a different account even when the plan omits the sold position',
+    (price) => {
+      const proceeds = price * 100;
+      const balances = balancesOf(plan, 'stock_plan', { [before]: 1_000_000, [sale]: proceeds * 100 });
+      const holdings = [shares, cash(sale, proceeds), holding(sale, 'Example Prices', 'exmp', 0, price)];
+      const result = inferSecurityTransfers([], {
+        balances,
+        holdings,
+        accountKinds: buildAccountKinds(balances),
+        displayName: (account) => account,
+        alreadyExplained: new Set(),
+      });
+      expect(result.prepared.deltas.find((row) => row.security === 'EXMP')?.priceMicros).toBe(price * 1_000_000);
+      expect(vests(balances, holdings)).toEqual([]);
+      expect(vests(balances, [...holdings, holding(sale, plan, 'EXMP', 0, price)])).toEqual([]);
+    },
+  );
+
+  it.each([sale, later])('counts no price gain as income when cash arrives on %s without a sale-day quote', (paid) => {
+    const balances = balancesOf(plan, 'stock_plan', { [before]: 1_000_000, [sale]: 0, [paid]: 1_120_000 });
+    const rows = [shares, cash(paid, 11_200)];
+    expect(vests(balances, rows)).toEqual([]);
+    // Neither a recent price carried forward nor a later price is evidence of the price on the sale day.
+    expect(
+      vests(balances, [
+        ...rows,
+        holding('2026-03-05', 'Example Prices', 'EXMP', 0, 99),
+        holding(later, 'Example Prices', 'EXMP', 0, 98),
+      ]),
+    ).toEqual([]);
+  });
+
+  it.each([true, false])(
+    'keeps new shares on the day a sale settles, independent of row order (price known: %s)',
+    (known) => {
+      const balances = balancesOf(plan, 'stock_plan', { [before]: 1_000_000, [sale]: 1_170_000 });
+      const rows = [shares, holding(sale, plan, 'NEW', 5, 100), cash(sale, 11_200)];
+      if (known) rows.push(holding(sale, 'Example Prices', 'EXMP', 0, 112));
+      for (const order of [rows, rows.toReversed()]) expect(vests(balances, order)).toEqual([[sale, 50_000, false]]);
+    },
+  );
+
+  it('keeps cash without a recent sale and matches delayed settlement only once', () => {
+    const end = '2026-03-16';
+    const balances = balancesOf(plan, 'stock_plan', {
+      [before]: 1_000_000,
+      [sale]: 0,
+      [later]: 1_150_000,
+      [end]: 1_450_000,
+    });
+    const rows = [shares, holding(sale, 'Example Prices', 'EXMP', 0, 115), cash(later, 11_500), cash(end, 14_500)];
+    expect(vests(balances, rows)).toEqual([[end, 300_000, false]]);
+    expect(
+      vests(
+        balances,
+        rows.filter((row) => row.day !== sale),
+      ),
+    ).toEqual([[end, 300_000, false]]);
   });
 });
 
@@ -691,20 +774,5 @@ describe('holdings of a 401(k) over time', () => {
     const result = analyze(balances, prices);
     expect(result.entries).toEqual([]);
     expect(result.coveredSpans.size).toBe(0);
-  });
-
-  it('does not take the daily price move of a fund given in dollars for a deposit, but sees what is moved into it', () => {
-    const fund = (day: string, dollars: number, units: number, price = 1) => [
-      holding(day, PLAN, 'Stable Trust', dollars, price),
-      holding(day, PLAN, 'EXIDX', units, 100),
-    ];
-    // The trust earns 80 of its own; its price is worked out from a rounded value.
-    for (const price of [1, 0.9995])
-      expect(
-        analyze(balances, [...fund('2026-03-01', 20_000, 300), ...fund('2026-03-02', 20_080, 300, price)]).entries,
-      ).toEqual([]);
-    // 40 units are exchanged into the trust, and payroll buys 10 more on the same day.
-    const exchanged = analyze(balances, [...fund('2026-03-01', 20_000, 300), ...fund('2026-03-02', 24_000, 270)]);
-    expect(exchanged.entries.map((row) => -row.amountCents)).toEqual([100_000]);
   });
 });

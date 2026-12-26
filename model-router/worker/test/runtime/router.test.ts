@@ -1,6 +1,19 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
-import { startHarness, machineToken, origin, present, generatePath, sol, api, gemini, bge, schema } from './harness.ts';
+import {
+  startHarness,
+  machineToken,
+  origin,
+  present,
+  generatePath,
+  sol,
+  api,
+  gemini,
+  bge,
+  schema,
+  testBudget,
+} from './harness.ts';
+import { budgetCycle } from '../../src/budget.ts';
 
 describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
   let harness: Awaited<ReturnType<typeof startHarness>>;
@@ -862,29 +875,29 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     const ops = await harness.mf.getWorker('router-ops-probe');
     const status = (await (await ops.fetch(origin)).json()) as { counters: Record<string, number> };
     expect(status.counters.requests_today).toBe(1);
-    // Router's own Anthropic estimate is always there; this request was not Claude, so the month is still zero.
-    expect(status.counters.anthropic_estimated_month_usd).toBe(0);
+    // Router's own Anthropic estimate is always there; this request was not Claude, so the cycle is still zero.
+    expect(status.counters.anthropic_estimated_cycle_usd).toBe(0);
     // contracts/model-budget-v1's premises (migration 0009): nothing has broken them.
-    expect(status.counters.budget_calls_over_bound_month).toBe(0);
-    expect(status.counters.budget_batches_over_reservation_month).toBe(0);
+    expect(status.counters.budget_calls_over_bound_cycle).toBe(0);
+    expect(status.counters.budget_batches_over_reservation_cycle).toBe(0);
     expect(JSON.stringify(status)).not.toContain('Synthetic private Ops input');
     const guard = await ops.fetch(origin + '/guard', { method: 'POST', body: JSON.stringify({ level: 'shed' }) });
     expect(guard.status).toBe(400);
 
-    // A call this month above mailsort's $0.05 per_call_usd warns until the bound is raised past it.
+    // A call this cycle above mailsort's $0.05 per_call_usd warns until the bound is raised past it.
     await harness.db
       .prepare(
         `INSERT INTO budget_breaches (month,app,kind,count,max_microusd,bound_microusd,last_ms)
           VALUES (?,'mailsort','call',1,70000,50000,?)`,
       )
-      .bind(new Date().toISOString().slice(0, 7), Date.now())
+      .bind(budgetCycle(testBudget, Date.now()).name, Date.now())
       .run();
     try {
       const broken = (await (await ops.fetch(origin)).json()) as {
         counters: Record<string, number>;
         signals: { code: string; metrics: Record<string, number> }[];
       };
-      expect(broken.counters.budget_calls_over_bound_month).toBe(1);
+      expect(broken.counters.budget_calls_over_bound_cycle).toBe(1);
       expect(broken.signals).toContainEqual({
         code: 'budget_premise_broken',
         metrics: { calls_over_bound: 1, batches_over_reservation: 0 },

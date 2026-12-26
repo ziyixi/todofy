@@ -23,7 +23,7 @@
 import { ProtocolError } from '@modelcontextprotocol/server';
 import type * as records from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import { dueBetween, lastDue, nextDue, onceAt, parseSchedule, type Schedule } from './cron.ts';
-import { limitsOf, type OffSlot, offSlots, slotFrom, slotOf, SlotStore } from './slots.ts';
+import { firstSlotOf, limitsOf, type OffSlot, offSlots, slotFrom, SlotStore } from './slots.ts';
 
 export type ScheduleStorage = Pick<DurableObjectStorage, 'sql' | 'transactionSync'>;
 
@@ -164,6 +164,10 @@ const scheduleOf = (row: Pick<TaskRow, 'cron' | 'zone' | 'once_at'>): Schedule =
   once: row.once_at ?? undefined,
 });
 
+// A reminder keeps its original alarm when only its label or make-up rule changes.
+const seenAt = (before: TaskRow | undefined, once: number | undefined, now: number) =>
+  once !== undefined && before?.once_at === once ? before.seen_at : now;
+
 /**
  * How long before its time a task may start. A reminder for a few minutes on (「五分钟后再提醒我」) waits at least half of
  * them: the run that set it asks for the next task at once.
@@ -173,8 +177,8 @@ export const earlyMs = ({ once_at, seen_at }: Pick<TaskRow, 'once_at' | 'seen_at
 
 /** As earlyMs, with the fixed times of its channel: a reminder due at one of them that was still to ring is for that alarm. */
 const earlyFor = (row: TaskRow, times: readonly string[]): number => {
-  const slot = row.once_at === null ? null : slotOf(times, row.once_at);
-  return slot !== null && row.once_at !== null && slot <= row.once_at && slot >= row.seen_at ? EARLY_MS : earlyMs(row);
+  const slot = row.once_at === null ? null : firstSlotOf(times, row.once_at, row.seen_at);
+  return slot !== null && row.once_at !== null && slot <= row.once_at ? EARLY_MS : earlyMs(row);
 };
 
 /**
@@ -205,6 +209,8 @@ export function stateOf(run: RunRow, makeUp: MakeUp, now: number): RunState {
   if (run.starts === 0) return 'missed';
   return run.outcome === 'failed' ? 'failed' : 'unfinished';
 }
+
+export type TaskEdit = (before: TaskRow, after: TaskRow) => void;
 
 export class ScheduleStore {
   private readonly storage: ScheduleStorage;
@@ -304,8 +310,8 @@ export class ScheduleStore {
    * null for a task that comes again.
    */
   reminder(task: string): (Pick<TaskRow, 'name' | 'zone'> & { rings_at: number }) | null {
-    const { once_at, name, zone, channel } = this.known(task);
-    return once_at === null ? null : { name, zone, rings_at: slotFrom(this.slots.of(channel), once_at) };
+    const { once_at, name, zone, channel, seen_at } = this.known(task);
+    return once_at === null ? null : { name, zone, rings_at: slotFrom(this.slots.of(channel), once_at, seen_at) };
   }
 
   /**
@@ -364,7 +370,12 @@ export class ScheduleStore {
    * time holds from now on, and a reminder that gets one comes again, also one that was over or called off. Refused with
    * a reason a caller can act on.
    */
-  set(change: TaskChange, assistant: string, now: number): { created: boolean; next_at: string | null } {
+  set(
+    change: TaskChange,
+    assistant: string,
+    now: number,
+    edited?: TaskEdit,
+  ): { created: boolean; next_at: string | null } {
     return this.storage.transactionSync(() => {
       const before = this.tasks().find((row) => row.task === change.task);
       const name = change.name ?? before?.name;
@@ -392,7 +403,7 @@ export class ScheduleStore {
       const after = this.merged(before, entry, schedule, { channel, assistant: defaults.assistant }, now);
       this.put(after);
       if (before === undefined) this.watched(after, now);
-      this.rehoused(before, after, now);
+      this.rehoused(before, after, now, edited);
       if (after.once_at !== null) this.reminderChanged(after, change, now);
       return {
         created: before === undefined,
@@ -456,7 +467,9 @@ export class ScheduleStore {
   /** The times at which `task` is due between two alarms of its channel; none when they follow its tasks. */
   offSlots(task: string, now: number): OffSlot[] {
     const row = this.known(task);
-    return row.enabled === 0 || this.over(row, now) ? [] : offSlots(scheduleOf(row), this.slots.of(row.channel), now);
+    return row.enabled === 0 || this.over(row, now)
+      ? []
+      : offSlots(scheduleOf(row), this.slots.of(row.channel), now, row.seen_at);
   }
 
   /** The call that proves `task` runs. */
@@ -528,6 +541,7 @@ export class ScheduleStore {
     listed: readonly ListedTask[],
     now: number,
     assistant: string | null = null,
+    edited?: TaskEdit,
   ): Record<string, unknown> {
     return this.storage.transactionSync(() => {
       const registered: string[] = [];
@@ -544,7 +558,7 @@ export class ScheduleStore {
         if (before !== undefined) this.settle(before, now);
         const after = this.merged(before, entry, schedule, { channel, assistant }, now);
         this.put(after);
-        this.rehoused(before, after, now);
+        this.rehoused(before, after, now, edited);
         if (before === undefined) registered.push(after.task);
         else if (differs(before, after)) changed.push(after.task);
       }
@@ -633,7 +647,8 @@ export class ScheduleStore {
 
   /** From when on the run of `row` due at `due` is late, and until when it is worth making up. */
   private limits(row: TaskRow, due: number): { late_at: number; valid_until: number } {
-    return limitsOf(row, scheduleOf(row), due, this.slots.of(row.channel));
+    const earliest = row.once_at === null ? undefined : row.seen_at;
+    return limitsOf(row, scheduleOf(row), due, this.slots.of(row.channel), earliest);
   }
 
   /** How long after its time the next run of `row` is worth making up. */
@@ -661,8 +676,10 @@ export class ScheduleStore {
     );
   }
 
-  private rehoused(before: TaskRow | undefined, after: TaskRow, now: number): void {
-    if (before !== undefined && before.channel !== after.channel) this.awaitAlarm(after, now);
+  private rehoused(before: TaskRow | undefined, after: TaskRow, now: number, edited?: TaskEdit): void {
+    if (before === undefined) return;
+    if (before.channel !== after.channel) this.awaitAlarm(after, now);
+    edited?.(before, after);
   }
 
   /** Whether a reminder was told, also a few minutes early, or is too late to be. */
@@ -747,7 +764,7 @@ export class ScheduleStore {
       evidence: entry.evidence ?? rule.evidence,
       watched_since: before?.watched_since ?? null,
       settled_to: now,
-      seen_at: now,
+      seen_at: seenAt(before, schedule.once, now),
       once_at: schedule.once ?? null,
     };
   }

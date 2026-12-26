@@ -102,7 +102,7 @@ export function Costs({ flows, span = 3 }: { flows: readonly Flow[]; span?: numb
   const total = flows.reduce((sum, f) => sum + f.monthCostUsd, 0);
   const paid = flows.filter((f) => f.monthCostUsd > 0 || f.limits?.modelUsdPerMonth);
   return (
-    <Panel span={span} title="本月模型费用">
+    <Panel span={span} title="近 30 天模型费用">
       <strong className="big-cost">{cost(total)}</strong>
       {paid.map((f) => {
         const max = f.limits?.modelUsdPerMonth ?? 0;
@@ -117,7 +117,7 @@ export function Costs({ flows, span = 3 }: { flows: readonly Flow[]; span?: numb
             </div>
             {max > 0 && (
               <ProgressBar
-                label={f.title + '本月费用'}
+                label={f.title + '近 30 天费用'}
                 max={max}
                 value={Math.min(max, f.monthCostUsd)}
                 valueText={cost(f.monthCostUsd)}
@@ -126,7 +126,7 @@ export function Costs({ flows, span = 3 }: { flows: readonly Flow[]; span?: numb
           </div>
         );
       })}
-      <p className="muted">按 UTC 自然月和模型标价计算</p>
+      <p className="muted">按模型标价计算</p>
     </Panel>
   );
 }

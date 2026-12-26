@@ -40,8 +40,8 @@ Router 复用现有 HTTP、截止时间、Schema 和用量处理，直接调用�
 当前目录提供 Astra、Sol 6.2、Sol 6.1、Terra 6.1 和 Luna；它们与 Codex 各自有独立的 Router ID、连接状态和统计。
 私有推理绑定可使用 Luna、Terra 6.1、Sol 6.1、Sol 6.2 与 Claude Haiku 5.5，并读取目录公布的预留费率。
 第二个私有调用方 `private-jobs` 服务无人值守的批处理作业：可用 OpenAI Luna/Terra 或 Claude Haiku 5.5 生成、用 BGE-M3 向量，同样走无状态路由、
-不存正文。它的额度与其他调用方一样写在 `budget.json`（见下节“月度预算”），另有一道让路线：全账户本月的 Anthropic 记录
-估价到 `yield_anthropic_usd`，它的 Claude 调用即让路（`CALLER_YIELDED`，`RESOURCE_EXHAUSTED`，到月底才恢复），低于供应商停止线，
+不存正文。它的额度与其他调用方一样写在 `budget.json`（见下节“模型预算”），另有一道让路线：全账户本期的 Anthropic 记录
+估价到 `yield_anthropic_usd`，它的 Claude 调用即让路（`CALLER_YIELDED`，`RESOURCE_EXHAUSTED`，到下一期才恢复），低于供应商停止线，
 把余量留给其他应用。
 两个私有调用方都可以把 Claude 或 OpenAI API 生成攒成私有批处理（见下文），按半价记账。
 API 的实际响应模型记在 `reported_model`，请求索引保留目录 ID，按模型筛选不会因供应商版本名变化而丢失记录。
@@ -63,37 +63,41 @@ Newsletter 的短会话可用 Codex 或 Claude（见下节）；其他 provider 
 
 OpenAI API 共享一枚 Router secret。
 
-### 月度预算
+### 模型预算
 
-控制台的只读 `GetUsage` 返回 `budget_month`、`provider_budgets`、`caller_budgets` 和当月总额 `total_cap_microusd`。Router
-按同一时刻取 UTC 月与生效额度（总额也在运行时读，改 `budget.json` 后页面随之变），复用准入时的月度读数，包含已登记的批次
+控制台的只读 `GetUsage` 返回 `budget_month`、`provider_budgets`、`caller_budgets` 和本期总额 `total_cap_microusd`。Router
+按同一时刻取预算周期与生效额度（总额也在运行时读，改 `budget.json` 后页面随之变），复用准入时的本期读数，包含已登记的批次
 预留和控制对象内记录的未结算金额。跨隔离实例尚未写回的用量可能稍后才可见。额度单位为微美元。读取失败的项页面写
-“没读到”，已知零值显示为零。调用方按自己的起算时间跨供应商汇总，供应商按整月统计；请求里的来源和模型筛选只作用于用量桶。
-用量桶默认按 UTC 日；`time_zone` 写明 IANA 时区时按那里的一天切（`local-days.ts`，夏令时换钟的那天可能分成两个桶），供请求页与
+“没读到”，已知零值显示为零。调用方跨供应商汇总，都从本期开始时算起；`budget_month` 写本期的起止时刻（ISO 8601 区间）；请求里的
+来源和模型筛选只作用于用量桶。用量桶默认按 UTC 日；`time_zone` 写明 IANA 时区时按那里的一天切（`local-days.ts`，夏令时换钟的那天可能分成两个桶），供请求页与
 列表里的时间对齐。`ListRequests` 的 `state=unsuccessful` 一次列出失败、已取消和已中断。
 
-owner 的模型预算是每月一个总额，唯一的声明在 `settings/budget.json`，改额度只改这一处。它是数据，不编进 Worker：合入 main 后
-Settings 工作流把它写进 D1 的 `settings` 表（迁移 0010），`settings.ts` 每 30 秒至多读一次，不需要发布：
+owner 的模型预算是每期一个总额，唯一的声明在 `settings/budget.json`，改额度或改周期只改这一处。它是数据，不编进 Worker：合入
+main 后 Settings 工作流把它写进 D1 的 `settings` 表（迁移 0010），`settings.ts` 每 30 秒至多读一次，不需要发布：
 
-- `providers`：每家供应商的月度停止线，金额只看这个文件（改金额不改文档）。当前 UTC 月该供应商已记录的估价到线即停接新调用，
+- `cycle`：总额 `total_usd`，和一期从每月哪天几点开始：`day`（1 到 28）、`time`、`utc_offset`。现在是每月 23 日 16:00
+  （UTC−08:00），Claude API 的赠送额度那时重新变成 100 美元（owner 2026-12-25）。时差写死，不跟夏令时走：一期总从 UTC 24 日
+  0 点开始，加州夏天的钟面上是 17:00；这样一期正好由整的 UTC 日组成，和用量页的日图对得上。开始时刻必须是 UTC 的整点，因为私有
+  调用方的用量、和 D1 没能记下的花费，都按 UTC 小时合并。花费永远是从本期开始起已记录调用的合计，没有计数器要清零：改了
+  开始时间，就从记录重新算，已经花的不会丢，也不会多出一份额度。
+
+- `providers`：每家供应商的停止线，金额只看这个文件（改金额不改文档）。本期该供应商已记录的估价到线即停接新调用，
   答 `MODEL_SPEND_LIMIT`。三家各算各的，各有一个部分索引（迁移 0005、0006、0008）。
-- `callers`：Router 接受的每个调用方（owner 控制台、Mailsort、Todofy、书架、自动化、Newsletter 和两个私有调用方）各有月度上限
-  `cap_usd`、在途上限 `inflight` 和单次调用的估价上界 `per_call_usd`。调用方本月在三家的记录估价合计到上限即停
-  （`CALLER_SPEND_LIMIT`，`RESOURCE_EXHAUSTED`，到月底恢复。调用方可写 `counted_from`：该 UTC 月只计这一时刻之后的
-  估价，下月起恢复整月计。上限 2026-12-11 才生效，Newsletter、Todofy、Mailsort 由此不把此前无上限时的花费算进 12 月
-  上限）；普通调用在它已有 `inflight` 个调用运行时等待
+- `callers`：Router 接受的每个调用方（owner 控制台、Mailsort、Todofy、书架、自动化、Newsletter 和两个私有调用方）各有上限
+  `cap_usd`、在途上限 `inflight` 和单次调用的估价上界 `per_call_usd`。调用方本期在三家的记录估价合计到上限即停
+  （`CALLER_SPEND_LIMIT`，`RESOURCE_EXHAUSTED`，到下一期恢复）；普通调用在它已有 `inflight` 个调用运行时等待
   （`CALLER_INFLIGHT_LIMIT`，`RESOURCE_EXHAUSTED`，`retry-after` 30 秒）。私有批处理按预留计入估价（见下文），
   不占在途名额，但预留加已记录估价必须放得进上限。
-- `months`：某个 UTC 月（`YYYY-MM`）自己的总额、供应商停止线和调用方的上限与让路线，只在那个月生效，其他月照常用上面
-  的基础额度（`budget.ts` 的 `callerBudget`、`providerStop` 按调用时刻取）。owner 临时给一个月加额度只写这里，月份
-  一过自动回到基础额度，不用再提交一次。
+- `cycles`：某一期自己的总额、供应商停止线和调用方的上限与让路线，用那一期开始的日期命名（`2026-12-23`），只在那一期
+  生效，其他期照常用上面的基础额度（`budget.ts` 的 `callerBudget`、`providerStop` 按调用时刻取）。owner 临时给一期加额度
+  只写这里，过后自动回到基础额度，不用再提交一次；写了没有哪一期从那天开始的日期，读取时就拒绝。
 
 规则与它的保证在 Lean 合同 [model-budget-v1](../../contracts/model-budget-v1/README.md)：按此规则准入，任何调用次序下
-调用方的月度估价都不超过 `cap + inflight × per_call`。`budget.test.ts` 用合同导出的用例检查 `budget.ts` 的 `admit`。
-改数值只需要 `//model-router:settings_check`：`budget_gate_test` 由 Lean 证明各调用方的上界之和不超过 `total_usd`，`months`
-里每个月按它自己的额度各证一次；`settings.test.ts` 用 Worker 自己的读取函数读这个文件，并核对它恰好列出 Router 接受的
+调用方每期的估价都不超过 `cap + inflight × per_call`。`budget.test.ts` 用合同导出的用例检查 `budget.ts` 的 `admit`。
+改数值只需要 `//model-router:settings_check`：`budget_gate_test` 由 Lean 证明各调用方的上界之和不超过 `total_usd`，`cycles`
+里每一期按它自己的额度各证一次；`settings.test.ts` 用 Worker 自己的读取函数读这个文件，并核对它恰好列出 Router 接受的
 调用方。写入 D1 前 `tools/push-settings.ts` 再用同一个读取函数检查一次；Worker 读到坏的一行时沿用上一份好的；上一份
-也存在同一张表里（`budget:accepted`），新起的 isolate 读得到，从没有过一份好的才拒绝调用（`MODEL_STORAGE_UNAVAILABLE`）。任何一个月的总额都不能超过代码里的 `TOTAL_CEILING_USD`（150 美元）。
+也存在同一张表里（`budget:accepted`），新起的 isolate 读得到，从没有过一份好的才拒绝调用（`MODEL_STORAGE_UNAVAILABLE`）。任何一期的总额都不能超过代码里的 `TOTAL_CEILING_USD`（150 美元）。
 
 在途数：经 DO 的调用方数 D1 里未超时的 running 记录，私有调用方数本 isolate 内的调用（多个 isolate 可能各自放行，是合同
 README 写明的前提）。经 DO 的准入与登记对同一调用方串行，不会两次都按同一个数放行；私有路由不排队，每次调用只数同一
@@ -102,26 +106,26 @@ isolate 里在它之前开始的，结果一样。
 私有调用的调用方中途断开时，运行时最多再给这次请求 30 秒（`waitUntil`）：供应商在 20 秒内答复就按实际用量记账；否则中止
 调用，按该次请求的预留额度补记一条 `cancelled` 记录，用量保持未提供、错误信息写明费用是估算，名额同时归还。还没发给供应商
 就断开的不再发出。连补记都来不及的，截止时间过后一分钟，由同一 isolate 的下一次私有请求按预留额度补记。每次调用只记一次，
-补记的估算计入月度估价，但不算 `per_call_usd` 的前提被打破。断开信号（`request.signal`）自兼容日期 2026-11-17 起默认开启。批次
+补记的估算计入本期估价，但不算 `per_call_usd` 的前提被打破。断开信号（`request.signal`）自兼容日期 2026-11-17 起默认开启。批次
 提交途中调用方断开的，它拿不到批次名，Router 就让供应商取消这一批，请求记录按预留额度留作估算（`interrupted`）。经 DO 的
 调用在调用方断开后照常跑完。
 
 供应商没报用量（或没有价格）的调用按该次请求的预留额度计入供应商和调用方的估价（参数错误、授权和限额拒绝这类没开始
-计费的除外）。私有调用超时、或供应商答复了却没报用量时，这笔预留额度作为估算写进 D1，isolate 回收后仍算在本月；供应商不可用
-这类失败多半没有计费，只在本 isolate 的内存里计入。读不到本月账本时拒绝新请求（`UNAVAILABLE`，
+计费的除外）。私有调用超时、或供应商答复了却没报用量时，这笔预留额度作为估算写进 D1，isolate 回收后仍算在本期；供应商不可用
+这类失败多半没有计费，只在本 isolate 的内存里计入。读不到本期账本时拒绝新请求（`UNAVAILABLE`，
 `MODEL_STORAGE_UNAVAILABLE`），私有路由的新 isolate 也不按零放行。私有路由的 isolate 每 5 分钟从 D1 重读估价，别的 isolate
 已结算的批次随之按实际费用计；它攒在内存里的用量约 10 秒内写回 D1，不等下一次调用。估价不等于账单：在途调用仍可能产生差额，
-Console 的月度花费上限仍是账单硬上限。
+Console 的月度花费上限仍是账单硬上限，它仍在每月 1 日重置，不跟这里的周期。
 
 D1 或正文桶 15 秒没有回答，就当这次没读到、没存上（`worker/src/dependencies.ts`）：已经付费的答复照样交给调用方，后面的
-调用不再等它。不等的那次写入也可能还是存上了：这笔费用（私有调用方一小时一条的合计连同次数）在本月会多算一次，不会少算；
+调用不再等它。不等的那次写入也可能还是存上了：这笔费用（私有调用方一小时一条的合计连同次数）在本期会多算一次，不会少算；
 没登记成的请求可能留下一条 running 记录，最多 20 分钟内占着一个在途名额。
 
 合同证明的上界依赖两条 Router 自己能核对的前提，在结算时检查（`budget.ts` 的 `callOverBound` 与 `premiseReport`）：
 普通调用（经 DO 或私有无状态路由）结算后的估价超过调用方的 `per_call_usd`，或私有批处理结算后的估价超过它请求记录里
-一直占着的预留，就在 D1 `budget_breaches`（迁移 0009，每月每个调用方每种一行，按请求元数据的期限清理）记一笔。
-Ops 状态报计数 `budget_calls_over_bound_month`、`budget_batches_over_reservation_month`，任一大于 0 时报 warning
-`budget_premise_broken`：调用的那条在本月最大估价仍高于当前 `per_call_usd` 时一直在（调高 budget.json 后预算检查
+一直占着的预留，就在 D1 `budget_breaches`（迁移 0009，每期每个调用方每种一行，按请求元数据的期限清理）记一笔。
+Ops 状态报计数 `budget_calls_over_bound_cycle`、`budget_batches_over_reservation_cycle`，任一大于 0 时报 warning
+`budget_premise_broken`：调用的那条在本期最大估价仍高于当前 `per_call_usd` 时一直在（调高 budget.json 后预算检查
 重新核对总和），批处理的那条在最后一次后保留 7 天。它只是证据，不拒绝任何调用；读失败时不报计数也不报警。
 赠送 API credit 可用于 Responses，与 Codex 订阅额度独立；达到上述限制或耗尽 credit 返回
 `MODEL_SPEND_LIMIT`，普通速率限制另行返回。不自动回退到另一个供应商。
@@ -178,11 +182,11 @@ Router 立即提交并答 `batches/{UUID}`（运行中）。调用方用 `GetBat
 剩下两个空当里 Router 自己也不知道有这一批：供应商收下了、回答没传到 Router；或者 Router 收到回答、还没写进 D1
 就被平台中断。这两处没有处理。
 
-提交前，Router 按每条文本的 token 估计（另加 500）和输出上限，以半价算出这一批的最高费用作为预留。预留加上本月
-已记录的估价必须放得进对应供应商停止线（否则 `MODEL_SPEND_LIMIT`），也必须放得进调用方自己的月度上限与让路线；
+提交前，Router 按每条文本的 token 估计（另加 500）和输出上限，以半价算出这一批的最高费用作为预留。预留加上本期
+已记录的估价必须放得进对应供应商停止线（否则 `MODEL_SPEND_LIMIT`），也必须放得进调用方自己的上限与让路线；
 同一 isolate 里先登记、还在提交的批次，预留也算进去。预留记在
-批次的请求记录上（running），所以之后的调用都把它算进本月。供应商结束后的第一次读取把记录结算为实际用量：全部
-成功为 succeeded，全部被取消为 cancelled，否则为 failed，错误里写明几条失败和第一条的原因；缓存的月度估价按差额
+批次的请求记录上（running），所以之后的调用都把它算进本期。供应商结束后的第一次读取把记录结算为实际用量：全部
+成功为 succeeded，全部被取消为 cancelled，否则为 failed，错误里写明几条失败和第一条的原因；缓存的本期估价按差额
 调整。有条目费用未知时保留预留值。D1 的 `batches` 表只把批次 UUID 对应到供应商的 batch ID、调用方和条目数，与
 请求记录一样保留 90 天，不进备份。供应商最迟 24 小时结束一个 batch，所以每日清理和 Ops 的
 `model_execution_unknown` 对私有批次用 25 小时阈值；被标为 interrupted 的批次在下一次读取时照样结算。其他调用方
@@ -244,7 +248,7 @@ OpenAI 适配器固定请求 Standard，缓存沿用官方默认的 30 分钟。
 
 ### Anthropic estimate
 
-Ops 计数 `anthropic_estimated_month_usd` 是 Router 自己对当前 UTC 月 Claude 调用的估价（与
+Ops 计数 `anthropic_estimated_cycle_usd` 是 Router 自己对本期 Claude 调用的估价（与
 Anthropic 停止线同一查询），只用于显示。真实账单要 Admin API，个人 Console 组织拿不到（2026-12-08
 实测 404），owner 选择不转团队组织，所以不读账单；硬上限是 Console 的月度花费上限。
 
@@ -259,9 +263,10 @@ Anthropic 停止线同一查询），只用于显示。真实账单要 Admin API
 `maintenance_mode` 信号，同时保留请求、备份和预算状态。仅暂停后台调用方时，信息提示不影响健康状态。
 D1 或 `RouterEngine` 读不到，或 8 秒内没答完时，Ops 返回 `health=down` 和 `status_unavailable`，不让 Home 等到超时。
 
-Ops 计数另有 `openai_estimated_month_usd` 与 `gemini_estimated_month_usd`，与各自的停止线同一查询。信号（`ops.ts`）：
-`anthropic_spend_80` 在 Anthropic 本月估算到其停止线（`budget.json`）80% 时出现；`api_spend_limit`
-列出已到停止线的供应商；`caller_spend_limit` 列出本月记录估价已到 `budget.json` 月度上限的调用方：`count` 是几个，
+Ops 计数另有 `openai_estimated_cycle_usd` 与 `gemini_estimated_cycle_usd`，与各自的停止线同一查询；`budget_cycle_days` 与
+`budget_cycle_days_left` 是本期共几天、还剩几天，Home 由它们估期末的花费。信号（`ops.ts`）：
+`anthropic_spend_80` 在 Anthropic 本期估算到其停止线（`budget.json`）80% 时出现；`api_spend_limit`
+列出已到停止线的供应商；`caller_spend_limit` 列出本期记录估价已到 `budget.json` 上限的调用方：`count` 是几个，
 每个另有一项 `caller_<调用方>`（连字符换成下划线），值是用掉了上限的百分之几，owner 自己在控制台的试运行不报
 （页面上当场就说到了上限，没有应用因此停下）；`provider_auth_failed` 在某家 API 一天内、
 上次成功之后连续 3 次 `MODEL_AUTH` 失败时出现，成功一次即消失；`machine_credential_short` 在 Newsletter 机器令牌
