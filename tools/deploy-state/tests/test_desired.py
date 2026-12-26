@@ -9,7 +9,7 @@ import json
 import tempfile
 import unittest
 import zipfile
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar
 from unittest import mock
@@ -248,6 +248,43 @@ class Judge(unittest.TestCase):
                 observed = {"private": {"source": running} if running else {"state": "none"}}
                 found = desired.judge(wanted, observed, (), chain({}), NOW)["private"]
                 self.assertEqual(found, {"state": verdict, "desired": S2, "observed": running})
+
+    def test_mixed_private_receipt_waits_seven_rounds_then_clears_on_the_same_commit(self):
+        opaque = "a" * 16
+        wanted = {"units": {"private": {"source": S2}, "dashboard": {"source": S2}}}
+        units = {opaque: {"action": "deferred", "source": S1}, "b" * 16: {"action": "released", "source": S2}}
+        receipt = {"source": S2, "private_units": units}
+        observed = {"private": receipt, "dashboard": {"source": S2}}
+        for hour in range(7):
+            now = NOW + timedelta(hours=hour)
+            verdicts = desired.judge(wanted, observed, (), chain({}), now)
+            self.assertEqual(verdicts["private"]["state"], "due")
+            self.assertEqual(verdicts["dashboard"]["state"], "converged")
+            self.assertEqual(desired.lane_failure(desired.failures({}, hour, None, {}, verdicts), receipt), {})
+        failed = {"private": {"source": S2, "count": 1, "at": "2026-12-15T12:00:00Z", "run": 80}}
+        carried = desired.failures({"failures": failed}, 81, None, {"private": "success"}, verdicts)
+        self.assertEqual(carried, failed)
+        delayed, kept, _ = desired.quarantine(dict(verdicts), carried, NOW)
+        self.assertEqual(delayed["private"]["retry_at"], "2026-12-15T12:50:00Z")
+        self.assertEqual(kept, failed)
+        units[opaque] = {"action": "released", "source": S2}
+        self.assertEqual(desired.judge(wanted, observed, (), chain({}), now)["private"]["state"], "converged")
+
+    def test_only_a_current_hold_on_the_same_private_unit_suppresses_replay(self):
+        opaque = "a" * 16
+        wanted = {"units": {"private": {"source": S2}}}
+        active = desired.Hold("private:" + opaque, NOW + timedelta(hours=1), "wait")
+        other = desired.Hold("private:" + "b" * 16, active.until, "wait")
+        for action in ("held", "deferred"):
+            units = {opaque: {"action": action, "hold_until": "2026-12-16T00:00:00Z"}}
+            observed = {"private": {"source": S2, "private_units": units}}
+            for holds, now, expected in (
+                ((active,), NOW, "converged"),
+                ((other,), NOW, "due"),
+                ((active,), active.until, "due"),
+                ((), NOW, "due"),
+            ):
+                self.assertEqual(desired.judge(wanted, observed, holds, chain({}), now)["private"]["state"], expected)
 
     def test_a_hold_keeps_a_unit_or_rolls_it_back_until_it_expires(self):
         observed = {"tasks": {"source": S1}, "todofy": {"source": S2}}

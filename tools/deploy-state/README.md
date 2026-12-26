@@ -120,12 +120,13 @@ every Deploy release reads what to run.
   (`gitlink`, read once per green commit). It runs the commit the lane last settled (`releases.json`), so it is `due`
   from a new green commit until the lane has settled it, usually within minutes. Pause-only opaque per-application
   holds (`unit = "private:<16hex>"`, generated locally via the private obfuscation helper) may be listed in
-  `config/deploy.toml`; the private release applies them, not this record. A rollback `source` is refused there too.
+  `config/deploy.toml`. The private release applies them. A rollback `source` is refused there too.
   The newest verified `environment=private` receipt may also carry salted `private_units` (per unit its commit and
-  what the lane did with it: `released`, `unchanged` or `held`, with the reason) and `private_workflows` (scheduled
+  what the lane did with it, one of `released`, `unchanged`, `held` or `deferred`, with the reason) and `private_workflows` (scheduled
   private workflow status) keyed by 16-hex HMAC identifiers, which Home unblinds via `PRIVATE_CATALOG`. Plaintext
   per-application records stay in the private repository's own `deploy-state` branch
-  ([Admit, release and Home](../../docs/ci-cd.md#admit-release-and-home)).
+  ([Admit, release and Home](../../docs/ci-cd.md#admit-release-and-home)). A held or deferred unit with no
+  current hold of its own makes the private application due even on the same commit. Waiting adds no failure.
 - **The VPS images.** Each VPS unit's entry also names the image its commit should run (`image`, by digest). CI
   publishes it as `ghcr.io/ziyixi/todofy-<unit>:service-<commit>` with build provenance, or as `<unit>-<commit>` in the
   platform's package ([why](../../docs/service-kit.md#releasing-to-the-vps)). The record reads the tag's manifest and

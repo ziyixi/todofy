@@ -362,6 +362,14 @@ def fold(
     return desired, events, folded
 
 
+def _private_owed(receipt: dict, active: Mapping[str, Hold]) -> bool:
+    """A receipt can verify the right parent while leaving a unit behind. Only current holds still apply."""
+    return any(
+        row["action"] in {"deferred", "held"} and f"private:{opaque}" not in active
+        for opaque, row in receipt.get("private_units", {}).items()
+    )
+
+
 def judge(
     desired: dict, observed: Mapping[str, dict], holds: tuple[Hold, ...], ancestor: Ancestry, now: datetime
 ) -> dict:
@@ -382,6 +390,8 @@ def judge(
             verdict = "unknown"
         elif hold is not None and hold.source:
             verdict = "held" if running == hold.source else "due"
+        elif unit == PRIVATE and hold is None and _private_owed(observed[unit], active):
+            verdict = "due"
         elif target is None or target == running or ancestor(target, running):
             after = desired["units"].get(unit, {}).get("after")
             verified = observed[unit].get("verified_at")

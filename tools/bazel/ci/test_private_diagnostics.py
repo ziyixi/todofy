@@ -125,6 +125,23 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             with self.subTest(bad_codes=bad_codes):
                 self.assertFalse(diagnostics.observations({**probe, "codes": bad_codes}))
 
+    def test_release_admission_exposes_only_fixed_flags_and_a_public_reason(self):
+        observed = {
+            "event": "private_release_admission",
+            "admitted": False,
+            "observed": True,
+            "bypass": False,
+            "reason": "collection_active",
+            "bypass_reason": "private-canary",
+        }
+        self.assertEqual(
+            diagnostics.observations(observed),
+            {("RELEASE", "private_release_admission", "admitted=false observed=true bypass=false reason=busy")},
+        )
+        for field in ("admitted", "observed", "bypass", "reason"):
+            self.assertEqual(diagnostics.observations(observed | {field: "private-canary"}), set())
+            self.assertEqual(diagnostics.observations(observed | {field: None}), set())
+
     def test_release_retry_projects_fixed_codes(self):
         cases = (
             (
