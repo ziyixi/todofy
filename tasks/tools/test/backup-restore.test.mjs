@@ -434,6 +434,26 @@ test('a backup with only some of the Focus tables is refused', () =>
     { tables: RESTORE_ORDER.filter((name) => name !== 'focus_timer') },
   ));
 
+test('keeps the migrated timer when its table is present but empty in the backup', () =>
+  withBackup(
+    (root) => {
+      const target = migrated();
+      const timer = () => target.prepare('SELECT * FROM focus_timer').all();
+      const before = timer();
+      assert.equal(before.length, 1);
+      target.exec(restoreSql(readBackup(root)).sql);
+      assert.deepEqual(timer(), before);
+    },
+    { skip: (table) => table === 'focus_timer' },
+  ));
+
+test('rejects a section from another project even when both identifiers still exist', () =>
+  withBackup((root, source) => {
+    source.exec("UPDATE sections SET project_id='nested' WHERE id='s1'");
+    backupOf(source, root);
+    assert.throws(() => restoreSql(readBackup(root)), /tasks\/t-child: section s1/);
+  }));
+
 test('a live row whose reference is missing from the backup is refused by id', () =>
   withBackup(
     (root) => {
