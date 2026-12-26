@@ -58,8 +58,8 @@
     },
     "mailsort": {
       "desired": "a4e28a2ea487690f1b60ad2004baf491f083d134",
-      "observed": "1dbaed58928321d53abb459dc8de4c77a218c0d4",
-      "state": "due"
+      "observed": "a4e28a2ea487690f1b60ad2004baf491f083d134",
+      "state": "converged"
     },
     "memory": {
       "desired": "1dbaed58928321d53abb459dc8de4c77a218c0d4",
@@ -68,8 +68,8 @@
     },
     "model-router": {
       "desired": "a4e28a2ea487690f1b60ad2004baf491f083d134",
-      "observed": "5b44ce7cd7c846883b550b51411c9370f086b7c9",
-      "state": "due"
+      "observed": "a4e28a2ea487690f1b60ad2004baf491f083d134",
+      "state": "converged"
     },
     "money": {
       "desired": "af471e1f48c1754ba2de8a26e2a2c4f915994f9d",
@@ -83,8 +83,8 @@
     },
     "newsletter-console": {
       "desired": "a4e28a2ea487690f1b60ad2004baf491f083d134",
-      "observed": "b091ba89373cfd8802e1f1df8d90ffaaa1cd1ebd",
-      "state": "due"
+      "observed": "a4e28a2ea487690f1b60ad2004baf491f083d134",
+      "state": "converged"
     },
     "personal-mcp": {
       "desired": "16d2aff2e2ed1a3aacb91b32b9cc35f81b78e312",
@@ -168,7 +168,7 @@
   },
   "holds": [],
   "retried": {},
-  "run": 52008215274,
+  "run": 52008284141,
   "units": {
     "api": {
       "check": {
