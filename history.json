@@ -1,6 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
+{"checked_at": "2026-12-26T06:17:04Z", "merged_at": "2026-12-26T06:15:53Z", "source": "de3f66d06de282ea79628ec42190f5ab50cebc66", "units": {"personal-mcp": "2026-12-26T06:18:29Z"}},
 {"checked_at": "2026-12-26T03:41:09Z", "merged_at": "2026-12-26T03:40:07Z", "source": "f2c7c3c97f96d1c38a6a9f0b76138622e58a9657", "units": {"b1d258fae267e79d": "2026-12-26T03:56:40Z", "c27a5a9b5d99f1e1": "2026-12-26T03:56:40Z", "dashboard": "2026-12-26T04:10:34Z"}},
 {"checked_at": "2026-12-26T03:34:58Z", "merged_at": "2026-12-26T03:21:06Z", "source": "5b44ce7cd7c846883b550b51411c9370f086b7c9", "units": {"api": "2026-12-26T03:38:58Z", "b1d258fae267e79d": "2026-12-26T03:39:05Z", "books": "2026-12-26T03:37:21Z", "dashboard": "2026-12-26T03:51:50Z", "flows": "2026-12-26T03:38:09Z", "mailsort": "2026-12-26T03:37:22Z", "model-router": "2026-12-26T03:36:31Z", "newsletter-console": "2026-12-26T03:37:15Z"}},
 {"checked_at": "2026-12-26T03:25:39Z", "merged_at": "2026-12-26T03:16:50Z", "source": "133a8447a3736fde3ec7343c0e77e400df1e3aae", "units": {"api": "2026-12-26T03:28:08Z", "money": "2026-12-26T03:27:14Z", "personal-mcp": "2026-12-26T03:28:02Z"}},
