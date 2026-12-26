@@ -451,8 +451,8 @@ def capability(raw: object, name: str, app: str) -> dict:
         return {"opt_out": None, "form": form, "name": value, "every_hours": every}
     if name == "second_copy":
         # namespace: the app's Storage BackupObjects binding writes it into Dropbox. by = "storage": Storage copies the
-        # VPS backup job's backups from the job's namespace (STORAGE_JOB_COPIES: `vps-copies` or `kv-copies`, Dropbox)
-        # into its own R2 bucket (storage/docs/vps-backup.md, storage/worker/src/kv-copy.ts).
+        # VPS backup job's backups from the job's namespace (STORAGE_JOB_COPIES: `vps-copies`, Dropbox) into its own R2
+        # bucket (storage/docs/vps-backup.md).
         fields(raw, {"namespace", "by"}, set(), field)
         require(("namespace" in raw) != ("by" in raw), f"{field} form")
         if "by" in raw:
@@ -1598,10 +1598,9 @@ SELF_DRILL_COUNTERS = {STORAGE_APP: "drill_storage_age_hours"}
 # The VPS backup jobs Storage keeps a fixed machine client for, by the job's k3s name: the Dropbox namespace the job
 # writes, and the name Storage reports it under (`<name>_backup_age_hours`, `<name>_copy_age_hours`, the warning
 # `<name>_copy_stale` and the drill's `drill_<name>_age_hours`). storage/worker/src/vps-backup.ts (VPS_APP,
-# VPS_NAMESPACE) and kv-backup.ts (KV_APP, KV_NAMESPACE) hold the same pairs. A `[platform.second_copy] by = "storage"`
-# of any other backup is refused (completeness.py).
+# VPS_NAMESPACE) holds the same pair. A `[platform.second_copy] by = "storage"` of any other backup is refused
+# (completeness.py).
 STORAGE_JOB_COPIES = {
-    "kv-store-backup": {"namespace": "kv-copies", "name": "kv"},
     "platform-backup": {"namespace": "vps-copies", "name": "vps"},
 }
 

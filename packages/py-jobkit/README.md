@@ -22,8 +22,8 @@ behaviour.
 - **Storage:** `StorageObjects(origin, key)` is one Storage namespace through its machine routes
   ([storage-objects-v1](../../contracts/storage-objects-v1/README.md)): `put` collects objects into create-only
   batches (32 objects, 24 MiB, the batch header under 8,192 bytes; `alone=True` sends one by itself), `flush`, `keys`
-  and `list_objects` (list pages, bounded), and `read` with a byte limit. It counts objects, bytes, batches, reads and read bytes. `storage_key(report_key, info)`
-  derives a namespace's key from the Fleet report key.
+  (list pages, bounded), and `read` with a byte limit. It counts objects, bytes, batches, reads and read bytes.
+  `storage_key(report_key, info)` derives a namespace's key from the Fleet report key.
 
 ## Users
 

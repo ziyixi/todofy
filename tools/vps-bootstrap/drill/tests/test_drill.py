@@ -735,7 +735,7 @@ class DrillTests(unittest.TestCase):
             layouts[name] = self.base / name
         work = self.base / "work"
         expected = prepare_drill.prepare(work, layouts, ROOT)
-        for name in ("credentials.json", "storage.key", "kv-storage.key"):
+        for name in ("credentials.json", "storage.key"):
             self.assertEqual((work / name).stat().st_mode & 0o777, 0o600, name)
         private = config.credentials(work / "credentials.json", prepare.allowed_keys(ROOT))
         self.assertEqual(
@@ -755,7 +755,7 @@ class DrillTests(unittest.TestCase):
         # The shelf's converter keeps its images in the platform's package.
         self.assertEqual(images["books-convert"]["repository"], images["platform"]["repository"])
         self.assertNotEqual(images["books-convert"]["reference"], images["platform"]["reference"])
-        self.assertEqual(images["kv-store"]["repository"], "ghcr.io/ziyixi/todofy-kv-store")
+        self.assertEqual(images["codex-gateway"]["repository"], "ghcr.io/ziyixi/todofy-codex-gateway")
         self.assertEqual(json.loads((work / "expected.json").read_text()), expected)
         with self.assertRaisesRegex(ValueError, "work_not_empty"):
             prepare_drill.prepare(work, layouts, ROOT)

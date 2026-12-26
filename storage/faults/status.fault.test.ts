@@ -200,56 +200,6 @@ serviceTest('says when VPS backups or their R2 second copies fall behind, until 
   });
 });
 
-serviceTest('says when KV backups or their R2 second copies fall behind, until both catch up', async (test) => {
-  const { fake } = dropbox(test.mockHost);
-  const key = 'sto_' + 'k'.repeat(43);
-  const service = await test.start({ env: { KV_BACKUP_KEY: key } });
-  await connect(service);
-
-  await service.advanceClock(37 * HOUR);
-  expect(await reported(service)).toContain('kv_backup_stale');
-
-  const commitKv = async (stamp: string) => {
-    const data = encoder.encode(`synthetic kv blob ${stamp}`);
-    const digest = sha256(data);
-    const objectKey = `objects/${digest}`;
-    const manifestKey = `manifests/${stamp}-base.json`;
-    const manifest = encoder.encode(
-      JSON.stringify({
-        format: 'kv-backup-v1',
-        kind: 'base',
-        created_at: '2026-12-09T10:40:00Z',
-        base_manifest: null,
-        objects: [{ key: objectKey, bytes: data.byteLength, sha256: digest }],
-      }),
-    );
-    expect(
-      (
-        await commitBatch(service, key, [
-          { key: objectKey, bytes: data },
-          { key: manifestKey, bytes: manifest },
-        ])
-      ).status,
-    ).toBe(200);
-  };
-  fake.childrenOnly = true;
-  const bucket = test.binding('STORAGE_BACKUPS');
-  expectCall(bucket, { method: 'put', key: /^kv-copies\// }).willRepeatedly(fail());
-  await commitKv('2026-12-09T104000Z');
-  expect(await reported(service)).not.toContain('kv_backup_stale');
-
-  await service.advanceClock(MINUTE);
-  await commitKv('2026-12-09T104100Z');
-  await service.advanceClock(3 * DAY + HOUR);
-  await has(service, 'kv_copy_stale');
-
-  expectCall(bucket, { method: 'put', key: /^kv-copies\// }).willRepeatedly(callReal());
-  await eventually(async () => {
-    await service.advanceClock(HOUR);
-    expect(await reported(service)).not.toContain('kv_copy_stale');
-  });
-});
-
 serviceTest(
   'says when code backups or code restore drills go stale, until each commits',
   async ({ mockHost, start }) => {

@@ -65,7 +65,7 @@ func (f *fakeStore) spans(t *testing.T) []span {
 func traced(t *testing.T, store sender) (stop func()) {
 	t.Helper()
 	t.Cleanup(func() { otel.SetTracerProvider(nooptrace.NewTracerProvider()) })
-	return start("kv-store", store)
+	return start("newsletter", store)
 }
 
 // service answers POST /v1/items/{id} after one step and one call to another service.
@@ -171,7 +171,7 @@ func TestEachTryOfAJobIsAStepWithItsCalls(t *testing.T) {
 	slot := time.Date(2026, 12, 22, 11, 20, 0, 0, time.UTC)
 	var deadline time.Time
 	for _, status := range []int{http.StatusBadGateway, http.StatusOK} {
-		_ = Try(t.Context(), "kv-store-backup", slot, func(ctx context.Context) error {
+		_ = Try(t.Context(), "newsletter-backup", slot, func(ctx context.Context) error {
 			send := Within(ctx)(storage, func(spec gojobkit.RequestSpec) gojobkit.Response {
 				deadline, _ = spec.Context.Deadline()
 				return gojobkit.Response{Status: status}
@@ -203,7 +203,7 @@ func TestEachTryOfAJobIsAStepWithItsCalls(t *testing.T) {
 		t.Fatalf("want two steps with calls, got %v and %v", steps, calls)
 	}
 	for id, step := range steps {
-		if step != "job.kv-store-backup kv-store-backup:20261222T1120" || calls[id] != 2 {
+		if step != "job.newsletter-backup newsletter-backup:20261222T1120" || calls[id] != 2 {
 			t.Errorf("the step %q has %d calls", step, calls[id])
 		}
 	}
@@ -273,7 +273,7 @@ func TestStartSendsToTheDeclaredStoreWithTheToken(t *testing.T) {
 	healthy := func(gojobkit.RequestSpec) gojobkit.Response { return gojobkit.Response{Status: http.StatusOK} }
 
 	record := func(store goservice.DependencySpec) {
-		stop := Start("kv-store", store)
+		stop := Start("newsletter", store)
 		post(Handler(service(healthy)), "/v1/items/1")
 		stop()
 	}
@@ -341,7 +341,7 @@ func TestExportIsTheDocumentTheStoreReads(t *testing.T) {
 		},
 	}
 	for i := range spans {
-		spans[i].Resource = resource.NewSchemaless(attribute.String("service.name", "kv-store"))
+		spans[i].Resource = resource.NewSchemaless(attribute.String("service.name", "newsletter"))
 	}
 	got, err := json.MarshalIndent(encode(spans.Snapshots()), "", "  ")
 	if err != nil {

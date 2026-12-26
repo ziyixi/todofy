@@ -459,8 +459,8 @@ message UsageCount {
     (google.api.field_behavior) = OUTPUT_ONLY,
     (common.wire.v1.field).format = "Day"
   ];
-  // The credential, revoked ones included. The three keys the deployment derives are in no list of clients and are
-  // named `clients/vps-backup`, `clients/kv-backup` and `clients/code-backup`.
+  // The credential, revoked ones included. The two keys the deployment derives are in no list of clients and are
+  // named `clients/vps-backup` and `clients/code-backup`.
   string client = 2 [
     (google.api.field_behavior) = OUTPUT_ONLY,
     (google.api.resource_reference).type = "storage.ziyixi.science/Client"

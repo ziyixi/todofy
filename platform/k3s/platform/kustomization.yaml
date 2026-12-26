@@ -1,5 +1,5 @@
 # The platform's own release: the runtime daemon, the observer, the daily backup and the cluster's tunnel, filled in and
-# published like the KV store's (../kv-store/kustomization.yaml).
+# published like the Codex gateway's (../codex-gateway/kustomization.yaml).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: personal-cloud

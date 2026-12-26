@@ -87,7 +87,6 @@ APP_ROOTS = [
     "//dashboard",
     "//fleet",
     "//flows",
-    "//kv-store",
     "//links",
     "//mail-hero",
     "//mailsort",

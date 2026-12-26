@@ -29,6 +29,15 @@ An artifact counts only with a Sigstore attestation of `.github/workflows/deploy
 `actions/attest-build-provenance` pushes beside it. Another workflow's attestation, another branch's or none leaves the
 running release as it is.
 
+## Removing a service
+
+A service that goes leaves `releases/`, and [`releases/removed.toml`](releases/removed.toml) names its `Kustomization`
+and `OCIRepository` with the reason. The next [apply of `releases`](#installing-and-changing-it) deletes them: Flux first
+deletes what the service's last release holds, and nothing else. The claim on its data, if it has one, is an entry of a
+later change, once the data is proven elsewhere. The files stay on the host only where the volume's reclaim policy is
+`Retain`, as that of the static ones is; a claim on K3s's own `local-path` class, such as `kv-store-data`, takes its
+volume and its files with it. An entry goes in the next change after its apply.
+
 ## A failed release
 
 Flux does not go back to an earlier release by itself: a Deployment that does not get ready keeps the

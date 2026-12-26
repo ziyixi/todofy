@@ -95,7 +95,7 @@ describe('an export', () => {
 
   it('reads what the Go services on the VPS send, byte for byte their own export', () => {
     const file = new URL('../../../packages/go-tracing/testdata/export.json', import.meta.url);
-    const common = { trace: 'ab000000000000000000000000000001', service: 'kv-store', entry: '', target: '' };
+    const common = { trace: 'ab000000000000000000000000000001', service: 'newsletter', entry: '', target: '' };
     expect(readExport(JSON.parse(readFileSync(decodeURIComponent(file.pathname), 'utf8')))).toEqual([
       {
         ...common,

@@ -17,7 +17,7 @@ import (
 
 const (
 	engineApp  = "newsletter"
-	servedApp  = "kv-store"
+	servedApp  = "codex-gateway"
 	itself     = "platform-runtime"
 	requestID  = "a233fd9a-19d5-4f61-960d-884e1a490b8a"
 	enginePath = "newsletter /internal/monitoring/status"

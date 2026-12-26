@@ -4,11 +4,10 @@
  * the considered roots, the pointers (in any namespace) it started from. Only the namespaces under rolling retention
  * (BACKUP_ROLLING_RETENTION) have one, by rule and with no approval per run (owner 2026-12-14): Storage writes and
  * starts the plan of a second copy and of the code backup itself (copy-retention.ts, code-retention.ts), Mail Hero
- * starts its own through BackupObjects `retire` and the KV store through its batch commit. An application's namespace
- * the owner switched cleanup on for in the console takes the plans its own key creates (committedPlan), each only for
- * objects in the folder its first root, the copy's pointer, lies in, under one of the backup folders (outsideCopy):
- * everything else the application keeps there is out of a plan's reach. StorageState's Alarm then runs one bounded step
- * at a time (schedule.ts):
+ * starts its own through BackupObjects `retire`. An application's namespace the owner switched cleanup on for in the
+ * console takes the plans its own key creates (committedPlan), each only for objects in the folder its first root, the
+ * copy's pointer, lies in, under one of the backup folders (outsideCopy): everything else the application keeps there is
+ * out of a plan's reach. StorageState's Alarm then runs one bounded step at a time (schedule.ts):
  *
  *   reading   the manifest, checked against its closed schema and bounds (MAX_ENTRIES, MAX_MANIFEST_BYTES, ...)
  *   checking  every considered root still has its stated revision; every entry still has its stated revision, size and

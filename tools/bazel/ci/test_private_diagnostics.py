@@ -274,6 +274,7 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             "job_object_refused",
             "job_chain_broken",
             "job_digest_mismatch",
+            "job_text_missing",
             "job_notes_unavailable",
             "job_replica_unavailable",
             "job_deadline",

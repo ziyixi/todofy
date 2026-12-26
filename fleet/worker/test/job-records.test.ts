@@ -30,8 +30,8 @@ const days = (runs: JobRun[], now = NOW) => jobRecords('newsletter', mail, () =>
 
 describe("the records of the server's jobs", () => {
   it('are what the jobs left, each in the status of its app and the others in Fleet’s own', () => {
-    const backup = { name: 'jobs/kv-store-backup', late: true };
-    const rows = [row('kv-store-backup', 'kv-store', backup), row('platform-observer', 'platform'), ...mail];
+    const backup = { name: 'jobs/platform-backup', late: true };
+    const rows = [row('platform-backup', 'platform', backup), row('platform-observer', 'platform'), ...mail];
     expect(jobRecords('fleet', rows, none, NOW)).toEqual([backup]);
     expect(jobRecords('codex-gateway', rows, none, NOW)).toEqual([]);
     expect(jobRecords('newsletter', rows, none, NOW).map((job) => job.name)).toEqual(['jobs/newsletter-daily']);

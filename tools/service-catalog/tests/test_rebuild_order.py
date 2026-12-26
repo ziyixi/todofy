@@ -117,9 +117,6 @@ class RebuildDocTest(unittest.TestCase):
 
         by_storage = {"opt_out": None, "namespace": None, "by": "storage"}
         self.assertEqual(
-            rebuild_order.copy_cell(by_storage, job("kv-store-backup")), "Storage 的 R2 桶（`kv-copies/`）"
-        )
-        self.assertEqual(
             rebuild_order.copy_cell(by_storage, job("platform-backup")), "Storage 的 R2 桶（`vps-copies/`）"
         )
         with self.assertRaisesRegex(catalog.CatalogError, "second_copy job copy"):

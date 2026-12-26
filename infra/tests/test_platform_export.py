@@ -191,7 +191,6 @@ class EncryptedBootstrap(unittest.TestCase):
         for output_name, artifact in (
             ("codex_gateway_bootstrap", "codex-gateway-bootstrap.hpke"),
             ("k3s_api_bootstrap", "k3s-api-bootstrap.hpke"),
-            ("kv_store_bootstrap", "kv-store-bootstrap.hpke"),
             ("personal_mcp_automation_bootstrap", "personal-mcp-automation-bootstrap.hpke"),
             ("personal_mcp_ops_bootstrap", "personal-mcp-ops-bootstrap.hpke"),
             ("tasks_mac_bootstrap", "tasks-mac-bootstrap.hpke"),

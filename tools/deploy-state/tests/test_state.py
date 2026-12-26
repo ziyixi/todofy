@@ -388,7 +388,7 @@ class Checks(unittest.TestCase):
                         {"name": "tasks deploy / tasks production release", "conclusion": "success"},
                         {"name": "Model Router deploy / model-router production release", "conclusion": "failure"},
                         {"name": "Model Router deploy / ${{ inputs.app }} receipt only", "conclusion": "skipped"},
-                        {"name": "KV store deploy", "conclusion": "skipped"},
+                        {"name": "Codex gateway deploy", "conclusion": "skipped"},
                         {"name": "Platform deploy", "conclusion": "success"},
                         {"name": "Dashboard deploy", "conclusion": None},
                         {"name": "Elsewhere deploy", "conclusion": "success"},
@@ -446,13 +446,13 @@ class Checks(unittest.TestCase):
             | self.runs("infra-apply.yml", "success", [])
             | deploy_state_branch({"units": {"infra": {"applied": {"source": B, "verified_at": "t", "run": "u"}}}})
         )
-        known = {"tasks", "model-router", "kv-store", "platform", "dashboard"}
+        known = {"tasks", "model-router", "codex-gateway", "platform", "dashboard"}
         found = state.checks(api, REPO, known)
         self.assertEqual(found["ci"]["conclusion"], "success")
         # A unit's most telling job: a failed release beats its skipped receipt-only variant; other names are no unit.
         self.assertEqual(
             found["ci"]["deploy_jobs"],
-            {"kv-store": "skipped", "model-router": "failure", "platform": "success", "tasks": "success"},
+            {"codex-gateway": "skipped", "model-router": "failure", "platform": "success", "tasks": "success"},
         )
         self.assertEqual(found["ci_pending"], {"source": C, "started_at": "s", "run": "u"})
         self.assertEqual(found["reconcile"]["source"], B)

@@ -43,7 +43,7 @@ class HandoffReapTest(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
 
     def test_list_filters_by_area(self) -> None:
-        self._write("handoff/kv-check.md", _follow_up("kv-store, storage", "owner: check kv"))
+        self._write("handoff/kv-check.md", _follow_up("fleet, storage", "owner: check kv"))
         self._write("handoff/ci-check.md", _follow_up("ci", "actions: ci.yml since=2026-12-10"))
         out = io.StringIO()
         status = handoff_reap.main(["--repo", str(self.repo), "--list", "--area", "storage"], out=out)

@@ -37,9 +37,6 @@ PLATFORM_ADDRESSES = {
     "cloudflare_zero_trust_access_service_token.codex_gateway",
     "cloudflare_zero_trust_access_policy.codex_gateway",
     "cloudflare_zero_trust_access_application.codex_gateway",
-    "cloudflare_zero_trust_access_service_token.kv_store",
-    "cloudflare_zero_trust_access_policy.kv_store",
-    "cloudflare_zero_trust_access_application.kv_store",
     "cloudflare_zero_trust_access_service_token.k3s_api",
     "cloudflare_zero_trust_access_policy.k3s_api",
     "cloudflare_zero_trust_access_application.k3s_api",
@@ -178,10 +175,7 @@ def exported_resources(previous: dict, plan: dict, *, fresh: bool) -> dict:
         result["referenced_policy_ids"] = {} if fresh else dict(previous.get("referenced_policy_ids", {}))
         # Public client digests (infra/platform.tf) baked into independent VPS service images.
         digests = {} if fresh else dict(previous.get("access_client_digests", {}))
-        for service, output_name in (
-            ("codex-gateway", "codex_gateway_client_digest"),
-            ("kv-store", "kv_store_client_digest"),
-        ):
+        for service, output_name in (("codex-gateway", "codex_gateway_client_digest"),):
             entry = output.get(output_name)
             digest = entry.get("value") if isinstance(entry, dict) else None
             if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest):

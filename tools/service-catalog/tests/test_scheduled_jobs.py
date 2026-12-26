@@ -100,7 +100,7 @@ class JobsTests(unittest.TestCase):
     def test_the_catalog_reads_every_app_s_jobs_and_no_two_share_an_id(self):
         loaded = catalog.load_catalog()
         found = [job["id"] for app, data in loaded.apps.items() for job in jobs.declared(data, app)]
-        self.assertIn("kv-store-backup", found)
+        self.assertIn("platform-backup", found)
         self.assertEqual(len(found), len(set(found)))
 
     def test_home_lists_every_job_under_its_app_s_entry(self):
