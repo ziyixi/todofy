@@ -3,8 +3,8 @@
   "convergence": {
     "api": {
       "desired": "1b1f9ac042f14b374e571b7330ff6fba4d28830f",
-      "observed": "1dbaed58928321d53abb459dc8de4c77a218c0d4",
-      "state": "due"
+      "observed": "1b1f9ac042f14b374e571b7330ff6fba4d28830f",
+      "state": "converged"
     },
     "books": {
       "desired": "1dbaed58928321d53abb459dc8de4c77a218c0d4",
@@ -168,7 +168,7 @@
   },
   "holds": [],
   "retried": {},
-  "run": 52000168242,
+  "run": 52000981293,
   "units": {
     "api": {
       "kind": "worker",
