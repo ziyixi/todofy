@@ -1,8 +1,16 @@
 import { SAMPLE_BOOK as book } from '../test/sample.ts';
-import { EQUITY_INCOME_NAME, income, inRange, makeBook, RETIREMENT_INCOME_NAME, spending, type Row } from './book.ts';
+import {
+  EQUITY_INCOME_NAME,
+  EXACT_RETIREMENT_INCOME_NAME,
+  income,
+  inRange,
+  makeBook,
+  spending,
+  type Row,
+} from './book.ts';
 import { brief, flowGraph, OTHER_ACCOUNTS, REST, shownGroup, shownGroups, type Graph } from './flow.ts';
 import { monthOf } from './months.ts';
-import { INCOME, SPENDING, type BalancePoint, type RawEntry } from './rules/index.ts';
+import { INCOME, SPENDING, TRANSFER, type BalancePoint, type RawEntry } from './rules/index.ts';
 import { moves } from './savings.ts';
 
 const year = { from: monthOf('2026-01-01'), to: monthOf('2026-12-01') };
@@ -188,7 +196,7 @@ describe('more sources than there is room for', () => {
     expect(graph.estimatedStops.has(`source:${EQUITY_INCOME_NAME}`)).toBe(true);
     expect(graph.estimatedStops.has('place:养老401k')).toBe(true);
   });
-  it('keeps multi-month classified equity, rent, CD interest and market-adjusted 401k balanced in flowGraph', () => {
+  it('keeps multi-month classified equity, rent, CD interest and 401k deposits balanced in flowGraph', () => {
     const raw: RawEntry[] = [
       {
         day: '2026-01-01',
@@ -243,6 +251,17 @@ describe('more sources than there is room for', () => {
         parentCategory: '',
         account: 'Example Checking',
         accountEnding: '0001',
+        excluded: false,
+      },
+      {
+        day: '2026-01-03',
+        merchant: 'Employee Contribution',
+        amountCents: -150_000,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: 'Example 401k',
+        accountEnding: '',
         excluded: false,
       },
     ];
@@ -317,7 +336,7 @@ describe('more sources than there is room for', () => {
         kind: 'retirement_401k',
         balanceCents: 5_050_000,
       },
-      // Payday+2: +1.0% market ($505) + $1,500 deposit = +$2,005
+      // The price rises by 1%, and payroll puts in $1,500.
       {
         day: '2026-01-03',
         account: 'Example 401k',
@@ -352,7 +371,7 @@ describe('more sources than there is room for', () => {
     expect(graph.income).toBe(1_185_000);
     expect(graph.spending).toBe(220_000);
     expect(graph.stops.some((stop) => stop.name === EQUITY_INCOME_NAME)).toBe(true);
-    expect(graph.stops.some((stop) => stop.name === RETIREMENT_INCOME_NAME)).toBe(true);
+    expect(graph.stops.some((stop) => stop.name === EXACT_RETIREMENT_INCOME_NAME)).toBe(true);
     expect(graph.stops.some((stop) => stop.name === '利息')).toBe(true);
   });
 });

@@ -7,7 +7,7 @@ import { budgetSetting, readable } from '../push-settings.ts';
 
 const revision = 'a'.repeat(40);
 const budget = {
-  total_usd: 20,
+  cycle: { total_usd: 20, day: 23, time: '16:00', utc_offset: '-08:00' },
   providers: { anthropic: 10, openai: 5, gemini: 5 },
   callers: { console: { cap_usd: 10, inflight: 2, per_call_usd: 1 } },
 };
@@ -26,7 +26,7 @@ test('asks the reader of the running release, and one that cannot be loaded read
     writeFileSync(path, body);
     return path;
   };
-  const accepts = reader('accepts.mjs', 'export const parseBudget = (value) => value.total_usd;');
+  const accepts = reader('accepts.mjs', 'export const parseBudget = (value) => value.cycle.total_usd;');
   const older = reader('older.mjs', "export function parseBudget() { throw new Error('unknown shape'); }");
   assert.equal(await readable(row, accepts), true);
   for (const refuses of [older, reader('empty.mjs', ''), join(directory, 'missing.mjs')])
@@ -35,7 +35,8 @@ test('asks the reader of the running release, and one that cannot be loaded read
 
 test("refuses what the Worker's reader refuses, and a revision that is no commit", () => {
   const over = { ...budget, callers: { console: { cap_usd: 19, inflight: 2, per_call_usd: 1 } } };
-  for (const bad of ['', 'null', '{}', JSON.stringify(over), JSON.stringify({ ...budget, total_usd: 1_000 })])
+  const large = { ...budget, cycle: { ...budget.cycle, total_usd: 1_000 } };
+  for (const bad of ['', 'null', '{}', JSON.stringify(over), JSON.stringify(large)])
     assert.throws(() => budgetSetting(bad, revision), /^SettingsError|SETTINGS_BUDGET_REFUSED/);
   assert.throws(() => budgetSetting(text, 'main'), /SETTINGS_REVISION_INVALID/);
 });

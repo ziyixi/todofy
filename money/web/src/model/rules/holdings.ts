@@ -1,26 +1,30 @@
 /**
- * Holdings-driven equity vesting, retirement contributions, 100x anomaly guard, and cross-brokerage security transfer
- * detection. When daily holdings data is present for an account's date span, replaces balance-jump estimation with
- * exact `(new_units - prev_units) * same_day_price` calculations while strictly excluding:
- * - 100x unit-count anomalies (e.g. short-term Treasury bills quoted at face value vs 100-unit price),
- * - stock splits / price rescales (units * price unchanged),
- * - same-security transfers between brokerage accounts (decrease in A matches increase in B), and
- * - intra-account rebalances or stock sales into settlement money-market funds (net value change cancels out).
+ * What the daily holdings say exactly about a stock plan: `(new shares - old shares) * that day's price`. Where the
+ * plan's holdings are complete, they replace the estimates from its balance: a price move changes no shares. Never
+ * counted:
+ * - units off by 100x (a short Treasury bill quoted at face value beside a price for 100),
+ * - stock splits and price rescales (units * price unchanged),
+ * - a security that moves between brokerage accounts (it leaves A and arrives in B), and
+ * - the cash of a sale, which shows up to a week after the shares are gone.
+ * A security that is no longer listed is gone when the rest adds up to the balance: a plan that was sold empty starts
+ * again from nothing with its next vest. A row whose units are always 0 only carries a price (market.ts), and so do all
+ * rows of a 401(k): retirement.ts says why its units are not counted.
  */
+import { securityPrices, type PriceSeries } from './market.ts';
 import {
   accountKey,
+  CASH_FUND,
   daysBetween,
   deltaId,
   deltasOf,
   EXACT_EQUITY_INCOME_NAME,
-  EXACT_RETIREMENT_INCOME_NAME,
   groupBalances,
   holdingValueCents,
   INCOME,
   TRANSFER,
+  type BalanceDelta,
   type BalanceKind,
   type BalancePoint,
-  type BalanceTransferMatch,
   type ClassifiedEntry,
   type HoldingPoint,
 } from './types.ts';
@@ -31,17 +35,22 @@ const MAX_TRANSFER_MATCH_DAYS = 7;
 const MIN_HOLDING_INCOME_CENTS = 1_000;
 const ANOMALY_BALANCE_FLOOR = 10_000;
 const ANOMALY_BALANCE_MULTIPLE = 10;
-const MIN_COMPLETE_HOLDING_COVERAGE = 0.5;
+const MIN_COMPLETE_HOLDING_COVERAGE = 0.9;
 const ANOMALY_QTY_MIN = 50;
 const ANOMALY_QTY_MAX = 200;
-const SPLIT_RATIO_MIN = 1.8;
+/** 5-for-4: no price falls this much on the day of a vest of the same size. */
+const SPLIT_RATIO_MIN = 1.2;
 const SPLIT_VALUE_TOLERANCE = 0.08;
 const TRANSFER_QTY_TOLERANCE = 0.01;
 const TRANSFER_QTY_FLOOR_MICROS = 1_000;
-const ROTH_TX_MATCH_DAYS = 5;
-const ROTH_TX_TOLERANCE = 0.1;
-const ROTH_TX_FLOOR_CENTS = 2_000;
-const ROTH_NAME_PATTERN = /\broth\b|\bira\b/i;
+/** A security is missing from a day when its last value is this many times what the day's rows leave unexplained. */
+const GONE_CLEARLY = 4;
+/** A day without an answer may read like an empty account; it was none when the same units are back so soon. */
+const GLITCH_DAYS = 7;
+/** How long the cash of a sale may take to show in the account. */
+const SETTLE_DAYS = 7;
+/** What the price of a sale may be above that of the day's row. */
+const SALE_PRICE_SLACK = 0.1;
 
 export interface HoldingSpan {
   readonly start: string;
@@ -55,9 +64,8 @@ export function isHoldingCoveredDay(spans: readonly HoldingSpan[] | undefined, t
 
 export interface HoldingsResult {
   readonly entries: readonly ClassifiedEntry[];
-  readonly matches: readonly BalanceTransferMatch[];
   readonly explainedDeltas: ReadonlySet<string>;
-  /** Accounts whose equity/retirement inflows are covered by consecutive complete holding days `(start, end]`. */
+  /** Accounts whose inflows are covered by consecutive complete holding days `(start, end]`. */
   readonly coveredSpans: ReadonlyMap<string, readonly HoldingSpan[]>;
   /** Count of holding rows or transitions skipped due to 100x unit-count anomalies. */
   readonly anomalyCount: number;
@@ -75,6 +83,7 @@ interface HoldingDelta {
   readonly toDay: string;
   readonly deltaQtyMicros: number;
   readonly priceMicros: number;
+  readonly priceKnownOnDay: boolean;
 }
 
 /** Intermediate holdings state carried from pre-transfer security pairing to post-transfer income emission. */
@@ -82,20 +91,20 @@ export interface PreparedHoldings {
   readonly deltas: readonly HoldingDelta[];
   readonly transferredIds: ReadonlySet<string>;
   readonly coveredSpans: ReadonlyMap<string, readonly HoldingSpan[]>;
+  readonly balanceDeltas: ReadonlyMap<string, readonly BalanceDelta[]>;
   readonly anomalyCount: number;
 }
 
 export interface SecurityTransferResult {
   readonly entries: readonly ClassifiedEntry[];
-  readonly matches: readonly BalanceTransferMatch[];
   readonly explainedDeltas: ReadonlySet<string>;
   readonly prepared: PreparedHoldings;
 }
 
-function positiveBalancesByDay(balances: readonly BalancePoint[]): Map<string, number> {
+function balancesByDay(balances: readonly BalancePoint[]): Map<string, number> {
   const sums = new Map<string, number>();
   for (const point of balances) {
-    if (point.balanceCents <= 0) continue;
+    if (point.balanceCents < 0) continue;
     const key = `${point.day}\0${accountKey(point.account, point.accountEnding)}`;
     sums.set(key, (sums.get(key) ?? 0) + point.balanceCents);
   }
@@ -140,65 +149,162 @@ function buildCoveredSpans(daysByAccount: ReadonlyMap<string, ReadonlySet<string
   return coveredSpans;
 }
 
-function groupHoldings(
-  holdings: readonly HoldingPoint[],
-  balanceMap: ReadonlyMap<string, number>,
-): {
+/** One account's holdings of one day, as far as they can be trusted. */
+interface HoldingDay {
+  readonly points: Map<string, HoldingPoint>;
+  valueCents: number;
+}
+
+interface AccountHoldings {
+  readonly account: string;
+  readonly accountEnding: string;
+  readonly days: Map<string, HoldingDay>;
+}
+
+interface GroupedHoldings {
   readonly series: Map<string, HoldingPoint[]>;
   readonly coveredSpans: Map<string, HoldingSpan[]>;
   readonly anomalyCount: number;
-} {
-  const validPoints: { readonly point: HoldingPoint; readonly acctKey: string }[] = [];
-  const valueByAccountDay = new Map<string, number>();
-  let anomalyCount = 0;
+}
 
+/** The rows by account and day, without the ones whose units are off by 100x and those that only carry a price. */
+function readHoldings(
+  holdings: readonly HoldingPoint[],
+  balanceMap: ReadonlyMap<string, number>,
+): { readonly accounts: Map<string, AccountHoldings>; readonly anomalyCount: number } {
+  const seriesKey = (point: HoldingPoint): string =>
+    `${accountKey(point.account, point.accountEnding)}\0${point.security.toUpperCase()}`;
+  const held = new Set(holdings.filter(({ unitsMicros }) => unitsMicros > 0).map(seriesKey));
+  const accounts = new Map<string, AccountHoldings>();
+  let anomalyCount = 0;
   for (const point of holdings) {
-    if (point.unitsMicros > 0 && point.priceMicros <= 0) continue;
+    if (!held.has(seriesKey(point)) || (point.unitsMicros > 0 && point.priceMicros <= 0)) continue;
     const acctKey = accountKey(point.account, point.accountEnding);
     const value = holdingValueCents(point.unitsMicros, point.priceMicros);
-    const bal = balanceMap.get(`${point.day}\0${acctKey}`);
-    if (bal !== undefined && bal >= ANOMALY_BALANCE_FLOOR && value >= bal * ANOMALY_BALANCE_MULTIPLE) {
+    const balance = balanceMap.get(`${point.day}\0${acctKey}`) ?? 0;
+    if (balance >= ANOMALY_BALANCE_FLOOR && value >= balance * ANOMALY_BALANCE_MULTIPLE) {
       anomalyCount += 1;
       continue;
     }
-    const dayKey = `${point.day}\0${acctKey}`;
-    valueByAccountDay.set(dayKey, (valueByAccountDay.get(dayKey) ?? 0) + value);
-    validPoints.push({ point, acctKey });
-  }
-
-  const bySeries = new Map<string, Map<string, HoldingPoint>>();
-  const completeDaysByAccount = new Map<string, Set<string>>();
-  for (const { point, acctKey } of validPoints) {
-    const dayKey = `${point.day}\0${acctKey}`;
-    const bal = balanceMap.get(dayKey);
-    const totalValue = valueByAccountDay.get(dayKey) ?? 0;
-    if (
-      bal !== undefined &&
-      bal >= ANOMALY_BALANCE_FLOOR &&
-      totalValue < Math.round(bal * MIN_COMPLETE_HOLDING_COVERAGE)
-    )
-      continue;
-    const acctDays = completeDaysByAccount.get(acctKey) ?? new Set<string>();
-    acctDays.add(point.day);
-    completeDaysByAccount.set(acctKey, acctDays);
+    const { account, accountEnding } = point;
+    const own = accounts.get(acctKey) ?? { account, accountEnding, days: new Map<string, HoldingDay>() };
+    accounts.set(acctKey, own);
+    const day = own.days.get(point.day) ?? { points: new Map<string, HoldingPoint>(), valueCents: 0 };
+    own.days.set(point.day, day);
     const security = point.security.toUpperCase();
-    const seriesKey = `${acctKey}\0${security}`;
-    const days = bySeries.get(seriesKey) ?? new Map<string, HoldingPoint>();
-    days.set(point.day, { ...point, security });
-    bySeries.set(seriesKey, days);
+    day.points.set(security, { ...point, security });
+    day.valueCents += value;
   }
+  return { accounts, anomalyCount };
+}
 
+/** An account whose balance is known and near nothing holds nothing, whether or not it has a row that day. */
+function addEmptyDays(accounts: ReadonlyMap<string, AccountHoldings>, balanceMap: ReadonlyMap<string, number>): void {
+  for (const [dayKey, balance] of balanceMap) {
+    const at = dayKey.indexOf('\0');
+    const days = accounts.get(dayKey.slice(at + 1))?.days;
+    const day = dayKey.slice(0, at);
+    if (days !== undefined && balance < ANOMALY_BALANCE_FLOOR && !days.has(day))
+      days.set(day, { points: new Map<string, HoldingPoint>(), valueCents: 0 });
+  }
+  for (const { days } of accounts.values()) dropGlitches(days);
+}
+
+function hasSameUnits(a: HoldingDay, b: HoldingDay): boolean {
+  if (a.points.size !== b.points.size) return false;
+  return [...a.points].every(([security, { unitsMicros }]) => b.points.get(security)?.unitsMicros === unitsMicros);
+}
+
+/** Removes the empty days between two days on which the account holds the very same. */
+function dropGlitches(days: Map<string, HoldingDay>): void {
+  let before: string | undefined;
+  let empty: string[] = [];
+  for (const day of [...days.keys()].sort()) {
+    const held = days.get(day);
+    if (held === undefined) continue;
+    if (held.points.size === 0) {
+      empty.push(day);
+      continue;
+    }
+    const earlier = before === undefined ? undefined : days.get(before);
+    if (before !== undefined && earlier !== undefined && daysBetween(before, day) <= GLITCH_DAYS)
+      if (hasSameUnits(earlier, held)) for (const each of empty) days.delete(each);
+    before = day;
+    empty = [];
+  }
+}
+
+/** Whether the rows of a day add up to the balance without `missing`: then the account no longer holds it. */
+function isGone(day: HoldingDay, balance: number | undefined, missing: HoldingPoint): boolean {
+  if (balance === undefined) return false;
+  const value = holdingValueCents(missing.unitsMicros, missing.priceMicros);
+  return Math.abs(balance - day.valueCents) * GONE_CLEARLY <= value;
+}
+
+/** Adds the days on which an account no longer, or not yet, held a security, with 0 units. */
+function withZeroDays(
+  security: string,
+  own: AccountHoldings,
+  days: readonly string[],
+  balanceOn: (day: string) => number | undefined,
+): HoldingPoint[] {
+  const out: HoldingPoint[] = [];
+  const zero = (day: string): HoldingPoint => ({
+    day,
+    account: own.account,
+    accountEnding: own.accountEnding,
+    security,
+    unitsMicros: 0,
+    priceMicros: 0,
+  });
+  days.forEach((day, index) => {
+    const held = own.days.get(day);
+    const point = held?.points.get(security);
+    const last = out.at(-1);
+    if (held === undefined) return;
+    if (point !== undefined) {
+      const before = days[index - 1];
+      const earlier = before === undefined ? undefined : own.days.get(before);
+      if (last === undefined && before !== undefined && earlier !== undefined && point.unitsMicros > 0)
+        if (isGone(earlier, balanceOn(before), point)) out.push(zero(before));
+      out.push(point);
+    } else if (last !== undefined && (last.unitsMicros === 0 || isGone(held, balanceOn(day), last))) {
+      out.push(zero(day));
+    }
+  });
+  return out;
+}
+
+function groupHoldings(holdings: readonly HoldingPoint[], balanceMap: ReadonlyMap<string, number>): GroupedHoldings {
+  const { accounts, anomalyCount } = readHoldings(holdings, balanceMap);
+  addEmptyDays(accounts, balanceMap);
+  const firstBalance = new Map<string, string>();
+  for (const dayKey of balanceMap.keys()) {
+    const [day, acctKey] = [dayKey.slice(0, dayKey.indexOf('\0')), dayKey.slice(dayKey.indexOf('\0') + 1)];
+    if (day < (firstBalance.get(acctKey) ?? '9999-12-31')) firstBalance.set(acctKey, day);
+  }
   const series = new Map<string, HoldingPoint[]>();
-  for (const [key, days] of bySeries)
-    series.set(
-      key,
-      [...days.values()].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)),
-    );
-  return { series, coveredSpans: buildCoveredSpans(completeDaysByAccount), anomalyCount };
+  const completeDays = new Map<string, Set<string>>();
+  for (const [acctKey, own] of accounts) {
+    const balanceOn = (day: string): number | undefined => balanceMap.get(`${day}\0${acctKey}`);
+    const days = [...own.days.keys()].sort().filter((day) => {
+      const balance = balanceOn(day);
+      const value = own.days.get(day)?.valueCents ?? 0;
+      // Without a balance only rows that hold something say anything, but for the time before the account's first one.
+      if (balance === undefined) return value > 0 || day < (firstBalance.get(acctKey) ?? '');
+      return balance < ANOMALY_BALANCE_FLOOR || value >= Math.round(balance * MIN_COMPLETE_HOLDING_COVERAGE);
+    });
+    completeDays.set(acctKey, new Set(days));
+    const securities = new Set(days.flatMap((day) => [...(own.days.get(day)?.points.keys() ?? [])]));
+    for (const security of securities)
+      series.set(`${acctKey}\0${security}`, withZeroDays(security, own, days, balanceOn));
+  }
+  return { series, coveredSpans: buildCoveredSpans(completeDays), anomalyCount };
 }
 
 function collectHoldingDeltas(
   series: ReadonlyMap<string, readonly HoldingPoint[]>,
+  prices: ReadonlyMap<string, PriceSeries>,
   accountKinds: ReadonlyMap<string, BalanceKind>,
   displayName: (account: string, ending: string) => string,
 ): { readonly deltas: HoldingDelta[]; readonly jumpAnomalies: number } {
@@ -222,7 +328,8 @@ function collectHoldingDeltas(
         }
       }
       const acctKey = accountKey(curr.account, curr.accountEnding);
-      const priceMicros = curr.priceMicros > 0 ? curr.priceMicros : prev.priceMicros;
+      // A missing position can still have a quote elsewhere. A prior close cannot establish sale proceeds.
+      const priceOnDay = curr.priceMicros || prices.get(curr.security.trim())?.get(curr.day);
       deltas.push({
         id: `${acctKey}\0${curr.security}\0${prev.day}\0${curr.day}`,
         acctKey,
@@ -234,11 +341,18 @@ function collectHoldingDeltas(
         fromDay: prev.day,
         toDay: curr.day,
         deltaQtyMicros: deltaQty,
-        priceMicros,
+        priceMicros: priceOnDay ?? prev.priceMicros,
+        priceKnownOnDay: priceOnDay !== undefined,
       });
     }
   }
   return { deltas, jumpAnomalies };
+}
+
+/** The employer alone puts shares into a stock plan, and only another retirement account sends any to a 401(k). */
+function mayReceive(rise: HoldingDelta, drop: HoldingDelta): boolean {
+  if (rise.kind === 'stock_plan') return false;
+  return rise.kind !== 'retirement_401k' || drop.kind === 'retirement_401k';
 }
 
 function pairSecurityTransfers(deltas: readonly HoldingDelta[]): {
@@ -252,7 +366,7 @@ function pairSecurityTransfers(deltas: readonly HoldingDelta[]): {
   for (const drop of drops) {
     const outQty = -drop.deltaQtyMicros;
     for (const rise of rises) {
-      if (drop.acctKey === rise.acctKey || drop.security !== rise.security) continue;
+      if (drop.acctKey === rise.acctKey || drop.security !== rise.security || !mayReceive(rise, drop)) continue;
       const offset = daysBetween(drop.toDay, rise.toDay);
       if (offset < MIN_TRANSFER_MATCH_DAYS || offset > MAX_TRANSFER_MATCH_DAYS) continue;
       const diff = Math.abs(outQty - rise.deltaQtyMicros);
@@ -276,32 +390,29 @@ function pairSecurityTransfers(deltas: readonly HoldingDelta[]): {
   return { pairs, usedIds };
 }
 
-function matchingBalanceDeltaIds(
+/** The balance changes of every account, by its key. */
+function balanceDeltasByAccount(
   balances: readonly BalancePoint[],
-  delta: Pick<HoldingDelta, 'acctKey' | 'fromDay' | 'toDay'>,
   displayName: (account: string, ending: string) => string,
-): string[] {
-  const ids: string[] = [];
+): Map<string, BalanceDelta[]> {
+  const all = new Map<string, BalanceDelta[]>();
   for (const points of groupBalances(balances).values()) {
     const latest = points.at(-1);
-    if (latest === undefined || accountKey(latest.account, latest.accountEnding) !== delta.acctKey) continue;
-    const name = displayName(latest.account, latest.accountEnding);
-    for (const balDelta of deltasOf(points, name, MAX_HOLDING_GAP_DAYS)) {
-      if (balDelta.toDay > delta.fromDay && Math.abs(daysBetween(balDelta.toDay, delta.toDay)) <= 1) {
-        ids.push(deltaId(balDelta));
-      }
-    }
+    if (latest === undefined) continue;
+    const key = accountKey(latest.account, latest.accountEnding);
+    const deltas = deltasOf(points, displayName(latest.account, latest.accountEnding), MAX_HOLDING_GAP_DAYS);
+    all.set(key, [...(all.get(key) ?? []), ...deltas]);
   }
-  return ids;
+  return all;
 }
 
 function markMatchingBalanceDeltas(
-  balances: readonly BalancePoint[],
+  balanceDeltas: ReadonlyMap<string, readonly BalanceDelta[]>,
   delta: Pick<HoldingDelta, 'acctKey' | 'fromDay' | 'toDay'>,
-  displayName: (account: string, ending: string) => string,
   explained: Set<string>,
 ): void {
-  for (const id of matchingBalanceDeltaIds(balances, delta, displayName)) explained.add(id);
+  for (const each of balanceDeltas.get(delta.acctKey) ?? [])
+    if (each.toDay > delta.fromDay && Math.abs(daysBetween(each.toDay, delta.toDay)) <= 1) explained.add(deltaId(each));
 }
 
 function savingsKindFor(kind: BalanceKind | undefined): 'investment' | 'retirement' | 'savings' {
@@ -310,119 +421,84 @@ function savingsKindFor(kind: BalanceKind | undefined): 'investment' | 'retireme
   return 'investment';
 }
 
-function netByAccountAndDay(
-  deltas: readonly HoldingDelta[],
-  transferredIds: ReadonlySet<string>,
-  acceptKind: (kind: BalanceKind | undefined) => boolean,
-): Map<string, { readonly sample: HoldingDelta; netCents: number }> {
-  const byAccountAndDay = new Map<string, { readonly sample: HoldingDelta; netCents: number }>();
-  for (const delta of deltas) {
-    if (transferredIds.has(delta.id) || !acceptKind(delta.kind) || delta.priceMicros <= 0) continue;
-    const key = `${delta.acctKey}\0${delta.toDay}`;
-    const value = holdingValueCents(delta.deltaQtyMicros, delta.priceMicros);
-    const current = byAccountAndDay.get(key) ?? { sample: delta, netCents: 0 };
-    current.netCents += value;
-    byAccountAndDay.set(key, current);
+interface Vest {
+  readonly delta: HoldingDelta;
+  readonly cents: number;
+}
+
+/** What was sold and has not shown as cash yet. */
+interface Sale {
+  readonly day: string;
+  /** Without a quote that day, no part of the cash can be called a definite vest. */
+  cents: number | null;
+}
+
+/**
+ * What the employer added to one plan. New shares are a vest. So is new cash that no sale of the days before explains:
+ * shares that vested and were sold between two looks.
+ */
+function vestsOf(deltas: readonly HoldingDelta[]): Vest[] {
+  const sales: Sale[] = [];
+  const byDay = new Map<string, HoldingDelta[]>();
+  for (const delta of deltas) byDay.set(delta.toDay, [...(byDay.get(delta.toDay) ?? []), delta]);
+  return [...byDay]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .flatMap(([day, sameDay]) => {
+      let shares = 0;
+      let cash = 0;
+      for (const { security, deltaQtyMicros, priceMicros, priceKnownOnDay } of sameDay) {
+        const value = holdingValueCents(Math.abs(deltaQtyMicros), priceMicros);
+        if (CASH_FUND.test(security)) {
+          if (deltaQtyMicros > 0) cash += value;
+        } else if (deltaQtyMicros > 0) {
+          shares += value;
+        } else {
+          sales.push({ day, cents: priceKnownOnDay ? Math.round(value * (1 + SALE_PRICE_SLACK)) : null });
+        }
+      }
+      // Proceeds can explain cash, never newly issued shares, regardless of the order of the rows.
+      for (const sale of sales) {
+        if (daysBetween(sale.day, day) > SETTLE_DAYS) continue;
+        if (sale.cents === null) {
+          cash = 0;
+          break;
+        }
+        const used = Math.min(cash, sale.cents);
+        sale.cents -= used;
+        cash -= used;
+      }
+      const cents = shares + cash;
+      const [delta] = sameDay;
+      return delta === undefined || cents < MIN_HOLDING_INCOME_CENTS ? [] : [{ delta, cents }];
+    });
+}
+
+function emitVests(prepared: PreparedHoldings, explainedDeltas: Set<string>): ClassifiedEntry[] {
+  const byPlan = new Map<string, HoldingDelta[]>();
+  for (const delta of prepared.deltas) {
+    if (prepared.transferredIds.has(delta.id) || delta.kind !== 'stock_plan' || delta.priceMicros <= 0) continue;
+    byPlan.set(delta.acctKey, [...(byPlan.get(delta.acctKey) ?? []), delta]);
   }
-  return byAccountAndDay;
-}
-
-function isRothTransferMatch(entry: ClassifiedEntry, sample: HoldingDelta, netCents: number): boolean {
-  if (entry.excluded || entry.kind !== TRANSFER || entry.amountCents === 0) return false;
-  if (Math.abs(daysBetween(entry.day, sample.toDay)) > ROTH_TX_MATCH_DAYS) return false;
-  const amount = Math.abs(entry.amountCents);
-  const limit = Math.max(ROTH_TX_FLOOR_CENTS, Math.round(Math.max(amount, netCents) * ROTH_TX_TOLERANCE));
-  if (Math.abs(amount - netCents) > limit) return false;
-  if (accountKey(entry.account, entry.accountEnding) === sample.acctKey) return entry.amountCents < 0;
-  if (entry.amountCents <= 0) return false;
-  if (entry.place === sample.displayName || entry.savingsKind === 'retirement') return true;
-  const merchantLower = entry.merchant.toLowerCase();
-  const acctLower = sample.account.toLowerCase();
-  return (acctLower !== '' && merchantLower.includes(acctLower)) || ROTH_NAME_PATTERN.test(entry.merchant);
-}
-
-function emitEquityFromHoldings(
-  deltas: readonly HoldingDelta[],
-  transferredIds: ReadonlySet<string>,
-  balances: readonly BalancePoint[],
-  displayName: (account: string, ending: string) => string,
-  explainedDeltas: Set<string>,
-): ClassifiedEntry[] {
-  // Net across all securities per (stock_plan account, day) so selling stock into a settlement money-market fund cancels out.
-  const byAccountAndDay = netByAccountAndDay(deltas, transferredIds, (kind) => kind === 'stock_plan');
-  const out: ClassifiedEntry[] = [];
-  for (const { sample, netCents } of byAccountAndDay.values()) {
-    if (netCents < MIN_HOLDING_INCOME_CENTS) continue;
-    markMatchingBalanceDeltas(balances, sample, displayName, explainedDeltas);
-    out.push({
-      day: sample.toDay,
+  return [...byPlan.values()].flatMap(vestsOf).map(({ delta, cents }) => {
+    markMatchingBalanceDeltas(prepared.balanceDeltas, delta, explainedDeltas);
+    return {
+      day: delta.toDay,
       merchant: EXACT_EQUITY_INCOME_NAME,
-      amountCents: -netCents,
+      amountCents: -cents,
       kind: INCOME,
       category: EXACT_EQUITY_INCOME_NAME,
       parentCategory: EXACT_EQUITY_INCOME_NAME,
-      account: sample.account,
-      accountEnding: sample.accountEnding,
+      account: delta.account,
+      accountEnding: delta.accountEnding,
       excluded: false,
       estimated: false,
       synthetic: true,
       sourceKind: 'equity',
       savingsKind: 'investment',
-      place: sample.displayName,
+      place: delta.displayName,
       rule: 'equity-income',
-    });
-  }
-  return out;
-}
-
-interface RetirementEmitContext {
-  readonly entries: readonly ClassifiedEntry[];
-  readonly balances: readonly BalancePoint[];
-  readonly displayName: (account: string, ending: string) => string;
-  readonly alreadyExplained: ReadonlySet<string>;
-  readonly explainedDeltas: Set<string>;
-}
-
-function emitRetirementFromHoldings(
-  deltas: readonly HoldingDelta[],
-  transferredIds: ReadonlySet<string>,
-  ctx: RetirementEmitContext,
-): ClassifiedEntry[] {
-  const byAccountAndDay = netByAccountAndDay(
-    deltas,
-    transferredIds,
-    (kind) => kind === 'retirement_401k' || kind === 'roth_ira',
-  );
-  const out: ClassifiedEntry[] = [];
-  for (const { sample, netCents } of byAccountAndDay.values()) {
-    if (netCents < MIN_HOLDING_INCOME_CENTS) continue;
-    const balanceIds = matchingBalanceDeltaIds(ctx.balances, sample, ctx.displayName);
-    for (const id of balanceIds) ctx.explainedDeltas.add(id);
-    const payrollDirect = sample.kind === 'retirement_401k';
-    if (!payrollDirect) {
-      const explainedBefore = balanceIds.some((id) => ctx.alreadyExplained.has(id));
-      const hasTransferRow = ctx.entries.some((entry) => isRothTransferMatch(entry, sample, netCents));
-      if (explainedBefore || hasTransferRow) continue;
-    }
-    out.push({
-      day: sample.toDay,
-      merchant: `${sample.displayName}存入`,
-      amountCents: -netCents,
-      kind: payrollDirect ? INCOME : TRANSFER,
-      category: payrollDirect ? EXACT_RETIREMENT_INCOME_NAME : '',
-      parentCategory: payrollDirect ? EXACT_RETIREMENT_INCOME_NAME : '',
-      account: sample.account,
-      accountEnding: sample.accountEnding,
-      excluded: false,
-      estimated: false,
-      synthetic: true,
-      sourceKind: 'retirement',
-      savingsKind: 'retirement',
-      place: sample.displayName,
-      rule: 'retirement',
-    });
-  }
-  return out;
+    };
+  });
 }
 
 export interface HoldingsContext {
@@ -447,35 +523,33 @@ export function inferSecurityTransfers(
   if (holdings.length === 0) {
     return {
       entries: [...entries],
-      matches: [],
       explainedDeltas,
-      prepared: { deltas: [], transferredIds: new Set(), coveredSpans: new Map(), anomalyCount: 0 },
+      prepared: {
+        deltas: [],
+        transferredIds: new Set(),
+        coveredSpans: new Map(),
+        balanceDeltas: new Map(),
+        anomalyCount: 0,
+      },
     };
   }
 
-  const balanceMap = positiveBalancesByDay(balances);
+  const balanceMap = balancesByDay(balances);
   const { series, coveredSpans, anomalyCount: rowAnomalies } = groupHoldings(holdings, balanceMap);
-  const { deltas, jumpAnomalies } = collectHoldingDeltas(series, accountKinds, displayName);
+  const { deltas, jumpAnomalies } = collectHoldingDeltas(series, securityPrices(holdings), accountKinds, displayName);
   const { pairs, usedIds: transferredIds } = pairSecurityTransfers(deltas);
+  const balanceDeltas = balanceDeltasByAccount(balances, displayName);
+  for (const [key, kind] of accountKinds) if (kind === 'retirement_401k') coveredSpans.delete(key);
   const added: ClassifiedEntry[] = [];
-  const matches: BalanceTransferMatch[] = [];
 
   // Critical Guard #2: Same-security cross-account transfers are paired internal transfers, NEVER income.
   for (const [drop, rise] of pairs) {
     const qty = Math.round((-drop.deltaQtyMicros + rise.deltaQtyMicros) / 2);
     const price = rise.priceMicros > 0 ? rise.priceMicros : drop.priceMicros;
     const cents = holdingValueCents(qty, price);
-    markMatchingBalanceDeltas(balances, drop, displayName, explainedDeltas);
-    markMatchingBalanceDeltas(balances, rise, displayName, explainedDeltas);
+    markMatchingBalanceDeltas(balanceDeltas, drop, explainedDeltas);
+    markMatchingBalanceDeltas(balanceDeltas, rise, explainedDeltas);
     if (cents <= 0) continue;
-    matches.push({
-      fromKey: drop.acctKey,
-      toKey: rise.acctKey,
-      fromDisplay: drop.displayName,
-      toDisplay: rise.displayName,
-      day: drop.toDay,
-      cents,
-    });
     // Emit paired out (+cents on drop) and in (-cents on rise) rows on the same day so savings.ts pairs them cleanly
     // (-cents on drop, +cents on rise, net $0 savings).
     added.push(
@@ -511,59 +585,31 @@ export function inferSecurityTransfers(
 
   return {
     entries: [...entries, ...added],
-    matches,
     explainedDeltas,
-    prepared: { deltas, transferredIds, coveredSpans, anomalyCount: rowAnomalies + jumpAnomalies },
+    prepared: {
+      deltas,
+      transferredIds,
+      coveredSpans,
+      balanceDeltas,
+      anomalyCount: rowAnomalies + jumpAnomalies,
+    },
   };
 }
 
-/**
- * Step 2 (after `inferBalanceTransfers`): emits exact equity vesting and retirement contributions from prepared
- * holdings, skipping Roth IRA deposits already covered by an existing or balance-inferred transfer.
- */
+/** Step 2 (after `inferBalanceTransfers`): emits exact equity vesting from prepared holdings. */
 export function emitHoldingIncome(
   entries: readonly ClassifiedEntry[],
   prepared: PreparedHoldings,
-  ctx: Pick<HoldingsContext, 'balances' | 'displayName' | 'alreadyExplained'>,
-): Omit<HoldingsResult, 'matches'> {
-  const explainedDeltas = new Set<string>(ctx.alreadyExplained);
-  if (prepared.deltas.length === 0) {
-    return {
-      entries: [...entries],
-      explainedDeltas,
-      coveredSpans: prepared.coveredSpans,
-      anomalyCount: prepared.anomalyCount,
-    };
-  }
-  const equityRows = emitEquityFromHoldings(
-    prepared.deltas,
-    prepared.transferredIds,
-    ctx.balances,
-    ctx.displayName,
-    explainedDeltas,
-  );
-  const retirementRows = emitRetirementFromHoldings(prepared.deltas, prepared.transferredIds, {
-    entries,
-    balances: ctx.balances,
-    displayName: ctx.displayName,
-    alreadyExplained: ctx.alreadyExplained,
-    explainedDeltas,
-  });
-  return {
-    entries: [...entries, ...equityRows, ...retirementRows],
-    explainedDeltas,
-    coveredSpans: prepared.coveredSpans,
-    anomalyCount: prepared.anomalyCount,
-  };
+  alreadyExplained: ReadonlySet<string>,
+): HoldingsResult {
+  const explainedDeltas = new Set<string>(alreadyExplained);
+  const vests = emitVests(prepared, explainedDeltas);
+  const { coveredSpans, anomalyCount } = prepared;
+  return { entries: [...entries, ...vests], explainedDeltas, coveredSpans, anomalyCount };
 }
 
 /** Convenience wrapper running both security-transfer pairing and holding income emission in one call. */
 export function analyzeHoldings(entries: readonly ClassifiedEntry[], ctx: HoldingsContext): HoldingsResult {
   const transfers = inferSecurityTransfers(entries, ctx);
-  const income = emitHoldingIncome(transfers.entries, transfers.prepared, {
-    balances: ctx.balances,
-    displayName: ctx.displayName,
-    alreadyExplained: transfers.explainedDeltas,
-  });
-  return { ...income, matches: transfers.matches };
+  return emitHoldingIncome(transfers.entries, transfers.prepared, transfers.explainedDeltas);
 }

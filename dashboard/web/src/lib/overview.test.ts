@@ -8,7 +8,8 @@ import {
   lastDays,
   linkBusy,
   linkWidth,
-  monthEnd,
+  cycleDays,
+  cycleEnd,
   providerName,
   standing,
   stateRuns,
@@ -144,8 +145,10 @@ describe('how several apps stand', () => {
 
 describe('the month’s model cost', () => {
   it('goes on at the pace so far, and says nothing in its first two days', () => {
-    expect(monthEnd(58, '2026-09-29T16:30:00.000Z')).toBeCloseTo((58 * 30) / (28 + 16.5 / 24), 5);
-    expect(monthEnd(3, '2026-10-02T12:00:00.000Z')).toBeNull();
+    expect(cycleDays({ budget_cycle_days: 30, budget_cycle_days_left: 24 })).toEqual({ days: 30, left: 24 });
+    expect(cycleDays({ budget_cycle_days: 30 })).toBeNull();
+    expect(cycleEnd(12, { days: 30, left: 24 })).toBe(60);
+    expect(cycleEnd(3, { days: 31, left: 29.5 })).toBeNull();
   });
 
   it('names the providers it knows', () => {

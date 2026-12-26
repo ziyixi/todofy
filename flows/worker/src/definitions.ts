@@ -30,7 +30,7 @@ export interface Definition {
   /** Runs go all the way and are kept, but a step that would change another app is not carried out. */
   trial?: boolean;
   inputs?: Record<string, { title: string; kind: 'link' }>;
-  limits: { runs_per_day: number; model_usd_per_month: number };
+  limits: { runs_per_day: number; model_usd_per_30_days: number };
   about: string[];
   steps: Step[];
 }
@@ -166,8 +166,8 @@ export function compile(input: { id: string; text: string; parsed: unknown }): P
   const first = parsed.steps[0]?.id;
   if (!first || !identifier.test(input.id) || parsed.flow !== input.id || !parsed.title)
     throw new Error('bad_definition');
-  const { runs_per_day: daily, model_usd_per_month: monthly } = parsed.limits;
-  if (!Number.isInteger(daily) || daily < 1 || !Number.isFinite(monthly) || monthly < 0) throw new Error('bad_limit');
+  const { runs_per_day: daily, model_usd_per_30_days: recent } = parsed.limits;
+  if (!Number.isInteger(daily) || daily < 1 || !Number.isFinite(recent) || recent < 0) throw new Error('bad_limit');
   const plan: Plan = { ...input, parsed, steps: new Map(), routes: new Map(), first };
   const initial = checkStart(parsed);
   sequence(plan, parsed.steps, new Map(initial), Boolean(parsed.start.assistant));

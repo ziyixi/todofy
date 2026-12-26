@@ -1,6 +1,6 @@
 /**
  * Multi-step ledger traces exported by contracts/model-budget-v1/ModelBudget.lean replayed against the real Model
- * Router SQLite Store (all production migrations, Store.start/finish/startBatch/settleBatch/monthlyCallerTotal/
+ * Router SQLite Store (all production migrations, Store.start/finish/startBatch/settleBatch/cycleCallerTotal/
  * runningCount) and admit(). Verifies both the binding-caller D1 in-flight path (ordinary-only traces) and the
  * private-caller interleaved ordinary + reserved-batch ledger path across every step of every trace.
  */
@@ -54,8 +54,9 @@ const MIGRATIONS = readdirSync(migrationsDir)
   .sort()
   .map((file) => readFileSync(new URL(`../../migrations/${file}`, import.meta.url), 'utf8'));
 
-/** Fixed UTC timestamp in January 2027 so every caller's cap window starts at the month boundary. */
+/** Every trace runs in one cycle, at a fixed time in it. */
 const NOW = Date.UTC(2027, 0, 15, 12, 0, 0);
+const CYCLE = { name: '2026-12-23', startMs: Date.UTC(2026, 11, 24), endMs: Date.UTC(2027, 0, 24) };
 const MODEL = 'claude-haiku-5-5';
 const SAMPLE_REQ = create(GenerateRequestSchema, { model: MODEL, input: 'synthetic trace call' });
 
@@ -156,7 +157,7 @@ async function replayOrdinaryTrace(trace: BudgetTrace): Promise<void> {
   let seq = 0;
   try {
     for (const step of trace.steps) {
-      const spentBefore = await store.monthlyCallerTotal(app, NOW);
+      const spentBefore = await store.cycleCallerTotal(app, CYCLE);
       const inflightBefore = await store.runningCount(app, NOW);
       if (step.op === 'start') {
         const verdict = admit(trace.cap, trace.inflight_limit, spentBefore, inflightBefore) === 'admit';
@@ -177,10 +178,10 @@ async function replayOrdinaryTrace(trace: BudgetTrace): Promise<void> {
           await store.finish(ended, SAMPLE_REQ);
         }
       }
-      expect(await store.monthlyCallerTotal(app, NOW), `trace ${String(trace.id)} spent`).toBe(step.spent);
+      expect(await store.cycleCallerTotal(app, CYCLE), `trace ${String(trace.id)} spent`).toBe(step.spent);
       expect(await store.runningCount(app, NOW), `trace ${String(trace.id)} inflight`).toBe(step.inflight);
     }
-    expect(await store.monthlyCallerTotal(app, NOW)).toBeLessThanOrEqual(trace.bound);
+    expect(await store.cycleCallerTotal(app, CYCLE)).toBeLessThanOrEqual(trace.bound);
   } finally {
     close();
   }
@@ -195,7 +196,7 @@ async function replayInterleavedTrace(trace: BudgetTrace): Promise<void> {
   let seq = 0;
   try {
     for (const step of trace.steps) {
-      const spentBefore = await store.monthlyCallerTotal(app, NOW);
+      const spentBefore = await store.cycleCallerTotal(app, CYCLE);
       if (step.op === 'start') {
         const verdict = admit(trace.cap, trace.inflight_limit, spentBefore, inflight) === 'admit';
         expect(verdict, `trace ${String(trace.id)} start admit`).toBe(step.admit);
@@ -230,12 +231,12 @@ async function replayInterleavedTrace(trace: BudgetTrace): Promise<void> {
           expect(settled).toBe(true);
         }
       }
-      expect(await store.monthlyCallerTotal(app, NOW), `trace ${String(trace.id)} spent`).toBe(step.spent);
+      expect(await store.cycleCallerTotal(app, CYCLE), `trace ${String(trace.id)} spent`).toBe(step.spent);
       const reservedNow = batches.reduce((sum, item) => sum + item.amount, 0);
       expect(reservedNow, `trace ${String(trace.id)} reserved`).toBe(step.reserved);
       expect(inflight, `trace ${String(trace.id)} inflight`).toBe(step.inflight);
     }
-    const finalSpent = await store.monthlyCallerTotal(app, NOW);
+    const finalSpent = await store.cycleCallerTotal(app, CYCLE);
     expect(finalSpent).toBe(trace.final_spent);
     expect(finalSpent).toBeLessThanOrEqual(trace.bound);
   } finally {
@@ -252,7 +253,7 @@ describe('ModelBudget multi-step ledger traces against real Router Store', () =>
     expect(exported.traces.filter((t) => !t.ordinary_only).length).toBeGreaterThanOrEqual(100);
   });
 
-  it('replays all ordinary-only traces against D1 Store.runningCount and Store.monthlyCallerTotal', async () => {
+  it('replays all ordinary-only traces against D1 Store.runningCount and Store.cycleCallerTotal', async () => {
     for (const trace of exported.traces.filter((t) => t.ordinary_only)) {
       await replayOrdinaryTrace(trace);
     }

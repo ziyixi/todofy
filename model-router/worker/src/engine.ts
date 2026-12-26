@@ -29,7 +29,15 @@ import {
   type GetUsageRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { Store, DAY, CONTENT_DAYS, millis, pendingPrivateCost, timestamp } from './store.ts';
-import { SPEND_PROVIDERS, budgetCallers, budgetMonth, callerBudget, monthTotal, providerStop } from './budget.ts';
+import {
+  SPEND_PROVIDERS,
+  budgetCallers,
+  budgetCycle,
+  callerBudget,
+  cycleTotal,
+  providerStop,
+  type Cycle,
+} from './budget.ts';
 import { usageDetail, usageSummary } from './console-usage.ts';
 import { validateConfig, providerOutputSchema, lifetime } from './schema.ts';
 import {
@@ -112,13 +120,13 @@ export { PRIVATE_INFERENCE_APP };
 interface PendingTurn {
   generation: string;
   startedMs: number;
-  spendMonthSuffix: string | null;
   batchId: string;
   checkedMs: number;
   /** What the caller asked the turn for; a turn stored before it could say has none. */
   feature?: string;
 }
 const BATCH_PREFIX = 'batch-turn:';
+const utcHour = (at: number): string => new Date(at).toISOString().slice(0, 13);
 /** A batch turn's provider state in the body bucket: the user input (for the request record) and the turn so far. */
 interface StoredTurn {
   input: string;
@@ -131,14 +139,15 @@ const BATCH_CHECK_MS = 10_000;
 // Each has an entry in settings/budget.json (catalog.ts ROUTER_CALLERS, test/settings.test.ts).
 const knownApps = new Set([CONSOLE_APP, ...BACKGROUND_CALLERS]);
 
-/** A month estimate the private route keeps per isolate: synced from D1 at most every PRIVATE_CACHE_SYNC_MS. */
+/** A cycle's estimate the private route keeps per isolate: synced from D1 at most every PRIVATE_CACHE_SYNC_MS. */
 interface SpendCache {
-  month: string;
+  /** The cycle's name. */
+  cycle: string;
   costMicrousd: number;
   syncedAt: number;
   /** What this isolate counted that D1 does not hold: failed writes, and reserved amounts of unknown usage. */
   unrecorded: number;
-  /** Every cost this isolate added to the month: its growth during a read of D1 is what the answer may lack. */
+  /** Every cost this isolate added to the cycle: its growth during a read of D1 is what the answer may lack. */
   added: number;
 }
 /** The private route's estimates: the account's per provider (key `<provider>`), each private caller's (`<app>:<provider>`). */
@@ -146,7 +155,11 @@ const privateSpend = new Map<string, SpendCache>();
 const PRIVATE_CACHE_SYNC_MS = 300_000;
 
 function spendUnreadable(): RpcError {
-  return new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The monthly usage could not be read.');
+  return new RpcError(
+    Code.UNAVAILABLE,
+    'MODEL_STORAGE_UNAVAILABLE',
+    'The usage of the budget cycle could not be read.',
+  );
 }
 function orUnreadable<T>(read: Promise<T>): Promise<T> {
   return read.catch(() => {
@@ -157,19 +170,19 @@ function orUnreadable<T>(read: Promise<T>): Promise<T> {
 /**
  * One estimate of the private route: the cached one while fresh, else D1's recorded total plus what it may lack: the
  * rollups still in memory (`pending`), what this isolate could not record and the costs it added during the read. It
- * falls when D1 does: another isolate may have settled a batch reserved here. A failed read keeps the month's cached
- * estimate for another interval; with none (a new isolate, a new month) the call fails closed.
+ * falls when D1 does: another isolate may have settled a batch reserved here. A failed read keeps the cycle's cached
+ * estimate for another interval; with none (a new isolate, a new cycle) the call fails closed.
  */
 async function syncedSpend(
   key: string,
-  monthSuffix: string,
+  cycle: string,
   read: () => Promise<number>,
   pending: () => number,
 ): Promise<number> {
   const now = Date.now();
   const cached = () => {
     const cache = privateSpend.get(key);
-    return cache?.month === monthSuffix ? cache : undefined;
+    return cache?.cycle === cycle ? cache : undefined;
   };
   const before = cached();
   if (before && now - before.syncedAt < PRIVATE_CACHE_SYNC_MS) return before.costMicrousd;
@@ -188,17 +201,14 @@ async function syncedSpend(
   const added = current?.added ?? 0;
   const costMicrousd = recorded + missing + added;
   const unrecorded = current?.unrecorded ?? 0;
-  privateSpend.set(key, { month: monthSuffix, costMicrousd, syncedAt: now, unrecorded, added });
+  privateSpend.set(key, { cycle, costMicrousd, syncedAt: now, unrecorded, added });
   return costMicrousd;
 }
 
-/** Adds a call's cost to the month's estimate; one not synced yet is read from D1 at its next use, plus what D1 lacks. */
-function addSpend(key: string, monthSuffix: string, cost: number, recordedInD1: boolean): void {
+/** Adds a call's cost to the cycle's estimate; one not synced yet is read from D1 at its next use, plus what D1 lacks. */
+function addSpend(key: string, cycle: string, cost: number, recordedInD1: boolean): void {
   const cache = privateSpend.get(key);
-  const current =
-    cache?.month === monthSuffix
-      ? cache
-      : { month: monthSuffix, costMicrousd: 0, syncedAt: 0, unrecorded: 0, added: 0 };
+  const current = cache?.cycle === cycle ? cache : { cycle, costMicrousd: 0, syncedAt: 0, unrecorded: 0, added: 0 };
   privateSpend.set(key, {
     ...current,
     costMicrousd: current.costMicrousd + cost,
@@ -255,8 +265,11 @@ async function bookAbandoned(store: Store): Promise<void> {
       }),
       true,
     );
-    const month = new Date(started).toISOString().slice(0, 7);
-    for (const key of [provider, `${app}:${provider}`]) addSpend(key, month, most, recorded);
+    // Without a budget to say which cycle it is, no call starts either; D1 holds the cost, unless that write failed too.
+    const budget = await store.budget().catch(() => null);
+    if (budget === null) continue;
+    const { name } = budgetCycle(budget, started);
+    for (const key of [provider, `${app}:${provider}`]) addSpend(key, name, most, recorded);
   }
 }
 
@@ -290,23 +303,23 @@ function untilLeft(caller: AbortSignal): AbortController {
 function privateSpendHooks(store: Store, app: string, caller: AbortSignal): SpendHooks {
   let own: Hold | undefined;
   return {
-    readMonthCost: async (provider, started, monthSuffix) => {
+    readCycleCost: async (provider, cycle) => {
       const spent = await syncedSpend(
         provider,
-        monthSuffix,
-        () => store.monthlyCost(provider, started),
-        () => pendingPrivateCost(provider, monthSuffix),
+        cycle.name,
+        () => store.cycleCost(provider, cycle),
+        () => pendingPrivateCost(provider, cycle),
       );
       return spent + privateHolds.reserved({ provider }, own);
     },
-    readCallerMonthCost: async (started, monthSuffix) => {
+    readCallerCycleCost: async (cycle) => {
       let total = 0;
       for (const provider of SPEND_PROVIDERS)
         total += await syncedSpend(
           `${app}:${provider}`,
-          monthSuffix,
-          () => store.monthlyCallerCost(app, provider, started),
-          () => pendingPrivateCost(provider, monthSuffix, app),
+          cycle.name,
+          () => store.cycleCallerCost(app, provider, cycle),
+          () => pendingPrivateCost(provider, cycle, app),
         );
       return total + privateHolds.reserved({ app }, own);
     },
@@ -324,15 +337,15 @@ function privateSpendHooks(store: Store, app: string, caller: AbortSignal): Spen
         throw error;
       }
     },
-    recordMonthCost: (provider, monthSuffix, cost, recordedInD1) => {
-      addSpend(provider, monthSuffix, cost, recordedInD1);
-      addSpend(`${app}:${provider}`, monthSuffix, cost, recordedInD1);
+    recordCycleCost: (provider, { name }, cost, recordedInD1) => {
+      addSpend(provider, name, cost, recordedInD1);
+      addSpend(`${app}:${provider}`, name, cost, recordedInD1);
     },
-    adjustMonthCost: (provider, monthSuffix, delta) => {
-      // D1 already holds the settled row; another month's estimate, or none, reads it at its next sync.
+    adjustCycleCost: (provider, { name }, delta) => {
+      // D1 already holds the settled row; another cycle's estimate, or none, reads it at its next sync.
       for (const key of [provider, `${app}:${provider}`]) {
         const cache = privateSpend.get(key);
-        if (cache?.month === monthSuffix)
+        if (cache?.cycle === name)
           privateSpend.set(key, { ...cache, costMicrousd: Math.max(0, cache.costMicrousd + delta) });
       }
     },
@@ -343,7 +356,7 @@ function privateSpendHooks(store: Store, app: string, caller: AbortSignal): Spen
 
 /**
  * Stateless worker entrypoint for the private callers (catalog.ts privateCaller): no Durable Object wall-clock
- * duration, no stored content, the monthly API spend limits plus each caller's own stops, and pause_background_callers.
+ * duration, no stored content, the API spend limits plus each caller's own stops, and pause_background_callers.
  * The runtime ends a request once its caller has gone; waitUntil holds it for up to 30 seconds more, to record its cost.
  */
 export async function handlePrivateInference(request: Request, bindings: Env, app: string): Promise<Response> {
@@ -652,26 +665,28 @@ export class RouterEngine extends DurableObject<Env> {
     );
   }
   /**
-   * The month's estimates are D1's recorded totals plus what D1 does not hold (a failed write, the reserved amount of a
-   * call without known usage), kept under <provider>_unrecorded:<month> and, for the caller's own,
-   * caller_unrecorded:<app>:<month>. A failed read of the month refuses the call.
+   * The cycle's estimates are D1's recorded totals plus what D1 does not hold (a failed write, the reserved amount of a
+   * call without known usage), kept by the UTC hour it was booked in under <provider>_unrecorded:<hour> and, for the
+   * caller's own, caller_unrecorded:<app>:<hour>: like D1's rows they count wherever a cycle starts. A failed read of
+   * the cycle refuses the call.
    */
   private spendHooks(app: string): SpendHooks {
     return {
-      readCallerMonthCost: async (started, monthSuffix) => {
-        const unrecorded = (await this.ctx.storage.get<number>(`caller_unrecorded:${app}:${monthSuffix}`)) ?? 0;
-        return (await orUnreadable(this.store.monthlyCallerTotal(app, started))) + unrecorded;
+      readCallerCycleCost: async (cycle) => {
+        const unrecorded = await this.unrecorded(`caller_unrecorded:${app}:`, cycle);
+        return (await orUnreadable(this.store.cycleCallerTotal(app, cycle))) + unrecorded;
       },
       readInflight: (started) => orUnreadable(this.store.runningCount(app, started)),
       admitting: (_claim, work) =>
         serialized(this.admissions, app, async () => ({ value: await work(), release: () => undefined })),
-      readMonthCost: async (provider, started, monthSuffix) => {
-        const unrecorded = (await this.ctx.storage.get<number>(`${provider}_unrecorded:${monthSuffix}`)) ?? 0;
-        return (await orUnreadable(this.store.monthlyCost(provider, started))) + unrecorded;
+      readCycleCost: async (provider, cycle) => {
+        const unrecorded = await this.unrecorded(`${provider}_unrecorded:`, cycle);
+        return (await orUnreadable(this.store.cycleCost(provider, cycle))) + unrecorded;
       },
-      recordMonthCost: async (provider, monthSuffix, cost, recordedInD1) => {
+      recordCycleCost: async (provider, _cycle, cost, recordedInD1) => {
         if (recordedInD1) return;
-        for (const key of [`${provider}_unrecorded:${monthSuffix}`, `caller_unrecorded:${app}:${monthSuffix}`])
+        const hour = utcHour(Date.now());
+        for (const key of [`${provider}_unrecorded:${hour}`, `caller_unrecorded:${app}:${hour}`])
           await this.ctx.storage.put(key, ((await this.ctx.storage.get<number>(key)) ?? 0) + cost);
       },
       // The object's calls run on after their caller left, and no other request books them.
@@ -679,21 +694,31 @@ export class RouterEngine extends DurableObject<Env> {
       gone: () => false,
     };
   }
+  /** The amounts kept under `prefix` in a cycle's hours. */
+  private async unrecorded(prefix: string, { startMs, endMs }: Cycle): Promise<number> {
+    const start = utcHour(startMs);
+    // Before the budget had cycles, the amounts of a UTC month were one, under <month>. A cycle counts all of it for the
+    // months it touches: the one it ends in sorts before that month's hours, the one it starts in is read by itself.
+    const hours = await this.ctx.storage.list<number>({ start: prefix + start, end: prefix + utcHour(endMs) });
+    const month = (await this.ctx.storage.get<number>(prefix + start.slice(0, 7))) ?? 0;
+    return [...hours.values()].reduce((sum, cost) => sum + cost, month);
+  }
   /** Historical filters apply only to the chart. Read the current limits through the same hooks as admission. */
   async usage(request: GetUsageRequest) {
     const now = Date.now();
-    const month = budgetMonth(now);
     const summary = await usageSummary(this.environment.DB, request, now);
     const budget = await this.store.budget();
+    const cycle = budgetCycle(budget, now);
     const account = this.spendHooks('console');
-    summary.budgetMonth = month;
-    summary.totalCapMicrousd = monthTotal(budget, now);
+    // The cycle as an ISO 8601 interval, until the summary has fields for its two ends.
+    summary.budgetMonth = `${new Date(cycle.startMs).toISOString()}/${new Date(cycle.endMs).toISOString()}`;
+    summary.totalCapMicrousd = cycleTotal(budget, now);
     summary.providerBudgets = await Promise.all(
       SPEND_PROVIDERS.map(async (provider) =>
         create(MonthlyBudgetSchema, {
           key: provider,
           capMicrousd: providerStop(budget, provider, now),
-          estimatedCostMicrousd: await account.readMonthCost(provider, now, month).catch(() => undefined),
+          estimatedCostMicrousd: await account.readCycleCost(provider, cycle).catch(() => undefined),
         }),
       ),
     );
@@ -703,7 +728,7 @@ export class RouterEngine extends DurableObject<Env> {
           key: app,
           capMicrousd: callerBudget(budget, app, now).capMicrousd,
           estimatedCostMicrousd: await this.spendHooks(app)
-            .readCallerMonthCost(now, month)
+            .readCallerCycleCost(cycle)
             .catch(() => undefined),
         }),
       ),
@@ -756,7 +781,6 @@ export class RouterEngine extends DurableObject<Env> {
           await this.ctx.storage.put(BATCH_PREFIX + name, {
             generation: begun.value.name,
             startedMs: begun.started,
-            spendMonthSuffix: begun.spendMonthSuffix,
             batchId: step.batchId,
             checkedMs: 0,
             feature: req.feature,
@@ -871,17 +895,20 @@ export class RouterEngine extends DurableObject<Env> {
     return this.endTurn(name, context, pending, stored.input, step.result);
   }
   /** The request record of a batch turn from its pending entry, to settle and finish it. */
-  private begunTurn(context: Context, name: string, pending: PendingTurn, input: string): Begun {
+  private async begunTurn(context: Context, name: string, pending: PendingTurn, input: string): Promise<Begun> {
     const effective = contextRequest(context, name, input);
     const route = routeFor(effective.model);
+    const limited = spendProvider(route.provider);
+    // Without a readable budget the record is still written; what only this object would count is left out.
+    const budget = limited ? await this.store.budget().catch(() => null) : null;
     return {
       effective,
       app: context.app,
       route,
       started: pending.startedMs,
       duration: context.expireMs - pending.startedMs,
-      limited: spendProvider(route.provider),
-      spendMonthSuffix: pending.spendMonthSuffix,
+      limited,
+      cycle: budget && budgetCycle(budget, pending.startedMs),
       ...running({
         name: pending.generation,
         model: effective.model,
@@ -903,7 +930,7 @@ export class RouterEngine extends DurableObject<Env> {
     input: string,
     result: ClaudeResult,
   ): Promise<Generation> {
-    const begun = this.begunTurn(context, name, pending, input);
+    const begun = await this.begunTurn(context, name, pending, input);
     try {
       // As in a streamed turn, the history keeps an answer even when it fails the format check: the correction turn reads it.
       if (result.history) await writeHistory(this.env, name, result.history);

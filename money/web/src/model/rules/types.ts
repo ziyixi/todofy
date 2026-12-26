@@ -108,27 +108,22 @@ export interface BalanceDelta {
   readonly deltaCents: number;
 }
 
-export interface BalanceTransferMatch {
-  readonly fromKey: string;
-  readonly toKey: string;
-  readonly fromDisplay: string;
-  readonly toDisplay: string;
-  readonly day: string;
-  readonly cents: number;
-}
-
 export interface ClassifiedLedger {
   readonly entries: readonly ClassifiedEntry[];
   readonly review: readonly ReviewItem[];
   readonly accountKinds: ReadonlyMap<string, BalanceKind>;
-  readonly balanceTransfers: readonly BalanceTransferMatch[];
 }
 
 export const EQUITY_INCOME_NAME = '股票收入（估算）';
 export const EXACT_EQUITY_INCOME_NAME = '股票归属';
 export const RETIREMENT_INCOME_NAME = '退休金存入（估算）';
 export const EXACT_RETIREMENT_INCOME_NAME = '退休存入';
+export const HEALTH_INCOME_NAME = '健康账户存入';
 export const TREASURY_INTEREST_NAME = '国债利息（估算）';
+
+/** A security that is cash: a settlement or money market fund, always worth 1. */
+export const CASH_FUND =
+  /^(?:SPAXX|FDRXX|FZFXX|FDLXX|SPRXX|VMFXX|SWVXX|SNSXX|USD|CUR:USD|CASH)$|\bcash\b|money\s*market/i;
 
 const DAY_MS = 86_400_000;
 
@@ -218,17 +213,20 @@ export function buildDisplayNames(
 }
 
 /**
- * Unambiguous BalanceKind per (account, account_ending) key. When two accounts share the same (account, ending) with
- * different kinds, omits that ambiguous key so transaction-side rules do not misclassify one kind as the other.
+ * The BalanceKind of each (account, account_ending) key, as its newest day has it: a day handed over with another kind is
+ * a slip or was corrected later. Two kinds on the same day are two accounts of one name: that key is left out, so that
+ * transaction-side rules do not take one for the other.
  */
 export function buildAccountKinds(balances: readonly BalancePoint[]): Map<string, BalanceKind> {
-  const seen = new Map<string, Set<BalanceKind>>();
-  for (const point of balances) {
-    const key = accountKey(point.account, point.accountEnding);
-    seen.set(key, (seen.get(key) ?? new Set<BalanceKind>()).add(point.kind));
+  const newest = new Map<string, { readonly day: string; readonly kinds: Set<BalanceKind> }>();
+  for (const { account, accountEnding, day, kind } of balances) {
+    const key = accountKey(account, accountEnding);
+    const own = newest.get(key);
+    if (own === undefined || day > own.day) newest.set(key, { day, kinds: new Set([kind]) });
+    else if (day === own.day) own.kinds.add(kind);
   }
   const kinds = new Map<string, BalanceKind>();
-  for (const [key, values] of seen) {
+  for (const [key, { kinds: values }] of newest) {
     if (values.size === 1) {
       const [only] = values;
       if (only !== undefined) kinds.set(key, only);

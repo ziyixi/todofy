@@ -20,6 +20,7 @@ interface Reach {
 interface TestableRouterEngine {
   testRun(from: number, until: number): Promise<UpkeepReport>;
   testDrill(): Promise<DrillAnswer>;
+  testKeep(amounts: Record<string, number>): Promise<void>;
 }
 const testable: ThisType<Reach> & TestableRouterEngine = {
   /** The object's jobs as its Alarm would run them between two times, at once: every step at the time it is due. */
@@ -47,12 +48,18 @@ const testable: ThisType<Reach> & TestableRouterEngine = {
       .one().n;
     return { code: refused ?? state?.error_code, verification: state?.verification, tables };
   },
+  /** Keeps amounts in the object's storage under their keys. */
+  async testKeep(amounts) {
+    await this.ctx.storage.put(amounts);
+  },
 };
 Object.assign(RouterEngine.prototype, testable);
 
-const hooks: Record<string, (env: Env, body: { from: number; until: number; ms: number }) => Promise<unknown>> = {
+type Body = { from: number; until: number; ms: number } & Record<string, number>;
+const hooks: Record<string, (env: Env, body: Body) => Promise<unknown>> = {
   run: (env, { from, until }) => engine(env).testRun(from, until),
   drill: (env) => engine(env).testDrill(),
+  keep: (env, amounts) => engine(env).testKeep(amounts),
   cleanup: (env) => new Store(env).cleanup(),
   'advance-clock': (_env, { ms }) => {
     const now = Date.now.bind(Date);

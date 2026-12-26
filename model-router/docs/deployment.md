@@ -22,16 +22,16 @@ Application bindings use immutable `props.app`; request JSON cannot choose calle
 content-free Ops API. Owner mutations validate Access, Origin, CSRF header and JSON before reading the body.
 Backups contain no connection credentials or SDK state.
 
-The monthly budget is data, neither code nor a deploy variable: `settings/budget.json` holds each provider's stop and
-each caller's cap, in-flight limit and per-call bound (plus, under `months`, any UTC month's own amounts, which lapse
-when that month ends). `//model-router:settings_check` holds every test that reads it: the Lean gate, which proves the
-callers' bounds fit the total of the base budget and of each such month, and the Worker's own reader. A budget change is
+The budget is data, neither code nor a deploy variable: `settings/budget.json` holds when a budget cycle starts, each
+provider's stop and each caller's cap, in-flight limit and per-call bound (plus, under `cycles`, any cycle's own
+amounts, which lapse when that cycle ends). `//model-router:settings_check` holds every test that reads it: the Lean gate, which proves the
+callers' bounds fit the total of the base budget and of each such cycle, and the Worker's own reader. A budget change is
 a PR that releases nothing: the [Settings](../../.github/workflows/settings.yml) workflow writes the file into the D1
 table `settings` when it reaches `main`, and hourly if the two differ (`tools/push-settings.ts`), and the Worker reads
 the row at most 30 seconds later. A row the Worker cannot read leaves the last good budget in force, and a Worker that
 never accepted one refuses calls, so the writer first has the reader of the release in production read the file, and
 waits for the next release when that one refuses it. No budget passes `TOTAL_CEILING_USD` in `budget.ts`, which only a
-release changes. The Console's monthly spend limit stays the real invoice cap. See [design](design.md#月度预算).
+release changes. The Console's monthly spend limit stays the real invoice cap; it still resets on the 1st. See [design](design.md#模型预算).
 
 ## Check and publish
 

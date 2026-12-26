@@ -4,7 +4,10 @@ import { flowGraph } from '../flow.ts';
 import { monthOf } from '../months.ts';
 import { moves } from '../savings.ts';
 import { worthMonths } from '../worth.ts';
+import { balancesOf } from '../../test/ledger.ts';
 import {
+  accountKey,
+  buildAccountKinds,
   classifyLedger,
   EQUITY_INCOME_NAME,
   INCOME,
@@ -165,11 +168,12 @@ describe('classifyLedger pipeline (all 8 rules)', () => {
       .reduce((sum, row) => sum + row.amountCents, 0);
     expect(spending).toBe(232_000);
 
-    // Total income: CD interest ($300) + stock vest ($10,000 est) + 401k deposit ($1,500 est) = $11,800
+    // Total income: CD interest ($300) + stock vest ($10,000 est) = $10,300. No salary is in this ledger, so nothing
+    // says that the 401(k)'s small rise was a deposit and not its price.
     const income = classified.entries
       .filter((row) => row.kind === INCOME)
       .reduce((sum, row) => sum - row.amountCents, 0);
-    expect(income).toBe(1_180_000);
+    expect(income).toBe(1_030_000);
 
     expect(classified.entries.some((row) => row.merchant === EQUITY_INCOME_NAME && row.estimated === true)).toBe(true);
     expect(classified.entries.some((row) => row.kind === TRANSFER && row.place === '券商账户')).toBe(true);
@@ -232,7 +236,6 @@ describe('classifyLedger pipeline (all 8 rules)', () => {
     const result = classifyLedger(rawEntries, balances);
     expect(result.entries.filter((row) => row.estimated === true)).toEqual([]);
     expect(result.entries.filter((row) => row.kind === INCOME)).toHaveLength(1);
-    expect(result.balanceTransfers).toEqual([]);
     expect(result.review).toEqual([]);
     expect(result.accountKinds.get('Example Mortgage')).toBe('loan');
     expect(result.accountKinds.has('Example Bank')).toBe(false);
@@ -275,6 +278,18 @@ describe('classifyLedger pipeline (all 8 rules)', () => {
         parentCategory: '工资',
         account: 'Example Checking',
         accountEnding: '0001',
+        excluded: false,
+      })),
+      // 401k: what payroll paid in, two days after each payday
+      ...(['2026-01-03', '2026-02-03', '2026-03-03'] as const).map((day) => ({
+        day,
+        merchant: 'Employee Contribution',
+        amountCents: -150_000,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: 'Example 401k',
+        accountEnding: '',
         excluded: false,
       })),
       // Jan: cross-account 3-line rent bundle
@@ -422,16 +437,18 @@ describe('classifyLedger pipeline (all 8 rules)', () => {
     const cdInterest = classified.entries.filter((row) => row.rule === 'cd-maturity' && row.kind === INCOME);
     expect(cdInterest.map((row) => [row.day, row.amountCents])).toEqual([['2026-01-20', -40_000]]);
     // 4. Only the genuine $6,000 Stock Plan -> Brokerage transfer matched (0 noise transfers!).
-    expect(classified.balanceTransfers).toHaveLength(1);
-    expect(classified.balanceTransfers[0]).toMatchObject({
-      fromDisplay: 'Example Stock Plan',
-      toDisplay: 'Example Brokerage',
-      cents: 600_000,
-    });
-    // 5. Exactly 3 payday 401k contributions (~$1,500 each, minus market gain/loss) — 01-15 non-payday rally excluded!
-    const k401Rows = classified.entries.filter((row) => row.rule === 'retirement' && row.kind === INCOME);
-    expect(k401Rows.map((row) => row.day)).toEqual(['2026-01-03', '2026-02-03', '2026-03-03']);
-    for (const row of k401Rows) expect(Math.abs(row.amountCents - -150_000)).toBeLessThanOrEqual(500);
+    const inferred = classified.entries.filter((row) => row.rule === 'balance-transfers');
+    expect(inferred.map((row) => [row.account, row.amountCents, row.estimated])).toEqual([
+      ['Example Stock Plan', 600_000, true],
+      ['Example Brokerage', -600_000, true],
+    ]);
+    // 5. Exactly the 3 401k contributions of $1,500 that the account has rows for, and nothing of what the price did.
+    const k401Rows = classified.entries.filter((row) => row.sourceKind === 'retirement' && row.kind === INCOME);
+    expect(k401Rows.map((row) => [row.day, row.amountCents])).toEqual([
+      ['2026-01-03', -150_000],
+      ['2026-02-03', -150_000],
+      ['2026-03-03', -150_000],
+    ]);
     // 6. Zero spurious 待查 items!
     expect(classified.review).toEqual([]);
 
@@ -440,8 +457,19 @@ describe('classifyLedger pipeline (all 8 rules)', () => {
     const q1 = { from: monthOf('2026-01-01'), to: monthOf('2026-03-01') };
     const graph = flowGraph(book, { range: q1, moves: moves(book.rows, book.accountKinds), by: 'category' });
     // Income = 3*$4,000 payroll + 3*$8,000 vests + $400 CD interest + 3*$1,500 401k = $40,900
-    expect(Math.abs(graph.income - 4_090_000)).toBeLessThanOrEqual(1_000);
+    expect(graph.income).toBe(4_090_000);
     // Spending = 3*$2,400 rent = $7,200
     expect(graph.spending).toBe(720_000);
+  });
+});
+
+describe('buildAccountKinds', () => {
+  it('goes by the newest day, and knows nothing of an account that is two kinds on it', () => {
+    const name = 'Example Account';
+    const other = balancesOf(name, 'other', { '2026-01-01': 100 });
+    const plan = balancesOf(name, 'stock_plan', { '2026-01-02': 100 });
+    expect(buildAccountKinds([...plan, ...other]).get(accountKey(name, ''))).toBe('stock_plan');
+    const twice = balancesOf(name, 'investment', { '2026-01-02': 100 });
+    expect(buildAccountKinds([...plan, ...other, ...twice]).size).toBe(0);
   });
 });

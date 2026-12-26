@@ -570,7 +570,7 @@ it('adds zero cache counters to prior Claude usage and aggregates actual cache u
   );
   const s = new Store(sql);
   s.migrate();
-  expect(s.claudeUsage('2026-10')).toMatchObject({
+  expect(s.claudeUsage(T0)).toMatchObject({
     input_tokens: 1000,
     cache_write_tokens: 0,
     cache_read_tokens: 0,
@@ -584,7 +584,7 @@ it('adds zero cache counters to prior Claude usage and aggregates actual cache u
     thinkingTokens: 10,
     costMicros: 7080,
   });
-  expect(s.claudeUsage('2026-10')).toMatchObject({
+  expect(s.claudeUsage(T0)).toMatchObject({
     input_tokens: 2600,
     cache_write_tokens: 200,
     cache_read_tokens: 400,
@@ -620,7 +620,7 @@ it('migrates version 11 with an empty, historical Codex usage table while preser
   // A batch from before queue ownership was recorded cannot claim an automatic intake row.
   expect(s.all('SELECT message_id, queued_here FROM unread_batch')).toEqual([{ message_id: 'a00001', queued_here: 0 }]);
   expect(s.count(`SELECT count(*) AS n FROM codex_usage`)).toBe(0);
-  expect(s.claudeUsage('2026-10')).toMatchObject({
+  expect(s.claudeUsage(T0)).toMatchObject({
     requests: 1,
     input_tokens: 1000,
     output_tokens: 100,

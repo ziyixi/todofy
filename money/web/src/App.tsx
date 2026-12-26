@@ -1,5 +1,5 @@
 import { queryOptions, useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Ledger } from '@ziyixi/proto/money/ui/v1/ledger_pb';
+import type { Ledger, Transaction } from '@ziyixi/proto/money/ui/v1/ledger_pb';
 import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { Board, Facts } from '@ziyixi/ui-charts/react';
 import { Button, EmptyState, Loading, Tag, useKit } from '@ziyixi/ui-kit';
@@ -56,20 +56,38 @@ import { hasWorth, MarketPanel, WorthPanel, WorthWaits } from './Worth.tsx';
 const YEAR = 12;
 const REFRESH_MS = 300_000;
 const PLAY_MS = 1500;
+const NO_NAMES: readonly string[] = [];
 
 const windowAt = (newest: number, back: number): MonthRange => {
   const to = newest - back * YEAR;
   return { from: to - YEAR + 1, to };
 };
 
-/** The rows a strip needs: its own twelve months, and the twelve before them to compare with. */
-function rowsQuery(ledger: Ledger, window: MonthRange) {
+/** All that a book is made of. */
+interface Pages {
+  readonly rows: readonly Transaction[];
+  readonly balances: readonly BalancePoint[];
+  readonly holdings: readonly HoldingPoint[];
+}
+
+/**
+ * What a strip needs: its own twelve months, and the twelve before them to compare with. The rows, balances and
+ * holdings are one answer, which is there as a whole or not at all: rows without their balances add up to other sums.
+ */
+function pagesQuery(ledger: Ledger, window: MonthRange) {
   const days = { start: firstDay(window.from - YEAR), end: lastDay(window.to) };
   return queryOptions({
     // The rows are read again when any of them were replaced.
-    queryKey: ['rows', days.start, ledger.updateTime === undefined ? 0 : timestampMs(ledger.updateTime)],
-    queryFn: () => transactions(days),
-    staleTime: Infinity,
+    queryKey: ['pages', days.start, ledger.updateTime === undefined ? 0 : timestampMs(ledger.updateTime)],
+    queryFn: async (): Promise<Pages> => {
+      const [rows, balances, holdings] = await Promise.all([
+        transactions(days),
+        accountBalances(days),
+        accountHoldings(days),
+      ]);
+      return { rows, balances: balances.map(toBalancePoint), holdings: holdings.map(toHoldingPoint) };
+    },
+    staleTime: REFRESH_MS,
   });
 }
 
@@ -78,60 +96,36 @@ function worthQuery(window: MonthRange) {
   return queryOptions({ queryKey: ['worth', days.start, days.end], queryFn: () => netWorth(days) });
 }
 
-function balancesQuery(window: MonthRange) {
-  const days = { start: firstDay(window.from - YEAR), end: lastDay(window.to) };
-  return queryOptions({
-    queryKey: ['balances', days.start, days.end],
-    queryFn: async () => (await accountBalances(days)).map(toBalancePoint),
-  });
+/**
+ * The pages of a window. After a new hand-over the last ones read stay until the new ones are there, also when those
+ * cannot be read; the pages of another window are never shown in their place.
+ */
+function usePages(ledger: Ledger, window: MonthRange): { pages: Pages | undefined; error: Error | null } {
+  const { data, error } = useQuery(pagesQuery(ledger, window));
+  const [last, setLast] = useState<{ from: number; pages: Pages }>();
+  if (data !== undefined && last?.pages !== data) setLast({ from: window.from, pages: data });
+  return { pages: data ?? (last?.from === window.from ? last.pages : undefined), error };
 }
-
-function holdingsQuery(window: MonthRange) {
-  const days = { start: firstDay(window.from - YEAR), end: lastDay(window.to) };
-  return queryOptions({
-    queryKey: ['holdings', days.start, days.end],
-    queryFn: async () => (await accountHoldings(days)).map(toHoldingPoint),
-  });
-}
-
-const NO_BALANCES: readonly BalancePoint[] = [];
-const NO_HOLDINGS: readonly HoldingPoint[] = [];
 
 function useBook(ledger: Ledger, window: MonthRange): { book: Book | undefined; error: Error | null } {
   const { startDay: start, endDay: end, missingRanges } = ledger;
-  const keep = <T,>(before: T | undefined) => before;
-  const newestWindow = windowAt(monthOf(end), 0);
-  const newest = useQuery({ ...rowsQuery(ledger, newestWindow), placeholderData: keep });
-  const newestBalances = useQuery({ ...balancesQuery(newestWindow), placeholderData: keep });
-  const newestHoldings = useQuery({ ...holdingsQuery(newestWindow), placeholderData: keep });
-  const shown = useQuery({ ...rowsQuery(ledger, window), placeholderData: keep });
-  const shownBalances = useQuery({ ...balancesQuery(window), placeholderData: keep });
-  const shownHoldings = useQuery({ ...holdingsQuery(window), placeholderData: keep });
-  const first = useMemo(
-    () =>
-      makeBook(newest.data ?? [], {
-        start,
-        end,
-        missing: [],
-        balances: newestBalances.data ?? NO_BALANCES,
-        holdings: newestHoldings.data ?? NO_HOLDINGS,
-      }).groups.map((group) => group.name),
-    [newest.data, newestBalances.data, newestHoldings.data, start, end],
-  );
+  const latest = windowAt(monthOf(end), 0);
+  const { pages: newest } = usePages(ledger, latest);
+  const { pages: shown, error } = usePages(ledger, window);
+  const isLatest = sameRange(window, latest);
+  const first = useMemo(() => {
+    // The newest year is in its own order already.
+    if (newest === undefined || isLatest) return NO_NAMES;
+    const { rows, balances, holdings } = newest;
+    return makeBook(rows, { start, end, missing: [], balances, holdings }).groups.map((group) => group.name);
+  }, [newest, isLatest, start, end]);
   const book = useMemo(() => {
+    if (shown === undefined) return undefined;
+    const { rows, balances, holdings } = shown;
     const missing = missingRanges.map((days) => ({ start: days.startDay, end: days.endDay }));
-    return shown.data === undefined
-      ? undefined
-      : makeBook(shown.data, {
-          start,
-          end,
-          missing,
-          first,
-          balances: shownBalances.data ?? NO_BALANCES,
-          holdings: shownHoldings.data ?? NO_HOLDINGS,
-        });
-  }, [shown.data, shownBalances.data, shownHoldings.data, start, end, missingRanges, first]);
-  return { book, error: shown.error };
+    return makeBook(rows, { start, end, missing, first, balances, holdings });
+  }, [shown, start, end, missingRanges, first]);
+  return { book, error };
 }
 
 const NO_DAYS: readonly WorthDay[] = [];
@@ -140,7 +134,7 @@ function Totals({ page }: { page: Page }) {
   const rows = inRange(page.book.rows, page.chosen);
   const [earned, spent] = [income(rows), spending(rows)];
   const saved = earned - spent;
-  const hasEstimated = rows.some((row) => row.estimated === true);
+  const hasEstimated = rows.some((row) => row.kind === 'income' && row.estimated === true);
   return (
     <div className="totals-wrap">
       <Facts
@@ -258,12 +252,7 @@ function useMonths(ledger: Ledger) {
     setPlaying(false);
     const next = windowAt(newest, back + years);
     try {
-      await Promise.all([
-        client.fetchQuery(rowsQuery(ledger, next)),
-        client.prefetchQuery(balancesQuery(next)),
-        client.prefetchQuery(holdingsQuery(next)),
-        client.prefetchQuery(worthQuery(next)),
-      ]);
+      await Promise.all([client.fetchQuery(pagesQuery(ledger, next)), client.prefetchQuery(worthQuery(next))]);
     } catch (error) {
       toast({ message: `读不到${years > 0 ? '早' : '晚'}一年的账：${errorMessage(error)}`, tone: 'danger' });
       return;
@@ -361,6 +350,7 @@ function Overview({ ledger }: { ledger: Ledger }) {
         <Totals page={page} />
         <Intake ledger={ledger} book={page.book} backups={backups.data} now={new Date()} />
       </div>
+      {error === null ? null : <p className="problem">刚交来的账没读到：{errorMessage(error)}。下面还是原来的账</p>}
       <StaleAccountsBar accounts={ledger.staleAccounts} />
       <ReviewBar page={page} open={open} />
       <Board>

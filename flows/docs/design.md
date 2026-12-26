@@ -32,7 +32,7 @@ start:
   assistant: 用户给了一篇论文、一个 PDF 的链接，想以后读     # 何时用；没有这一行，助理就看不到
 inputs:
   link: { title: 链接, kind: link }
-limits: { runs_per_day: 30, model_usd_per_month: 0.5 }
+limits: { runs_per_day: 30, model_usd_per_30_days: 0.5 }
 about: ['${steps.ready.title}', '${inputs.link}']               # 运行的标题，取第一个有值的
 steps:
   - { id: add, title: 放上书架, call: books.CreateBook, with: { source_uri: '${inputs.link}' } }
@@ -107,8 +107,8 @@ steps:
   每次绑定调用都套 `limited(...)`（等 todofy#1132 合并，它也管住读回答正文的时间）。
 - **模型**：`ai-kit` 的 `ask(env.MODEL_ROUTER, feature, …)`，两个提示词 `flows/worker/ai/{paper-summary,worth-a-look}.prompt`，
   默认模型 `claude-haiku-5-5`（`effort: low`），白名单同时允许 `openai/gpt-6-luna`。B 在模型 10 分钟内问不到、或额度用完时，照旧直接建任务。
-- **钱**：`model-router/settings/budget.json` 加 `"flows": {"cap_usd": 1, "inflight": 2, "per_call_usd": 0.02}`；2027 年 1 月
-  只剩 0.02 美元空位，要把那个月 newsletter 的 10 降到 8.9（它已改用 Codex 订阅）。还要改
+- **钱**：`model-router/settings/budget.json` 加 `"flows": {"cap_usd": 1, "inflight": 2, "per_call_usd": 0.02}`，一期从哪天开始
+  也只写在那里；每条流程自己的 `model_usd_per_30_days` 按最近 30 天的标价算，到了就不问模型、照旧做下去。还要改
   `model-router/worker/src/{index,catalog,ops-catalog}.ts`、`packages/model-router-client/src/caller-models.json`，
   跑 `//model-router:check`（含 Lean 证明）。
 - 同样的输入在运行中、或十分钟内刚跑过，再启动就回答同一次运行。Tasks 每个来源每天最多 20 条，超了第二天再建。

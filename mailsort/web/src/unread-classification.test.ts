@@ -231,19 +231,16 @@ describe('priority batch classification', () => {
     expect(button(card, '刷新进度').disabled).toBe(false);
   });
 
-  it.each([
-    { spentUsd: 20, providerLimitReached: false, message: '本月模型预算已用完，等待下个月继续' },
-    { spentUsd: 3, providerLimitReached: true, message: 'Anthropic 工作区已达到消费上限，等待额度恢复后继续' },
-  ])('shows a monthly budget or provider cap wait: $message', async ({ message, ...fields }) => {
+  it('shows a wait for Model Router’s budget', async () => {
     const server = liveServer();
     server.status = {
       writeScope: true,
       gmailWriteResumeTime: timestampFromMs(NOW + 16 * 3_600_000),
-      claudeBudget: create(ClaudeBudgetSchema, { month: '2026-10', limitUsd: 20, ...fields }),
+      claudeBudget: create(ClaudeBudgetSchema, { spentUsd: 3, providerLimitReached: true }),
     };
     server.unreadClassification = batch();
     const card = await open(server);
-    expect(card.textContent).toContain(message);
+    expect(card.textContent).toContain('已到模型路由给 Claude 的花费上限，等下一期预算开始后继续');
     expect(card.textContent).not.toContain('本轮整理已结束');
     expect(card.textContent).not.toContain('下一个 UTC 日');
     expect(card.textContent).not.toContain('已达本应用今日 Gmail 写入上限');
@@ -273,7 +270,6 @@ describe('priority batch classification', () => {
         nextBatchTime: timestampFromMs(NOW + 1_800_000),
       }),
       claudeBudget: create(ClaudeBudgetSchema, {
-        limitUsd: 20,
         spentUsd: 20,
         providerLimitReached: true,
         lastErrorCode: 'claude_spend_limit',
@@ -283,8 +279,7 @@ describe('priority batch classification', () => {
     server.unreadClassification = batch();
     const card = await open(server);
     expect(card.textContent).toContain('下批判断最早在 30 分钟后');
-    expect(card.textContent).not.toContain('Anthropic 工作区已达到消费上限');
-    expect(card.textContent).not.toContain('本月模型预算已用完');
+    expect(card.textContent).not.toContain('花费上限');
     expect(card.textContent).not.toContain('Claude 用量未提供');
     expect(card.textContent).not.toContain('下批判断最早在 1 小时后');
     expect(button(card, '整理当前未读').disabled).toBe(true);

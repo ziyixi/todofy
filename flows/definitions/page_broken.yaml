@@ -8,7 +8,7 @@ start:
   skip: ${item.broken == false || item.notify_policy == "none"}
   # The same moment as page_changed: Watch itself told the owner of failures that began earlier.
   from: 2026-12-24T07:00:00Z
-limits: {runs_per_day: 100, model_usd_per_month: 0}
+limits: {runs_per_day: 100, model_usd_per_30_days: 0}
 about: ['${item.display_name}']
 steps:
   - id: repair

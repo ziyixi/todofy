@@ -1,4 +1,4 @@
-/** Frozen Clef-era Ops replies stay decodable; current Claude status uses actual monthly usage and no guard. */
+/** Frozen Clef-era Ops replies stay decodable; current Claude status uses actual usage and no guard. */
 import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { expect, test } from 'vitest';
@@ -39,7 +39,6 @@ test('Ops reports only the selected provider failure and keeps Claude accounting
   target.setMeta('auth_state', 'ok');
   target.setMeta('last_sync_at', String(NOW));
   target.setMeta('claude_error', 'claude_spend_limit');
-  target.setMeta('claude_limited_month', '2026-10');
   target.addClaudeUsage('2026-10-06', {
     inputTokens: 0,
     outputTokens: 0,
@@ -118,7 +117,7 @@ function cases(): Record<string, unknown> {
     thinkingTokens: 1_303,
     costMicros: 669_176,
   });
-  ok.addClaudeUsage('2026-09-30', {
+  ok.addClaudeUsage('2026-09-06', {
     inputTokens: 10,
     outputTokens: 5,
     cacheWriteTokens: 0,
@@ -152,7 +151,7 @@ function cases(): Record<string, unknown> {
   degraded.setMeta('auth_state', 'failed');
   degraded.setMeta('auth_failures', '3');
   degraded.setMeta('last_sync_at', String(NOW - 3 * HOUR));
-  degraded.setMeta('claude_limited_month', '2026-10');
+  degraded.setMeta('claude_error', 'claude_spend_limit');
   // Persisted state from an earlier deployment must not advertise or activate the retired guard.
   degraded.setMeta('guard_reason', 'ai_neurons_high');
   degraded.setMeta('guard_until', String(NOW + HOUR));
@@ -205,7 +204,7 @@ test("the frozen golden preserves the contract's Mailsort fixture bytes", () => 
   expect(JSON.stringify(golden['status/degraded'])).toBe(JSON.stringify(fixture('OpsStatus/mailsort-degraded.json')));
 });
 
-test('current status reports actual monthly Claude usage, operation runs and no guard capability', () => {
+test('current status reports the last thirty days of Claude usage, operation runs and no guard capability', () => {
   const current = cases();
   expect(current['status/ok']).toMatchObject({
     health: 'ok',
@@ -218,7 +217,6 @@ test('current status reports actual monthly Claude usage, operation runs and no 
       pending: 1,
       gmail_calls_today: 120,
       claude_spent_usd: 0.669176,
-      claude_monthly_limit_usd: 20,
       claude_input_tokens: 139_914,
       claude_output_tokens: 5_476,
       claude_thinking_tokens: 1_303,

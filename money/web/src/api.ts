@@ -102,7 +102,13 @@ export function previewBalanceImport(sessionId: string): Promise<PreviewBalanceI
 }
 
 /** Atomically commits a staged balance import session into live account_balances in one SQLite transaction. */
-export function commitBalanceImport(sessionId: string, expectedRowCount: number): Promise<CommitBalanceImportResponse> {
+export function commitBalanceImport({
+  sessionId,
+  rowCount,
+  etag,
+}: PreviewBalanceImportResponse): Promise<CommitBalanceImportResponse> {
   const requestId = newRequestId();
-  return withRetry(() => api.commitBalanceImport({ name: LEDGER, sessionId, expectedRowCount, requestId }));
+  return withRetry(() =>
+    api.commitBalanceImport({ name: LEDGER, sessionId, expectedRowCount: rowCount, etag, requestId }),
+  );
 }

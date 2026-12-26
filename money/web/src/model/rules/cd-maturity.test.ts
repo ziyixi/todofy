@@ -1,4 +1,5 @@
 /** Synthetic unit tests for Rule 2: CD maturity payout split into principal transfer and interest income. */
+import { balancesOf, entry } from '../../test/ledger.ts';
 import { splitCdMaturity } from './cd-maturity.ts';
 import { INCOME, TRANSFER, type BalancePoint, type ClassifiedEntry } from './types.ts';
 
@@ -243,5 +244,56 @@ describe('Rule 2: CD maturity split', () => {
     const directCredits = result.filter((item) => item.merchant === 'Direct Credit');
     expect(directCredits).toHaveLength(3);
     expect(directCredits.every((item) => item.kind === INCOME && item.rule === undefined)).toBe(true);
+  });
+
+  const paidOut = (cents: number, merchant = 'Deposit') =>
+    entry({ day: '2026-05-20', merchant, amountCents: -cents, kind: INCOME });
+  const split = (rows: readonly ClassifiedEntry[], balances: readonly BalancePoint[]) =>
+    splitCdMaturity(rows, balances, displayName).entries.map((row) => [row.kind, -row.amountCents]);
+
+  it('splits a payout of today although the CD still shows its balance', () => {
+    const open = balancesOf('Example CD', 'cd', { '2026-05-01': 1_000_000, '2026-05-20': 1_000_000 });
+    expect(split([paidOut(1_035_000)], open)).toEqual([
+      [TRANSFER, 1_000_000],
+      [INCOME, 35_000],
+    ]);
+    // Far more than a CD of this size pays: some other income.
+    expect(split([paidOut(1_300_000)], open)).toEqual([[INCOME, 1_300_000]]);
+  });
+
+  it('counts only the interest that has no row yet when the CD paid it month by month', () => {
+    const paid = ['2026-03-01', '2026-04-01'].map((day) =>
+      entry({ day, merchant: 'Interest Payment', amountCents: -3_000, kind: INCOME, account: 'Example CD' }),
+    );
+    const balances = balancesOf('Example CD', 'cd', {
+      '2026-02-01': 1_000_000,
+      '2026-03-01': 1_003_000,
+      '2026-04-01': 1_006_000,
+      '2026-05-19': 1_006_000,
+      '2026-05-20': 0,
+    });
+    expect(split([...paid, paidOut(1_009_000)], balances)).toEqual([
+      [INCOME, 3_000],
+      [INCOME, 3_000],
+      [TRANSFER, 1_006_000],
+      [INCOME, 3_000],
+    ]);
+  });
+
+  it('takes a plain transfer for the payout only right when the CD closed, and at the amount it was worth', () => {
+    const moved = (day: string, cents: number) =>
+      entry({ day, merchant: 'Deposit', amountCents: -cents, kind: TRANSFER });
+    const closed = balancesOf('Example CD', 'cd', {
+      '2026-01-01': 0,
+      '2026-01-02': 1_000_000,
+      '2026-05-19': 1_000_000,
+      '2026-05-20': 0,
+    });
+    expect(split([moved('2026-05-20', 1_015_000)], closed)).toEqual([
+      [TRANSFER, 1_000_000],
+      [INCOME, 15_000],
+    ]);
+    expect(split([moved('2026-05-02', 1_015_000)], closed)).toEqual([[TRANSFER, 1_015_000]]);
+    expect(split([moved('2026-05-20', 1_200_000)], closed)).toEqual([[TRANSFER, 1_200_000]]);
   });
 });

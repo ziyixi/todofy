@@ -7,7 +7,7 @@
 import type { ModeName } from './env.ts';
 import { newEtag } from './ids.ts';
 import { DEFAULT_DAILY_WRITE_LIMIT, DEFAULT_RUN_WRITE_LIMIT, MINUTE } from './limits.ts';
-import { CLAUDE_MONTHLY_LIMIT_MICROS, utcDay, type Store } from './store.ts';
+import type { Store } from './store.ts';
 
 export type ClassificationProviderName = 'claude' | 'codex' | 'openai' | 'google';
 export const CLASSIFICATION_INTERVAL_MINUTES: readonly number[] = [5, 15, 30, 60];
@@ -80,12 +80,8 @@ export function writeSettings(store: Store, value: Omit<SettingsValue, 'etag'>, 
       'SELECT count(*) AS n FROM pending WHERE attempts > 0 OR deferred > 0 OR not_before > ?',
       now,
     );
-    const month = utcDay(now).slice(0, 7);
-    const held =
-      value.classificationProvider === 'claude'
-        ? store.getMeta('claude_limited_month') === month ||
-          store.claudeUsage(month).cost_micros >= CLAUDE_MONTHLY_LIMIT_MICROS
-        : store.getMeta(`${value.classificationProvider}_error`) === `${value.classificationProvider}_quota`;
+    const provider = value.classificationProvider;
+    const held = [`${provider}_quota`, `${provider}_spend_limit`].includes(store.getMeta(`${provider}_error`) ?? '');
     if (Number.isFinite(nextAt) && nextAt > now && waiting === 0 && !held) {
       store.setMeta(
         'next_model_at',

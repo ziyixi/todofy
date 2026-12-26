@@ -1,7 +1,7 @@
 /**
  * Private calls whose caller stopped waiting, or that ran without reporting usage (contracts/model-budget-v1's admission
  * premise): each leaves one record with its actual usage, or with the reserved amount marked as an estimate, and counts
- * once against the month.
+ * once against the cycle.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
@@ -57,7 +57,7 @@ describe('A call whose usage may stay unknown', () => {
         .bind(APP, seeded)
         .all<Row>()
     ).results;
-  /** Records spend that leaves the caller `room` below its monthly cap. */
+  /** Records spend that leaves the caller `room` below its cap. */
   const leaveRoom = async (room: number) => {
     const cap = callerBudget(testBudget, APP, Date.now()).capMicrousd;
     await seedCost(harness, cap - room, { app: APP });
@@ -103,7 +103,7 @@ describe('A call whose usage may stay unknown', () => {
     }, 28_000);
     expect(present((await rows())[0]).message).toContain('reserved');
     release();
-    // Past the isolate's five-minute estimate, so the month is read from D1 again: the amount still counts once.
+    // Past the isolate's five-minute estimate, so the cycle is read from D1 again: the amount still counts once.
     await advanceClock(6 * 60_000);
     expect((await call()).status).toBe(200);
     expect(await rows()).toMatchObject([estimate, { state: 'succeeded', cost: ACTUAL }]);
@@ -197,13 +197,13 @@ describe('A call whose usage may stay unknown', () => {
 
 it('does not send a private call whose caller left before it was admitted', async () => {
   const release = vi.fn();
-  const recordMonthCost = vi.fn();
+  const recordCycleCost = vi.fn();
   const spendHooks: SpendHooks = {
-    readMonthCost: () => Promise.resolve(0),
-    readCallerMonthCost: () => Promise.resolve(0),
+    readCycleCost: () => Promise.resolve(0),
+    readCallerCycleCost: () => Promise.resolve(0),
     readInflight: () => Promise.resolve(0),
     admitting: async (_claim, work) => ({ value: await work(), release }),
-    recordMonthCost,
+    recordCycleCost,
     books: () => true,
     gone: () => true,
   };
@@ -225,6 +225,6 @@ it('does not send a private call whose caller left before it was admitted', asyn
   ).rejects.toMatchObject({ reason: 'MODEL_CANCELLED' });
   expect(release).toHaveBeenCalledOnce();
   expect(provider).not.toHaveBeenCalled();
-  expect(recordMonthCost).not.toHaveBeenCalled();
+  expect(recordCycleCost).not.toHaveBeenCalled();
   provider.mockRestore();
 });

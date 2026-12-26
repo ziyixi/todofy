@@ -1,16 +1,23 @@
 /**
  * Rule 9: Treasury / bond account interest estimation (`估算`).
- * For treasury, bond, or steady low-volatility fixed-income accounts whose daily balances grow smoothly from accrued
- * interest without raw interest transactions, estimates monthly interest as `balance_growth - net_transfers_in_out`
- * and flags each derived row `estimated: true` under category `利息` (`sourceKind: 'interest'`).
+ * Treasury bills have no interest rows: the balance of their account grows a little every day. With the transfers taken
+ * off, what is left (the growth) must rise slowly and steadily. Each month's rise becomes one row under `利息`
+ * (`sourceKind: 'interest'`, `estimated: true`).
+ * - An account counts as one by its name, by its holdings (Treasury bills and cash alone), or by its growth when it has
+ *   no interest rows. Interest and dividends that it has rows for are taken off.
+ * - A bill that matures while the next one settles shows twice, or not at all, for some days, and a transfer may show
+ *   days before or after the bank dates it: the growth leaves its line and comes back to it. Those days are left out.
+ * - A step too large for interest is a transfer that nobody matched. It is left out too.
  */
+import { CD_NAME } from './cd-maturity.ts';
 import {
   accountKey,
+  CASH_FUND,
   daysBetween,
   groupBalances,
+  holdingValueCents,
   INCOME,
   LIABILITY_KINDS,
-  steadyBalances,
   TRANSFER,
   type BalanceKind,
   type BalancePoint,
@@ -20,57 +27,66 @@ import {
 
 const TREASURY_ACCOUNT_NAME =
   /\b(?:treasury|t-?bills?|t-?notes?|t-?bonds?|tbills?|i-?bonds?|bonds?|fixed\s+income|treasury[_\s-]*direct)\b|国债|美债|债基|债券/i;
-const TREASURY_SECURITY = /^(?:SGOV|BIL|SHV|USFR|TFLO|VBIL|VGSH|SHY|IEF|TLT|91279\w*|91282\w*|TBILL|T-BILL)$/i;
+/** Bills and funds of bills. Notes, bonds and their funds move with the market: their account must show steady growth. */
+const TREASURY_BILL = /^(?:SGOV|BIL|SHV|USFR|TFLO|VBIL|91279\w*|TBILL|T-BILL)$/i;
 const INTEREST_WORDS = /\b(?:interest|dividend|yield|coupon|distribution)\b|利息|分红|派息|收益/i;
+const NO_YIELD_KINDS = new Set<BalanceKind>(['cd', 'retirement_401k', 'roth_ira', 'stock_plan']);
 const STEADY_YIELD_KINDS = new Set<BalanceKind>(['investment', 'other', 'savings']);
+/** The part of an account's holdings, cash funds aside, that must be Treasuries. */
+const MIN_TREASURY_SHARE = 0.9;
 const MIN_MONTH_SPAN_DAYS = 7;
 const MIN_INTEREST_CENTS = 100;
-/** Cap estimated monthly interest at 3% of balance (~36% APR) so unlinked deposits are never miscounted as interest. */
-const MAX_MONTHLY_YIELD_RATIO = 0.03;
-const MAX_MONTHLY_INTEREST_FLOOR = 50_000;
+/** The most that interest adds to a balance a day, a weekend's three days in one step. */
+const MAX_DAILY_YIELD = 0.0005;
+const LEAST_STEP_DAYS = 3;
+const MIN_STEP_CENTS = 500;
+/** The growth is off its line when it is further from it than this, and back on it within so many days. */
+const AWAY_RATIO = 0.002;
+const AWAY_FLOOR_CENTS = 2_000;
+const AWAY_DAYS = 8;
 const LEG_DEDUP_DAYS = 5;
 const PROFILE_MIN_SPAN_DAYS = 45;
 const PROFILE_MIN_POINTS = 30;
 const PROFILE_MIN_BALANCE_CENTS = 100_000;
-const PROFILE_MAX_STEP_GAP_DAYS = 10;
 const PROFILE_MIN_NONZERO_STEPS = 5;
 const PROFILE_MIN_POSITIVE_SHARE = 0.9;
 const PROFILE_MAX_DAILY_DROP_RATIO = 0.0025;
 const PROFILE_MIN_APR = 0.01;
 const PROFILE_MAX_APR = 0.075;
-const TRANSFER_STEP_LAG_DAYS = 3;
-const TRANSFER_STEP_TOLERANCE = 0.05;
-const TRANSFER_STEP_FLOOR_CENTS = 5_000;
+/** The steps of a steady account that are too large for interest: transfers that the ledger does not explain. */
+const PROFILE_MAX_ODD_SHARE = 0.1;
 
 interface TransferEvent {
   readonly day: string;
   readonly inflowCents: number;
 }
 
+/** The accounts whose newest holdings are Treasuries and cash. */
 function treasuryHoldingAccounts(holdings: readonly HoldingPoint[]): Set<string> {
-  const byAccount = new Map<string, { total: number; treasury: number }>();
+  const newest = new Map<string, HoldingPoint[]>();
   for (const point of holdings) {
-    if (point.unitsMicros <= 0) continue;
+    if (point.unitsMicros <= 0 || CASH_FUND.test(point.security)) continue;
     const key = accountKey(point.account, point.accountEnding);
-    const counts = byAccount.get(key) ?? { total: 0, treasury: 0 };
-    counts.total += 1;
-    if (TREASURY_SECURITY.test(point.security.trim())) counts.treasury += 1;
-    byAccount.set(key, counts);
+    const own = newest.get(key) ?? [];
+    const day = own[0]?.day ?? '';
+    if (point.day > day) newest.set(key, [point]);
+    else if (point.day === day) own.push(point);
   }
-  const matched = new Set<string>();
-  for (const [key, counts] of byAccount) {
-    if (counts.total > 0 && counts.treasury === counts.total) matched.add(key);
-  }
-  return matched;
+  const valueOf = (points: readonly HoldingPoint[]): number =>
+    points.reduce((sum, point) => sum + holdingValueCents(point.unitsMicros, point.priceMicros), 0);
+  return new Set(
+    [...newest]
+      .filter(([, points]) => {
+        const treasuries = points.filter(({ security }) => TREASURY_BILL.test(security.trim()));
+        return treasuries.length > 0 && valueOf(treasuries) >= valueOf(points) * MIN_TREASURY_SHARE;
+      })
+      .map(([key]) => key),
+  );
 }
 
-function hasRawInterestInSpan(
-  entries: readonly ClassifiedEntry[],
-  acctKey: string,
-  fromDay: string,
-  toDay: string,
-): boolean {
-  return entries.some(
+/** The interest and dividends that the account has rows for. */
+function interestRowsOf(entries: readonly ClassifiedEntry[], acctKey: string): ClassifiedEntry[] {
+  return entries.filter(
     (entry) =>
       !entry.excluded &&
       entry.synthetic !== true &&
@@ -78,8 +94,6 @@ function hasRawInterestInSpan(
       entry.kind === INCOME &&
       entry.amountCents < 0 &&
       accountKey(entry.account, entry.accountEnding) === acctKey &&
-      entry.day > fromDay &&
-      entry.day <= toDay &&
       (INTEREST_WORDS.test(entry.category) ||
         INTEREST_WORDS.test(entry.parentCategory) ||
         INTEREST_WORDS.test(entry.merchant)),
@@ -125,134 +139,104 @@ function collectTransferEvents(
   return events;
 }
 
-function netTransfersInSpan(
-  entries: readonly ClassifiedEntry[],
-  acctKey: string,
-  displayName: string,
-  fromDay: string,
-  toDay: string,
-): number {
-  return collectTransferEvents(entries, acctKey, displayName, fromDay, toDay).reduce(
-    (sum, event) => sum + event.inflowCents,
-    0,
-  );
+/** A day's balance less all that was put in up to then. */
+interface Growth {
+  readonly day: string;
+  readonly balanceCents: number;
+  readonly cents: number;
 }
 
-function isMatchedTransferStep(prev: BalancePoint, curr: BalancePoint, events: readonly TransferEvent[]): boolean {
-  const delta = curr.balanceCents - prev.balanceCents;
-  for (const event of events) {
-    const lag = Math.abs(daysBetween(event.day, curr.day));
-    if (lag > LEG_DEDUP_DAYS) continue;
-    const sameSign = (delta > 0 && event.inflowCents > 0) || (delta < 0 && event.inflowCents < 0);
-    if (!sameSign) continue;
-    const tolerance = Math.max(
-      TRANSFER_STEP_FLOOR_CENTS,
-      Math.round(Math.max(Math.abs(delta), Math.abs(event.inflowCents)) * TRANSFER_STEP_TOLERANCE),
-    );
-    if (lag <= TRANSFER_STEP_LAG_DAYS && Math.abs(delta - event.inflowCents) <= tolerance) return true;
-    if (Math.abs(delta) >= Math.round(prev.balanceCents * TRANSFER_STEP_TOLERANCE)) return true;
-  }
-  return false;
+function growthOf(points: readonly BalancePoint[], events: readonly TransferEvent[]): Growth[] {
+  const all = points
+    .filter(({ balanceCents }) => balanceCents > 0)
+    .map(({ day, balanceCents }) => {
+      const put = events.reduce((sum, event) => (event.day <= day ? sum + event.inflowCents : sum), 0);
+      return { day, balanceCents, cents: balanceCents - put };
+    });
+  return all.filter((point, index) => !isAway(all, index, point));
 }
 
-function steadyStepStats(
-  points: readonly BalancePoint[],
-  events: readonly TransferEvent[],
-): { readonly nonZero: number; readonly positive: number; readonly maxDropRatio: number } {
-  let nonZero = 0;
-  let positive = 0;
-  let maxDropRatio = 0;
+/** Whether the growth is off its line on a day: apart from it both before and after, while those two agree. */
+function isAway(all: readonly Growth[], index: number, point: Growth): boolean {
+  const near = (other: Growth): boolean => Math.abs(daysBetween(other.day, point.day)) <= AWAY_DAYS;
+  const least = Math.max(AWAY_FLOOR_CENTS, point.balanceCents * AWAY_RATIO);
+  const isApart = (other: Growth): boolean => Math.abs(other.cents - point.cents) > least;
+  const before = all.slice(Math.max(0, index - AWAY_DAYS), index).filter((other) => near(other) && isApart(other));
+  const after = all.slice(index + 1, index + 1 + AWAY_DAYS).filter((other) => near(other) && isApart(other));
+  return before.some((from) => after.some((to) => Math.abs(from.cents - to.cents) <= least));
+}
 
-  for (let index = 1; index < points.length; index++) {
-    const prev = points[index - 1];
-    const curr = points[index];
+interface GrowthStep {
+  readonly day: string;
+  readonly cents: number;
+  /** Too large for interest. */
+  readonly odd: boolean;
+  readonly share: number;
+}
+
+function growthSteps(growth: readonly Growth[]): GrowthStep[] {
+  const steps: GrowthStep[] = [];
+  for (let index = 1; index < growth.length; index++) {
+    const [prev, curr] = [growth[index - 1], growth[index]];
     if (prev === undefined || curr === undefined) continue;
-    if (prev.balanceCents <= 0 || curr.balanceCents <= 0) continue;
-    if (daysBetween(prev.day, curr.day) > PROFILE_MAX_STEP_GAP_DAYS) continue;
-    const delta = curr.balanceCents - prev.balanceCents;
-    if (delta === 0 || isMatchedTransferStep(prev, curr, events)) continue;
-    nonZero += 1;
-    if (delta > 0) positive += 1;
-    else maxDropRatio = Math.max(maxDropRatio, -delta / prev.balanceCents);
+    const cents = curr.cents - prev.cents;
+    const days = Math.max(LEAST_STEP_DAYS, daysBetween(prev.day, curr.day));
+    const base = Math.max(prev.balanceCents, curr.balanceCents);
+    const odd = Math.abs(cents) > Math.max(MIN_STEP_CENTS, base * MAX_DAILY_YIELD * days);
+    steps.push({ day: curr.day, cents, odd, share: cents / base });
   }
-  return { nonZero, positive, maxDropRatio };
+  return steps;
 }
 
 /**
- * Strict balance-profile fallback for unnamed brokerage/investment accounts holding short-term Treasuries or
- * money-market instruments when daily holdings are not yet populated: requires >=45d span, >=30 points, zero raw
- * interest rows, >=90% positive non-transfer daily moves, max daily drop <0.25%, and annualized yield in 1.0%–7.5%.
+ * Whether an account that nothing else tells apart grows like Treasury bills or a money market fund: at least 45 days
+ * and 30 balances, nine of ten steps up, no real drop, and a yield of 1.0%-7.5% a year.
  */
-function isSteadyYieldAccount(
-  points: readonly BalancePoint[],
-  entries: readonly ClassifiedEntry[],
-  acctKey: string,
-  name: string,
-): boolean {
-  const first = points[0];
-  const latest = points.at(-1);
-  if (first === undefined || latest === undefined || !STEADY_YIELD_KINDS.has(latest.kind)) return false;
-  if (points.length < PROFILE_MIN_POINTS) return false;
+function isSteadyYieldAccount(growth: readonly Growth[], steps: readonly GrowthStep[]): boolean {
+  const [first, latest] = [growth[0], growth.at(-1)];
+  if (first === undefined || latest === undefined || growth.length < PROFILE_MIN_POINTS) return false;
   const spanDays = daysBetween(first.day, latest.day);
   if (spanDays < PROFILE_MIN_SPAN_DAYS) return false;
-  if (first.balanceCents < PROFILE_MIN_BALANCE_CENTS || latest.balanceCents < PROFILE_MIN_BALANCE_CENTS) return false;
-  if (hasRawInterestInSpan(entries, acctKey, '', latest.day)) return false;
-
-  const events = collectTransferEvents(entries, acctKey, name, first.day, latest.day);
-  const stats = steadyStepStats(points, events);
-  if (stats.nonZero < PROFILE_MIN_NONZERO_STEPS) return false;
-  if (stats.positive / stats.nonZero < PROFILE_MIN_POSITIVE_SHARE) return false;
-  if (stats.maxDropRatio >= PROFILE_MAX_DAILY_DROP_RATIO) return false;
-
-  const totalTransfers = events.reduce((sum, event) => sum + event.inflowCents, 0);
-  const netYield = latest.balanceCents - first.balanceCents - totalTransfers;
-  const avgBalance = points.reduce((sum, point) => sum + point.balanceCents, 0) / points.length;
-  if (avgBalance <= 0 || netYield <= 0) return false;
-  const annualized = (netYield / avgBalance) * (365 / spanDays);
+  if (Math.min(first.balanceCents, latest.balanceCents) < PROFILE_MIN_BALANCE_CENTS) return false;
+  const moving = steps.filter(({ cents }) => cents !== 0);
+  const plain = moving.filter(({ odd }) => !odd);
+  if (plain.length < PROFILE_MIN_NONZERO_STEPS || moving.length - plain.length > moving.length * PROFILE_MAX_ODD_SHARE)
+    return false;
+  if (plain.filter(({ cents }) => cents > 0).length < plain.length * PROFILE_MIN_POSITIVE_SHARE) return false;
+  if (plain.some(({ share }) => share <= -PROFILE_MAX_DAILY_DROP_RATIO)) return false;
+  const annualized = plain.reduce((sum, { share }) => sum + share, 0) * (365 / spanDays);
   return annualized >= PROFILE_MIN_APR && annualized <= PROFILE_MAX_APR;
 }
 
-function isTreasuryAccount(
-  points: readonly BalancePoint[],
-  treasuryByHoldings: ReadonlySet<string>,
-  entries: readonly ClassifiedEntry[],
-  acctKey: string,
-  name: string,
-): boolean {
-  const latest = points.at(-1);
-  if (latest === undefined || LIABILITY_KINDS.has(latest.kind) || latest.kind === 'cd') return false;
-  if (TREASURY_ACCOUNT_NAME.test(latest.account)) return true;
-  if (treasuryByHoldings.has(acctKey)) return true;
-  return isSteadyYieldAccount(points, entries, acctKey, name);
+/**
+ * Whether the growth of an account is interest that no other rule counts: a CD's is split off when it matures, and that
+ * of a retirement account or a stock plan is no income.
+ */
+function mayYield({ kind, account }: BalancePoint): boolean {
+  return !LIABILITY_KINDS.has(kind) && !NO_YIELD_KINDS.has(kind) && !CD_NAME.test(account);
 }
 
-function monthlyAnchors(
-  points: readonly BalancePoint[],
-): { readonly start: BalancePoint; readonly end: BalancePoint }[] {
-  const byMonth = new Map<string, BalancePoint[]>();
-  for (const point of points) {
-    const month = point.day.slice(0, 7);
-    byMonth.set(month, [...(byMonth.get(month) ?? []), point]);
-  }
-  const months = [...byMonth.keys()].sort();
-  const spans: { readonly start: BalancePoint; readonly end: BalancePoint }[] = [];
-  let prevEnd: BalancePoint | undefined;
-
-  for (const month of months) {
-    const list = byMonth.get(month) ?? [];
-    const first = list[0];
-    const last = list.at(-1);
-    if (first === undefined || last === undefined) continue;
-    const anchor = prevEnd ?? first;
-    if (anchor.day < last.day && daysBetween(anchor.day, last.day) >= MIN_MONTH_SPAN_DAYS) {
-      spans.push({ start: anchor, end: last });
-    }
-    prevEnd = last;
-  }
-  return spans;
+interface MonthOfInterest {
+  readonly fromDay: string;
+  readonly toDay: string;
+  readonly cents: number;
 }
 
-/** Estimates monthly interest for Treasury / bond / steady-yield accounts as `balance_growth - net_transfers_in_out`. */
+/** The interest of each month, without the first days of an account that has been seen for less than a week. */
+function monthsOf(growth: readonly Growth[], steps: readonly GrowthStep[]): MonthOfInterest[] {
+  const months: MonthOfInterest[] = [];
+  let fromDay = growth[0]?.day ?? '';
+  for (const month of new Set(steps.map(({ day }) => day.slice(0, 7)))) {
+    const own = steps.filter(({ day }) => day.startsWith(month));
+    const toDay = own.at(-1)?.day ?? fromDay;
+    const cents = own.reduce((sum, step) => (step.odd ? sum : sum + step.cents), 0);
+    if (daysBetween(fromDay, toDay) >= MIN_MONTH_SPAN_DAYS) months.push({ fromDay, toDay, cents });
+    fromDay = toDay;
+  }
+  return months;
+}
+
+/** Estimates monthly interest for Treasury / bond / steady-yield accounts from the growth that no transfer explains. */
 export function estimateTreasuryInterest(
   entries: readonly ClassifiedEntry[],
   balances: readonly BalancePoint[],
@@ -263,25 +247,32 @@ export function estimateTreasuryInterest(
   const added: ClassifiedEntry[] = [];
 
   for (const rawPoints of groupBalances(balances).values()) {
-    const points = steadyBalances(rawPoints);
-    const latest = points.at(-1);
-    if (latest === undefined) continue;
+    const latest = rawPoints.at(-1);
+    const first = rawPoints[0];
+    if (latest === undefined || first === undefined || !mayYield(latest)) continue;
     const acctKey = accountKey(latest.account, latest.accountEnding);
     const name = displayName(latest.account, latest.accountEnding);
-    if (!isTreasuryAccount(points, treasuryByHoldings, entries, acctKey, name)) continue;
+    const events = collectTransferEvents(entries, acctKey, name, '', latest.day);
+    const growth = growthOf(rawPoints, events);
+    const steps = growthSteps(growth);
+    const rows = interestRowsOf(entries, acctKey);
+    if (!treasuryByHoldings.has(acctKey) && !TREASURY_ACCOUNT_NAME.test(latest.account))
+      if (rows.length > 0 || !STEADY_YIELD_KINDS.has(latest.kind) || !isSteadyYieldAccount(growth, steps)) continue;
 
-    for (const { start, end } of monthlyAnchors(points)) {
-      if (hasRawInterestInSpan(entries, acctKey, start.day, end.day)) continue;
-      const balanceGrowth = end.balanceCents - start.balanceCents;
-      const netTransfers = netTransfersInSpan(entries, acctKey, name, start.day, end.day);
-      const interest = balanceGrowth - netTransfers;
-      const peak = Math.max(start.balanceCents, end.balanceCents, 0);
-      const maxReasonable = Math.max(MAX_MONTHLY_INTEREST_FLOOR, Math.round(peak * MAX_MONTHLY_YIELD_RATIO));
-      if (interest < MIN_INTEREST_CENTS || interest > maxReasonable) continue;
+    // What rows say beyond a month's growth belongs to the month before it: interest is paid after it was earned.
+    let ahead = 0;
+    for (const { fromDay, toDay, cents: grown } of monthsOf(growth, steps)) {
+      const paid = rows.reduce(
+        (sum, { day, amountCents }) => (day > fromDay && day <= toDay ? sum - amountCents : sum),
+        0,
+      );
+      const cents = grown - paid - ahead;
+      ahead = Math.max(0, -cents);
+      if (cents < MIN_INTEREST_CENTS) continue;
       added.push({
-        day: end.day,
+        day: toDay,
         merchant: `${name}利息（估算）`,
-        amountCents: -interest,
+        amountCents: -cents,
         kind: INCOME,
         category: '利息',
         parentCategory: '利息',

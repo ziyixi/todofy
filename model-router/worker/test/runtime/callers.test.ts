@@ -14,7 +14,7 @@ import {
   seedCost,
   testBudget,
 } from './harness.ts';
-import { callerBudget, providerStop } from '../../src/budget.ts';
+import { budgetCycle, callerBudget, providerStop } from '../../src/budget.ts';
 
 it('authenticates before parsing private bodies and never grants Newsletter owner history access', async () => {
   const harness = await startHarness({ ownerBypass: false });
@@ -463,16 +463,13 @@ describe('Claude research contexts', () => {
     });
   });
 
-  it('stops new Claude calls at the monthly estimated Anthropic limit and leaves OpenAI on its own limit', async () => {
+  it('stops new Claude calls at the estimated Anthropic limit of the cycle and leaves OpenAI on its own limit', async () => {
     await harness.db.prepare('DELETE FROM requests').run();
     harness.calls.length = 0;
     const haiku = 'claude-haiku-5-5';
-    const now = new Date();
-    const stop = providerStop(testBudget, 'anthropic', now.getTime());
-    await seedCost(harness, stop, {
-      model: haiku,
-      started: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 1,
-    });
+    const now = Date.now();
+    const stop = providerStop(testBudget, 'anthropic', now);
+    await seedCost(harness, stop, { model: haiku, started: budgetCycle(testBudget, now).startMs - 1 });
     // The earlier batch turns in this harness ended without usage, so their reserved amounts already count.
     await seedCost(harness, stop - 5_000_000, { model: 'claude-sonnet-5-5', app: 'newsletter' });
     const below = await harness.models.generate({
@@ -489,7 +486,7 @@ describe('Claude research contexts', () => {
       status: {
         status: 'RESOURCE_EXHAUSTED',
         reason: 'MODEL_SPEND_LIMIT',
-        message: 'The Router monthly estimated Anthropic usage limit has been reached.',
+        message: "The Router's estimated Anthropic usage limit for the budget cycle has been reached.",
       },
     });
     expect(
@@ -565,15 +562,14 @@ describe('the second private caller', () => {
     }
   }, 30000);
 
-  it('stops at its own monthly limit and leaves the first private caller alone', async () => {
+  it('stops at its own limit and leaves the first private caller alone', async () => {
     const harness = await startHarness({ anthropic: true });
     try {
-      const now = new Date();
-      // Last month's spend does not count; this month's does.
+      // The last cycle's spend does not count; this one's does.
       await seedCost(harness, 50_000_000, {
         model: haiku,
         app: 'private-jobs',
-        started: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 1,
+        started: budgetCycle(testBudget, Date.now()).startMs - 1,
       });
       await seedCost(harness, callerBudget(testBudget, 'private-jobs', Date.now()).capMicrousd, {
         model: haiku,
@@ -827,7 +823,7 @@ describe('private batches', () => {
       harness.claudeBatch.running = 1;
       const created = await client.createBatch({ entries: [entry('e-1'), entry('e-2')] });
       const reservation = created.usage?.estimatedCostMicrousd ?? 0;
-      // With its own month at its limit less one such reservation, the next batch of the same size no longer fits.
+      // With its own spend at its limit less one such reservation, the next batch of the same size no longer fits.
       const fresh = await startHarness({ anthropic: true });
       try {
         const cap = callerBudget(testBudget, 'private-jobs', Date.now()).capMicrousd;
@@ -872,7 +868,7 @@ describe('private batches', () => {
     const harness = await startHarness({ anthropic: true });
     try {
       const app = harness.forCaller('private-app');
-      // Other apps spent this month's Anthropic limit (testBudget) but one microusd; OpenAI's is spent.
+      // Other apps spent the cycle's Anthropic limit (testBudget) but one microusd; OpenAI's is spent.
       await seedCost(harness, providerStop(testBudget, 'anthropic', Date.now()) - 1, {
         model: 'claude-sonnet-5-5',
         app: 'todofy',
@@ -885,7 +881,7 @@ describe('private batches', () => {
         status: {
           status: 'RESOURCE_EXHAUSTED',
           reason: 'MODEL_SPEND_LIMIT',
-          message: 'The Router monthly estimated Anthropic usage limit leaves no room for this batch.',
+          message: "The Router's estimated Anthropic usage limit for the budget cycle leaves no room for this batch.",
         },
       });
       await expect(
@@ -1027,7 +1023,7 @@ describe('private batches', () => {
         generation: { usage: { estimatedCostMicrousd: 0 }, error: { reason: 'MODEL_CANCELLED' } },
       });
 
-      // OpenAI monthly spend stop refuses new OpenAI batches before touching OpenAI API.
+      // The OpenAI spend stop refuses new OpenAI batches before touching OpenAI API.
       const callsBefore = harness.calls.length;
       const isolated = await startHarness();
       try {
@@ -1038,7 +1034,7 @@ describe('private batches', () => {
           status: {
             status: 'RESOURCE_EXHAUSTED',
             reason: 'MODEL_SPEND_LIMIT',
-            message: 'The Router monthly estimated OpenAI usage limit leaves no room for this batch.',
+            message: "The Router's estimated OpenAI usage limit for the budget cycle leaves no room for this batch.",
           },
         });
         expect(isolated.calls).toHaveLength(0);

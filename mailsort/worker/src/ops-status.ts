@@ -24,7 +24,7 @@ import { ALARM_IDLE_MS, DAY, MINUTE, SECOND } from './limits.ts';
 import { modelErrorFacts } from './model-error.ts';
 import { authState } from './session.ts';
 import { effectiveMode, readSettings, type ClassificationProviderName } from './settings.ts';
-import { CLAUDE_MONTHLY_LIMIT_MICROS, utcDay, type Store } from './store.ts';
+import { utcDay, type Store } from './store.ts';
 import { SIGNALS } from './signals.ts';
 
 /**
@@ -59,13 +59,14 @@ export function setGuard(store: Store, input: unknown, write = true): GuardOutco
 /**
  * The selected provider's last safe error as one of Home's signals: configuration (not configured; auth, including a
  * caller the Router does not allow), Codex capacity (quota, rate limit) and everything else unavailable. Claude's
- * spend limit has its own signal.
+ * spend limit, Model Router's for this app or for the provider, has its own signal.
  */
 function modelSignal(provider: ClassificationProviderName, code: string): keyof typeof SIGNALS {
   const failure = code.slice(provider.length + 1);
   if (failure === 'not_configured') return `${provider}_not_configured`;
   if (['auth', 'not_allowed', '401', '403'].includes(failure)) return `${provider}_auth`;
   if (provider === 'codex' && (failure === 'quota' || failure === 'rate_limit')) return 'codex_quota';
+  if (provider === 'claude' && failure === 'spend_limit') return 'claude_spend_limit';
   return `${provider}_unavailable`;
 }
 
@@ -92,22 +93,13 @@ function promptSignals(store: Store, now: number): SignalFacts<keyof typeof SIGN
   return [signal('prompt_changed', { age_seconds: Math.floor((now - saved) / SECOND) }, saved)];
 }
 
-/** The selected provider's signal, if any: Claude's spend limit first, else its last error or a missing binding. */
+/** The selected provider's signal, if any: its last error or a missing binding. */
 function providerSignals(
   store: Store,
   env: StatusEnv,
   provider: ClassificationProviderName,
-  claude: { readonly month: string; readonly costMicros: number },
   now: number,
 ): SignalFacts<keyof typeof SIGNALS>[] {
-  if (provider === 'claude') {
-    const modelError = store.getMeta('claude_error') ?? (env.MODEL_ROUTER === undefined ? 'claude_not_configured' : '');
-    if (store.getMeta('claude_limited_month') === claude.month || claude.costMicros >= CLAUDE_MONTHLY_LIMIT_MICROS)
-      return [signal('claude_spend_limit')];
-    return modelError !== '' && modelError !== 'claude_spend_limit'
-      ? [failureSignal(store, provider, modelError, now)]
-      : [];
-  }
   const modelError =
     store.getMeta(`${provider}_error`) ?? (env.MODEL_ROUTER === undefined ? `${provider}_not_configured` : '');
   return modelError !== '' ? [failureSignal(store, provider, modelError, now)] : [];
@@ -167,8 +159,7 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, facts: Sta
       const mode = effectiveMode(settings, ceiling);
       const usage = store.usage(utcDay(now));
       const auth = authState(store, env);
-      const month = utcDay(now).slice(0, 7);
-      const claude = store.claudeUsage(month);
+      const claude = store.claudeUsage(now);
       const lastSync = Number(store.getMeta('last_sync_at') ?? '');
       const synced = Number.isFinite(lastSync) && lastSync > 0 ? lastSync : null;
 
@@ -180,13 +171,7 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, facts: Sta
       if (mode !== 'off')
         signals.push(
           ...gmailSignals(store, auth, synced, now),
-          ...providerSignals(
-            store,
-            env,
-            settings.classificationProvider,
-            { month, costMicros: claude.cost_micros },
-            now,
-          ),
+          ...providerSignals(store, env, settings.classificationProvider, now),
         );
       signals.push(...promptSignals(store, now));
 
@@ -197,7 +182,6 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, facts: Sta
         pending: store.count(`SELECT count(*) AS n FROM pending`),
         gmail_calls_today: usage.gmail_calls,
         claude_spent_usd: claude.cost_micros / 1_000_000,
-        claude_monthly_limit_usd: CLAUDE_MONTHLY_LIMIT_MICROS / 1_000_000,
         claude_input_tokens: claude.input_tokens,
         claude_cache_write_tokens: claude.cache_write_tokens,
         claude_cache_read_tokens: claude.cache_read_tokens,

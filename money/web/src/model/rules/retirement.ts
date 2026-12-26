@@ -1,22 +1,28 @@
 /**
- * Rule 7: 401(k) and Roth IRA retirement contribution estimation.
- * - Reclassifies any spending row targeting a retirement account to a transfer (never spending).
- * - Anchors 401(k) payroll contributions to a short window after detected payroll deposit dates (with safe fallback
- *   when payroll rows are absent for the period), and subtracts estimated same-day market gain/loss from peer
- *   broad-market accounts so market appreciation is never counted as contributions.
- * - Leaves unusually large single-day jumps above normal contribution caps unexplained so Rule 8 flags them as 待查.
+ * Rule 7: what the employer paid straight into a 401(k), read from the account's balance.
+ * - Payroll is the only source of a 401(k), so a deposit comes with a payday. Around each payday the middle balance of
+ *   the days before is compared with that of the days after, with the price moves taken off (market.ts). A price rise is
+ *   never a deposit.
+ * - A regular deposit repeats: it counts when the paydays around it show one too, and when it stands out from how far
+ *   the yardstick misses. A single step counts when it is far beyond what prices do: a bonus put in whole, which may
+ *   never show as a payday in the bank.
+ * - Where the account has its own rows for what was paid in (investments.ts), those count and nothing is estimated.
+ * - Units say no more than the balance does: funds reinvest dividends, an exchange settles over days, and a brokerage
+ *   window is given in dollars. So holdings only give the prices, best of all the account's own fund.
+ * - A lump that left another account of the owner's in the two months before is a rollover, not pay.
+ * - Money for a Roth IRA leaves one of the owner's own accounts, so the bank's row is the deposit (balance-transfers.ts)
+ *   and nothing is estimated here.
  */
-import { monthOf } from '../months.ts';
-import { isHoldingCoveredDay, type HoldingSpan } from './holdings.ts';
+import { addDays, monthOf } from '../months.ts';
+import { lastingStep, securityPrices, yardsticksFor, type DayWindow, type Yardstick } from './market.ts';
 import {
   accountKey,
-  balanceSeriesKey,
   daysBetween,
   deltaId,
   deltasOf,
+  EXACT_RETIREMENT_INCOME_NAME,
   groupBalances,
   INCOME,
-  median,
   normalizeMerchant,
   RETIREMENT_INCOME_NAME,
   SPENDING,
@@ -26,40 +32,52 @@ import {
   type BalanceKind,
   type BalancePoint,
   type ClassifiedEntry,
+  type HoldingPoint,
 } from './types.ts';
 
-const MAX_RETIREMENT_GAP_DAYS = 7;
-const MIN_401K_CENTS = 30_000;
-/** Single regular 401(k) payroll deposit ceiling ($6,000); unexplained jumps above this go to Rule 8 (待查). */
-const MAX_401K_CENTS = 600_000;
-const MIN_ROTH_CENTS = 20_000;
-/** Annual Roth IRA contribution ceiling ($8,000); unexplained jumps above this go to Rule 8 (待查). */
-const MAX_ROTH_CENTS = 800_000;
-const MIN_PCT_STEP = 0.025;
-const PAYDAY_WINDOW_MAX = 6;
-const PAYDAY_COVERAGE_MARGIN = 35;
 const MIN_PAYROLL_CENTS = 50_000;
-const PEER_MARKET_KINDS = new Set<BalanceKind>(['investment', 'hsa', 'roth_ira', 'retirement_401k']);
-const MIN_PEER_VOLATILITY = 0.0015;
-const MAX_PEER_RETURN = 0.08;
 const PAYROLL_WORDS = /\b(?:payroll|salary|paycheck|direct\s*dep(?:osit)?|employer|wages?)\b|工资|薪资|薪水|发薪/i;
 const NON_PAYROLL_WORDS =
   /\b(?:interest|dividend|refund|tax\s*ref|irs|reimburs|cd\s*matur)\b|利息|分红|退税|报销|定存/i;
 
-function isRetirementKind(kind: BalanceKind): kind is 'retirement_401k' | 'roth_ira' {
-  return kind === 'retirement_401k' || kind === 'roth_ira';
-}
+/** A deposit shows in the balance on the payday or up to this many days later. */
+const ARRIVAL_DAYS = 3;
+/** The days on each side of a payday whose balances are compared. */
+const BEFORE_DAYS = 6;
+const AFTER_DAYS = 8;
+/** Paydays closer together than this are one: a correction paid out beside the salary. */
+const MIN_DAYS_APART = 5;
+/** The paydays on each side whose middle step is the usual one. */
+const NEIGHBOURS = 2;
+const MIN_REGULAR_CENTS = 30_000;
+const MIN_REGULAR_SHARE = 0.004;
+/** How far below the usual one a regular deposit may be measured. */
+const LEAST_OF_USUAL = 0.25;
+/** What a yardstick misses adds up over the days between the two windows' middles, about eight of them. */
+const DRIFT_DAYS = 8;
+const CLEAR_OF_MISS = 2;
+/** Without a security's price the market's own drift, which has one direction for weeks, is in every step. */
+const CLEAR_OF_MARKET = 6;
+const MIN_LUMP_CENTS = 500_000;
+const MIN_LUMP_SHARE = 0.1;
+/** Accounts whose money may be rolled over into a 401(k). */
+const ROLLOVER_KINDS = new Set<BalanceKind | undefined>(['retirement_401k', 'investment']);
+const ROLLOVER_DAYS = 60;
+const ROLLOVER_TOLERANCE = 0.1;
+const ROLLOVER_LEAST_SHARE = 0.5;
+/** The most that law lets into one person's 401(k) in a year, employer's part included (2026: $72,000). */
+const MAX_YEAR_CENTS = 7_200_000;
 
 function isNonPayrollIncome(entry: ClassifiedEntry): boolean {
-  return (
-    NON_PAYROLL_WORDS.test(entry.merchant) ||
-    NON_PAYROLL_WORDS.test(entry.category) ||
-    NON_PAYROLL_WORDS.test(entry.parentCategory)
-  );
+  return [entry.merchant, entry.category, entry.parentCategory].some((text) => NON_PAYROLL_WORDS.test(text));
 }
 
-/** Extracts sorted unique payroll deposit dates from original non-estimated income entries. */
-function findPaydays(entries: readonly ClassifiedEntry[]): string[] {
+function isPayrollNamed(entry: ClassifiedEntry): boolean {
+  return [entry.merchant, entry.category, entry.parentCategory].some((text) => PAYROLL_WORDS.test(text));
+}
+
+/** The days a salary arrived: rows named payroll, or without any of those, an income that comes month after month. */
+export function findPaydays(entries: readonly ClassifiedEntry[]): string[] {
   const candidates = entries.filter(
     (entry) =>
       !entry.excluded &&
@@ -67,191 +85,121 @@ function findPaydays(entries: readonly ClassifiedEntry[]): string[] {
       entry.amountCents < 0 &&
       entry.estimated !== true &&
       entry.synthetic !== true &&
-      entry.rule !== 'cd-maturity' &&
+      entry.rule === undefined &&
       !isNonPayrollIncome(entry),
   );
-  const monthsByMerchant = new Map<string, Set<number>>();
-  for (const entry of candidates) {
-    if (-entry.amountCents < MIN_PAYROLL_CENTS) continue;
-    const key = normalizeMerchant(entry.merchant);
-    if (key === '') continue;
-    monthsByMerchant.set(key, (monthsByMerchant.get(key) ?? new Set<number>()).add(monthOf(entry.day)));
+  const named = candidates.filter(isPayrollNamed);
+  if (named.length > 0) return [...new Set(named.map(({ day }) => day))].sort();
+  const large = candidates.filter(({ amountCents }) => -amountCents >= MIN_PAYROLL_CENTS);
+  const months = new Map<string, Set<number>>();
+  for (const { merchant, day } of large) {
+    const key = normalizeMerchant(merchant);
+    if (key !== '') months.set(key, (months.get(key) ?? new Set<number>()).add(monthOf(day)));
   }
-  const recurring = new Set([...monthsByMerchant].filter(([, set]) => set.size >= 2).map(([key]) => key));
-  const days = new Set<string>();
-  for (const entry of candidates) {
-    const tagged =
-      PAYROLL_WORDS.test(entry.merchant) ||
-      PAYROLL_WORDS.test(entry.category) ||
-      PAYROLL_WORDS.test(entry.parentCategory);
-    if (tagged || (-entry.amountCents >= MIN_PAYROLL_CENTS && recurring.has(normalizeMerchant(entry.merchant))))
-      days.add(entry.day);
+  const recurring = large.filter(({ merchant }) => (months.get(normalizeMerchant(merchant))?.size ?? 0) >= 2);
+  return [...new Set(recurring.map(({ day }) => day))].sort();
+}
+
+/** Steps up too large for any price, on days that no payday explains. */
+function lumpDays(deltas: readonly BalanceDelta[], paydays: readonly string[]): string[] {
+  return deltas
+    .filter(
+      ({ deltaCents, prevCents, toDay }) =>
+        prevCents > 0 &&
+        deltaCents >= Math.max(MIN_LUMP_CENTS, prevCents * MIN_LUMP_SHARE) &&
+        !paydays.some((payday) => payday <= toDay && daysBetween(payday, toDay) <= ARRIVAL_DAYS),
+    )
+    .map(({ toDay }) => toDay);
+}
+
+function apart(days: readonly string[]): string[] {
+  const kept: string[] = [];
+  for (const day of [...new Set(days)].sort()) {
+    const last = kept.at(-1);
+    if (last === undefined || daysBetween(last, day) >= MIN_DAYS_APART) kept.push(day);
   }
-  return [...days].sort();
+  return kept;
 }
 
-function paydaysCover(day: string, paydays: readonly string[]): boolean {
-  const first = paydays[0];
-  const last = paydays.at(-1);
-  if (first === undefined || last === undefined) return false;
-  if (paydays.length === 1) {
-    const offset = daysBetween(first, day);
-    return offset >= 0 && offset <= PAYDAY_WINDOW_MAX;
-  }
-  return daysBetween(first, day) >= -PAYDAY_COVERAGE_MARGIN && daysBetween(day, last) <= PAYDAY_COVERAGE_MARGIN;
-}
-
-function matchedPayday(day: string, paydays: readonly string[]): string | null {
-  let latest: string | null = null;
-  for (const payday of paydays) {
-    const offset = daysBetween(payday, day);
-    if (offset >= 0 && offset <= PAYDAY_WINDOW_MAX) latest = payday;
-  }
-  return latest;
-}
-
-interface MarketPeer {
-  readonly seriesKey: string;
-  readonly key: string;
-  readonly kind: BalanceKind;
-  readonly byDay: ReadonlyMap<string, number>;
-  readonly typicalPct: number;
-}
-
-function buildMarketPeers(grouped: ReadonlyMap<string, readonly BalancePoint[]>): MarketPeer[] {
-  const peers: MarketPeer[] = [];
-  for (const [seriesKey, rawPoints] of grouped) {
-    const latest = rawPoints.at(-1);
-    if (latest === undefined || !PEER_MARKET_KINDS.has(latest.kind)) continue;
-    const clean = steadyBalances(rawPoints);
-    const byDay = new Map<string, number>();
-    const pcts: number[] = [];
-    for (let index = 0; index < clean.length; index++) {
-      const curr = clean[index];
-      if (curr === undefined) continue;
-      byDay.set(curr.day, curr.balanceCents);
-      const prev = clean[index - 1];
-      if (prev === undefined || prev.balanceCents <= 0) continue;
-      const gap = daysBetween(prev.day, curr.day);
-      if (gap > 0 && gap <= 3 && curr.balanceCents !== prev.balanceCents)
-        pcts.push(Math.abs(curr.balanceCents - prev.balanceCents) / (prev.balanceCents * Math.sqrt(gap)));
-    }
-    const typicalPct = pcts.length >= 3 ? median(pcts) : 0;
-    if (typicalPct < MIN_PEER_VOLATILITY) continue;
-    peers.push({
-      seriesKey,
-      key: accountKey(latest.account, latest.accountEnding),
-      kind: latest.kind,
-      byDay,
-      typicalPct,
-    });
-  }
-  return peers;
-}
-
-function hasRawTxInSpan(entries: readonly ClassifiedEntry[], acctKey: string, fromDay: string, toDay: string): boolean {
-  return entries.some(
-    (entry) =>
-      !entry.excluded &&
-      entry.synthetic !== true &&
-      entry.estimated !== true &&
-      accountKey(entry.account, entry.accountEnding) === acctKey &&
-      entry.day > fromDay &&
-      entry.day <= toDay,
-  );
-}
-
-function estimateMarketGain(
-  delta: BalanceDelta,
-  selfSeriesKey: string,
-  peers: readonly MarketPeer[],
-  entries: readonly ClassifiedEntry[],
-  alreadyExplained: ReadonlySet<string>,
-): { readonly gainCents: number; readonly hasPeer: boolean } {
-  if (delta.prevCents <= 0) return { gainCents: 0, hasPeer: false };
-  const returns: number[] = [];
-  for (const peer of peers) {
-    if (peer.seriesKey === selfSeriesKey) continue;
-    const prev = peer.byDay.get(delta.fromDay);
-    const curr = peer.byDay.get(delta.toDay);
-    if (prev === undefined || curr === undefined || prev <= 0) continue;
-    if (alreadyExplained.has(deltaId({ key: peer.key, kind: peer.kind, fromDay: delta.fromDay, toDay: delta.toDay })))
-      continue;
-    if (hasRawTxInSpan(entries, peer.key, delta.fromDay, delta.toDay)) continue;
-    const rate = (curr - prev) / prev;
-    const maxMove = Math.min(MAX_PEER_RETURN, Math.max(0.04, peer.typicalPct * 4 * Math.sqrt(delta.gapDays)));
-    if (Math.abs(rate) > maxMove) continue;
-    returns.push(rate);
-  }
-  if (returns.length === 0) return { gainCents: 0, hasPeer: false };
-  return { gainCents: Math.round(delta.prevCents * median(returns)), hasPeer: true };
-}
-
-function typicalAbsDelta(deltas: readonly BalanceDelta[]): number {
-  const moves = deltas.filter((delta) => delta.gapDays <= 3).map((delta) => Math.abs(delta.deltaCents));
-  return moves.length >= 4 ? median(moves) : 0;
-}
-
-function isFallbackStep(netCents: number, delta: BalanceDelta, medianMove: number): boolean {
-  if (delta.prevCents <= 0) return true;
-  if (netCents / delta.prevCents >= MIN_PCT_STEP) return true;
-  return medianMove > 0 && netCents >= Math.max(40_000, Math.round(medianMove * 2.2));
-}
-
-function isPaydayStep(netCents: number, delta: BalanceDelta, medianMove: number, hasPeer: boolean): boolean {
-  if (hasPeer) {
-    const floor = delta.prevCents > 0 ? Math.max(MIN_401K_CENTS, Math.round(delta.prevCents * 0.003)) : MIN_401K_CENTS;
-    return netCents >= floor;
-  }
-  return isFallbackStep(netCents, delta, medianMove);
-}
-
-interface ContributionCandidate {
-  readonly delta: BalanceDelta;
+interface Step {
+  readonly day: string;
   readonly cents: number;
-  readonly payday: string | null;
+  readonly balanceCents: number;
+  /** What the yardstick of this step may miss, in cents: less than this may be a price move. */
+  readonly doubtCents: number;
 }
 
-interface ContributionContext {
-  readonly paydays: readonly string[];
-  readonly peers: readonly MarketPeer[];
-  readonly entries: readonly ClassifiedEntry[];
-  readonly alreadyExplained: ReadonlySet<string>;
-  readonly covered?: readonly HoldingSpan[];
-}
-
-function collectAccountContributions(
+/**
+ * The change around each day, or null where the balances or prices do not say, and where something that another rule
+ * counted moved the same days.
+ */
+function stepsAt(
+  days: readonly string[],
   points: readonly BalancePoint[],
-  name: string,
-  ctx: ContributionContext,
-): ContributionCandidate[] {
-  const latest = points.at(-1);
-  if (latest === undefined || !isRetirementKind(latest.kind)) return [];
-  const seriesKey = balanceSeriesKey(latest.account, latest.accountEnding, latest.kind);
-  const deltas = deltasOf(points, name, MAX_RETIREMENT_GAP_DAYS);
-  const medianMove = typicalAbsDelta(deltas);
-  const [minCents, maxCents] =
-    latest.kind === 'retirement_401k' ? [MIN_401K_CENTS, MAX_401K_CENTS] : [MIN_ROTH_CENTS, MAX_ROTH_CENTS];
-  const byPayday = new Map<string, ContributionCandidate>();
-  const fallback: ContributionCandidate[] = [];
-
-  for (const delta of deltas) {
-    if (isHoldingCoveredDay(ctx.covered, delta.toDay)) continue;
-    if (ctx.alreadyExplained.has(deltaId(delta))) continue;
-    const { gainCents, hasPeer } = estimateMarketGain(delta, seriesKey, ctx.peers, ctx.entries, ctx.alreadyExplained);
-    const netCents = delta.deltaCents - gainCents;
-    if (netCents < minCents || netCents > maxCents) continue;
-    if (delta.kind === 'retirement_401k' && paydaysCover(delta.toDay, ctx.paydays)) {
-      const payday = matchedPayday(delta.toDay, ctx.paydays);
-      if (payday === null || !isPaydayStep(netCents, delta, medianMove, hasPeer)) continue;
-      const existing = byPayday.get(payday);
-      if (existing === undefined || netCents > existing.cents) byPayday.set(payday, { delta, cents: netCents, payday });
-      continue;
+  yardsticks: readonly Yardstick[],
+  countedDays: readonly string[],
+): (Step | null)[] {
+  return days.map((day, index) => {
+    const [previous, next] = [days[index - 1], days[index + 1]];
+    const [early, late] = [addDays(day, -BEFORE_DAYS), addDays(day, AFTER_DAYS)];
+    const settled = previous === undefined ? early : addDays(previous, ARRIVAL_DAYS);
+    const before: DayWindow = { from: settled > early ? settled : early, to: addDays(day, -1) };
+    const end = next === undefined ? late : addDays(next, -1);
+    const after: DayWindow = { from: addDays(day, ARRIVAL_DAYS), to: end < late ? end : late };
+    if (countedDays.some((each) => each > before.from && each <= after.to)) return null;
+    const balanceCents = points.findLast((point) => point.day < day)?.balanceCents;
+    if (balanceCents === undefined) return null;
+    for (const yardstick of yardsticks) {
+      const cents = lastingStep(points, yardstick.prices, before, after);
+      if (cents !== null) return { day, cents, balanceCents, doubtCents: doubtShare(yardstick) * balanceCents };
     }
-    if (!isFallbackStep(netCents, delta, medianMove)) continue;
-    fallback.push({ delta, cents: netCents, payday: null });
-  }
-  return [...byPayday.values(), ...fallback].sort((a, b) => (a.delta.toDay < b.delta.toDay ? -1 : 1));
+    return null;
+  });
+}
+
+/** The share of the balance below which a step may be the yardstick's miss. */
+function doubtShare({ miss, follows }: Yardstick): number {
+  return (follows ? CLEAR_OF_MISS : CLEAR_OF_MARKET) * miss * Math.sqrt(DRIFT_DAYS);
+}
+
+/** The middle step of the paydays nearest to `index`; of an even number the lower one, as a doubt is no deposit. */
+function usualStep(steps: readonly (Step | null)[], index: number): number | null {
+  const first = Math.max(0, Math.min(index - NEIGHBOURS, steps.length - 2 * NEIGHBOURS - 1));
+  const around = steps.slice(first, first + 2 * NEIGHBOURS + 1).filter((step) => step !== null);
+  const sorted = around.map(({ cents }) => cents).sort((a, b) => a - b);
+  return sorted.length < 2 ? null : (sorted[Math.floor((sorted.length - 1) / 2)] ?? null);
+}
+
+/** What was put in on one of the days, 0 for nothing. */
+function depositAt(steps: readonly (Step | null)[], index: number): number {
+  const own = steps[index];
+  if (own === null || own === undefined) return 0;
+  const doubt = own.doubtCents;
+  if (own.cents >= Math.max(MIN_LUMP_CENTS, own.balanceCents * MIN_LUMP_SHARE, doubt)) return own.cents;
+  const usual = usualStep(steps, index);
+  const least = Math.max(MIN_REGULAR_CENTS, own.balanceCents * MIN_REGULAR_SHARE, doubt / 2);
+  if (usual === null || usual < least || own.cents < usual * LEAST_OF_USUAL) return 0;
+  // A difference that the yardstick cannot tell from a price move is not one: the usual amount is the better guess.
+  return Math.abs(own.cents - usual) <= doubt ? usual : own.cents;
+}
+
+interface Deposit {
+  readonly day: string;
+  readonly cents: number;
+}
+
+/** The deposits of one account, never more in a year than law allows: what goes beyond is no payroll money. */
+function depositsOf(steps: readonly (Step | null)[]): Deposit[] {
+  const inYear = new Map<string, number>();
+  return steps.flatMap((step, index) => {
+    const cents = depositAt(steps, index);
+    if (step === null || cents <= 0) return [];
+    const year = step.day.slice(0, 4);
+    const sum = (inYear.get(year) ?? 0) + cents;
+    if (sum > MAX_YEAR_CENTS) return [];
+    inYear.set(year, sum);
+    return [{ day: step.day, cents }];
+  });
 }
 
 export interface RetirementResult {
@@ -259,80 +207,107 @@ export interface RetirementResult {
   readonly explainedDeltas: ReadonlySet<string>;
 }
 
-export interface RetirementOptions {
+export interface RetirementContext {
+  readonly balances: readonly BalancePoint[];
+  readonly holdings: readonly HoldingPoint[];
+  readonly accountKinds: ReadonlyMap<string, BalanceKind>;
+  readonly displayName: (account: string, ending: string) => string;
   readonly alreadyExplained: ReadonlySet<string>;
-  readonly coveredByHoldings?: ReadonlyMap<string, readonly HoldingSpan[]>;
 }
 
-/** Estimates 401(k) and Roth IRA contributions from balance increases and keeps retirement rows out of spending. */
+/** A row of the account itself that says what was paid in. */
+function isOwnDeposit(entry: ClassifiedEntry, key: string): boolean {
+  if (entry.excluded || entry.category !== EXACT_RETIREMENT_INCOME_NAME) return false;
+  return accountKey(entry.account, entry.accountEnding) === key;
+}
+
+/** A row that spends inside a retirement account buys something there; it is no spending. */
+function outOfSpending(entry: ClassifiedEntry, ctx: RetirementContext): ClassifiedEntry {
+  if (entry.excluded || entry.kind !== SPENDING) return entry;
+  const kind = ctx.accountKinds.get(accountKey(entry.account, entry.accountEnding));
+  if (kind !== 'retirement_401k' && kind !== 'roth_ira') return entry;
+  return {
+    ...entry,
+    kind: TRANSFER,
+    savingsKind: 'retirement',
+    place: ctx.displayName(entry.account, entry.accountEnding),
+    rule: 'retirement',
+  };
+}
+
+/** The falls in which an account of the owner's gave away most of what it held. */
+function largeFalls({ balances, displayName }: RetirementContext): BalanceDelta[] {
+  return [...groupBalances(balances).values()]
+    .filter((points) => ROLLOVER_KINDS.has(points.at(-1)?.kind))
+    .flatMap((points) => deltasOf(points, displayName(points[0]?.account ?? '', points[0]?.accountEnding ?? ''), 7))
+    .filter(
+      ({ deltaCents, prevCents }) => -deltaCents >= MIN_LUMP_CENTS && -deltaCents >= prevCents * ROLLOVER_LEAST_SHARE,
+    );
+}
+
+/** Whether a lump is money that left another retirement account: a mailed check takes weeks. */
+function isRollover({ day, cents }: Step, key: string, falls: readonly BalanceDelta[]): boolean {
+  if (cents < MIN_LUMP_CENTS) return false;
+  return falls.some((fall) => {
+    const days = daysBetween(fall.toDay, day);
+    if (fall.key === key || days < -ARRIVAL_DAYS || days > ROLLOVER_DAYS) return false;
+    return Math.abs(-fall.deltaCents - cents) <= cents * ROLLOVER_TOLERANCE;
+  });
+}
+
+/** Estimates payroll deposits into 401(k) accounts from their balances. */
 export function estimateRetirementContributions(
   entries: readonly ClassifiedEntry[],
-  balances: readonly BalancePoint[],
-  accountKinds: ReadonlyMap<string, BalanceKind>,
-  displayName: (account: string, ending: string) => string,
-  alreadyExplainedOrOptions: ReadonlySet<string> | RetirementOptions,
+  ctx: RetirementContext,
 ): RetirementResult {
-  const options =
-    'alreadyExplained' in alreadyExplainedOrOptions
-      ? alreadyExplainedOrOptions
-      : { alreadyExplained: alreadyExplainedOrOptions };
-  const { alreadyExplained, coveredByHoldings } = options;
-  const cleaned = entries.map((entry): ClassifiedEntry => {
-    if (entry.excluded || entry.kind !== SPENDING) return entry;
-    const ownKind = accountKinds.get(accountKey(entry.account, entry.accountEnding));
-    if (ownKind !== undefined && isRetirementKind(ownKind)) {
-      return {
-        ...entry,
-        kind: TRANSFER,
-        savingsKind: 'retirement',
-        place: displayName(entry.account, entry.accountEnding),
-        rule: 'retirement',
-      };
-    }
-    return entry;
-  });
+  const cleaned = entries.map((entry) => outOfSpending(entry, ctx));
+  const explainedDeltas = new Set<string>(ctx.alreadyExplained);
+  const plans = [...groupBalances(ctx.balances).values()]
+    .filter((points) => points.at(-1)?.kind === 'retirement_401k')
+    .map(steadyBalances);
+  if (plans.length === 0) return { entries: cleaned, explainedDeltas };
 
-  const grouped = groupBalances(balances);
   const paydays = findPaydays(cleaned);
-  const peers = buildMarketPeers(grouped);
+  const falls = largeFalls(ctx);
+  const securities = securityPrices(ctx.holdings);
   const added: ClassifiedEntry[] = [];
-  const explainedDeltas = new Set<string>(alreadyExplained);
-
-  for (const points of grouped.values()) {
-    const latest = points.at(-1);
-    if (latest === undefined || !isRetirementKind(latest.kind)) continue;
-    const name = displayName(latest.account, latest.accountEnding);
-    const covered = coveredByHoldings?.get(accountKey(latest.account, latest.accountEnding));
-    const chosen = collectAccountContributions(points, name, {
-      paydays,
-      peers,
-      entries: cleaned,
-      alreadyExplained: explainedDeltas,
-      ...(covered === undefined ? {} : { covered }),
-    });
-    for (const { delta, cents } of chosen) {
-      explainedDeltas.add(deltaId(delta));
-      // 401(k) contributions are payroll-deducted before checking; Roth IRA contributions come from after-tax funds.
-      const payrollDirect = delta.kind === 'retirement_401k';
+  for (const points of plans) {
+    const first = points[0];
+    if (first === undefined) continue;
+    const key = accountKey(first.account, first.accountEnding);
+    const place = ctx.displayName(first.account, first.accountEnding);
+    const allDeltas = deltasOf(points, place, ARRIVAL_DAYS);
+    const deltas = allDeltas.filter((delta) => !explainedDeltas.has(deltaId(delta)));
+    const countedDays = [
+      ...allDeltas.filter((delta) => explainedDeltas.has(deltaId(delta))).map(({ toDay }) => toDay),
+      ...cleaned.filter((entry) => isOwnDeposit(entry, key)).map(({ day }) => day),
+    ];
+    const days = apart([...paydays, ...lumpDays(deltas, paydays)]);
+    const steps = stepsAt(days, points, yardsticksFor(points, securities), countedDays).map((step) =>
+      step !== null && isRollover(step, key, falls) ? null : step,
+    );
+    for (const { day, cents } of depositsOf(steps)) {
+      for (const delta of deltas)
+        if (delta.deltaCents > 0 && delta.toDay >= addDays(day, -1) && delta.toDay <= addDays(day, AFTER_DAYS))
+          explainedDeltas.add(deltaId(delta));
       added.push({
-        day: delta.toDay,
-        merchant: `${name}存入（估算）`,
+        day,
+        merchant: `${place}存入（估算）`,
         amountCents: -cents,
-        kind: payrollDirect ? INCOME : TRANSFER,
-        category: payrollDirect ? RETIREMENT_INCOME_NAME : '',
-        parentCategory: payrollDirect ? RETIREMENT_INCOME_NAME : '',
-        account: delta.account,
-        accountEnding: delta.accountEnding,
+        kind: INCOME,
+        category: RETIREMENT_INCOME_NAME,
+        parentCategory: RETIREMENT_INCOME_NAME,
+        account: first.account,
+        accountEnding: first.accountEnding,
         excluded: false,
         estimated: true,
         synthetic: true,
         sourceKind: 'retirement',
         savingsKind: 'retirement',
-        place: name,
+        place,
         rule: 'retirement',
       });
     }
   }
-
   return { entries: [...cleaned, ...added], explainedDeltas };
 }

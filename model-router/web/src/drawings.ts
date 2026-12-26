@@ -22,14 +22,14 @@ import { dollars, modelErrorExplanation, percent, seconds, stateLabel } from './
 import { CALLERS, callerLabel, featureLabel, modelShortName, providerName } from './names';
 import { openThing } from './opened';
 import {
+  cycleBuckets,
   isFull,
-  monthBuckets,
   OTHER,
   partsOf,
   seriesOf,
   type Budget,
   type Counts,
-  type Month,
+  type Cycle,
   type Split,
 } from './usage';
 
@@ -43,7 +43,7 @@ export interface Naming {
 
 /** What the page read, and its naming. */
 export interface View extends Naming {
-  month: Month;
+  cycle: Cycle;
   buckets: readonly UsageBucket[];
   speeds: readonly CallSpeed[];
   models: readonly Model[];
@@ -66,8 +66,8 @@ export function namingOf(buckets: readonly UsageBucket[], models: readonly Model
   };
 }
 
-export function viewOf(month: Month, read: Pick<View, 'buckets' | 'speeds' | 'models'>): View {
-  return { ...read, month, ...namingOf(read.buckets, read.models) };
+export function viewOf(cycle: Cycle, read: Pick<View, 'buckets' | 'speeds' | 'models'>): View {
+  return { ...read, cycle, ...namingOf(read.buckets, read.models) };
 }
 
 /** 12/21 of a UTC day. */
@@ -88,7 +88,7 @@ export function calls(counts: Pick<Counts, 'calls' | 'atLeast'>): string {
 /** The quieter words beside an amount; a word first, so the two numbers do not read as one. */
 const callsBeside = (counts: Counts): string => `调用 ${calls(counts)}`;
 
-/** A budget's bar: how much of the limit is used, and where it will stand when the month ends. */
+/** A budget's bar: how much of the limit is used, and where it will stand when the cycle ends. */
 function budgetBar({ cap, used, forecast }: Budget): Pick<Share, 'fill' | 'forecast' | 'rows'> {
   if (used === undefined || cap <= 0) return { fill: 0, rows: [{ name: '上限', value: dollars(cap) }] };
   return {
@@ -96,14 +96,14 @@ function budgetBar({ cap, used, forecast }: Budget): Pick<Share, 'fill' | 'forec
     ...(forecast ? { forecast: forecast / cap } : {}),
     rows: [
       { name: '计入上限', value: `${dollars(used)} / ${dollars(cap)}` },
-      ...(forecast ? [{ name: '月底约', value: dollars(forecast) }] : []),
+      ...(forecast ? [{ name: '期末约', value: dollars(forecast) }] : []),
     ],
   };
 }
 
 /**
- * The words beside a caller's amount: its limit, or how much of the month's cost counts toward it when that is another
- * amount (a limit can start to count in the middle of a month), which is what the bar then shows.
+ * The words beside a caller's amount: its limit, or how much of the cycle's cost counts toward it when that is another
+ * amount (a call just made or reserved is in one of them first), which is what the bar then shows.
  */
 function limitText({ cap, used }: Budget, cost: number): string {
   if (used === undefined || dollars(used) === dollars(cost)) return `上限 ${dollars(cap)}`;
@@ -128,14 +128,14 @@ const NOTHING: Counts = {
   cached: 0,
 };
 
-/** This month's spend, one row per caller or model; a caller's bar is its own limit. */
+/** This cycle's spend, one row per caller or model; a caller's bar is its own limit. */
 function spendShares(view: View, split: Split): Share[] {
-  const parts = partsOf(monthBuckets(view.buckets, view.month.now), split);
-  const budgets = new Map(split === 'app' ? view.month.callers.map((budget) => [budget.key, budget]) : []);
+  const parts = partsOf(cycleBuckets(view.buckets, view.cycle), split);
+  const budgets = new Map(split === 'app' ? view.cycle.callers.map((budget) => [budget.key, budget]) : []);
   const idle = [...budgets.keys()].filter((key) => parts.every((part) => part.id !== key));
   return [...parts, ...idle.map((id) => ({ id, ...NOTHING }))].map((part) => {
     const budget = budgets.get(part.id);
-    const bar = budget ? budgetBar(budget) : { fill: part.cost / (view.month.total.cost || 1) };
+    const bar = budget ? budgetBar(budget) : { fill: part.cost / (view.cycle.total.cost || 1) };
     return {
       name: view.nameOf(split, part.id),
       value: part.cost,
@@ -154,13 +154,13 @@ function spendShares(view: View, split: Split): Share[] {
 }
 
 export function spendRing(view: View, split: Split): Drawing {
-  const { total, cap, forecast } = view.month;
+  const { total, cap, forecast } = view.cycle;
   return ring({
-    label: `本月费用${split === 'app' ? '按应用' : '按模型'}`,
+    label: `本期费用${split === 'app' ? '按应用' : '按模型'}`,
     parts: spendShares(view, split),
     centre: {
       value: dollars(total.cost),
-      lines: [...(cap === undefined ? [] : [`上限 ${dollars(cap)}`]), `月底约 ${dollars(forecast)}`],
+      lines: [...(cap === undefined ? [] : [`上限 ${dollars(cap)}`]), `期末约 ${dollars(forecast)}`],
     },
   });
 }
@@ -203,7 +203,7 @@ function stacked(view: View, buckets: readonly UsageBucket[], options: Daily, sl
 
 /** Columns by UTC day; a day opens. */
 export function daily(view: View, buckets: readonly UsageBucket[], options: Daily): Drawing {
-  const { days } = view.month;
+  const { days } = view.cycle;
   return stacked(view, buckets, options, {
     at: days,
     names: days.map(dayName),
@@ -217,10 +217,10 @@ export function hourly(view: View, buckets: readonly UsageBucket[], options: Dai
   return stacked(view, buckets, options, { at, names: at.map(clock) });
 }
 
-/** The home page's columns: a limit line at what each day may cost for the month to stay within its total. */
+/** The home page's columns: a limit line at what each day may cost for the cycle to stay within its total. */
 export function dailySpend(view: View, split: Split): Drawing {
-  const { cap, daysInMonth } = view.month;
-  const each = cap === undefined ? undefined : cap / daysInMonth;
+  const { cap, length } = view.cycle;
+  const each = cap === undefined ? undefined : cap / length;
   return daily(view, view.buckets, {
     label: '每天的费用',
     split,
@@ -266,7 +266,7 @@ export function speedBars(view: View): Drawing {
 
 /** The middle call of each day, and the slowest of the ordinary ones, in seconds. */
 export function speedLines(view: View, speeds: readonly CallSpeed[]): Drawing {
-  const { days } = view.month;
+  const { days } = view.cycle;
   const at = new Map(speeds.map((speed) => [Date.parse(speed.time ?? ''), speed]));
   const values = (key: 'median_ms' | 'slow_ms') => days.map((day) => at.get(day)?.[key] ?? null);
   return timeline({
@@ -307,9 +307,9 @@ export function shareBars(view: View, buckets: readonly UsageBucket[], split: Sp
 }
 
 export function callBars(view: View): Drawing {
-  const parts = partsOf(monthBuckets(view.buckets, view.month.now), 'app', (counts) => counts.calls);
+  const parts = partsOf(cycleBuckets(view.buckets, view.cycle), 'app', (counts) => counts.calls);
   return bars({
-    label: '本月谁调用得多',
+    label: '本期谁调用得多',
     dots: true,
     columns: 2,
     parts: parts.map((part) => ({
@@ -325,7 +325,7 @@ export function callBars(view: View): Drawing {
 
 /** What each limit has left, the ones that are used up first. */
 export function budgetBars(view: View, kind: 'callers' | 'providers'): Drawing {
-  const budgets = view.month[kind];
+  const budgets = view.cycle[kind];
   return bars({
     label: kind === 'callers' ? '每个应用的上限' : '每个供应商的上限',
     columns: 2,

@@ -22,7 +22,7 @@ export const machineToken = 'synthetic-newsletter-model-token';
 
 /** The synthetic budget every harness runs under: it reaches the Worker as a settings row, like the owner's. */
 const declaredBudget = {
-  total_usd: 120,
+  cycle: { total_usd: 120, day: 23, time: '16:00', utc_offset: '-08:00' },
   providers: { anthropic: 100, openai: 60, gemini: 5 },
   callers: {
     newsletter: { cap_usd: 15, inflight: 24, per_call_usd: 0.25 },

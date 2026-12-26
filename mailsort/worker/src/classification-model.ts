@@ -21,7 +21,7 @@ export interface ClassificationEmail {
 export type ClassificationItem = OutputOf<typeof classify>['items'][number];
 export type ClassificationAnswer = Answer<typeof classify>;
 
-/** Whether a stored safe code is a configuration failure the owner can fix (a spend limit waits for its month). */
+/** Whether a stored safe code is a configuration failure the owner can fix (a spend limit waits for Model Router's budget). */
 export function configurationCode(code: string): boolean {
   return /^(claude|codex|openai|google)_(auth|not_configured|not_allowed)$/.test(code);
 }

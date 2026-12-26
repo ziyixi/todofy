@@ -95,7 +95,7 @@ const REFUSALS: Readonly<Record<ErrorCode, Refusal>> = {
   unit_count_anomaly: {
     code: 'UNIT_COUNT_ANOMALY',
     message:
-      'A holding tripped the 100x unit-count anomaly guard (such as a short-term Treasury bill quoted at face value). Skip that anomalous position or fix its share count and call once more.',
+      'Nothing was stored: the quantity times the price of a holding is about 100 times what the account is worth, or 100 times more or less than when that holding was last handed over in the two weeks before. It is mostly a Treasury bill whose quantity is its face value in dollars. Leave out only the holdings like that, hand over all others and never change a quantity. Call once more.',
   },
 };
 const FAILED: Refusal = {
@@ -386,7 +386,7 @@ function registerReplaceHoldingsTool(server: McpServer, env: LedgerToolEnv): voi
     {
       title: 'Hand daily security holdings to the money app',
       description:
-        "Make the money app's security holdings of these days exactly what the finance app has. For daily current-position snapshots, ALWAYS set start_day = end_day = today and submit ONLY today's snapshot — never backfill historical days and never pass a multi-day range with a single day (which would drop prior days and is refused). Map account_id to account_mask from the accounts list when accounts share a name. If a tickerless 401(k) fund has price 0, pass positive total position value so unit price is derived, or skip unpriced positions (and omit the 401(k) account if most holdings lack prices). Rejects unpriced positive quantities and 100x unit-count anomalies. At most 2000 entries a call." +
+        "Make the money app's security holdings of these days exactly what the finance app has. For daily current-position snapshots, ALWAYS set start_day = end_day = today and submit ONLY today's snapshot — never backfill historical days and never pass a multi-day range with a single day (which would drop prior days and is refused). Map account_id to account_mask from the accounts list when accounts share a name. If a tickerless 401(k) fund has price 0, pass positive total position value so unit price is derived, or skip unpriced positions (and omit the 401(k) account if most holdings lack prices). Rejects unpriced positive quantities and quantities off by 100x (a Treasury bill counted in dollars of face value): leave out only that holding, never change its quantity, and hand the others over once more. At most 2000 entries a call." +
         ' ' +
         PRIVATE,
       inputSchema: z.strictObject({

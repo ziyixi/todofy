@@ -8,7 +8,7 @@ start:
   skip: ${item.shadow == true}
   # Watch itself told the owner of what was confirmed earlier (docs/design.md, section 8).
   from: 2026-12-24T07:00:00Z
-limits: {runs_per_day: 100, model_usd_per_month: 0.5}
+limits: {runs_per_day: 100, model_usd_per_30_days: 0.5}
 about: ['${steps.page.display_name}', '${item.watch_display_name}']
 steps:
   - id: page

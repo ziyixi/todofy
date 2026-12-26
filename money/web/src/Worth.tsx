@@ -86,9 +86,16 @@ export function MarketPanel({
 }) {
   const { market } = summary;
   const cents = market.marketCents;
+  // What was saved holds the estimated income, so the rest of the net worth's change is an estimate as well.
+  const aside = (
+    <>
+      {cents !== null && summary.earned.hasEstimated ? <Tag tone="info">估算</Tag> : null}
+      <Tag>不算收入</Tag>
+    </>
+  );
   const toneClass = cents === null || cents === 0 ? 'market-flat' : cents > 0 ? 'market-gain' : 'market-loss';
   return (
-    <Panel title="账面涨跌" note={`${chosenName(page)} · 市场涨跌不算收入`} span={span} aside={<Tag>不算收入</Tag>}>
+    <Panel title="账面涨跌" note={`${chosenName(page)} · 市场涨跌不算收入`} span={span} aside={aside}>
       <div className="market-card">
         <div className={`market-value ${toneClass}`}>{cents === null ? '暂无数据' : change(cents)}</div>
         {market.netWorthChangeCents === null ? null : (
@@ -100,7 +107,7 @@ export function MarketPanel({
           />
         )}
         <p className="quiet market-note">
-          持仓市价起伏带来的账面盈亏，独立列在净资产旁，不计入上方「挣到的钱」，也不影响储蓄率。
+          净资产的变化减去自己存下的，主要是持仓的市价起伏；还车贷、不计入花销的大额购物，和没有连上的账户进出的钱也在里面。不计入上方「挣到的钱」，也不影响储蓄率。
           {market.knownMonths > 0 && market.knownMonths < market.totalMonths
             ? `（当前仅统计数据齐全的 ${String(market.knownMonths)} 个月）`
             : ''}

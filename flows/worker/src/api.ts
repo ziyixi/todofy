@@ -143,7 +143,7 @@ function flowProto(store: Store, plan: Plan, now: number): Flow {
     ),
     limits: create(FlowLimitsSchema, {
       runsPerDay: plan.parsed.limits.runs_per_day,
-      modelUsdPerMonth: plan.parsed.limits.model_usd_per_month,
+      modelUsdPerMonth: plan.parsed.limits.model_usd_per_30_days,
     }),
     steps: [...plan.steps.values()].map(stepProto),
     edges,
@@ -151,7 +151,7 @@ function flowProto(store: Store, plan: Plan, now: number): Flow {
     paused: Boolean(row?.paused),
     activeRunCount: store.activeCount(plan.id),
     ...(lastRun !== null ? { lastRunTime: timestampFromMs(lastRun) } : {}),
-    monthCostUsd: store.monthly(plan.id, now) / 1_000_000,
+    monthCostUsd: store.recentCost(plan.id, now) / 1_000_000,
   });
 }
 

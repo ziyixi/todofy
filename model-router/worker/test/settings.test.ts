@@ -22,8 +22,8 @@ it('reads the budget in force before a reader change', () => {
 it('has a budget for exactly the callers the Router admits', () => {
   const budget = parseBudget(JSON.parse(committed));
   expect([...budgetCallers(budget)].sort()).toEqual([...ROUTER_CALLERS].sort());
-  const months = [...budget.months.keys()].map((month) => Date.parse(`${month}-15T00:00:00Z`));
-  for (const now of [Date.UTC(2000, 0, 1), ...months]) {
+  const cycles = [...budget.cycles.keys()].map((date) => Date.parse(`${date}T00:00:00Z`) + 7 * 86_400_000);
+  for (const now of [Date.UTC(2000, 0, 1), ...cycles]) {
     expect(Number.isNaN(now)).toBe(false);
     for (const app of ROUTER_CALLERS) {
       expect(callerBudget(budget, app, now).capMicrousd, app).toBeGreaterThan(0);
@@ -61,7 +61,7 @@ function database() {
 
 const small = (cap: number) =>
   JSON.stringify({
-    total_usd: 20,
+    cycle: { total_usd: 20, day: 1, time: '00:00', utc_offset: '+00:00' },
     providers: { anthropic: 10, openai: 5, gemini: 5 },
     callers: { console: { cap_usd: cap, inflight: 1, per_call_usd: 1 } },
   });

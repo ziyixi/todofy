@@ -139,7 +139,7 @@ for a reason this build does not know, by google.rpc.Code:
 
 | Kind | Reasons (code) | Handling |
 | --- | --- | --- |
-| Configuration | `MODEL_AUTH` (16), `MODEL_NOT_CONFIGURED` (9), `MODEL_NOT_ALLOWED` (7), `MODEL_SPEND_LIMIT`, `CALLER_SPEND_LIMIT` | No attempts; the next model pass waits an hour, and after an auth or configuration failure any settings save retries at once, also one made while the request was on its way. While Claude is selected, its spend limit and the Router's monthly cap for Mailsort wait for the next UTC month. |
+| Configuration | `MODEL_AUTH` (16), `MODEL_NOT_CONFIGURED` (9), `MODEL_NOT_ALLOWED` (7), `MODEL_SPEND_LIMIT`, `CALLER_SPEND_LIMIT` | No attempts; the next model pass waits an hour, and after an auth or configuration failure any settings save retries at once, also one made while the request was on its way. A spend limit ends when Model Router's next budget cycle starts, which only the Router knows, so it is asked every hour. |
 | Content | `MODEL_INVALID_REQUEST` (3), `MODEL_INVALID_ANSWER`, `MODEL_REFUSED`, `MODEL_OUTPUT_LIMIT`, `MODEL_UNSUPPORTED_TOOL` | Per-mail attempts, at most three, with the per-mail backoff. |
 | Timeout | `MODEL_TIMEOUT` (4) | Per-mail attempts, at most seven (about five hours). |
 | Infrastructure | `MODEL_QUOTA`, `MODEL_RATE_LIMIT`, `CALLER_INFLIGHT_LIMIT`, `MODEL_UNAVAILABLE`, `MODEL_BUSY`, `MODEL_MAINTENANCE`, `MODEL_STORAGE_UNAVAILABLE`, `MODEL_INTERNAL`, any other code, a transport failure | No attempts; the whole pass is deferred 5 minutes, doubling per consecutive deferred pass up to an hour, or longer for the Router's Retry-After; a quota at least an hour. Success resets the backoff. A model or effort selected meanwhile is asked at once. |
@@ -152,18 +152,16 @@ keep their original meanings; none are rewritten as judgments from the selected 
 
 Usage and price are optional inference metadata, not classification validity. A successful, valid result can be
 applied even when its usage or price is unavailable; it must not become `bad_answer` and trigger another paid call.
-Unknown accounting stays absent, not a zero-cost row. Claude's existing known-spend gate runs before the call;
-available known costs are still recorded even if the returned classification itself is invalid.
+Unknown accounting stays absent, not a zero-cost row. Available known costs are still recorded even if the returned classification itself is invalid.
 
 ## 5. Cost and credentials
 
-Mailsort keeps its existing $20/calendar-month local Claude budget. All Claude callers use Router's shared key in
-the original Brief workspace, whose aggregate provider cap is $80/month. Provider billing and the application's
-local ledger remain separate; the provider console is the authority for workspace spend. The Router's own monthly cap for
-Mailsort ([budget](../../model-router/settings/budget.json)) applies as well, whichever comes first.
+Mailsort has no budget of its own: Model Router's cap for it, and when a budget cycle starts, stand in the Router's
+[budget](../../model-router/settings/budget.json). All Claude callers use Router's shared key. Provider billing and the
+application's local ledger remain separate; the provider console is the authority for workspace spend.
 
-The app stores Router-returned Claude usage and cost estimates in the existing SQLite store, by UTC day, and sums
-at most one month's rows. Pricing and native token normalization belong to Router. Historical costs stay frozen;
+The app stores Router-returned Claude usage and cost estimates in the existing SQLite store, by UTC day, and shows
+the sum of the last 30 days. Pricing and native token normalization belong to Router. Historical costs stay frozen;
 unavailable usage or cost stays unknown. Even an invalid result counts when returned usage reports consumption.
 
 Stable instruction blocks remain base first, then nonempty personal rules; message-specific email/time data follows
@@ -171,10 +169,10 @@ them. Mailsort never sends a cache hint: a five-minute cache write costs about a
 batches at the configured interval rarely reuse it. Cache reads/writes the provider reports anyway are still recorded
 and priced. See [Router design](../../model-router/docs/design.md).
 
-At recorded Claude cost >= $20, new Claude calls wait until the next UTC month. A provider spend refusal does the same even if
-local accounting is lower. Network responses lost before usage is read and out-of-app calls may be absent locally;
+After a spend refusal the mail stays pending without an attempt charged and the next pass asks again an hour later;
+the Router refuses before any provider is called, so asking costs nothing. Network responses lost before usage is read and out-of-app calls may be absent locally;
 Anthropic's console is the billing authority. Config/auth failures stay visible and do not assign fallback P1.
-Claude's monthly cap applies only to Claude. Selecting another provider preserves those records as
+The Router's refusal applies only to the provider it names. Selecting another provider preserves those records as
 history. OpenAI and Gemini API costs are recorded by Router and follow provider limits without adding them to the
 Claude ledger. Codex uses the existing ChatGPT subscription, subject to its account/model availability and usage limits;
 the app does not convert Codex tokens into Claude API fees. A saved login or a healthy process cannot establish
@@ -235,7 +233,7 @@ are cleared 14 days after the mail was decided, so an older day has its chart bu
 flow diagram (`GetMailFlow`) went with it on 2026-12-22: nothing writes the `flow` table any more, its rows stay in the
 backup and are deleted after 400 days.
 
-设置 also shows recorded monthly Claude cost/tokens and actual Claude cache reads/writes. While Codex is selected,
+设置 also shows the last 30 days' recorded Claude cost/tokens and actual Claude cache reads/writes. While Codex is selected,
 Claude figures are labelled history and the card points to the Model Router console for usage.
 `ServiceStatus.classifier` reports the selected provider, saved model/effort, local configuration, next batch time,
 safe error and last successful response; configuration presence does not check network reachability or authentication.
@@ -282,7 +280,7 @@ spans in place, preserving focus and expanded details. Home owns its existing wa
 
 Use synthetic Gmail/Claude/Codex endpoints, the independent Gmail operation table, real workerd/SQLite, the generated
 owner API and the fault tests, which run the release bundle (`faults/`). Cover batch ID validation, all four Gmail outcomes, preserved
-read/star/other labels, already-classified skips, default and configured cadence, retry/quota schedule preservation, actual usage, monthly reset/wait, auth/provider
+read/star/other labels, already-classified skips, default and configured cadence, retry/quota schedule preservation, actual usage, the hourly retry after a spend limit, auth/provider
 failure and ordinary write-cap waits. Cover provider persistence, legacy defaults, selected-provider errors, no fallback
 and preserved mode/prompt/budget history. CPU tests must reach the active batched model path. Gateway checks
 use the shared Python wire codec, a fake SDK and offline pinned-feature inspection. Frozen contract fixtures

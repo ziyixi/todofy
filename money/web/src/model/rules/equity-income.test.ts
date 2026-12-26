@@ -1,7 +1,16 @@
 /** Synthetic unit tests for Rule 6: employer stock vesting income estimation. */
+import { balancesOf, daysFrom, eachDay, entry, holding } from '../../test/ledger.ts';
 import { inferBalanceTransfers } from './balance-transfers.ts';
-import { estimateEquityIncome } from './equity-income.ts';
-import { EQUITY_INCOME_NAME, INCOME, SPENDING, type BalancePoint, type ClassifiedEntry } from './types.ts';
+import { countStockSales, estimateEquityIncome } from './equity-income.ts';
+import {
+  buildAccountKinds,
+  EQUITY_INCOME_NAME,
+  INCOME,
+  SPENDING,
+  TRANSFER,
+  type BalancePoint,
+  type ClassifiedEntry,
+} from './types.ts';
 
 const displayName = (account: string) => account;
 
@@ -198,5 +207,76 @@ describe('Rule 6: employer stock vesting income', () => {
       ['2026-03-06', -1_000_000],
       ['2026-04-06', -1_000_000],
     ]);
+  });
+
+  it('counts no step that the share price makes in a day', () => {
+    const days = { '2026-03-01': 1_000_000, '2026-03-02': 1_000_000, '2026-03-03': 1_070_000, '2026-03-04': 1_080_000 };
+    const balances = balancesOf('Example Stock Plan', 'stock_plan', days);
+    expect(estimateEquityIncome([], balances, displayName, new Set()).entries).toEqual([]);
+  });
+
+  it('takes the move of the share price off a step where the ledger has the prices', () => {
+    const name = 'Example Stock Plan';
+    const balances = balancesOf(name, 'stock_plan', { '2026-03-01': 1_000_000, '2026-03-02': 1_200_000 });
+    const at = (price: number) => [
+      holding('2026-03-01', name, 'EXMP', 0, 100),
+      holding('2026-03-02', name, 'EXMP', 0, price),
+    ];
+    const vests = (price: number) =>
+      estimateEquityIncome([], balances, displayName, new Set(), { holdings: at(price) }).entries.map(
+        (row) => -row.amountCents,
+      );
+    expect(vests(120)).toEqual([]);
+    expect(vests(100)).toEqual([200_000]);
+  });
+
+  it('counts the first vest after the plan was sold empty', () => {
+    const days = {
+      '2026-03-01': 500_000,
+      '2026-03-02': 0,
+      '2026-03-20': 0,
+      '2026-03-21': 180_000,
+      '2026-03-22': 181_000,
+    };
+    const balances = balancesOf('Example Stock Plan', 'stock_plan', days);
+    const { entries } = estimateEquityIncome([], balances, displayName, new Set());
+    expect(entries.map((row) => [row.day, -row.amountCents])).toEqual([['2026-03-21', 180_000]]);
+  });
+});
+
+describe('Rule 6: what a stock plan’s broker sent to the bank', () => {
+  const sale = (day: string, more: Partial<ClassifiedEntry> = {}) =>
+    entry({ day, merchant: 'Etrade Moneylink', amountCents: -300_000, kind: TRANSFER, ...more });
+  const bank = balancesOf('Example Checking', 'checking', { '2026-01-01': 100_000 });
+  const count = (rows: readonly ClassifiedEntry[], balances: readonly BalancePoint[] = []) =>
+    countStockSales(rows, balances, [], buildAccountKinds([...bank, ...balances])).filter((row) => row.kind === INCOME);
+
+  it('is the income of the time before the plan’s first balance, and a sale of counted shares after it', () => {
+    const plan = balancesOf('Example Stock Plan', 'stock_plan', { '2026-03-01': 0, '2026-03-02': 200_000 });
+    const counted = count([sale('2026-01-10'), sale('2026-02-10'), sale('2026-03-10')], plan);
+    expect(counted.map((row) => row.day)).toEqual(['2026-01-10', '2026-02-10']);
+    expect(counted[0]).toMatchObject({ category: EQUITY_INCOME_NAME, estimated: true, sourceKind: 'equity' });
+  });
+
+  it('is no income when the owner sends money there too, or has another account there', () => {
+    const sent = entry({ day: '2026-01-02', merchant: 'Etrade Transfer', amountCents: 100_000, kind: TRANSFER });
+    expect(count([sent, sale('2026-01-10')])).toEqual([]);
+    const own = balancesOf('Etrade Brokerage', 'investment', { '2026-01-01': 500_000 });
+    expect(count([sale('2026-01-10')], own)).toEqual([]);
+  });
+
+  it('is no income on a card, when it is small change, and when it is a purchase', () => {
+    const card = balancesOf('Example Card', 'credit', { '2026-01-01': 0 });
+    expect(count([sale('2026-01-10', { account: 'Example Card' })], card)).toEqual([]);
+    expect(count([sale('2026-01-10', { amountCents: -500 })])).toEqual([]);
+    expect(count([sale('2026-01-10', { kind: SPENDING })])).toEqual([]);
+  });
+
+  it('is the income of shares sold as they vest, also when the ledger knows the plan', () => {
+    const day = (from: string, cents: number) => eachDay(daysFrom(from, 20), () => cents);
+    const empty = balancesOf('Example Stock Plan', 'stock_plan', day('2026-03-01', 0));
+    expect(count([sale('2026-03-10')], empty)).toHaveLength(1);
+    const full = balancesOf('Example Stock Plan', 'stock_plan', day('2026-03-01', 500_000));
+    expect(count([sale('2026-03-10'), sale('2026-03-10', { kind: INCOME, category: '投资' })], full)).toEqual([]);
   });
 });

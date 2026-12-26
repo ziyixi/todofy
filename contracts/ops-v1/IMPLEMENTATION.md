@@ -325,7 +325,7 @@ in effect until a status taken after it has `sorting_off` false (`effect_mode` i
 backed up and restored like every owner setting.
 
 Counters: `decided_today`, `applied_today`, `unsure_today`, `pending`, `gmail_calls_today`,
-`last_sync_minutes` once known, `claude_spent_usd`, `claude_monthly_limit_usd`, `claude_input_tokens`,
+`last_sync_minutes` once known, `claude_spent_usd`, `claude_input_tokens`,
 `claude_cache_write_tokens`, `claude_cache_read_tokens`, `claude_output_tokens`, optional `claude_thinking_tokens`,
 `backup_age_seconds` once known, `restore_drill_age_hours` once a drill passed, and the second copy's (§3l). Claude spend is observed even when another provider is selected.
 
@@ -584,9 +584,10 @@ second copy's (§3l); no capabilities yet. `setGuard` is refused with `invalid_i
 turn 7 hours, a private batch 25) in a bounded two-day window, and RouterEngine backup and restore drill facts. Counters
 are `requests_today`, `succeeded_today`, `failed_today`, `interrupted` (the still-running count), known
 `backup_age_seconds`, `restore_drill_age_hours` once a drill passed (model-router/docs/backup.md 恢复演练) and Router's own
-`anthropic_estimated_month_usd`, `openai_estimated_month_usd` and `gemini_estimated_month_usd`
-(model-router/docs/design.md "Anthropic estimate" and "Ops signals"), and the model budget premise checks
-`budget_calls_over_bound_month` and `budget_batches_over_reservation_month` (D1 `budget_breaches`, at most a row per
+`anthropic_estimated_cycle_usd`, `openai_estimated_cycle_usd` and `gemini_estimated_cycle_usd`
+(model-router/docs/design.md "Anthropic estimate" and "Ops signals"), the length of the budget cycle and what is left of
+it (`budget_cycle_days`, `budget_cycle_days_left`), and the model budget premise checks
+`budget_calls_over_bound_cycle` and `budget_batches_over_reservation_cycle` (D1 `budget_breaches`, at most a row per
 caller and kind; contracts/model-budget-v1 README "Premises"), left out when that read fails. The capability is
 `op_catalog`; there is no guard, and `setGuard` is refused with `invalid_input`. During maintenance the Router reports
 `down` and the `maintenance_mode` signal alongside the other observations. A caller pause alone leaves health

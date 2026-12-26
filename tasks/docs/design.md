@@ -383,9 +383,11 @@ Focus keeps one timer in Tasks (`focusTimer`): Start counts on Tasks' today, Pau
 session, and Stop or a pomodoro's Finish saves it as one record of whole minutes when it reached a minute.
 Count-up, Focus's default, stops at four hours; the web keeps another length chosen in Focus on the device
 (localStorage `tasks.focus-timer`, in seconds). Completing a task, from any list, Plan or Focus, is one Tasks
-`CompleteTask` batch: the occurrence, the task and its Steps marked done in `focus_day`'s queue (empty: Tasks'
-today), and a related running or paused session on the task or a descendant saved as a record and stopped, its
-Steps marked on the session's own day. An unrelated timer is left alone, and completing an unplanned task adds
+`CompleteTask` batch. For a repeat that advances, one occurrence marks just one day of the subtree's queue done.
+It takes `focus_day` (by default Tasks' today) if any step is open there, otherwise the day of a related timer.
+A timer on the task or a descendant stops only up to the selected day. A later session keeps running.
+A final completion, including the last repeat, stops any related timer and settles both days. Time is always saved
+on the session's own day. An unrelated timer is left alone, and completing an unplanned task adds
 it to no queue. Reopening opens the queue rows that completion marked. There is no separate settlement step to
 fail. Records are edited, added and deleted with their etags. Focus owns daily execution; GTD Time owns the current
 week/month statistics through its bounded report, as described in [GTD](gtd.md).
@@ -426,7 +428,7 @@ The owner's iPhone widget shows today's queue and the timer, and acts through th
 `focus_get`, `focus_check` and `focus_timer`. Its copy of the day can be half an hour old, so its check names a state, not
 an etag: `CheckFocusStep` makes the step of that day done or open again and answers what stands when it already is, so
 two taps for one day complete one occurrence of a recurring task. A step still open on two days is two occurrences, as in
-Focus. A check of an earlier day leaves today's session of a recurring step running, and a completion of another day is
+Focus. Both completion methods settle the same day, including after a separate Stop. A completion of another day is
 not undone (it refuses, and Tasks' own pages undo it). Starting from there sends `off_computer`, which only says that an
 idle computer means nothing for this session (Pause when away, below).
 

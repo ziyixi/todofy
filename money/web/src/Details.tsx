@@ -21,6 +21,7 @@ import {
 } from './model/book.ts';
 import { halvesOf, LARGE } from './model/compare.ts';
 import { REST, shownGroup, shownGroups } from './model/flow.ts';
+import { isSalary } from './model/income-summary.ts';
 import { monthName, monthOf, monthsIn, rangeName, within, yearOf } from './model/months.ts';
 import { estimatedPlaces, placed } from './model/savings.ts';
 import type { Open, View } from './model/views.ts';
@@ -189,6 +190,19 @@ function MerchantDetail({ page, view: { name } }: Props<'merchant'>) {
   );
 }
 
+const ESTIMATE_NOTES: Readonly<Partial<Record<NonNullable<Row['sourceKind']>, string>>> = {
+  equity: '归属的股票没有流水：有股票账户的余额时按余额跳升估算，更早的按卖出股票后转进银行的钱算。',
+  retirement: '工资直扣进 401(k) 的钱没有流水：按账户余额的跳升减去同一天的市场涨跌估算。',
+  interest: '国债账户没有利息流水：按余额的增长减去转入转出估算。',
+};
+
+/** How the estimated rows of a source were found, one sentence for each way. */
+function estimateNote(rows: readonly Row[]): string {
+  const kinds = new Set(rows.flatMap((row) => (row.estimated === true ? [row.sourceKind] : [])));
+  const notes = [...kinds].flatMap((kind) => (kind === undefined ? [] : (ESTIMATE_NOTES[kind] ?? [])));
+  return notes.join('') || '没有逐笔流水，按账户余额的变化估算。';
+}
+
 function SourceDetail({ page, view: { name, of } }: Props<'source'>) {
   const { book, chosen } = page;
   const rows = useMemo(() => book.rows.filter((row) => row.kind === 'income' && of.includes(row.group)), [book, of]);
@@ -206,7 +220,7 @@ function SourceDetail({ page, view: { name, of } }: Props<'source'>) {
       {estimated ? (
         <p className="detail-tags">
           <Tag tone="info">估算</Tag>
-          <span className="quiet">按账户每日余额跳升估算，混有股价波动，并非精确交易流水。</span>
+          <span className="quiet">{estimateNote(picked)}</span>
         </p>
       ) : null}
       <Section title="每个月进来多少">
@@ -215,7 +229,11 @@ function SourceDetail({ page, view: { name, of } }: Props<'source'>) {
       <Section title="最近几笔">
         <Entries rows={latest(rows, 6)} />
       </Section>
-      <p className="quiet">这是到手的数。工资单里先扣掉的税和未同步的养老金不经过银行，账上看不到。</p>
+      {rows.some(isSalary) ? (
+        <p className="quiet">
+          这是到手的数。工资单里先扣掉的税不经过银行，账上看不到；直扣进 401(k) 的钱在「退休存入」里单列。
+        </p>
+      ) : null}
     </>
   );
 }
@@ -385,7 +403,9 @@ function WorthDetail({ page, view: { month }, open }: Props<'worth'>) {
       <Section title="这个月花得最多的地方">
         <Merchants rows={spent} colour={1} open={open} />
       </Section>
-      <p className="quiet">公司直接存进养老账户的钱不经过银行，也算在「其余」里。</p>
+      <p className="quiet">
+        看得出是归属股票或退休存入的，已经算在收入里；没有余额可看的养老账户存入的钱，也在「账面涨跌」里。
+      </p>
     </>
   );
 }
