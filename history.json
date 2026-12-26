@@ -528,7 +528,6 @@
 {"checked_at": null, "merged_at": "2026-12-11T12:12:54Z", "source": "d1a56132bee11f46bbb6e578ce962c2e9f909ed6", "units": {"personal-mcp": "2026-12-11T12:31:23Z"}},
 {"checked_at": null, "merged_at": "2026-12-11T11:06:07Z", "source": "8fb4ad40928fc610ad10de4ed28e3276f75f646f", "units": {"fleet": "2026-12-11T11:30:38Z", "personal-mcp": "2026-12-11T11:32:20Z", "todofy": "2026-12-11T11:31:34Z"}},
 {"checked_at": null, "merged_at": "2026-12-11T10:44:55Z", "source": "512f7a6a052dd47cd5c659a07a75fed40d1c60d2", "units": {"fleet": "2026-12-11T11:04:57Z", "todofy": "2026-12-11T11:07:23Z"}},
-{"checked_at": null, "merged_at": "2026-12-11T10:14:02Z", "source": "ec21502d70ae4aa2a263b50cdf538bb16ed46440", "units": {"fleet": "2026-12-11T10:39:35Z", "todofy": "2026-12-11T10:40:37Z"}},
-{"checked_at": null, "merged_at": "2026-12-11T10:10:19Z", "source": "ba4f9fa593cb05736626b45f504be29a512df99b", "units": {"fleet": "2026-12-11T10:22:57Z", "todofy": "2026-12-11T10:24:13Z"}}
+{"checked_at": null, "merged_at": "2026-12-11T10:14:02Z", "source": "ec21502d70ae4aa2a263b50cdf538bb16ed46440", "units": {"fleet": "2026-12-11T10:39:35Z", "todofy": "2026-12-11T10:40:37Z"}}
 ]
 }
