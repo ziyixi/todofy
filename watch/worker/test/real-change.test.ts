@@ -72,9 +72,10 @@ describe('sense', () => {
   it.each(['1,'.repeat(50_000), '.'.repeat(100_000), 'a - '.repeat(30_000), `${' '.repeat(3)}⟨`.repeat(20_000)])(
     'reads a hostile line in linear time',
     (line) => {
-      const start = performance.now();
+      const start = process.threadCpuUsage();
       sense(line);
-      expect(performance.now() - start).toBeLessThan(1_000);
+      const { user, system } = process.threadCpuUsage(start);
+      expect((user + system) / 1000).toBeLessThan(1_000);
     },
   );
 });
