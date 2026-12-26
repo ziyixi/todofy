@@ -230,3 +230,33 @@ test('an automatic event stops at its retry window: seven days or 48 attempts, t
   );
   assert.equal(last.next, null);
 });
+
+test('a later delivery claim keeps its ownership when an older attempt finishes', async (t) => {
+  const { env, eventID } = await queued();
+  const { delivery, calls } = await attempt(t, env, eventID, async () => {
+    await env.DB.prepare("UPDATE deliveries SET claim_token='replacement' WHERE event_id=?").bind(eventID).run();
+    return new Response(null, { status: 204 });
+  });
+  assert.equal(calls, 1);
+  assert.equal(delivery.claim_token, 'replacement');
+  assert.equal(delivery.state, 'sending');
+});
+
+test('a cancellation before the claim or a pause after it prevents any send', async (t) => {
+  for (const when of ['before', 'after']) {
+    const { env, eventID } = await queued();
+    const batch = env.DB.batch.bind(env.DB);
+    t.mock.method(env.DB, 'batch', async (statements) => {
+      const claiming = statements[0].sql.includes("UPDATE deliveries SET state='sending'");
+      if (claiming && when === 'before')
+        env.DB.sqlite.prepare("UPDATE deliveries SET state='cancelled' WHERE event_id=?").run(eventID);
+      const result = await batch(statements);
+      if (claiming && when === 'after') env.DB.sqlite.exec('UPDATE app_settings SET send_paused=1');
+      return result;
+    });
+    const { calls, delivery } = await attempt(t, env, eventID, 204);
+    assert.equal(calls, 0, when);
+    if (when === 'before') assert.equal(delivery.state, 'cancelled');
+    else assert.equal(delivery.claim_token, null);
+  }
+});
