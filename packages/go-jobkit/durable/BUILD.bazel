@@ -46,6 +46,7 @@ go_test(
     name = "durable_test",
     srcs = [
         "durable_test.go",
+        "log_test.go",
         "record_test.go",
         "slots_test.go",
     ],
