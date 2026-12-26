@@ -32,6 +32,7 @@ type Settings = typeof settings;
 
 describe('the owner-app preset', () => {
   it('holds the dashboard parameters of SPEC §5.4', () => {
+    expect(ownerAppPolicy({ ...settings, DEV_AUTH_BYPASS: 'false' }).devBypass?.enabled).toBe(false);
     const policy = ownerAppPolicy({ ...settings, DEV_AUTH_BYPASS: undefined });
     expect(policy).toMatchObject({
       issuer: settings.ACCESS_ISSUER,
