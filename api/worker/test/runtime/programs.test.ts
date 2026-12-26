@@ -208,11 +208,16 @@ describe('a call', () => {
   it('comes no more often than a program may, counted for each alone', () =>
     withEntry(async (entry) => {
       const [one, two] = [await entry.program({ changeApps: ['watch'] }), await entry.program({ readApps: ['watch'] })];
-      const burst = async (key: string, count: number) => {
-        const answers = await Promise.all(Array.from({ length: count }, () => entry.call(key, WATCHES)));
-        return answers.filter(({ status }) => status === 429);
-      };
-      const refused = await burst(one.key, 260);
+      // Keep all 260 requests in the burst without opening 260 loopback connections at once.
+      const answers: Response[] = [];
+      const count = 260;
+      for (let from = 0; from < count; from += 32) {
+        const length = Math.min(32, count - from);
+        answers.push(...(await Promise.all(Array.from({ length }, () => entry.call(one.key, WATCHES)))));
+      }
+      expect(answers).toHaveLength(count);
+      expect(answers.every(({ status }) => status === 200 || status === 429)).toBe(true);
+      const refused = answers.filter(({ status }) => status === 429);
       // The minute may turn once meanwhile.
       expect(refused.length).toBeGreaterThanOrEqual(20);
       expect(Number(refused[0]?.headers.get('retry-after'))).toBeGreaterThan(0);
