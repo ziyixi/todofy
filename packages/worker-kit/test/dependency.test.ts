@@ -76,6 +76,12 @@ describe('outbound', () => {
 
   beforeEach(() => vi.useRealTimers());
 
+  it('returns a refusal without retrying even on a repeatable read', async () => {
+    const upstream = vi.fn(() => Promise.resolve(new Response('refused', { status: 403 })));
+    const answer = await outbound('Storage', { fetch: upstream }, limits).fetch(request());
+    expect([answer.status, await answer.text(), upstream.mock.calls.length]).toEqual([403, 'refused', 1]);
+  });
+
   it('asks again after a silent attempt and a 503, and answers the first real answer', async () => {
     const upstream = vi
       .fn<(sent: Request) => Promise<Response>>()

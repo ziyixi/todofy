@@ -9,6 +9,8 @@ describe('an address', () => {
   it('is a public host by https, read without its fragment', () => {
     expect(read('https://Site.example.net/a.pdf?x=1#p3')).toBe('https://site.example.net/a.pdf?x=1');
     expect(read('https://notmine.example/')).toBe('https://notmine.example/');
+    expect(read('https://site.example.net./file')).not.toBeNull();
+    expect(read('https://mine.example./file')).toBeNull();
   });
 
   it.each([

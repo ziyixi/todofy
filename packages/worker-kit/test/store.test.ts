@@ -76,6 +76,8 @@ describe('MeteredStore', () => {
       return [s, s.getMeta('schema_version')] as const;
     };
     expect(open(first)[1]).toBe('1');
+    expect(() => open(first, ["INSERT INTO absent VALUES ('x')"])).toThrow();
+    expect(open(first)[1]).toBe('1');
     expect(open(first, second)[1]).toBe('2');
     // A release that was taken back finds a newer schema than its own, and leaves it.
     expect(open(first)[1]).toBe('2');
