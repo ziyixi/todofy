@@ -17,6 +17,17 @@ that is suspended or stuck holds no other.
 Settings that a private application reads at run time come the same way, from the private repository's `main` instead of
 an artifact; their objects and grants are in that repository (`private/k3s/flux`).
 
+## Newsletter settings artifact
+
+[`settings-newsletter/`](settings-newsletter/kustomization.yaml) is a staging template. Copy it and the validated
+`bundle.json` into a clean artifact directory. Use the exact bytes checked by the engine. The validation receipt and
+source files stay outside this directory. Two releases render to the same ConfigMap name, so a mounted volume can
+follow the current contents without a rollout.
+
+The controller manifests bootstrap the empty target and a dedicated account. The role covers only that ConfigMap.
+Activation requires a signed publication and its own verified source and applier. Until then the existing publisher
+and reader stay in use.
+
 ## Access
 
 Upstream's install makes kustomize-controller a cluster administrator. Here neither controller holds a cluster-wide
