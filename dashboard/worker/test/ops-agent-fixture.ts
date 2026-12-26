@@ -82,7 +82,7 @@ function basePolicy(value: JsonObject): void {
   at(policy, 'fix_run').merges_per_day = 3;
   at(policy, 'ops_command').ops = [
     { app: 'home', op: 'usage_window' },
-    { app: 'mail-hero', op: 'shed' },
+    { app: 'mail-hero', op: 'pause_sending' },
   ];
   listAt(value, 'ops').push({
     agent_per_day: 1,
@@ -167,7 +167,7 @@ export async function setUp({ policy, switches, bindings }: OpsOptions = {}): Pr
     state,
     readRows,
     inbox: new ItemStore(store.storage, readRows, () => bounds),
-    ledger: new Ledger(store.storage.sql, readRows, REGISTRY),
+    ledger: new Ledger(store.storage.sql, readRows),
     now: NOW,
   };
   putDoc(ops, SWITCHES_KEY, {
@@ -234,7 +234,6 @@ export const run = (item: Item | null, fields: Partial<NewLedgerRow> = {}): NewL
   lease_id: null,
   request_id: 'h-synthetic-1',
   item: item?.number ?? null,
-  kind: 'run',
   app: 'mail-hero',
   op: 'backup_now',
   tier: 'T1',
@@ -242,7 +241,6 @@ export const run = (item: Item | null, fields: Partial<NewLedgerRow> = {}): NewL
   target: null,
   until: null,
   params: {},
-  undo_of: null,
   ...fields,
 });
 

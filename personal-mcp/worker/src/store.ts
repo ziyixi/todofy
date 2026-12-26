@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { createMcpHandler, ProtocolError, type McpServer } from '@modelcontextprotocol/server';
 import { storeHost, type StoreHost } from '@ziyixi/backup-kit/store';
 import { asciiLowerCase, withPrivateHeaders } from '@ziyixi/edge-auth';
-import { opsError, type OpRunOutcome } from '@ziyixi/ops-kit';
+import type { OpRunOutcome } from '@ziyixi/ops-kit';
 import { authenticate } from './auth.ts';
 import { connectionFor, type ConnectionRole, type OpsRole } from './connections.ts';
 import { createOpsServer } from './ops-server.ts';
@@ -31,11 +31,9 @@ import { withLimits } from './dependencies.ts';
 import { STORE_OBJECT, type Env } from './env.ts';
 import { postSigned, validateCallback, verifyCallback } from './webhook.ts';
 import { buildOpsStatus } from './ops.ts';
-import { activeShed, applyGuard, checkSpacing, type GuardRequest } from './guard.ts';
 import { RpcStatusError } from '@ziyixi/proto/http-client';
-import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { WorkStore, type WorkAttention } from './work-store.ts';
-import { WATCH_POLL_INTERVAL_MS, WorkWatchSource } from './watch-events.ts';
+import { WorkWatchSource } from './watch-events.ts';
 import { backupJob } from './backup.ts';
 import { OPERATION_TABLE } from './op-runs.ts';
 import { NewsletterNotesStore, type NewsletterFeedback } from './newsletter-notes.ts';
@@ -687,7 +685,6 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       drill: drillRecord(this.ctx.storage.kv),
       verify,
       second_copy: copy,
-      guard: activeShed(this.ctx.storage.kv, now),
       meaning: 'accepted means the client received the webhook; it does not prove the assistant finished its work.',
     };
   }
@@ -706,18 +703,6 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     }
     const now = Date.now();
     return buildOpsStatus(status, now, this.backup.report(now));
-  }
-
-  /**
-   * ops-v1 setGuard (guard.ts), from Ops, which read the input: Home's shed of the Alarm's source and Watch feed checks,
-   * or its end. The Alarm is armed again from the guard now in force, so an end, or a sooner until, takes up the minute's
-   * spacing at once. While the store waits for its backup it rejects with `unavailable` and writes nothing, as runOp does.
-   */
-  async setGuard(request: GuardRequest): Promise<opsWire.GuardState> {
-    if (this.waitsForBackup()) opsError('unavailable');
-    const state = applyGuard(this.ctx.storage.kv, request, Date.now());
-    await this.schedulePending();
-    return state;
   }
 
   /**
@@ -829,10 +814,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       } else if (this.backup.due(now) <= now) await this.backup.step(now);
       return this.schedulePending();
     }
-    // Home's shed (guard.ts) spaces these background checks out; deliveries and backups below keep their times.
     await this.pollSources();
-    if (this.hasWorkSubscription())
-      await this.workWatches.refresh(checkSpacing(this.ctx.storage.kv, Date.now(), WATCH_POLL_INTERVAL_MS));
+    if (this.hasWorkSubscription()) await this.workWatches.refresh(1);
     const pending = this.ctx.storage.sql
       .exec<Delivery>(
         "SELECT subscription_id, event_id, body, attempts FROM deliveries WHERE state = 'pending' AND next_at <= ? ORDER BY next_at LIMIT 5",
@@ -914,20 +897,17 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
 
   /**
    * Source progress and its frozen deliveries commit together; no business content is copied into this store. A source
-   * is checked once its last check is a minute old, or the shed's spacing while Home sheds (guard.ts). A check that may
-   * have left more to read keeps the minute until one finds the source caught up (ops-v1 setGuard: a job that works in
-   * pages keeps its normal cadence once due): its time is stored that much earlier, as the Watch feed does for a full page.
+   * is checked once its last check is a minute old.
    */
   private async pollSources(): Promise<void> {
-    const spacing = checkSpacing(this.ctx.storage.kv, Date.now(), SOURCE_INTERVAL_MS);
     for (const name of this.activeSources()) {
       const row = this.source(name);
-      if (!row || Date.now() - row.checked_at < spacing) continue;
+      if (!row || Date.now() - row.checked_at < SOURCE_INTERVAL_MS) continue;
       try {
         const state = JSON.parse(row.state) as SourceState;
         const result =
           row.error_code === RESTORED
-            ? { state: await rebaselineSource(name, state, this.env, Date.now()), events: [], more: false }
+            ? { state: await rebaselineSource(name, state, this.env, Date.now()), events: [] }
             : await pollSource(
                 name,
                 state,
@@ -950,7 +930,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
           this.ctx.storage.sql.exec(
             'UPDATE event_sources SET state=?, checked_at=?, error_code=NULL WHERE name=?',
             JSON.stringify(result.state),
-            result.more ? now - (spacing - SOURCE_INTERVAL_MS) : now,
+            now,
             name,
           );
         });
@@ -1074,10 +1054,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     const checks = this.activeSources().map((name) => this.source(name)?.checked_at ?? Date.now());
     if (this.hasWorkSubscription() && this.workWatches.hasLinks())
       checks.push(this.workWatches.status().checked_at ?? Date.now());
-    // While Home sheds the checks wait longer, and the Alarm wakes at the shed's end to take up the minute's spacing.
-    const shedEnd = activeShed(this.ctx.storage.kv, Date.now())?.until ?? Infinity;
-    const spacing = checkSpacing(this.ctx.storage.kv, Date.now(), SOURCE_INTERVAL_MS);
-    const sourceAt = checks.length ? Math.min(Math.min(...checks) + spacing, shedEnd) : null;
+    const sourceAt = checks.length ? Math.min(...checks) + SOURCE_INTERVAL_MS : null;
     const backupAt = this.backupDue();
     const next = [row.next_at, sourceAt, backupAt, this.busyTimesAt].filter(
       (value): value is number => value !== null && Number.isFinite(value),

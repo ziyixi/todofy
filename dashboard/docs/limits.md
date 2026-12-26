@@ -1,57 +1,39 @@
 # Home quota configuration and budgets
 
-These are the dashboard's configured Workers Free and Workers Paid reference allowances, mirrored from
-`worker/src/limits.ts`.
+These are the Workers Paid allowances Home measures, mirrored from `worker/src/limits.ts`.
 They are account-wide observations, shared with every Worker, database and bucket in the account. The numeric
-values, guard flags and source links below are executable documentation: `worker/test/limits.test.ts` checks them
+values and source links below are executable documentation: `worker/test/limits.test.ts` checks them
 against the implementation. Changing a configured allowance requires reviewing the provider's current primary
 documentation and the code together; this page is not a live billing or account verification.
 
 ## 1. Configured quota rows
 
-The Cloudflare view previews both Workers Free and Workers Paid allowances and lets the owner switch which plan drives
-alerts and the automatic shed guard via `SwitchQuotaPlan`.
+The monthly rows track the Workers Paid billing cycle, which starts on the 24th at 00:00 UTC (the day of the upgrade,
+2026-11-24) and not on the 1st of the calendar month. A row at 80% of its allowance, or projected to pass it before the
+billing period ends, raises a warning: past the allowance the account's spend limits would block Workers and Durable
+Objects until the period ends. A row with today's exhaustion forecast ([design §20](design.md#20-usage-history)) is judged
+by that forecast instead of the straight-line projection. Home only warns: it never slows an app down (background batch
+jobs read `HomeService.ReadUsage` and yield by themselves). Durable Object requests leave out cross-Worker
+`WorkerEntrypoint` RPC calls, recognized by a caller `namespaceId` other than `scriptName`, and count Analytics' RPC
+invocations and alarms, where Cloudflare's billing counts RPC sessions.
 
-### 1.1 Workers Free
-
-| Resource id | Period | Allowance | `limits.ts` value | Guard trigger | Source |
-| --- | --- | --- | --- | --- | --- |
-| `workers_requests` | day | 100,000 requests | 100000 | yes | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/#daily-requests) |
-| `d1_rows_read` | day | 5,000,000 rows | 5000000 | yes | [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) |
-| `d1_rows_written` | day | 100,000 rows | 100000 | yes | [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) |
-| `do_requests` | day | 100,000 requests (HTTP, RPC, alarms) | 100000 | yes | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
-| `do_duration` | day | 13,000 GB-s | 13000 | yes | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
-| `do_rows_read` | day | 5,000,000 rows (SQLite) | 5000000 | yes | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
-| `do_rows_written` | day | 100,000 rows (SQLite; each `setAlarm()` is one) | 100000 | yes | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
-| `ai_neurons` | day | 10,000 Neurons (Workers AI, all models) | 10000 | no | [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
-| `r2_class_a` | month | 1,000,000 operations | 1000000 | yes | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
-| `r2_class_b` | month | 10,000,000 operations | 10000000 | yes | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
-| `d1_storage` | total | 5 GB per account | 5000000000 | no | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) |
-| `d1_database_max` | per database | 500 MB (the largest database is shown) | 500000000 | no | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) |
-| `do_storage` | total | 5 GB (SQLite-backed objects) | 5000000000 | no | [DO limits](https://developers.cloudflare.com/durable-objects/platform/limits/) |
-| `r2_storage` | total (GB-month) | 10 GB-month (Standard storage only) | 10000000000 | no | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
-
-### 1.2 Workers Paid
-
-Paid monthly rows track the Workers Paid subscription billing cycle (anchored on the 24th UTC from the 2026-11-24 upgrade, without resetting on the 1st of the calendar month). All Paid monthly rows keep `guardTrigger = no`: exceeding 80% used or 100% projected to the billing-period end (a row with today's exhaustion forecast, [design §20](design.md#20-usage-history), is judged by that forecast instead of the straight-line projection) emits owner alerts warning that spend limits would hard-block Workers / Durable Objects until the billing period ends, without auto-shedding daily apps (background batch jobs read `HomeService.ReadUsage` and yield separately). Durable Object requests exclude cross-Worker `WorkerEntrypoint` RPC calls identified by caller `namespaceId` != `scriptName`, and measure Analytics RPC invocations & alarms (Cloudflare Billing counts RPC sessions).
-
-| Resource id | Period | Allowance | `limits.ts` value | Guard trigger | Source |
-| --- | --- | --- | --- | --- | --- |
-| `workers_requests` | billing cycle | 10,000,000 requests included | 10000000 | no | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) |
-| `workers_cpu_ms` | billing cycle | 30,000,000 CPU ms included | 30000000 | no | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) |
-| `d1_rows_read` | billing cycle | 25,000,000,000 rows included | 25000000000 | no | [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) |
-| `d1_rows_written` | billing cycle | 50,000,000 rows included | 50000000 | no | [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) |
-| `do_requests` | billing cycle | 1,000,000 requests included | 1000000 | no | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
-| `do_duration` | billing cycle | 400,000 GB-s included | 400000 | no | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
-| `do_rows_read` | billing cycle | 25,000,000,000 rows included | 25000000000 | no | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
-| `do_rows_written` | billing cycle | 50,000,000 rows included | 50000000 | no | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
-| `ai_neurons` | day | 10,000 Neurons free/day, pay-as-you-go beyond | 10000 | no | [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
-| `r2_class_a` | billing cycle | 1,000,000 operations | 1000000 | no | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
-| `r2_class_b` | billing cycle | 10,000,000 operations | 10000000 | no | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
-| `d1_storage` | total | 5 GB included per account | 5000000000 | no | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) |
-| `d1_database_max` | per database | 10 GB (the largest database is shown) | 10000000000 | no | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) |
-| `do_storage` | total | 5 GB included (SQLite-backed objects) | 5000000000 | no | [DO limits](https://developers.cloudflare.com/durable-objects/platform/limits/) |
-| `r2_storage` | total (GB-month) | 10 GB-month (Standard storage only) | 10000000000 | no | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
+| Resource id | Period | Allowance | `limits.ts` value | Source |
+| --- | --- | --- | --- | --- |
+| `workers_requests` | billing cycle | 10,000,000 requests included | 10000000 | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) |
+| `workers_cpu_ms` | billing cycle | 30,000,000 CPU ms included | 30000000 | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) |
+| `d1_rows_read` | billing cycle | 25,000,000,000 rows included | 25000000000 | [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) |
+| `d1_rows_written` | billing cycle | 50,000,000 rows included | 50000000 | [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) |
+| `do_requests` | billing cycle | 1,000,000 requests included | 1000000 | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
+| `do_duration` | billing cycle | 400,000 GB-s included | 400000 | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
+| `do_rows_read` | billing cycle | 25,000,000,000 rows included | 25000000000 | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
+| `do_rows_written` | billing cycle | 50,000,000 rows included | 50000000 | [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
+| `ai_neurons` | day | 10,000 Neurons free/day, pay-as-you-go beyond | 10000 | [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
+| `r2_class_a` | billing cycle | 1,000,000 operations | 1000000 | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
+| `r2_class_b` | billing cycle | 10,000,000 operations | 10000000 | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
+| `d1_storage` | total | 5 GB included per account | 5000000000 | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) |
+| `d1_database_max` | per database | 10 GB (the largest database is shown) | 10000000000 | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) |
+| `do_storage` | total | 5 GB included (SQLite-backed objects) | 5000000000 | [DO limits](https://developers.cloudflare.com/durable-objects/platform/limits/) |
+| `r2_storage` | total (GB-month) | 10 GB-month (Standard storage only) | 10000000000 | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
 
 The dashboard uses decimal GB (10⁹ bytes). Usage/storage samples and their freshness come from their respective
 provider datasets; an absent dataset is unknown, not zero, and storage without a new sample shows its last reading
@@ -74,10 +56,7 @@ The dashboard's accounting policy classifies the following `actionType` values f
 Other operations are conservatively counted as A and reported as unclassified. This mapping describes the
 implemented observation policy, not a promise of provider billing behavior.
 
-## 2. Guard and projection rules
-
-Only the rows whose guard trigger is `yes` can enter automatic shed; its thresholds, its expiry and what it does without
-usable readings are in [guard behavior](design.md#53-per-service-guard).
+## 2. Projection rules
 
 Daily projection is `used × 86400 / elapsed_seconds`, suppressed during the first three UTC hours. Monthly
 projection is `used × period_days / elapsed_days`, suppressed during the first three days of the billing
@@ -88,7 +67,7 @@ The UI labels this a straight-line estimate.
 
 - The edge handler authenticates/routes; aggregate work runs in HomeState. CPU regression thresholds live in
   `worker/test/runtime/cpu.test.ts` and `api-cpu.test.ts` and run without cached CPU results.
-- `outboundPerTick()` derives the allowed call count from registered statuses/probes, guarded producers, the canary,
+- `outboundPerTick()` derives the allowed call count from registered statuses/probes, the canary,
   bounded drift steps and the GitHub reads (`ACTIONS_CALLS_PER_TICK` (8), `CHANGES_CALLS_PER_TICK` and
   `RELEASES_CALLS_PER_TICK`) and one service's refused settings
   (`SETTINGS_CALLS_PER_TICK`); the digest makes no call. Opening 发布 may read the
@@ -100,9 +79,7 @@ The UI labels this a straight-line estimate.
   app's room.
 - Calls into other Workers are held apart within `MAX_WORKER_CALLS` (30): Cloudflare runs at most 32 Workers for one
   request on any plan, each service binding call counting as one. This is the tightest bound on the number of apps. The
-  status reads and every `setGuard` always fit (`workerCallsPerTick()`); the canary, then a `listSettings`, take what
-  the tick has left and otherwise wait for the next one (`roomAfterGuard()`). `setGuard` is called only when a level
-  changes or is lost, so an ordinary tick makes them all. A new app with an Ops entry costs one status read, here and in
+  status reads, the canary's calls and one `listSettings` fit together (`workerCallsPerTick()`). A new app with an Ops entry costs one status read, here and in
   the operation queue's refresh; when either check has no room left, the status reads have to be split over two
   invocations.
 - The operation queue's calls (an app's runOp and getOpRun) happen in the Alarm, at most `queueOutboundPerAlarm()` an
@@ -120,9 +97,9 @@ The UI labels this a straight-line estimate.
 ## 4. Usage history
 
 Home keeps each per-period quota's UTC days, judges a day against the median of the same weekday in the four weeks
-before (three times is high), and forecasts each monthly row of the active plan from the last seven complete days,
+before (three times is high), and forecasts each monthly row from the last seven complete days,
 the windows of expected usage taken out; see [usage history](design.md#20-usage-history). These are estimates for
-the owner and the repair run, not a bill, and they never shed or stop anything.
+the owner and the repair run, not a bill, and they never stop anything.
 
 Run `bazel test //dashboard:check` for acceptance. Historical measurements and live checks are scoped and dated in
 [verification.md](verification.md); current configuration ownership is in [setup.md](setup.md).

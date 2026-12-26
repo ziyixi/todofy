@@ -31,7 +31,6 @@ position = 12
 [entries.status]
 type = "ops_v1"
 binding = "FLEET"
-guard = false
 
 [[access]]
 key = "fleet"

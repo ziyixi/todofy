@@ -1,22 +1,18 @@
 import type { Fact } from '@ziyixi/ui-charts';
 import { Facts } from '@ziyixi/ui-charts/react';
-import { Segmented } from '@ziyixi/ui-kit';
 import { RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  CPU_HINT_US,
-  CPU_LIMIT_US,
   ERROR_RATE_CRITICAL_PERCENT,
   ERROR_RATE_MIN_REQUESTS,
   ERROR_RATE_WARN_PERCENT,
   WORKERS_QUERY_LIMIT,
   type CloudflareView as CloudflareViewData,
-  type QuotaPlan,
   type ResourceRow,
   type WorkerRow,
 } from '../../../worker/src/api-types.ts';
 import { ApiError } from '../api/client';
-import { useRefreshCloudflare, useSwitchQuotaPlan, useUsageHistory } from '../api/queries';
+import { useRefreshCloudflare, useUsageHistory } from '../api/queries';
 import { DriftPanel } from '../components/DriftPanel';
 import { keptReading, QuotaTables } from '../components/Quotas';
 import { UsageBoard, type UsagePick } from '../components/UsageBoard';
@@ -36,18 +32,8 @@ import {
   formatPercent,
   formatUtcDay,
 } from '../lib/format';
-import { QUOTA, USAGE_STATUS, guardReasonLabel, usageErrorLabel } from '../lib/labels';
-import {
-  appHash,
-  flowOf,
-  guardedEntries,
-  nameOf,
-  resourceOf,
-  unclassifiedLabel,
-  unregisteredLabel,
-  workerOf,
-  type Reg,
-} from '../lib/registry';
+import { QUOTA, USAGE_STATUS, usageErrorLabel } from '../lib/labels';
+import { flowOf, nameOf, resourceOf, unclassifiedLabel, unregisteredLabel, workerOf, type Reg } from '../lib/registry';
 import { coloursOf, requestsBy, unreadUsage } from '../lib/usage';
 
 const DAY_MS = 86_400_000;
@@ -117,9 +103,7 @@ function UsageNotices({ data, now }: { data: CloudflareViewData; now: Date }) {
   return (
     <>
       {usage.status === 'not_configured' ? (
-        <Notice tone="warn">
-          未配置 Cloudflare 用量查询令牌（CF_ANALYTICS_TOKEN），无法显示用量，也不会自动降载。
-        </Notice>
+        <Notice tone="warn">未配置 Cloudflare 用量查询令牌（CF_ANALYTICS_TOKEN），无法显示用量。</Notice>
       ) : null}
       {usage.last_error && usage.status !== 'not_configured' ? (
         <Notice tone={usage.status === 'ok' ? 'warn' : 'danger'}>
@@ -132,7 +116,6 @@ function UsageNotices({ data, now }: { data: CloudflareViewData; now: Date }) {
             </>
           ) : null}
           。{usage.rows.length > 0 ? '下方为上次成功获取的数据。' : ''}
-          {usage.status === 'ok' ? null : '没有最新用量时不会自动进入降载。'}
         </Notice>
       ) : null}
       {usage.unclassified_r2_operations > 0 ? (
@@ -161,22 +144,8 @@ function errorCell(row: WorkerRow): { text: string; note: string | null } {
   return { text, note: notes.length > 0 ? notes.join('；') : null };
 }
 
-function CpuCell({ row, plan }: { row: WorkerRow; plan: QuotaPlan }) {
+function CpuCell({ row }: { row: WorkerRow }) {
   if (row.cpu_p99_us === null) return <span className="muted">—</span>;
-  if (plan === 'paid') {
-    return (
-      <span className="cpu">
-        <span className="cpu-text">
-          p50 {row.cpu_p50_us === null ? '—' : formatCpu(row.cpu_p50_us)} / p99 {formatCpu(row.cpu_p99_us)}
-        </span>
-        <span className="cpu-short" aria-hidden="true">
-          p99 {formatCpu(row.cpu_p99_us)}
-        </span>
-      </span>
-    );
-  }
-  const width = Math.min(100, (row.cpu_p99_us / CPU_LIMIT_US) * 100);
-  const near = row.cpu_p99_us > CPU_HINT_US;
   return (
     <span className="cpu">
       <span className="cpu-text">
@@ -185,15 +154,6 @@ function CpuCell({ row, plan }: { row: WorkerRow; plan: QuotaPlan }) {
       <span className="cpu-short" aria-hidden="true">
         p99 {formatCpu(row.cpu_p99_us)}
       </span>
-      <span
-        className={`cpu-bar${near ? ' cpu-bar-near' : ''}`}
-        role="img"
-        aria-label={`CPU p99 ${formatCpu(row.cpu_p99_us)}，Free 上限 10 ms${near ? '，接近上限' : ''}`}
-      >
-        <span className="cpu-fill" style={{ width: `${width}%` }} />
-        <span className="cpu-mark" style={{ left: `${(CPU_HINT_US / CPU_LIMIT_US) * 100}%` }} title="8 ms" />
-      </span>
-      {near ? <span className="small cpu-hint">接近 Free 10 ms</span> : null}
     </span>
   );
 }
@@ -328,7 +288,7 @@ function WorkerMore({
   );
 }
 
-/** What the table of Workers shows: its rows in their order, the sort, the Worker in focus, the plan and the time. */
+/** What the table of Workers shows: its rows in their order, the sort, the Worker in focus and the time. */
 interface WorkersGridProps {
   reg: Reg;
   rows: readonly WorkerRow[];
@@ -336,11 +296,10 @@ interface WorkersGridProps {
   onSort: (key: SortKey) => void;
   focus?: string;
   now: Date;
-  plan: QuotaPlan;
 }
 
 /** The Workers in a table with their totals; on a phone each row is a card. */
-function WorkersGrid({ reg, rows, sort, onSort, focus, now, plan }: WorkersGridProps) {
+function WorkersGrid({ reg, rows, sort, onSort, focus, now }: WorkersGridProps) {
   const total = rows.reduce(
     (sum, row) => ({
       requests: sum.requests + row.requests,
@@ -365,12 +324,7 @@ function WorkersGrid({ reg, rows, sort, onSort, focus, now, plan }: WorkersGridP
           </th>
           <SortHeader label="今日请求" column="requests" sort={sort} onSort={onSort} className="num" />
           <SortHeader label="错误" column="errors" sort={sort} onSort={onSort} />
-          <SortHeader
-            label={plan === 'paid' ? 'CPU p50 / p99' : 'CPU p50 / p99（上限 10 ms）'}
-            column="cpu"
-            sort={sort}
-            onSort={onSort}
-          />
+          <SortHeader label="CPU p50 / p99" column="cpu" sort={sort} onSort={onSort} />
           <SortHeader label="子请求" column="subrequests" sort={sort} onSort={onSort} className="num" />
           <th role="columnheader" scope="col" className="num">
             DO 请求
@@ -412,7 +366,7 @@ function WorkersGrid({ reg, rows, sort, onSort, focus, now, plan }: WorkersGridP
                 {errors.note ? <span className="small muted cell-note">{errors.note}</span> : null}
               </td>
               <td role="cell" data-label="CPU">
-                <CpuCell row={row} plan={plan} />
+                <CpuCell row={row} />
               </td>
               <td role="cell" data-label="子请求" className="num">
                 {formatNumber(row.subrequests)}
@@ -460,19 +414,7 @@ function WorkersGrid({ reg, rows, sort, onSort, focus, now, plan }: WorkersGridP
   /* eslint-enable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 }
 
-function WorkersTable({
-  reg,
-  data,
-  focus,
-  now,
-  plan,
-}: {
-  reg: Reg;
-  data: CloudflareViewData;
-  focus?: string;
-  now: Date;
-  plan: QuotaPlan;
-}) {
+function WorkersTable({ reg, data, focus, now }: { reg: Reg; data: CloudflareViewData; focus?: string; now: Date }) {
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: 'errors', descending: true });
   const onSort = (key: SortKey) =>
     setSort((current) => (current.key === key ? { key, descending: !current.descending } : { key, descending: true }));
@@ -508,17 +450,14 @@ function WorkersTable({
         </p>
       ) : (
         <div className="panel table-wrap">
-          <WorkersGrid reg={reg} rows={rows} sort={sort} onSort={onSort} focus={focus} now={now} plan={plan} />
+          <WorkersGrid reg={reg} rows={rows} sort={sort} onSort={onSort} focus={focus} now={now} />
         </div>
       )}
       <More>
         <p className="small muted">
           错误率在今日请求 ≥ {ERROR_RATE_MIN_REQUESTS} 时判定：≥ {ERROR_RATE_WARN_PERCENT}% 需关注，≥{' '}
-          {ERROR_RATE_CRITICAL_PERCENT}% 故障。
-          {plan === 'free'
-            ? 'CPU 条满格为 Free 的 10 ms，刻度线为 8 ms。'
-            : '当前为 Workers Paid，默认单次 CPU 上限为 30 s（不按 Free 10 ms 标注）。'}
-          实际资源清单包含没有请求的 Worker；未写进注册表的当前资源标为“未登记”。
+          {ERROR_RATE_CRITICAL_PERCENT}% 故障。 单次 CPU 默认上限为 30 s。实际资源清单包含没有请求的
+          Worker；未写进注册表的当前资源标为“未登记”。
         </p>
       </More>
     </section>
@@ -650,131 +589,19 @@ function ResourceTable({
   );
 }
 
-function GuardLine({ reg, data, plan }: { reg: Reg; data: CloudflareViewData; plan: QuotaPlan }) {
-  const { desired, thresholds } = data.guard;
-  const top = data.usage.rows
-    .filter((row) => row.guard_trigger && row.percent !== null)
-    .sort((a, b) => (b.percent ?? 0) - (a.percent ?? 0))[0];
-  // One line of facts; on a phone it wraps, and no wrapped line starts with its separator (base.css .dots).
-  return (
-    <section className="panel guard-line" aria-labelledby="guard-title">
-      <h3 id="guard-title">非关键后台工作</h3>
-      <div className="dots-wrap">
-        <ul className="dots">
-          <li>
-            {Object.values(data.guard.apps).some((app) => (app.desired ?? desired).level === 'shed') ? (
-              <LevelMark level="held" word="降载中" />
-            ) : (
-              <LevelMark level="ok" word="未降载" />
-            )}
-          </li>
-          {desired.reason ? <li>{guardReasonLabel(desired.reason)}</li> : null}
-          {top ? (
-            <li>
-              最高：{QUOTA[top.id]} {formatPercent(top.percent ?? 0)}
-            </li>
-          ) : null}
-          <li>
-            {plan === 'paid'
-              ? 'Workers Paid 月度含额只提醒（≥ 80% 或预计超额），不自动降载日常服务'
-              : `${thresholds.shed_percent}% 自动降载 / ${thresholds.clear_percent}% 解除`}
-          </li>
-          {guardedEntries(reg, data.guard).map((id) => {
-            const app = data.guard.apps[id];
-            const applied = app?.state
-              ? app.state.level === (app.desired ?? desired).level
-                ? '已生效'
-                : '未生效'
-              : '状态未知';
-            return (
-              <li key={id}>
-                <a href={appHash(id)}>{nameOf(reg, id)}</a> {applied}
-                {app?.last_error ? '（上次下发失败）' : ''}
-              </li>
-            );
-          })}
-          <li className="muted">在各应用页调整</li>
-        </ul>
-      </div>
-    </section>
-  );
-}
-
-/** Short enough for a phone's width; the line beside it names the plan in full. */
-const PLAN_OPTIONS: { value: QuotaPlan; label: string }[] = [
-  { value: 'paid', label: 'Paid · 月度含额' },
-  { value: 'free', label: 'Free · 每日限额' },
-];
-
-/**
- * 套餐: the allowances under the plan in effect, or a preview of the other plan's, and the switch that makes the
- * previewed plan the one in effect.
- */
-function PlanPart({ usage, activePlan }: { usage: CloudflareViewData['usage']; activePlan: QuotaPlan }) {
-  const [previewPlan, setPreviewPlan] = useState<QuotaPlan | null>(null);
-  const [planMessage, setPlanMessage] = useState<string | null>(null);
-  const switchPlan = useSwitchQuotaPlan();
-  const viewingPlan: QuotaPlan = previewPlan ?? activePlan;
-  const displayedRows = viewingPlan === activePlan ? usage.rows : (usage.alternate_rows ?? usage.rows);
+/** 套餐: the allowances of the plan in numbers, and what happens past them. */
+function PlanPart({ usage }: { usage: CloudflareViewData['usage'] }) {
   return (
     <section className="cf-section" aria-labelledby="quota-title">
       <h3 id="quota-title">套餐和额度</h3>
-      <div className="quota-plan-bar">
-        <div className="quota-plan-controls">
-          <Segmented<QuotaPlan>
-            label="配额视图"
-            options={PLAN_OPTIONS}
-            value={viewingPlan}
-            onChange={(plan) => {
-              setPlanMessage(null);
-              setPreviewPlan(plan);
-            }}
-          />
-          <span className="small muted">
-            当前生效：
-            <strong>{activePlan === 'paid' ? 'Workers Paid（月度含额）' : 'Workers Free（每日限额）'}</strong>
-            {viewingPlan !== activePlan ? '（正在预览另一视图，告警与规则仍按生效套餐计算）' : null}
-          </span>
-        </div>
-        {viewingPlan !== activePlan ? (
-          <Button
-            onClick={() => {
-              setPlanMessage(null);
-              switchPlan.mutate(viewingPlan, {
-                onSuccess: (fresh) => {
-                  setPreviewPlan(null);
-                  const next = fresh.usage.plan ?? viewingPlan;
-                  setPlanMessage(
-                    `已将生效套餐切换为 ${next === 'paid' ? 'Workers Paid（月度含额）' : 'Workers Free（每日限额）'}，告警与降载状态已重新计算。`,
-                  );
-                },
-                onError: (error) => setPlanMessage(`切换套餐失败：${errorText(error)}`),
-              });
-            }}
-            disabled={switchPlan.isPending}
-            className="btn-outline-accent"
-          >
-            {switchPlan.isPending ? '正在切换…' : '设为生效套餐'}
-          </Button>
-        ) : null}
-      </div>
-      {planMessage ? (
-        <p className="small refresh-message" role="status" aria-live="polite">
-          {planMessage}
-        </p>
-      ) : null}
       <More>
         <p className="small muted">
-          {viewingPlan === 'paid'
-            ? `告警按生效套餐计算；账期月度含额只提醒、不自动降载日常服务。Workers Paid 按订阅账期累计（${usage.billing_period_start && usage.billing_period_end ? `${formatUtcDay(usage.billing_period_start)} – ${formatUtcDay(usage.billing_period_end)}（UTC），` : ''}跨自然月不清零）。月度包含量已用 ≥ 80% 或线性估算 ≥ 100% 时出提醒，不让日常应用降载；超出套餐包含量后，Workers / Durable Objects 会被账户消费上限全部拦截到账期结束。Workers AI 每天 1 万 neurons 以内免费，超出按量计费。`
-            : '告警与自动降载按生效套餐计算。Workers Free 达到 80% 的每日项目或每月 R2 配额会让应用自动降载；Workers AI neurons 除外：超出每日免费额度只会让 AI 调用失败到 00:00 UTC，降载也减少不了它，所以只提醒并显示剩余量。“按当前速度线性估算”只是把已用量按已过时间等比放大，不是预测：每日项目与 Paid 账期前 3 小时内不估算，自然月项目在第 1 个 UTC 日内不估算。'}
+          月度包含量已用 ≥ 80% 或照现在的速度到账期末会用完时出提醒。超出包含量后，Workers / Durable Objects
+          会被账户消费上限全部拦截到账期结束。Workers AI 每天 1 万 neurons 以内免费，超出按量计费。账期前 3
+          小时内不估算。
         </p>
       </More>
-      {displayedRows.length > 0 ? (
-        <QuotaTables rows={displayedRows} plan={viewingPlan} />
-      ) : (
-        <p className="empty">还没有用量数据。</p>
-      )}
+      {usage.rows.length > 0 ? <QuotaTables rows={usage.rows} /> : <p className="empty">还没有用量数据。</p>}
     </section>
   );
 }
@@ -820,18 +647,18 @@ function ResourcesSection({ registry, cloudflare }: { registry: Reg; cloudflare:
 }
 
 /** The plan, its billing period and how long it lasts, what will not last to its end, and how fresh the numbers are. */
-function usageFacts(usage: CloudflareViewData['usage'], plan: QuotaPlan, now: Date): Fact[] {
+function usageFacts(usage: CloudflareViewData['usage'], now: Date): Fact[] {
   const { billing_period_start: start, billing_period_end: end } = usage;
   const over = usage.rows.filter((row) => (row.projected_percent ?? 0) >= 100).map((row) => QUOTA[row.id]);
   // The period's last day is spent whole: it ends at the next day's start.
   const left = end == null ? null : Math.ceil((Date.parse(`${end}T00:00:00Z`) + DAY_MS - now.getTime()) / DAY_MS);
   const status = USAGE_STATUS[usage.status];
   return [
-    { name: '套餐', value: plan === 'paid' ? 'Workers Paid' : 'Workers Free' },
-    ...(plan === 'paid' && start != null && end != null
+    { name: '套餐', value: 'Workers Paid' },
+    ...(start != null && end != null
       ? [{ name: '账期', value: `${formatUtcDay(start)} 到 ${formatUtcDay(end)}` }]
       : []),
-    ...(plan === 'paid' && left !== null ? [{ name: '还剩', value: `${String(Math.max(0, left))} 天` }] : []),
+    ...(left !== null ? [{ name: '还剩', value: `${String(Math.max(0, left))} 天` }] : []),
     {
       name: '预计',
       value: over.length > 0 ? `${over.join('、')}会超` : unreadUsage(usage, now) === null ? '都够用' : '—',
@@ -866,7 +693,6 @@ export function CloudflareView({
   now: Date;
 }) {
   const { usage, workers } = cloudflare;
-  const activePlan: QuotaPlan = usage.plan ?? 'free';
   const history = useUsageHistory('workers_requests', BOARD_DAYS, true);
   const [picked, setPicked] = useState<UsagePick | null>(null);
   const days = history.data?.days;
@@ -878,21 +704,14 @@ export function CloudflareView({
     <div className="view view-charts view-cloudflare">
       <h1 className="visually-hidden">用量</h1>
       <div className="cf-status">
-        <Facts items={usageFacts(usage, activePlan, now)} />
+        <Facts items={usageFacts(usage, now)} />
         <RefreshUsage data={cloudflare} now={now} />
       </div>
       <UsageNotices data={cloudflare} now={now} />
       {history.isError && history.data === undefined ? (
         <Notice tone="danger">读不到每天的用量：{errorText(history.error)}</Notice>
       ) : null}
-      <UsageBoard
-        reg={registry}
-        rows={usage.rows}
-        workers={workers}
-        plan={activePlan}
-        history={history.data}
-        onPick={setPicked}
-      />
+      <UsageBoard reg={registry} rows={usage.rows} workers={workers} history={history.data} onPick={setPicked} />
       <Parts
         key={focus ?? ''}
         first="workers"
@@ -902,7 +721,7 @@ export function CloudflareView({
             label: 'Worker',
             body: (
               <>
-                <WorkersTable reg={registry} data={cloudflare} focus={focus} now={now} plan={activePlan} />
+                <WorkersTable reg={registry} data={cloudflare} focus={focus} now={now} />
                 <HistoricalWorkers workers={cloudflare.historical_workers} />
               </>
             ),
@@ -921,12 +740,7 @@ export function CloudflareView({
           {
             id: 'plan',
             label: '套餐',
-            body: (
-              <>
-                <PlanPart usage={usage} activePlan={activePlan} />
-                <GuardLine reg={registry} data={cloudflare} plan={activePlan} />
-              </>
-            ),
+            body: <PlanPart usage={usage} />,
           },
         ]}
       />
@@ -938,7 +752,6 @@ export function CloudflareView({
           workers={workers}
           days={days ?? []}
           named={named}
-          plan={activePlan}
           now={now}
           onPick={setPicked}
           onClose={() => setPicked(null)}

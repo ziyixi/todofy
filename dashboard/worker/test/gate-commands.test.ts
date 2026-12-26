@@ -1,8 +1,7 @@
 /**
  * The owner's commands through the assistant (src/guardrails/gate-owner.ts command, command.ts, docs/design.md §14) on
  * HomeState's real schema in node:sqlite: they only tighten. A switch goes down, a whitelisted operation pauses until a
- * capped end, a change made through a connection is undone, and the owner's question becomes an item of the repair
- * run's. What asks for more is refused, and lowers the assistant's switch when only Home may do it.
+ * capped end, and the owner's question becomes an item of the repair run's. What asks for more is refused, and lowers the assistant's switch when only Home may do it.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { cappedUntil, parseCommand } from '../src/guardrails/command.ts';
@@ -28,7 +27,6 @@ import {
   command,
   finish,
   homeOnly,
-  homeShed,
   opened,
   policyOf,
   queueStep,
@@ -119,7 +117,7 @@ describe('a pause the owner orders', () => {
     });
     const said = async (n: number, op: string, app?: string) =>
       code(await command(h, n, tighten(op, { hours: 1 }, app)));
-    expect(await said(1, 'shed')).toBe('not_whitelisted');
+    expect(await said(1, 'pause_sending')).toBe('not_whitelisted');
     expect(await said(2, 'backup_now')).toBe('not_whitelisted');
     expect(await said(3, 'synthetic_retry')).toBe('not_whitelisted');
     expect(await said(4, 'synthetic_mute')).toBe('target_missing');
@@ -128,15 +126,14 @@ describe('a pause the owner orders', () => {
     expect(switches(h).mcp_command?.value).toBe('allow');
   });
 
-  it('is not one the owner undid within the policy’s hours', async () => {
-    const h = await ready((value) => {
-      listAt(at(policyOf(value), 'ops_command'), 'ops').push({ app: 'mail-hero', op: 'shed' });
-    });
-    const shed = (n: number, now: number) => command(h, n, tighten('shed', { hours: 2 }), now);
-    const first = await shed(1, NOW);
-    expect(code(await command(h, 2, { kind: 'undo', change_id: first.ok ? (first.run_id ?? '') : '' }))).toBe('ok');
-    expect(code(await shed(3, NOW + 30 * HOUR))).toBe('opposite_op');
-    expect(code(await shed(4, NOW + 30 * HOUR + 1))).toBe('ok');
+  it('is not one whose run the owner ended early within the policy’s hours', async () => {
+    const h = await ready();
+    const window = (n: number, now: number) => command(h, n, { kind: 'usage_window', hours: 2 }, now);
+    const first = await window(1, NOW);
+    // Home ends it (EndUsageWindow).
+    h.guard.ledger.markUndone(first.ok ? (first.run_id ?? '') : '', NOW + HOUR);
+    expect(code(await window(2, NOW + 31 * HOUR))).toBe('opposite_op');
+    expect(code(await window(3, NOW + 31 * HOUR + 1))).toBe('ok');
   });
 
   it("registers Home's window of expected usage by its own kind, capped like any other", async () => {
@@ -159,12 +156,10 @@ describe('what the assistant may not ask for', () => {
       [tighten('drop_everything', { hours: 1 }), { ok: false, code: 'op_unknown' }],
       [tighten('synthetic_switch', { hours: 1 }, 'dashboard'), homeOnly],
       [turn('agent_mode', 'allow_t1'), homeOnly],
-      [{ kind: 'undo', change_id: 'op-home-made' }, homeOnly],
     ];
     for (const [asked, answer] of forbidden) {
       const h = await harness();
       setSwitches(h, 'read_only', 'allow');
-      homeShed(h);
       expect(await command(h, 1, asked), JSON.stringify(asked)).toEqual(answer);
       expect(switches(h)).toMatchObject({
         agent_mode: { value: 'read_only', via: 'home' },
@@ -193,27 +188,28 @@ describe('what the assistant may not ask for', () => {
 
   it('is parsed in the closed shapes only', () => {
     const until = '2026-11-28T12:00:00Z';
-    expect(parseCommand(tighten('shed', { until }))).toMatchObject({ until: { at: Date.parse(until) } });
+    expect(parseCommand(tighten('synthetic_hold', { until }))).toMatchObject({ until: { at: Date.parse(until) } });
     const wrong: readonly unknown[] = [
       null,
       [],
       'switch',
       { kind: 'approve', item: 'M-1' },
-      Object.assign(Object.create({ kind: 'undo' }) as object, { change_id: 'op-1' }),
+      Object.assign(Object.create({ kind: 'usage_window' }) as object, { hours: 2 }),
       turn('agent_mode', 'allow'),
       turn('mcp_command', 'allow_t1'),
       turn('constructor', 'off'),
       { ...turn('agent_mode', 'off'), proof: 'a' },
-      tighten('shed', {}),
-      tighten('shed', { hours: 2, until }),
-      tighten('shed', { hours: 1.5 }),
-      tighten('shed', { hours: 0 }),
-      tighten('shed', { hours: '2' }),
-      tighten('shed', { until: 'tomorrow' }),
-      tighten('shed', { hours: 2, target: 'batch-7' }),
-      tighten('Shed', { hours: 2 }),
-      { kind: 'undo', change_id: 'op-1', extra: 1 },
-      { kind: 'undo', change_id: 'op 1' },
+      tighten('synthetic_hold', {}),
+      tighten('synthetic_hold', { hours: 2, until }),
+      tighten('synthetic_hold', { hours: 1.5 }),
+      tighten('synthetic_hold', { hours: 0 }),
+      tighten('synthetic_hold', { hours: '2' }),
+      tighten('synthetic_hold', { until: 'tomorrow' }),
+      tighten('synthetic_hold', { hours: 2, target: 'batch-7' }),
+      tighten('Synthetic_hold', { hours: 2 }),
+      { kind: 'usage_window', hours: 2, extra: 1 },
+      // Of older releases: nothing is undone through a connection.
+      { kind: 'undo', change_id: 'op-1' },
       question('a\u200bb'),
       question(' '),
       question('a'.repeat(501)),
@@ -245,36 +241,22 @@ describe('what the assistant may not ask for', () => {
   });
 });
 
-describe('the undo of a change', () => {
-  it('is of one still in effect that Home or the assistant made, and only a shed has one so far', async () => {
+describe('a change in effect', () => {
+  it('is over at its own time, once it failed, and once the owner ended it early', async () => {
     const h = await ready();
-    const undo = (n: number, id: string | undefined, now: number) =>
-      command(h, n, { kind: 'undo', change_id: id ?? '' }, now);
+    const inEffect = (now: number) => h.guard.briefFacts(now).changes.map((entry) => entry.id);
     // The one Home started by an error's card.
-    const [shed] = runsOf(h, opened(h, 'synthetic_load'));
-    expect(h.guard.briefFacts(NOW).changes.map((entry) => entry.id)).toEqual([shed?.run_id]);
-    expect(await undo(1, shed?.run_id, NOW + MINUTE)).toMatchObject({ ok: true, applied: 'undo' });
-    expect(h.guard.briefFacts(NOW + MINUTE).changes).toEqual([]);
-    expect(h.readRows("SELECT undo_of, item, state, next_at FROM ops_runs WHERE kind = 'undo'")).toEqual([
-      { undo_of: shed?.run_id, item: shed?.item, state: 'queued', next_at: NOW + MINUTE },
-    ]);
-    expect(code(await undo(2, shed?.run_id, NOW + 2 * MINUTE))).toBe('change_not_found');
-    expect(code(await undo(3, 'op-made-up', NOW + 2 * MINUTE))).toBe('change_not_found');
-    // An app's own pause has none the queue can run: it stays in effect, and the answer says so.
-    const hold = await command(h, 4, tighten('synthetic_hold', { hours: 2 }), NOW + 2 * MINUTE);
-    const id = hold.ok ? hold.run_id : undefined;
-    expect(code(await undo(5, id, NOW + 3 * MINUTE))).toBe('not_yet_available');
-    expect(h.guard.briefFacts(NOW + 3 * MINUTE).changes.map((entry) => entry.id)).toEqual([id]);
-    // Over by itself, it is no change any more.
-    expect(code(await undo(6, id, NOW + 3 * HOUR))).toBe('change_not_found');
-  });
-
-  it('is not of a run that failed', async () => {
-    const h = await ready();
     const item = opened(h, 'synthetic_load');
+    const [own] = runsOf(h, item);
+    expect(inEffect(NOW)).toEqual([own?.run_id]);
     finish(h, item, NOW + MINUTE, { state: 'failed', code: 'busy' });
-    const id = runsOf(h, item)[0]?.run_id ?? '';
-    expect(code(await command(h, 1, { kind: 'undo', change_id: id }, NOW + 2 * MINUTE))).toBe('change_not_found');
+    expect(inEffect(NOW + 2 * MINUTE)).toEqual([]);
+    const hold = await command(h, 1, tighten('synthetic_hold', { hours: 2 }), NOW + 2 * MINUTE);
+    const id = hold.ok ? (hold.run_id ?? '') : '';
+    expect(inEffect(NOW + 3 * MINUTE)).toEqual([id]);
+    expect(inEffect(NOW + 3 * HOUR)).toEqual([]);
+    h.guard.ledger.markUndone(id, NOW + HOUR);
+    expect(inEffect(NOW + HOUR)).toEqual([]);
   });
 });
 
@@ -351,7 +333,6 @@ describe('the assistant’s switch and its day', () => {
     // The fixture's total a day is seven.
     for (let asked = 0; asked < 7; asked++) expect(await said(question('合成：问题'))).toBe('ok');
     expect(await said(question('合成：问题'))).toBe('cap_exhausted');
-    expect(await said({ kind: 'undo', change_id: 'op-1' })).toBe('cap_exhausted');
     // Stopping things never runs out.
     expect(await said(turn('agent_mode', 'read_only'))).toBe('ok');
     expect(await said(turn('agent_mode', 'off'))).toBe('ok');

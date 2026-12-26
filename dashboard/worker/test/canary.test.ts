@@ -62,9 +62,9 @@ describe('start preconditions', () => {
     expect(startPrecondition(mh, td, NOW)).toEqual({ kind: 'call' });
     expect(startPrecondition({ status: null, status_at: null }, td, NOW)).toEqual({ kind: 'wait' });
     expect(startPrecondition({ ...mh, status_at: NOW - 61 * 60_000 }, td, NOW)).toEqual({ kind: 'wait' });
-    const noProducer = { ...mh, status: { ...mh.status, capabilities: ['guard'] } };
+    const noProducer = { ...mh, status: { ...mh.status, capabilities: [] } };
     expect(startPrecondition(noProducer, td, NOW)).toEqual({ kind: 'skip', code: 'canary_producer_missing' });
-    const noConsumer = { ...td, status: { ...td.status, capabilities: ['guard'] } };
+    const noConsumer = { ...td, status: { ...td.status, capabilities: [] } };
     expect(startPrecondition(mh, noConsumer, NOW)).toEqual({ kind: 'skip', code: 'canary_consumer_missing' });
   });
 });

@@ -25,7 +25,7 @@ async function told(service: RunningService): Promise<Told> {
   return { codes: ok.signals.map(({ code }) => code), counters: ok.counters };
 }
 
-serviceTest('says that Home made it do less, and that an operation paused it, until both end', async (context) => {
+serviceTest('says that an operation paused it, until the pause ends', async (context) => {
   neighbours(context);
   const service = await context.start();
   await waitFor(
@@ -35,8 +35,6 @@ serviceTest('says that Home made it do less, and that an operation paused it, un
     { timeout: 20_000 },
   );
   const until = new Date(Date.now() + HOUR).toISOString();
-  const shed = { level: 'shed', reason: 'synthetic', until };
-  expect(await service.call(CORE, 'ops_set_guard', JSON.stringify(shed))).toHaveProperty('ok');
   const run = {
     run_id: '0b9f6c1e-6d0f-4a52-9c1e-2f4f0a6d7e12',
     op: 'pause_processing',
@@ -46,11 +44,9 @@ serviceTest('says that Home made it do less, and that an operation paused it, un
     via: 'owner_home',
   };
   expect(await service.call(CORE, 'ops_run_op', JSON.stringify(run))).toMatchObject({ ok: { state: 'succeeded' } });
-  expect((await told(service)).codes).toEqual(expect.arrayContaining(['guard_shed', 'op_paused']));
+  expect((await told(service)).codes).toContain('op_paused');
   await service.advanceClock(HOUR + MINUTE);
-  const { codes } = await told(service);
-  expect(codes).not.toContain('guard_shed');
-  expect(codes).not.toContain('op_paused');
+  expect((await told(service)).codes).not.toContain('op_paused');
 });
 
 serviceTest('says that mail waits because processing is switched off, and how that ends', async (context) => {

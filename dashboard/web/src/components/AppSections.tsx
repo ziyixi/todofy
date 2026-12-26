@@ -3,7 +3,7 @@
  * the registry says about the app. Each reads what Home already has: the app's last ops-v1 status (GetOpsView), its
  * entry's level (GetHomeView), its Workers' and resources' usage (GetCloudflareView) and its record (GetAppRecord: the
  * catalog's operations with their latest runs, and its items). The owner acts here only through the paths Home already
- * guards: the guard's shed (OverrideGuard), the canary (RunCanary) and the website sync (RequestWebsiteSync); Home runs
+ * guards: the canary (RunCanary) and the website sync (RequestWebsiteSync); Home runs
  * the others by itself when an error's card names them.
  */
 import type { SecondCopy } from '@ziyixi/proto/common/backup/v1/backup_wire';
@@ -43,7 +43,6 @@ import { routeHash } from '../router';
 import { AttentionActions, SignalActions } from './AttentionActions';
 import { itemText } from './AttentionStrip';
 import { CanaryRun } from './CanaryRun';
-import { GuardControl, GuardRule } from './GuardControls';
 import { NewsletterConfigDetails } from './NewsletterConfigDetails';
 import { ItemRecords } from './ItemRecords';
 import { LossPill } from './LossPill';
@@ -269,7 +268,7 @@ function Counters({ status }: { status: OpsStatus }) {
 
 /**
  * An operation's latest runs (the ledger's: through items and commands). Where the owner has a direct control here (the
- * guard's shed, the canary), what they do with it is not a run, and the empty line says so.
+ * canary), what they do with it is not a run, and the empty line says so.
  */
 function RunsLine({ operation, direct, now }: { operation: AppOperation; direct: boolean; now: Date }) {
   if (operation.runs.length === 0)
@@ -297,39 +296,22 @@ function RunsLine({ operation, direct, now }: { operation: AppOperation; direct:
   );
 }
 
-/** Whether the owner has a direct control for `operation` on this page (the guard's shed, Home's canary). */
+/** Whether the owner has a direct control for `operation` on this page (Home's canary). */
 function hasDirect(entry: RegistryEntry, operation: string, ops: OpsView | undefined): boolean {
-  return (
-    (operation === 'shed' && ops?.guard.apps[entry.id] !== undefined) ||
-    (operation === 'canary_run' && entry.status_type === 'self' && ops !== undefined)
-  );
+  return operation === 'canary_run' && entry.status_type === 'self' && ops !== undefined;
 }
 
 /**
- * The owner's direct controls while the record cannot be read: the guard's shed and Home's canary need only the ops view,
- * so they never wait for the catalog. Named as the catalog names them.
+ * The owner's direct control while the record cannot be read: Home's canary needs only the ops view, so it never waits
+ * for the catalog. Named as the catalog names it.
  */
-function DirectControls({
-  reg,
-  entry,
-  ops,
-  now,
-}: {
-  reg: Reg;
-  entry: RegistryEntry;
-  ops: OpsView | undefined;
-  now: Date;
-}) {
-  if (ops === undefined) return null;
-  const shed = hasDirect(entry, 'shed', ops) ? (
-    <GuardControl reg={reg} guard={ops.guard} app={entry.id} now={now} />
-  ) : null;
-  const canary = hasDirect(entry, 'canary_run', ops) ? <CanaryRun reg={reg} ops={ops} /> : null;
-  if (shed === null && canary === null) return null;
+function DirectControls({ reg, entry, ops }: { reg: Reg; entry: RegistryEntry; ops: OpsView | undefined }) {
+  if (ops === undefined || !hasDirect(entry, 'canary_run', ops)) return null;
   return (
     <Rows label="你在 Home 上能做的">
-      {shed !== null ? <Row title="延后后台任务">{shed}</Row> : null}
-      {canary !== null ? <Row title="运行金丝雀">{canary}</Row> : null}
+      <Row title="运行金丝雀">
+        <CanaryRun reg={reg} ops={ops} />
+      </Row>
     </Rows>
   );
 }
@@ -340,16 +322,12 @@ function OwnerPath({
   entry,
   operation,
   ops,
-  now,
 }: {
   reg: Reg;
   entry: RegistryEntry;
   operation: AppOperation;
   ops: OpsView | undefined;
-  now: Date;
 }) {
-  if (operation.id === 'shed' && ops?.guard.apps[entry.id])
-    return <GuardControl reg={reg} guard={ops.guard} app={entry.id} now={now} rule={false} />;
   if (entry.status_type !== 'self') return null;
   switch (operation.id) {
     case 'canary_run':
@@ -364,7 +342,6 @@ function OwnerPath({
     }
     case 'refresh':
       return <span className="small muted">用页面右上角的「刷新」。</span>;
-    case 'switch_quota_plan':
     case 'usage_window':
       return (
         <a className="small" href={routeHash({ view: 'usage' })}>
@@ -395,9 +372,7 @@ export function OperationsSection({
     <Section id="app-operations" title="操作" note="出错时 Home 按登记的做法自己运行；其余只有你能运行。">
       {record.isPending ? <div className="skeleton-line" aria-hidden="true" /> : null}
       {record.error ? <Notice tone="danger">无法读取操作：{toApiError(record.error).message}</Notice> : null}
-      {record.error && record.data === undefined ? (
-        <DirectControls reg={reg} entry={entry} ops={ops} now={now} />
-      ) : null}
+      {record.error && record.data === undefined ? <DirectControls reg={reg} entry={entry} ops={ops} /> : null}
       {record.data && operations.length === 0 ? <Empty>这个应用没有登记操作。</Empty> : null}
       {operations.length > 0 ? (
         <Rows label="操作目录">
@@ -412,11 +387,10 @@ export function OperationsSection({
                 {operation.per_utc_day !== null ? ` · 每天最多 ${String(operation.per_utc_day)} 次` : ''}
                 {operation.home_only ? ' · 只能由你在 Home 上运行' : ''}
               </span>
-              <OwnerPath reg={reg} entry={entry} operation={operation} ops={ops} now={now} />
+              <OwnerPath reg={reg} entry={entry} operation={operation} ops={ops} />
               {/* The catalog's long description and the runs, folded: the row stays its title, tier and one line. */}
               <More summary={operation.runs.length > 0 ? `说明与最近 ${String(operation.runs.length)} 次运行` : '说明'}>
                 <p className="small muted">{operation.description}</p>
-                {operation.id === 'shed' && ops?.guard.apps[entry.id] ? <GuardRule guard={ops.guard} /> : null}
                 <RunsLine operation={operation} direct={hasDirect(entry, operation.id, ops)} now={now} />
               </More>
             </Row>

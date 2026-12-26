@@ -2,7 +2,7 @@
  * ops.catalog.v1's backup_now in workerd, called through the named entrypoint Ops of "mailsort" over a service binding, as
  * the dashboard calls it, with real SQLite Durable Objects and R2: strict input and its refusals; accepted, it waits for
  * the next Alarm step, then copies the store while the pipeline waits and the owner's edits go on, and ends succeeded; a
- * run accepted while a pass waits on Gmail starts right after that pass; and the two mode operations. @ziyixi/backup-kit tests the job and its runs
+ * run accepted while a pass waits on Gmail starts right after that pass. And the mode the status reports. @ziyixi/backup-kit tests the job and its runs
  * themselves (a lost binding, a restore); test/runtime/backup.test.ts has Ops while a restore holds the store. All data is
  * synthetic.
  */
@@ -198,46 +198,27 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup bucket bound
   });
 });
 
-describe('mode_off and mode_live over ops.catalog.v1 (manual alarms)', () => {
-  const mode = (id: string, op: 'mode_off' | 'mode_live', via = 'owner_home') => ({
-    run_id: id,
-    op,
-    target: null,
-    until: null,
-    reason: 'gmail_auth_failed',
-    via,
-  });
+describe('the mode the status reports (manual alarms)', () => {
   const modes = async (h: Harness) => (await h.opsStatus())['modes'] as Record<string, boolean>;
 
-  it("sets the owner's mode as the settings do, and mode_live never above the deployment ceiling", async () => {
+  it("is the owner's, never above the deployment ceiling", async () => {
     const h = await startHarness();
     try {
-      expect((await modes(h)).sorting_off).toBe(false);
-      const off = strict(await h.opsRunOp(mode('op-2026-10-01-0000b001', 'mode_off')));
-      expect([off.state, off.code, off.counters]).toEqual(['succeeded', null, { changed: 1 }]);
-      expect((await h.api.getSettings({ name: 'settings' })).mode).toBe(Mode.OFF);
+      await setMode(h, Mode.OFF);
       expect(await modes(h)).toMatchObject({ sorting_off: true, live: false, mode_limited: false });
-      expect(strict(await h.opsRunOp(mode('op-2026-10-01-0000b002', 'mode_off'))).counters).toEqual({ changed: 0 });
-      // mode_live writes labels to Gmail: only the owner starts it on Home, the agent's run changes nothing.
-      const agent = strict(await h.opsRunOp(mode('op-2026-10-01-0000b006', 'mode_live', 'agent')));
-      expect([agent.state, agent.code]).toEqual(['refused', 'owner_home_only']);
-      expect((await h.api.getSettings({ name: 'settings' })).mode).toBe(Mode.OFF);
-      const live = strict(await h.opsRunOp(mode('op-2026-10-01-0000b003', 'mode_live')));
-      expect([live.state, live.counters]).toEqual(['succeeded', { changed: 1 }]);
-      expect((await h.api.getSettings({ name: 'settings' })).mode).toBe(Mode.LIVE);
-      expect(await modes(h)).toMatchObject({ sorting_off: false, live: true });
-      // The owner's settings undo it, as for any mode the owner chose.
+      await setMode(h, Mode.LIVE);
+      expect(await modes(h)).toMatchObject({ sorting_off: false, live: true, mode_limited: false });
       await setMode(h, Mode.SHADOW);
-      expect(await modes(h)).toMatchObject({ sorting_off: false, live: false });
+      expect(await modes(h)).toMatchObject({ sorting_off: false, live: false, mode_limited: false });
     } finally {
       await h.dispose();
     }
     const limited = await startHarness({ bindings: { MODE: 'shadow' } });
     try {
-      const refused = strict(await limited.opsRunOp(mode('op-2026-10-01-0000b004', 'mode_live')));
-      expect([refused.state, refused.code]).toEqual(['refused', 'mode_limited']);
-      expect((await limited.api.getSettings({ name: 'settings' })).mode).toBe(Mode.SHADOW);
-      expect(strict(await limited.opsRunOp(mode('op-2026-10-01-0000b005', 'mode_off'))).state).toBe('succeeded');
+      await setMode(limited, Mode.LIVE);
+      expect(await modes(limited)).toMatchObject({ sorting_off: false, live: false, mode_limited: true });
+      await setMode(limited, Mode.OFF);
+      expect(await modes(limited)).toMatchObject({ sorting_off: true, live: false, mode_limited: true });
     } finally {
       await limited.dispose();
     }

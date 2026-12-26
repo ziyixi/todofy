@@ -33,7 +33,6 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard",
       "op_catalog"
     ]
   },
@@ -48,15 +47,11 @@
       "backup_active": true
     },
     "guard": {
-      "level": "shed",
-      "reason": "d1_reads_high",
-      "until": "2026-09-30T00:00:00Z",
-      "set_at": "2026-09-29T14:05:00Z",
-      "deferred": [
-        "weekly_backup",
-        "retention",
-        "metrics_rollup"
-      ]
+      "level": "normal",
+      "reason": null,
+      "until": null,
+      "set_at": null,
+      "deferred": []
     },
     "signals": [
       {
@@ -94,12 +89,6 @@
       {
         "code": "backup_active",
         "metrics": {}
-      },
-      {
-        "code": "guard_shed",
-        "metrics": {
-          "seconds_left": 32400
-        }
       }
     ],
     "counters": {
@@ -118,7 +107,6 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard",
       "op_catalog"
     ]
   },
@@ -173,7 +161,6 @@
     "ui_url": null,
     "capabilities": [
       "canary_consumer",
-      "guard",
       "op_catalog"
     ]
   },
@@ -226,7 +213,6 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard",
       "op_catalog"
     ]
   },
@@ -257,11 +243,10 @@
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
-      "guard",
       "op_catalog"
     ]
   },
-  "status/unavailable-shed": {
+  "status/unavailable-bad-host": {
     "version": "ops-v1",
     "app": "todofy",
     "generated_at": "2026-09-29T15:00:00Z",
@@ -271,15 +256,11 @@
       "processing_paused": true
     },
     "guard": {
-      "level": "shed",
-      "reason": "d1_reads_high",
-      "until": "2026-09-30T00:00:00Z",
-      "set_at": "2026-09-29T14:05:00Z",
-      "deferred": [
-        "weekly_backup",
-        "retention",
-        "metrics_rollup"
-      ]
+      "level": "normal",
+      "reason": null,
+      "until": null,
+      "set_at": null,
+      "deferred": []
     },
     "signals": [
       {
@@ -292,45 +273,8 @@
     "ui_url": null,
     "capabilities": [
       "canary_consumer",
-      "guard",
       "op_catalog"
     ]
-  },
-  "guard/normal": {
-    "level": "normal",
-    "reason": null,
-    "until": null,
-    "set_at": null,
-    "deferred": []
-  },
-  "guard/shed": {
-    "level": "shed",
-    "reason": "d1_reads_high",
-    "until": "2026-09-30T00:00:00Z",
-    "set_at": "2026-09-29T14:05:00Z",
-    "deferred": [
-      "weekly_backup",
-      "retention",
-      "metrics_rollup"
-    ]
-  },
-  "guard/shed-millis": {
-    "level": "shed",
-    "reason": "r",
-    "until": "2026-09-29T15:00:01.001Z",
-    "set_at": "2026-09-29T15:00:00.250Z",
-    "deferred": [
-      "weekly_backup",
-      "retention",
-      "metrics_rollup"
-    ]
-  },
-  "guard/expired": {
-    "level": "normal",
-    "reason": null,
-    "until": null,
-    "set_at": null,
-    "deferred": []
   },
   "canary/not-seen": {
     "state": "not_seen"

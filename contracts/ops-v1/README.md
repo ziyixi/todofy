@@ -1,8 +1,9 @@
 # `ops-v1`: personal-cloud operations contracts
 
-A small, typed RPC surface on each app so that one dashboard Worker (`home`, in
-[`dashboard/`](../../dashboard/)) can show health, run a daily end-to-end canary and apply quota guardrails. It is a
-contract between each app and that dashboard, and names no app: any app answers it under its own name. Applications do not import one another's implementation code.
+A small, typed RPC surface on each app so that one dashboard Worker (`home`, in [`dashboard/`](../../dashboard/)) can
+show health, run a daily end-to-end canary and start an app's operations. It is a contract between each app and that
+dashboard, and names no app: any app answers it under its own name. Applications do not import one another's
+implementation code.
 
 The source of truth is the IDL [`proto/ops/v1/ops.proto`](../../proto/ops/v1/ops.proto): its services
 are the methods, its messages and enums the values, and its `common.wire.v1` options every value rule
@@ -16,12 +17,12 @@ breaks the contract never leaves an app. Frozen producer and consumer golden tes
 | --- | --- |
 | [`proto/ops/v1/ops.proto`](../../proto/ops/v1/ops.proto) | The contract: services, messages, enums and value rules |
 | `ops-v1.schema.json` | JSON Schema 2020-12 **generated** from the IDL (`proto/tools/gen_schema.py`), one `$defs` entry per input and output (table below), per format and per enum; never edited by hand, `//proto/tools:schema_test` fails when stale. Kept for readers outside the monorepo and as the oracle the tests check the codec against. The names the hand-written schema had (`App`, `Counters`, `Metrics`, `Modes`, `OpsErrorCode`) still resolve, as aliases of what the IDL generates (`ALIASES` in `gen_schema.py`) |
-| `ops-v1.ts` | `OPS_LIMITS`: the rules no codec can check (relative to a clock or to a whole message); the TS Workers import it by relative path, `todofy-core` keeps the same numbers |
+| `ops-v1.ts` | `OPS_LIMITS`: the rule no codec can check (how often a caller may poll); Home imports it by relative path |
 | `legacy/ops-v1.schema.json` | The hand-written schema the dashboards deployed before the move validate answers with, frozen: Mail Hero's golden test proves its answers still pass it, and `todofy/tests/unit/test_ops_contract.py` that the generated schema gives the same verdicts |
 | `validate.mjs` | Dependency-free validator for the JSON Schema keywords the contracts use; Mail Hero's golden test checks answers against the legacy schema with it, and Watch's, mailsort's, recall's and the links app's tests against the generated one |
 | `fixtures/<Def>/*.json` | Valid examples of each input/output; `fixtures/invalid/<Def>/*.json` must fail |
 | `deployment-modes.json` | The modes each app with an `OpsStatus` fixture writes even on a `status_unavailable` status (its deployment variables, the hard bounds, "modes" below; a stricter runtime state an operation sets is a signal, never one of them); `proto/test/ops.test.ts` checks every `OpsStatus` fixture against it, and each app's own tests check only its own |
-| `IMPLEMENTATION.md` | Current adapter read budgets, counters, guard and canary behavior |
+| `IMPLEMENTATION.md` | Current adapter read budgets, counters, operations and canary behavior |
 
 Checks belong to `//proto:check` and the producer/Home application `:check` roots:
 
@@ -148,7 +149,6 @@ refreshes do not reopen a dismissed incident and a different failed run can aler
 | Method | App | Input (`$defs`) | Output (`$defs`) | Writes |
 | --- | --- | --- | --- | --- |
 | `status()` | every app | – | `OpsStatus` | none (an app may re-arm its own missing scheduler alarm, below) |
-| `setGuard(input)` | guard-capable apps | `SetGuardInput` | `GuardState` | the app's Durable Object storage |
 | `startCanary(input)` | Mail Hero | `StartCanaryInput` | `StartCanaryResult` | one synthetic message and delivery (D1, R2) when queued |
 | `canaryDelivery(eventId)` | Mail Hero | `EventId` | `CanaryDelivery` | none |
 | `canaryResult(eventId)` | Todofy | `EventId` | `CanaryResult` | none |
@@ -194,7 +194,8 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
   `map<string, bool>` whose only required key is `maintenance` (`required_keys` in the IDL). A deployment variable
   stays the hard bound: an app acts on the stricter of it and the runtime state an operation of its catalog sets
   (IMPLEMENTATION.md §1), and that state is reported as the signal `op_paused`, never as a mode.
-- `guard`: the effective `GuardState` (below).
+- `guard`: always `{level: "normal", reason: null, until: null, set_at: null, deferred: []}`. Nothing reads it; a
+  dashboard deployed before 2026-12-26 refuses a status without it, so it stays one more release (`ops.proto`).
 - `signals`: active conditions only, at most 16, sorted by what they cost the owner (their cards' `loss`, `now` first), then code. `metrics`
   are numbers only; `since` when the app tracks the start of the episode.
 - `counters`: numbers only, at most 32 keys; a counter the app could not read is left out.
@@ -202,12 +203,10 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
 - `jobs`: the app's scheduled jobs as their record tells them (`common.jobs.v1.Job`, [docs/jobs.md](../../docs/jobs.md)), at
   most 16, each with at most 8 runs. Home only shows them; what needs attention is a signal.
 - `ui_url`: `https://<owner UI host>/`, or null when the Worker does not know its host.
-- `capabilities`: what this release supports. Mail Hero `canary_producer`, `guard`, `op_catalog`; Todofy
-  `canary_consumer`, `guard`, `op_catalog`; Watch and Personal MCP `guard`, `op_catalog`; mailsort, recall, Tasks,
-  Storage, Model Router and the links app `op_catalog`. `op_catalog`: the same `Ops` entrypoint also answers
-  `ops.catalog.v1` (operation runs, below). The dashboard checks them before using a feature. The other
-  apps expose no capabilities. Only an app with `guard` accepts a shed; every other one refuses `setGuard` with
-  `invalid_input` (mailsort still accepts `normal`).
+- `capabilities`: what this release supports. Mail Hero `canary_producer`, `op_catalog`; Todofy `canary_consumer`,
+  `op_catalog`; Watch, Personal MCP, mailsort, recall, Tasks, Storage, Model Router and the links app `op_catalog`.
+  `op_catalog`: the same `Ops` entrypoint also answers `ops.catalog.v1` (operation runs, below). The dashboard checks
+  them before using a feature. The other apps expose no capabilities.
 
 The codes an app may report are its cards, `[[signals]]` in its `app.toml` and in the `plugin.toml` of the plugins it
 uses ([Signals](../../docs/service-catalog.md#signals)): each with its name, what it costs the owner, who repairs it and
@@ -216,27 +215,6 @@ of earlier releases is retired (`proto/retired.json`), and a reader ignores it. 
 
 Counter names are listed per app in `IMPLEMENTATION.md`. New codes and counters may be added in ops-v1;
 the dashboard shows unknown ones generically.
-
-### `setGuard(input)` → `GuardState`
-
-`{level: "shed", reason, until}` asks the app to defer deferrable background work until `until`;
-`{level: "normal", reason, until: null}` ends it. `reason` is a code chosen by the caller (for example
-`d1_reads_high`); `until` must be in the future and at most 36 hours ahead of the app's clock
-(`OPS_LIMITS.guardMaxAheadSeconds`), otherwise `invalid_input`.
-
-- Idempotent: the same level, reason and until as stored returns the stored state unchanged (same
-  `set_at`). Anything else replaces it (last writer wins; the dashboard is the only writer).
-- Persisted in the app's own Durable Object storage (not D1, not in backups). Losing it reads as
-  `normal`, the safe default.
-- Auto-expiry: the effective level is `shed` only while `now < until`; no alarm is needed. An expired or
-  normal guard reads `{level: "normal", reason: null, until: null, set_at: null, deferred: []}`.
-- `deferred` lists the job codes that shed defers in this app. **Shed never stops** ingest, parsing,
-  webhook intake, delivery or its retries, processing of real mail, the canary,
-  schedule-keeping alarms, integrity repair, the daily reminder/digest or alert evaluation. Each deferred
-  job still runs when its own bound is reached (a guard renewed forever cannot starve it), and the bound
-  covers the whole job: once due, a job that works in pages or batches keeps its normal cadence until
-  it has caught up, and only that complete run restarts its bound. The per-job table with reasons is in
-  `IMPLEMENTATION.md`.
 
 ### `startCanary({run_id})` → `StartCanaryResult` (Mail Hero)
 
@@ -295,11 +273,10 @@ app's own daily limit, the callers it accepts, per-run cost caps and the signals
 them into Home's registry, and the app's own test holds them equal to its code. Home's client
 (`dashboard/worker/src/op-catalog-client.ts`) calls only an app whose last status has `op_catalog`, only for an
 operation the registry declares, never with an input the declaration contradicts, and keeps `getOpRun`'s `not_found`.
-The guard is declared there too, as the operation `shed` of every guard-capable app: Home reaches it through
-`setGuard`, never as a run. A VPS app declares no operation: Home has no command path to the VPS.
+A VPS app declares no operation: Home has no command path to the VPS.
 
 A T1 operation keeps this contract's conditions: it ends by itself or is harmless to repeat; it never stops ingest,
-parsing, webhook intake, delivery or its retries, or real processing (as a shed never does), though while it runs it
+parsing, webhook intake, delivery or its retries, or real processing, though while it runs it
 may make parsing, delivery or owner writes wait within the bound its declaration states, intake going on, as
 `backup_now`'s write lease of at most 30 minutes does; it has no business side effect (as the canary has none); and it
 changes no mode a deployment variable sets. An operation that would break one of them is T2, and
@@ -322,10 +299,9 @@ deployment variable stays the hard bound such an effect only adds to; the rules 
 | Mail Hero | `pause_sending` (until within 24 h, no target) | its run ledger and the hold's row (coordinator SQLite, never D1 or a backup): consumer delivery waits as under `FORCE_SEND_PAUSED` until the until, intake, parsing and archiving continue |
 | Todofy | `retry_stuck_events` (no target, no until) | its run ledger (TodofyCore SQLite `op_runs`) and one more summary attempt, each in an alarm invocation no due mail needs, for at most ten real mails whose automatic retries stopped after a model failure, the least recently written first; a failed or lost attempt puts the mail back in `failed_summary`; model spend is capped per run, and the attempts spend from the day's Gemini token budget only until the day has used half of it, so new mail keeps the rest; nothing pauses |
 | Todofy | `pause_processing` (until within 24 h, no target) | its run ledger and the hold's row (TodofyCore SQLite): summaries wait as under `PROCESSING_PAUSED` until the until, intake continues |
-| Watch | `backup_now` (no target, no until) | its run ledger (WatchState SQLite `op_runs`) and one manual backup of every table and referenced evidence object in its `BACKUPS` bucket (manifest `"trigger": "manual"`; only the newest manual one is kept beside the 30 scheduled ones), which the next alarm step starts; from then until its job ends, usually seconds, the scheduler (scheduled checks, the sweep) and every owner and WatchApi write wait (`BACKUP_RUNNING`); Home's `setGuard` and the ledger's rows go through |
-| Watch | `pause_checks` (until within 24 h, no target) | its run ledger and three `meta` rows (WatchState SQLite, in the daily backup like the guard): every scheduled check and confirmation waits until the until; the owner's checks, the sweep and backups continue, and no watch changes |
+| Watch | `backup_now` (no target, no until) | its run ledger (WatchState SQLite `op_runs`) and one manual backup of every table and referenced evidence object in its `BACKUPS` bucket (manifest `"trigger": "manual"`; only the newest manual one is kept beside the 30 scheduled ones), which the next alarm step starts; from then until its job ends, usually seconds, the scheduler (scheduled checks, the sweep) and every owner and WatchApi write wait (`BACKUP_RUNNING`); the ledger's rows go through |
+| Watch | `pause_checks` (until within 24 h, no target) | its run ledger and three `meta` rows (WatchState SQLite, in the daily backup): every scheduled check and confirmation waits until the until; the owner's checks, the sweep and backups continue, and no watch changes |
 | mailsort | `backup_now` (no target, no until) | its run ledger (MailsortState SQLite `op_runs`) and one manual backup of every table under `backups/<job start>/` in its `BACKUPS` bucket (manifest `"trigger": "manual"`; `latest.json` then points at it; only the newest manual one is kept beside the 30 scheduled ones), which the next Alarm step starts; while it copies, usually within a minute and at most 30 minutes, the pipeline waits (no Gmail sync, model request or label write); owner edits go on |
-| mailsort | `mode_off`, `mode_live` (no target, no until; undone by hand; `mode_live` `via` `owner_home` only) | its run ledger and the owner's mode in the settings row, as the settings write it; the mode in force stays at most the deployment's `MODE` (`mode_live` refused `mode_limited` below live) |
 | the links app | `backup_now` (no target, no until) | its run ledger (LinksBackup SQLite) and one manual backup into its backup bucket, the daily backup's own steps (manifest metadata `trigger: manual`; only the newest manual one is kept beside the 30 scheduled ones): nothing pauses, redirects and owner edits go on |
 | recall | `archive_sync_now` (no target, no until) | its run ledger (RecallState SQLite `op_runs`) and the archive's next Dropbox pass at once, past recall's own backoff after failures but never a wait Dropbox asked for; the passes keep their bounds and write only what waits, and the run fails with the first failing pass's code; captures, searches and owner edits go on, uploads wait while each pass runs, nothing at Dropbox is deleted or moved, and the daily alarm keeps its hour |
 | recall | `pause_capture` (until within 12 h, no target) | its run ledger and three meta rows (RecallState SQLite): uploads are answered as taken and nothing of them is kept until the until, so what is captured meanwhile is lost; search, edits and the archive continue |
@@ -361,7 +337,9 @@ Each app's rules and bounds are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
   `buf breaking` and the wire profile check (`proto/tools/profile_breaking.py`) refuse a change that
   would alter the bytes of an existing field. Consumers ignore unknown fields and show unknown codes
   generically.
-- Anything else (a removed or retyped field, a changed meaning, a new required input) is `ops-v2`: a new
+- A method, message or field nobody uses any more leaves through `proto/retired.json`
+  ([proto/README.md](../../proto/README.md) rule 6), as `setGuard` and the field `severity` did.
+- Anything else (a removed field still read, a retyped one, a changed meaning, a new required input) is `ops-v2`: a new
   entrypoint class `OpsV2` and a new directory, served next to `Ops` until the dashboard moved. That includes
   a new value of any enum ops-v1 writes (`Health`, `GuardLevel`, each `State`): they are closed
   (`(common.wire.v1.closed)`), because the dashboard branches on every value, so every reader refuses an
@@ -373,7 +351,6 @@ Each app's rules and bounds are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 | Bound | Value |
 | --- | --- |
-| Guard `until` ahead of now | ≤ 36 h |
 | Signals / metrics per signal or item / modes / counters / capabilities / credentials | ≤ 16 / 12 / 12 / 32 / 16 / 16 |
 | `status()` polling | ≥ 10 min apart |
-| D1 statements per call | `status()` Mail Hero ≤ 6, Todofy ≤ 5; `canaryDelivery`/`canaryResult` 1; `setGuard` 0; `startCanary` ≤ 2 reads, plus the synthetic delivery's writes when queued; Mail Hero and Todofy `runOp` ≤ 1 read, plus one write for Mail Hero's `retry_failed_deliveries`, `getOpRun` 0 |
+| D1 statements per call | `status()` Mail Hero ≤ 6, Todofy ≤ 5; `canaryDelivery`/`canaryResult` 1; `startCanary` ≤ 2 reads, plus the synthetic delivery's writes when queued; Mail Hero and Todofy `runOp` ≤ 1 read, plus one write for Mail Hero's `retry_failed_deliveries`, `getOpRun` 0 |

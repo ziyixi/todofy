@@ -29,7 +29,6 @@ import {
   CANARY_CALLS_PER_TICK,
   CHANGES_CALLS_PER_TICK,
   DRIFT_CALLS_PER_TICK,
-  MAX_WORKER_CALLS,
   SETTINGS_CALLS_PER_TICK,
   RELEASES_CALLS_PER_TICK,
   VIEW_BODY_BUDGET,
@@ -96,7 +95,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'blue',
     url: 'https://mail-hero.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'MAIL_HERO', guard: true },
+    status: { type: 'ops_v1', binding: 'MAIL_HERO' },
     tile_metric: { kind: 'counter', name: 'ingest_today_messages' },
     order: 1,
   },
@@ -110,7 +109,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'green',
     url: 'https://todofy.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'TODOFY', guard: true },
+    status: { type: 'ops_v1', binding: 'TODOFY' },
     tile_metric: { kind: 'counter', name: 'received_24h' },
     order: 2,
   },
@@ -127,7 +126,6 @@ const ENTRIES: readonly EntryDef[] = [
     status: {
       type: 'ops_v1',
       binding: 'LINKS',
-      guard: false,
       probe: { url: 'https://s.ziyixi.science/robots.txt', expect: [200], content_type: 'text/plain', outside_access: true, error_rate: true },
     },
     tile_metric: { kind: 'latency' },
@@ -143,7 +141,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'blue',
     url: 'https://watch.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'WATCH', guard: true },
+    status: { type: 'ops_v1', binding: 'WATCH' },
     tile_metric: { kind: 'counter', name: 'changes_new' },
     order: 7,
   },
@@ -176,7 +174,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'slate',
     url: null,
     access: false,
-    status: { type: 'ops_v1', binding: 'NOTION_PUBLISH', guard: false },
+    status: { type: 'ops_v1', binding: 'NOTION_PUBLISH' },
     tile_metric: null,
     order: 1,
   },
@@ -190,7 +188,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'amber',
     url: null,
     access: false,
-    status: { type: 'ops_v1', provider: 'fleet', binding: 'NEWSLETTER', guard: false },
+    status: { type: 'ops_v1', provider: 'fleet', binding: 'NEWSLETTER' },
     tile_metric: null,
     order: 2,
   },
@@ -218,7 +216,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'slate',
     url: 'https://fleet.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'FLEET', guard: false },
+    status: { type: 'ops_v1', binding: 'FLEET' },
     tile_metric: null,
     order: 8,
   },
@@ -246,7 +244,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'teal',
     url: 'https://sort.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'MAILSORT', guard: false },
+    status: { type: 'ops_v1', binding: 'MAILSORT' },
     tile_metric: { kind: 'counter', name: 'pending' },
     order: 9,
   },
@@ -260,7 +258,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'violet',
     url: 'https://recall.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'RECALL', guard: false },
+    status: { type: 'ops_v1', binding: 'RECALL' },
     tile_metric: null,
     order: 10,
   },
@@ -274,7 +272,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'green',
     url: 'https://tasks.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'TASKS', guard: false },
+    status: { type: 'ops_v1', binding: 'TASKS' },
     tile_metric: null,
     order: 30,
   },
@@ -288,7 +286,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'slate',
     url: null,
     access: true,
-    status: { type: 'ops_v1', binding: 'PERSONAL_MCP', guard: true },
+    status: { type: 'ops_v1', binding: 'PERSONAL_MCP' },
     tile_metric: { kind: 'counter', name: 'active_subscriptions' },
     order: 4,
   },
@@ -302,7 +300,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'slate',
     url: null,
     access: false,
-    status: { type: 'ops_v1', provider: 'fleet', binding: 'CODEX_GATEWAY', guard: false },
+    status: { type: 'ops_v1', provider: 'fleet', binding: 'CODEX_GATEWAY' },
     tile_metric: null,
     order: 5,
   },
@@ -316,7 +314,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'green',
     url: 'https://models.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'MODEL_ROUTER', guard: false },
+    status: { type: 'ops_v1', binding: 'MODEL_ROUTER' },
     tile_metric: null,
     order: 31,
   },
@@ -330,7 +328,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'amber',
     url: 'https://news.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'NEWSLETTER_CONSOLE', guard: false },
+    status: { type: 'ops_v1', binding: 'NEWSLETTER_CONSOLE' },
     tile_metric: null,
     order: 11,
   },
@@ -344,7 +342,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'slate',
     url: 'https://storage.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'STORAGE', guard: false },
+    status: { type: 'ops_v1', binding: 'STORAGE' },
     tile_metric: null,
     order: 35,
   },
@@ -358,7 +356,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'teal',
     url: 'https://ui.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'UI', guard: false },
+    status: { type: 'ops_v1', binding: 'UI' },
     tile_metric: null,
     order: 36,
   },
@@ -386,7 +384,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'teal',
     url: 'https://money.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'MONEY', guard: false },
+    status: { type: 'ops_v1', binding: 'MONEY' },
     tile_metric: null,
     order: 37,
   },
@@ -400,7 +398,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'slate',
     url: null,
     access: false,
-    status: { type: 'ops_v1', binding: 'TRACES_OPS', guard: false },
+    status: { type: 'ops_v1', binding: 'TRACES_OPS' },
     tile_metric: null,
     order: 6,
   },
@@ -414,7 +412,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'amber',
     url: 'https://books.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'BOOKS', guard: false },
+    status: { type: 'ops_v1', binding: 'BOOKS' },
     tile_metric: null,
     order: 38,
   },
@@ -442,7 +440,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'violet',
     url: 'https://piano.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'PIANO', guard: false },
+    status: { type: 'ops_v1', binding: 'PIANO' },
     tile_metric: null,
     order: 39,
   },
@@ -456,7 +454,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'teal',
     url: 'https://api.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'API', guard: false },
+    status: { type: 'ops_v1', binding: 'API' },
     tile_metric: null,
     order: 40,
   },
@@ -470,7 +468,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'blue',
     url: 'https://memory.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'MEMORY', guard: false },
+    status: { type: 'ops_v1', binding: 'MEMORY' },
     tile_metric: null,
     order: 41,
   },
@@ -484,7 +482,7 @@ const ENTRIES: readonly EntryDef[] = [
     accent: 'blue',
     url: 'https://flows.ziyixi.science/',
     access: true,
-    status: { type: 'ops_v1', binding: 'FLOWS', guard: false },
+    status: { type: 'ops_v1', binding: 'FLOWS' },
     tile_metric: null,
     order: 42,
   },
@@ -898,21 +896,17 @@ export function ownedDoNamespaces(registry: RegistryDef = REGISTRY): ReadonlyMap
 /**
  * Outbound calls of one tick computed from the registry (design-v2.md §5): status() per ops_v1 entry (and the
  * website relay's getSyncStatus with notion-publish's), one GET per probe (entryProbe), the GraphQL query,
- * setGuard per guarded entry, two canary calls per canary, the drift check's read-only calls (at most
+ * two canary calls per canary, the drift check's read-only calls (at most
  * DRIFT_CALLS_PER_TICK), the GitHub Actions read (at most ACTIONS_CALLS_PER_TICK), the CI and infrastructure merges'
  * read (at most CHANGES_CALLS_PER_TICK), the production
  * ledger's read (at most RELEASES_CALLS_PER_TICK), and one service's refused settings (SETTINGS_CALLS_PER_TICK).
  */
 export function outboundPerTick(registry: RegistryDef = REGISTRY): number {
-  const ops = registry.entries.filter((entry) => entry.status.type === 'ops_v1');
-  const guarded = ops.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard);
-  const canaries = registry.flows.filter((flow) => flow.canary !== null).length;
   return (
     statusCalls(registry) +
     probeCount(registry) +
     1 +
-    guarded.length +
-    CANARY_CALLS_PER_TICK * canaries +
+    canaryCalls(registry) +
     DRIFT_CALLS_PER_TICK +
     ACTIONS_CALLS_PER_TICK +
     CHANGES_CALLS_PER_TICK +
@@ -927,26 +921,12 @@ export function outboundPerRefresh(registry: RegistryDef = REGISTRY): number {
 }
 
 /**
- * Calls into other Workers through service bindings that a tick must always have room for, within MAX_WORKER_CALLS:
- * status() per ops_v1 entry (and the relay's getSyncStatus) and setGuard per guarded entry. Its other calls take what is
- * left (roomAfterGuard); probes, GraphQL, drift and GitHub are fetches.
+ * Calls into other Workers through service bindings one tick makes at most, within MAX_WORKER_CALLS: status() per ops_v1
+ * entry (and the relay's getSyncStatus), the canary's and one service's listSettings; probes, GraphQL, drift and GitHub
+ * are fetches.
  */
 export function workerCallsPerTick(registry: RegistryDef = REGISTRY): number {
-  const guarded = registry.entries.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard).length;
-  return statusCalls(registry) + guarded;
-}
-
-/**
- * Which of a tick's calls that can wait for the next one still fit within MAX_WORKER_CALLS, after the status reads and
- * the `guardCalls` setGuard calls it made: the canary's two first, then one service's listSettings. setGuard is called
- * only when a level changes or is lost, so on an ordinary tick both fit.
- */
-export function roomAfterGuard(
-  guardCalls: number,
-  registry: RegistryDef = REGISTRY,
-): { readonly canary: boolean; readonly settings: boolean } {
-  const left = MAX_WORKER_CALLS - statusCalls(registry) - guardCalls;
-  return { canary: left >= CANARY_CALLS_PER_TICK, settings: left >= CANARY_CALLS_PER_TICK + SETTINGS_CALLS_PER_TICK };
+  return statusCalls(registry) + canaryCalls(registry) + SETTINGS_CALLS_PER_TICK;
 }
 
 /** Calls of one owner refresh into other Workers: the status reads. */
@@ -973,6 +953,10 @@ export function viewRowsRead(view: ViewId, registry: RegistryDef = REGISTRY): nu
 function statusCalls(registry: RegistryDef): number {
   const ops = registry.entries.filter((entry) => entry.status.type === 'ops_v1');
   return ops.length + (ops.some((entry) => entry.id === 'notion-publish') ? 1 : 0);
+}
+
+function canaryCalls(registry: RegistryDef): number {
+  return CANARY_CALLS_PER_TICK * registry.flows.filter((flow) => flow.canary !== null).length;
 }
 
 function probeCount(registry: RegistryDef): number {

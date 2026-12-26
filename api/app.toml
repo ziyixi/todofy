@@ -36,7 +36,6 @@ position = 43
 # there are and the backup, never which.
 type = "ops_v1"
 binding = "API"
-guard = false
 
 [[access]]
 key = "api"

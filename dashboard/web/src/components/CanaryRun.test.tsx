@@ -1,21 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { CanaryRun } from '../../../worker/src/api-types.ts';
-import type { GuardAppView, GuardView } from '../../../worker/src/api-types.ts';
-import { canaryActive, canaryDisabled, guardShed, healthy, type Scenario } from '../test/fixtures';
-import {
-  apiError,
-  freezeClock,
-  installAuthenticator,
-  json,
-  passkeyAnswer,
-  renderApp,
-  SECRET,
-  serve,
-  type Call,
-  type Handler,
-  PATHS,
-} from '../test/harness';
+import { canaryActive, canaryDisabled, healthy, type Scenario } from '../test/fixtures';
+import { apiError, freezeClock, json, renderApp, serve, type Call, type Handler, PATHS } from '../test/harness';
 import { canaryConfirmText } from './CanaryRun';
 
 const STARTED: CanaryRun = {
@@ -25,24 +12,18 @@ const STARTED: CanaryRun = {
   queued_at: null,
 };
 
-/**
- * Opens an app's page on `scenario` (Home's own by default, where the canary runs; a guarded app's for its shed);
- * `mutation` answers the POSTs. `actions` is the canary's group on Home's page, the 操作 section on another.
- */
-async function open(scenario: Scenario | (() => Scenario), mutation: Handler, app = 'home') {
+/** Opens Home's own page on `scenario`; `mutation` answers the POSTs. `actions` is the canary's group. */
+async function open(scenario: Scenario | (() => Scenario), mutation: Handler) {
   freezeClock();
   const calls = serve(scenario, mutation);
-  renderApp(`#/apps/${app}`);
-  const actions =
-    app === 'home'
-      ? await screen.findByRole('group', { name: '手动运行金丝雀' })
-      : await screen.findByRole('region', { name: '操作' });
+  renderApp('#/apps/home');
+  const actions = await screen.findByRole('group', { name: '手动运行金丝雀' });
   return { calls, actions, user: userEvent.setup() };
 }
 
 const posts = (calls: Call[]) => calls.filter((call) => call.method === 'POST');
 
-describe("the canary run and the guard on the apps' pages", () => {
+describe("the canary run on Home's page", () => {
   it('confirms a canary run with the exact text and sends it with the CSRF token', async () => {
     const { calls, actions, user } = await open(healthy(), () => json({ run: STARTED }));
     const button = within(actions).getByRole('button', { name: '立即运行金丝雀' });
@@ -184,77 +165,21 @@ describe("the canary run and the guard on the apps' pages", () => {
     expect(button).toHaveAccessibleDescription('本 UTC 日的 3 次手动运行已用完。');
   });
 
-  it('targets only the selected service and shows its failed receipt', async () => {
-    const guard: GuardView = guardShed().ops.guard;
-    const { calls, actions, user } = await open(healthy(), () => json({ guard }), 'todofy');
-    await user.click(await within(actions).findByRole('button', { name: '邮件 › 摘要：延后 24 小时' }));
-    const dialog = screen.getByRole('dialog', { name: '邮件 › 摘要：延后非关键工作？' });
-    expect(dialog).toHaveTextContent('只对邮件 › 摘要生效，24 小时后自动结束');
-    await user.click(within(dialog).getByRole('button', { name: '确认' }));
-    await waitFor(() =>
-      expect(
-        within(actions)
-          .getAllByRole('alert')
-          .some((item) => item.textContent?.includes('邮件 › 摘要下发失败')),
-      ).toBe(true),
-    );
-    expect(posts(calls)).toHaveLength(1);
-    expect(JSON.parse(posts(calls)[0]?.body ?? '{}')).toMatchObject({ app: 'todofy', level: 'shed' });
-  });
-
-  it("states what Personal MCP's shed defers, and what it never does", async () => {
-    const scenario = healthy();
-    const normal = scenario.ops.guard.apps.todofy as GuardAppView;
-    const guard: GuardView = {
-      ...scenario.ops.guard,
-      apps: { ...scenario.ops.guard.apps, 'personal-mcp': { ...normal, last_call_at: null } },
-    };
-    const { actions, user } = await open(
-      { ...scenario, ops: { ...scenario.ops, guard } },
-      () => json({ guard }),
-      'personal-mcp',
-    );
-    await user.click(await within(actions).findByRole('button', { name: '个人 MCP：延后 24 小时' }));
-    const dialog = screen.getByRole('dialog', { name: '个人 MCP：延后非关键工作？' });
-    expect(dialog).toHaveTextContent('检查间隔延长到 15 分钟');
-    expect(dialog).toHaveTextContent('工具调用、订阅、回调投递与重试和备份不受影响');
-  });
-
-  it('restores only Mail Hero with the passkey and states the automatic override expiry', async () => {
-    installAuthenticator();
-    const scenario = guardShed();
-    const { calls, actions, user } = await open(
-      scenario,
-      (call) => passkeyAnswer(call) ?? json({ guard: healthy().ops.guard }),
-      'mail-hero',
-    );
-    await user.click(await within(actions).findByRole('button', { name: '邮件 › 收件：恢复' }));
-    const dialog = screen.getByRole('dialog', { name: '邮件 › 收件：恢复正常执行？' });
-    expect(dialog).toHaveTextContent('其他服务保持原状态');
-    expect(dialog).toHaveTextContent('00:00 UTC');
-    await user.click(within(dialog).getByRole('button', { name: '用通行密钥确认' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    const override = posts(calls).find((call) => call.path === PATHS.guard);
-    expect(JSON.parse(override?.body ?? '{}')).toMatchObject({ app: 'mail-hero', level: 'normal', proof: SECRET });
-    const assertion = posts(calls).find((call) => call.path.endsWith(':startPasskeyAssertion'));
-    expect(JSON.parse(assertion?.body ?? '{}')).toEqual({ purpose: { kind: 'guard_clear', app: 'mail-hero' } });
-  });
-
   it('closes on Escape without sending and returns focus; Tab stays inside the dialog', async () => {
-    const { calls, actions, user } = await open(healthy(), () => json({}), 'mail-hero');
-    const button = await within(actions).findByRole('button', { name: '邮件 › 收件：延后 24 小时' });
+    const { calls, actions, user } = await open(healthy(), () => json({}));
+    const button = within(actions).getByRole('button', { name: '立即运行金丝雀' });
     button.focus();
     await user.keyboard('{Enter}');
 
-    const dialog = screen.getByRole('dialog', { name: '邮件 › 收件：延后非关键工作？' });
+    const dialog = screen.getByRole('dialog', { name: '立即运行金丝雀？' });
     const cancel = within(dialog).getByRole('button', { name: '取消' });
     expect(cancel).toHaveFocus();
     await user.tab();
-    expect(within(dialog).getByRole('button', { name: '确认' })).toHaveFocus();
+    expect(within(dialog).getByRole('button', { name: '确认运行' })).toHaveFocus();
     await user.tab();
     expect(within(dialog).getByRole('button', { name: '关闭' })).toHaveFocus();
     await user.tab({ shift: true });
-    expect(within(dialog).getByRole('button', { name: '确认' })).toHaveFocus();
+    expect(within(dialog).getByRole('button', { name: '确认运行' })).toHaveFocus();
 
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

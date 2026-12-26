@@ -60,13 +60,12 @@ describe('the daily job', () => {
   it("takes every table but SQLite's, Cloudflare's and the excluded ones, and writes nothing for an empty store", async () => {
     const store = homeStore();
     const bucket = new MemoryBucket();
-    // The owner's passkeys (src/passkeys.ts): a restore of an older backup must not bring back a removed one. The two
-    // tables of the ops rounds are only in backups of those releases.
-    expect(EXCLUDED_TABLES).toEqual(['ops_rounds', 'ops_tokens', 'passkey_challenges', 'passkeys']);
+    // The owner's passkeys (src/passkeys.ts): a restore of an older backup must not bring back a removed one. The others
+    // are only in backups of earlier releases.
+    expect(EXCLUDED_TABLES).toEqual(['ops_rounds', 'ops_tokens', 'guard_applied', 'passkey_challenges', 'passkeys']);
     expect(job.storeTables(store.storage.sql).map((table) => table.name)).toEqual([
       'attention_occurrences',
       'canary_runs',
-      'guard_applied',
       'item_since',
       'ops_audit',
       'ops_fix_locks',
@@ -130,7 +129,6 @@ describe('the daily job', () => {
       'status_days',
       'usage_days',
       'usage_windows',
-      'guard_applied',
       'website_sync_requests',
       'ops_audit',
       'ops_items',
@@ -162,7 +160,7 @@ describe('the daily job', () => {
       format: BACKUP_FORMAT,
       schema_version: SCHEMA_VERSION,
       started_at: '2026-11-28T05:47:00Z',
-      excluded: { tables: ['ops_rounds', 'ops_tokens', 'passkey_challenges', 'passkeys'] },
+      excluded: { tables: EXCLUDED_TABLES },
     });
     expect(manifest.tables.map((table) => table.name)).toEqual(
       Object.keys(source).filter((name) => name !== '_cf_KV' && !EXCLUDED_TABLES.includes(name)),

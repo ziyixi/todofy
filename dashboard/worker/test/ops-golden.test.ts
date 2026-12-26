@@ -1,6 +1,6 @@
 /**
- * contracts/ops-v1 from the dashboard's side, byte for byte: every input it sends the apps (SetGuardInput,
- * StartCanaryInput) and every answer it keeps after reading one (what its reader returns, which
+ * contracts/ops-v1 from the dashboard's side, byte for byte: the input it sends the apps
+ * (StartCanaryInput) and every answer it keeps after reading one (what its reader returns, which
  * HomeState stores and the page shows), for fixed synthetic state and for every fixture, valid or not (the
  * reader tolerates some invalid outputs by the contract's consumer rules, and refuses the rest as null). A
  * refactor of the client (its move onto the generated proto types and codec, for one) must not change one byte:
@@ -9,15 +9,13 @@
  * contract, never to make a refactor pass.
  */
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { SetGuardInputSchema, StartCanaryInputSchema } from '@ziyixi/proto/ops/v1/ops_pb';
+import { StartCanaryInputSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { expect, test } from 'vitest';
 import { scheduledRunId, manualRunId } from '../src/canary.ts';
-import { guardInput } from '../src/guard.ts';
 import type { OpsApp } from '../src/api-types.ts';
 import {
   asCanaryDelivery,
   asCanaryResult,
-  asGuardState,
   asStartCanaryResult,
   asStatus,
   conform,
@@ -29,7 +27,6 @@ const path = (relative: string): string => decodeURIComponent(new URL(relative, 
 const GOLDEN = path('golden/ops-v1.json');
 const FIXTURES = path('../../../contracts/ops-v1/fixtures/');
 const NOW = Date.parse('2026-09-29T23:30:00.000Z');
-const HOUR = 3_600_000;
 
 /** Every fixture file as [`<invalid/>Def/name`, parsed value]. */
 function fixtures(): [string, string, unknown][] {
@@ -49,7 +46,6 @@ function fixtures(): [string, string, unknown][] {
 
 /** What the dashboard keeps of an answer: the conformer each wrapper of ops-client.ts uses. */
 const READERS: Readonly<Record<string, ((value: unknown) => unknown) | undefined>> = {
-  GuardState: asGuardState,
   StartCanaryResult: asStartCanaryResult,
   CanaryDelivery: asCanaryDelivery,
   CanaryResult: asCanaryResult,
@@ -60,25 +56,15 @@ const READERS: Readonly<Record<string, ((value: unknown) => unknown) | undefined
     const called = (OPS_APPS as readonly unknown[]).includes(app) ? (app as OpsApp) : 'mail-hero';
     return asStatus(called)(value);
   },
-  // Inputs the dashboard sends: the same schema check, as its own tests run on what it builds.
-  SetGuardInput: (value) => conform(SetGuardInputSchema, value),
+  // The input the dashboard sends: the same schema check, as its own tests run on what it builds.
   StartCanaryInput: (value) => conform(StartCanaryInputSchema, value),
-  // OpsReportReceipt: the digest's retired task receipt in the ops view, always null; never sent or read.
+  // GuardState: read only inside a status, and used nowhere. OpsReportReceipt: the digest's retired task receipt in the ops view, always null; never sent or read.
 };
 
 const statusOk = JSON.parse(readFileSync(`${FIXTURES}OpsStatus/mail-hero-ok.json`, 'utf8')) as Record<string, unknown>;
 
 function cases(): Record<string, unknown> {
   const out: Record<string, unknown> = {
-    'input/guard-shed': guardInput(
-      { level: 'shed', reason: 'quota_d1_rows_read', until: NOW + 2 * HOUR, source: 'auto' },
-      NOW,
-    ),
-    'input/guard-shed-capped': guardInput(
-      { level: 'shed', reason: 'owner_shed', until: NOW + 72 * HOUR, source: 'owner' },
-      NOW,
-    ),
-    'input/guard-normal': guardInput({ level: 'normal', reason: 'quota_normal', until: null, source: 'auto' }, NOW),
     'input/start-scheduled': { run_id: scheduledRunId(NOW) },
     'input/start-manual': { run_id: manualRunId(NOW) },
   };

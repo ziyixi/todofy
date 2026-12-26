@@ -155,7 +155,6 @@ OPERATION_FIELDS = {
     "tier",
     "undo",
     "until_max_hours",
-    "effect_mode",
     "target",
     "per_utc_day",
     "via",
@@ -171,17 +170,16 @@ CODE = re.compile(r"[a-z][a-z0-9_]{0,47}")
 SOURCE = re.compile(r"[a-z][a-z0-9-]{0,31}")
 # Who asks Home for a run: RunOpInput.via of ops.catalog.v1.
 VIA = ("home", "agent", "owner_mcp", "owner_home")
-# How Home reaches the operation: ops.catalog.v1 runOp, ops-v1 setGuard (the guard's `shed`), or Home's own code
-# (`home`, only on Home's own entry, whose status is `self`). A VPS app has none: Home has no command path to the VPS.
-METHODS = {"run_op", "set_guard", "home"}
+# How Home reaches the operation: ops.catalog.v1 runOp, or Home's own code (`home`, only on Home's own entry, whose
+# status is `self`). A VPS app has none: Home has no command path to the VPS.
+METHODS = {"run_op", "home"}
 # T3 (security settings, permanent deletion, spending beyond a cap, outside messages, credentials) never enters the
 # catalog: it stays in the owner's own session.
 TIERS = {"T1", "T2"}
 UNDO = {"idempotent", "expires", "manual"}
 # A timed effect ends while the app still keeps its run, whose `effect_until` Home reads (Mail Hero and Storage keep a
-# started run 30 days); the guard's own bound is ops-v1's (OPS_LIMITS.guardMaxAheadSeconds).
+# started run 30 days).
 UNTIL_MAX_HOURS = 30 * 24
-GUARD_MAX_HOURS = 36
 PER_UTC_DAY_MAX = 100
 # Per-run caps: requests to an outside data source, calls to the app's own object or file store, model spend.
 COST_BOUNDS = {"source_requests": 1_000_000, "storage_requests": 1_000_000, "model_microusd": 100_000_000}
@@ -260,11 +258,6 @@ def operation(raw: object, app: str, entry: dict, field: str) -> dict:
     require((until is not None) == (op["undo"] == "expires"), f"{field} until_max_hours")
     if until is not None:
         bounded(until, 1, UNTIL_MAX_HOURS, f"{field} until_max_hours")
-    # The mode of the app's ops-v1 status that is true while the change holds: how Home sees that it was put back.
-    effect_mode = op.get("effect_mode")
-    if effect_mode is not None:
-        require(isinstance(effect_mode, str) and CODE.fullmatch(effect_mode) is not None, f"{field} effect_mode")
-        require(op["undo"] == "manual" and entry["status"]["type"] == "ops_v1", f"{field} effect_mode")
     target = op.get("target")
     if target is not None:
         require(isinstance(target, str) and CODE.fullmatch(target) is not None and target != "none", f"{field} target")
@@ -296,7 +289,7 @@ def operation(raw: object, app: str, entry: dict, field: str) -> dict:
     expected = []
     for signal in signals:
         signal = fields(signal, {"source", "code"}, {"source", "code"}, f"{field} expected signal")
-        # Signals the run itself causes: the app's own, or Home's (a shed's guard_shed).
+        # Signals the run itself causes: the app's own, or Home's.
         require(
             isinstance(signal["source"], str)
             and signal["source"] in {entry["id"], HOME_SOURCE}
@@ -307,20 +300,7 @@ def operation(raw: object, app: str, entry: dict, field: str) -> dict:
         require(signal not in expected, f"{field} expected signal")
         expected.append({"source": signal["source"], "code": signal["code"]})
     status = entry["status"]
-    if op["method"] == "set_guard":
-        # ops-v1's guard: Home's setGuard of the entry's binding, at most the contract's 36 hours ahead.
-        require(
-            op["id"] == "shed"
-            and op["tier"] == "T1"
-            and op["undo"] == "expires"
-            and until == GUARD_MAX_HOURS
-            and target is None
-            and via is None
-            and per_day is None,
-            f"{field} guard",
-        )
-        require(status["type"] == "ops_v1" and status["guard"] is True, f"{field} guard status")
-    elif op["method"] == "home":
+    if op["method"] == "home":
         # Home's own operations: its own code on its own state, reached through no binding.
         require(status["type"] == "self", f"{field} Home entry")
     else:
@@ -339,7 +319,6 @@ def operation(raw: object, app: str, entry: dict, field: str) -> dict:
         "tier": op["tier"],
         "undo": op["undo"],
         "until_max_hours": until,
-        "effect_mode": effect_mode,
         "target": target,
         "per_utc_day": per_day,
         "via": via,
@@ -682,10 +661,10 @@ ENTRY_FIELDS = {
     "position",
 }
 ENTRY_REQUIRED = ENTRY_FIELDS - {"worker", "url_path", "tile_metric"}
-STATUS_FIELDS = {"type", "provider", "binding", "guard", "probe", "enabled", "reason", "note"}
+STATUS_FIELDS = {"type", "provider", "binding", "probe", "enabled", "reason", "note"}
 # Each status type's (allowed, required) fields.
 STATUS_SHAPES = {
-    "ops_v1": ({"type", "provider", "binding", "guard", "probe"}, {"type", "binding", "guard"}),
+    "ops_v1": ({"type", "provider", "binding", "probe"}, {"type", "binding"}),
     "public_http": ({"type", "enabled", *PROBE_FIELDS}, {"type", "path", "expect", "enabled"}),
     "self": ({"type"}, {"type"}),
     "none": ({"type", "reason", "note"}, {"type", "reason", "note"}),
@@ -968,12 +947,11 @@ def _ops_binding(status: dict, app: str, data: dict, worker: str | None, *, entr
         isinstance(status["binding"], str) and re.fullmatch(r"[A-Z][A-Z0-9_]*", status["binding"]) is not None,
         f"{app}.ops binding",
     )
-    require(type(status["guard"]) is bool, f"{app}.guard")
     provider = status.get("provider")
     if data["target"] == "vps":
         # Fleet answers for any VPS app from its host reports: one VpsOps entrypoint, told the app by the binding's
         # props (the entry is the app's own, so its workloads' part-of label names it too).
-        require(provider == "fleet" and entry_id == app and status["guard"] is False, f"{app}.VPS Ops provider")
+        require(provider == "fleet" and entry_id == app, f"{app}.VPS Ops provider")
         return {"binding": status["binding"], "service": "fleet", "entrypoint": "VpsOps", "props": {"app": app}}
     require(provider is None, f"{app}.Ops provider")
     return {"binding": status["binding"], "service": worker, "entrypoint": "Ops"}
@@ -1054,7 +1032,7 @@ def _access_rule(state: _Loading, app: str, raw: object) -> dict:
 
 
 def _check_coverage(state: _Loading) -> None:
-    """The checks across every manifest: switcher places, entries, Access applications, guards and release units."""
+    """The checks across every manifest: switcher places, entries, Access applications and release units."""
     places = [
         (state.apps[app]["domain"], item["order"])
         for app, block in state.platform.items()
@@ -1067,18 +1045,11 @@ def _check_coverage(state: _Loading) -> None:
     require(all(worker["entry"] in entry_ids for worker in state.workers), "worker entry coverage")
     for worker in state.workers:
         _check_worker_coverage(state, worker)
-    access, entries = state.access, state.entries
+    access = state.access
     for rule in access:
         require(rule["kind"] != "owner" or rule["key"] == rule["worker"], "owner Access identity")
     connection_hosts = [rule["destinations"][0] for rule in access if rule["kind"] == "connection"]
     require(len(connection_hosts) == len(set(connection_hosts)), "Access connection host")
-    # The guard is an operation too: every entry Home guards declares `shed`, and only those (operation() checks the
-    # other direction).
-    shed = {op["entry"] for op in state.ops if op["method"] == "set_guard"}
-    require(
-        shed == {e["id"] for e in entries if e["status"]["type"] == "ops_v1" and e["status"]["guard"] is True},
-        "guard operation coverage",
-    )
 
 
 def _check_worker_coverage(state: _Loading, worker: dict) -> None:
@@ -1201,7 +1172,6 @@ def operations_region(catalog: Catalog) -> str:
         "tier",
         "undo",
         "until_max_hours",
-        "effect_mode",
         "target",
         "per_utc_day",
         "via",

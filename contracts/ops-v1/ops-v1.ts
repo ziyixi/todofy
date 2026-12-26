@@ -4,13 +4,10 @@
  * proto/ops/v1/ops.proto, whose generated code each app uses (`@ziyixi/proto/ops/v1/ops_pb`, the wire JSON types of
  * `ops_wire.ts`, the bounds through `fieldRules`); ops-v1.schema.json is generated from it.
  *
- * What is left here is relative to a clock or to a whole message, so no codec can check it: each app checks it in its
- * own code. Dependency-free and erasable-only TypeScript, imported by relative path (the TypeScript Workers bundle
- * it); `todofy-core` keeps the same numbers (`todofy/worker/src/core/ops.ts`).
+ * What is left here is about the time between calls, so no codec can check it: the caller keeps it. Dependency-free and
+ * erasable-only TypeScript, imported by relative path (Home bundles it).
  */
 export const OPS_LIMITS = {
-  /** setGuard: `until` at most this far ahead of the app's clock. */
-  guardMaxAheadSeconds: 36 * 3600,
   /** Callers poll status() no more often than this (each call runs a few bounded D1 queries). */
   statusMinIntervalSeconds: 600,
 } as const;

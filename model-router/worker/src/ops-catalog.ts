@@ -36,7 +36,7 @@ export const OPERATION_TABLE = {
   pause_background_callers: { tier: 'T2', undo: 'expires', target: null, untilMaxHours: 24, perUtcDay: null, via: null },
   // END service-catalog operation-table
 } as const satisfies Readonly<Record<string, OperationFacts>>;
-/** What this release supports (contracts/ops-v1 `capabilities`): operation runs, no guard. */
+/** What this release supports (contracts/ops-v1 `capabilities`): operation runs. */
 export const MODEL_ROUTER_CAPABILITIES = ['op_catalog'] as const;
 /**
  * The callers pause_background_callers holds on the engine object: every one it serves but the owner's console. The

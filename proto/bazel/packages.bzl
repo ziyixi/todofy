@@ -62,7 +62,6 @@ API_PACKAGES = {
             "dashboard_ui_service",
             "errors",
             "flows_view",
-            "guard",
             "home_view",
             "job_overview",
             "ops_view",
