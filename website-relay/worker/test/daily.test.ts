@@ -46,6 +46,24 @@ describe('the record Home shows', () => {
     ]);
     expect(report.late).toBe(true);
   });
+  it('ends only at the first successful check and counts the earlier failed attempt', () => {
+    const runs = [
+      ran(4, '2026-10-05T11:05:00Z'),
+      ran(3, '2026-10-05T10:35:00Z'),
+      ran(2, '2026-10-05T10:17:03Z', failed),
+    ];
+    const checks = [
+      receipt(4, '2026-10-05T11:06:00Z'),
+      receipt(2, '2026-10-05T10:18:00Z'),
+      receipt(3, '2026-10-05T10:36:00Z'),
+      receipt(1, '2026-10-04T10:18:00Z'),
+    ];
+    expect(dailyReport(runs, checks, NOW).recent_runs?.[0]).toMatchObject({
+      state: 'succeeded',
+      attempt_count: 2,
+      end_time: '2026-10-05T10:36:00.000Z',
+    });
+  });
   it('goes back as far as the receipts do', () => {
     const checks = [receipt(1, '2026-10-04T10:18:00Z'), receipt(0, '2026-10-02T10:18:00Z')];
     const report = dailyReport(yesterday, checks, NOW);
