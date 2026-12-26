@@ -148,6 +148,18 @@ func TestSharedAccessVectors(t *testing.T) {
 				}
 			})
 		}
+		// A reader that truncates instead of rejecting would accept this complete JSON prefix.
+		policy := `{"access_issuer":"` + vec.Issuer + `","access_audience":"` + vec.Audience + `"}`
+		exact := policy + strings.Repeat(" ", goaccess.MaxPolicyBytes-len(policy))
+		boundary := filepath.Join(dir, "boundary.json")
+		for _, text := range []string{exact, exact + " "} {
+			if err := os.WriteFile(boundary, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := goaccess.PolicyVerifier(boundary, goaccess.CallerIdentity); ok != (len(text) == goaccess.MaxPolicyBytes) {
+				t.Errorf("policy length=%d, accepted=%v", len(text), ok)
+			}
+		}
 		oversized := filepath.Join(dir, "big.json")
 		big := `{"access_issuer":"` + vec.Issuer + `","access_audience":"` + vec.Audience + `","pad":"` + strings.Repeat("x", goaccess.MaxPolicyBytes) + `"}`
 		if err := os.WriteFile(oversized, []byte(big), 0o600); err != nil {
