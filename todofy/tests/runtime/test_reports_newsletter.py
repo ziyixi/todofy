@@ -14,9 +14,11 @@ from tests import core_constants as model_input
 from tests import core_constants as prompts
 from tests.core_constants import EMPTY_WINDOW_SUMMARY
 from tests.fakes.model_router_fake import pick, text_reply
+from tests.fakes.server import Reply
 from tests.runtime.owner_support import assert_contract
 from tests.runtime.reports_support import (  # noqa: F401
     NEWSLETTER,
+    NOW,
     Probe,
     clean_fixture,
     idl_errors,
@@ -76,6 +78,56 @@ def stored_summary(text: str = "旧的日报") -> dict[str, Any]:
     }
 
 
+def test_a_bad_precompute_time_waits_until_the_normal_utc_slot(probe: Probe) -> None:
+    noon = NOW - 3 * HOUR
+    tick = probe.call("/reports/tick", now=noon, vars={"REPORT_PRECOMPUTE_UTC": "25:70"})
+    assert tick == {"next": noon + 45 * 60, "budget": []}
+    assert probe.sql("SELECT day FROM daily_reports") == []
+
+
+def test_tick_retries_a_refusal_and_does_not_count_yesterday_as_today(probe: Probe) -> None:
+    settings = {"REPORT_PRECOMPUTE_UTC": "13:30"}
+    probe.call("/reports/compute", kind="summary", now=NOW - DAY)
+    refused = probe.call("/reports/tick", now=NOW, vars=settings, slots=False)
+    assert refused["next"] == NOW + 600
+    assert ["failure", "summary", 0, "2026-09-28"] in refused["budget"]
+    assert probe.call("/reports/tick", now=NOW + 600, vars=settings)["next"] == NOW + 601
+    assert probe.sql("SELECT kind, day FROM daily_reports ORDER BY day") == [
+        {"kind": "summary", "day": "2026-09-27"},
+        {"kind": "summary", "day": "2026-09-28"},
+    ]
+
+
+def test_an_unusable_recommendation_is_counted_and_replaced_in_the_same_day(probe: Probe) -> None:
+    settings = {"REPORT_PRECOMPUTE_UTC": "13:30", "REPORT_DEFAULT_TOP": "5"}
+    probe.call("/reports/compute", kind="summary", now=NOW)
+    probe.insert("summaries", event_id="e1", created_at=NOW - HOUR, subject="s", summary="续签护照", model="m")
+    probe.gemini.queue_generate(text_reply(json.dumps([pick(6, "续签护照", "第六项")])))
+    refused = probe.call("/reports/tick", now=NOW, vars=settings)
+    assert refused["next"] == NOW + 600
+    assert ["failure", "recommendation", 5, "2026-09-28"] in refused["budget"]
+    latest = "SELECT status, computed_at FROM daily_reports WHERE kind = 'recommendation' AND top_n = 5"
+    assert probe.sql(latest) == [{"status": "model_output_invalid", "computed_at": NOW}]
+
+    probe.gemini.queue_generate(text_reply(json.dumps(PICKS)))
+    assert probe.call("/reports/tick", now=NOW + 600, vars=settings)["next"] == NOW + 601
+    assert probe.sql(latest) == [{"status": "ok", "computed_at": NOW + 600}]
+    assert probe.call("/reports/tick", now=NOW + 601, vars=settings)["next"] == NOW + DAY - 90 * 60
+
+
+def test_the_day_of_a_report_is_its_end_and_only_the_right_endpoint_is_included(probe: Probe) -> None:
+    for event, moment in (("prior", NOW - DAY), ("first", NOW - DAY + 1), ("last", NOW), ("future", NOW + 1)):
+        probe.insert("summaries", event_id=event, created_at=moment, subject="s", summary=event, model="m")
+    probe.gemini.queue_generate(text_reply("合成日报"))
+    data = probe.call("/reports/compute", kind="summary", now=NOW, budget_ms=30_000)
+    assert data["report"]["task_count"] == 2
+    [call] = probe.gemini.calls()
+    assert call.user == model_input.user_turn(prompts.report_input(["first", "last"]))
+    assert probe.sql("SELECT day, window_start, window_end FROM daily_reports") == [
+        {"day": "2026-09-28", "window_start": NOW - DAY, "window_end": NOW}
+    ]
+
+
 def test_empty_window_needs_no_model_and_keeps_the_go_sentence(probe):
     response = get(probe, "/api/summary")
     body = assert_contract(response, "/api/summary")
@@ -106,6 +158,38 @@ def test_summary_is_computed_on_demand_then_served_from_the_stored_row(probe):
 
     assert get(probe, "/api/summary").json() == first
     assert len(probe.gemini.calls()) == 1
+
+
+def test_a_report_without_usage_settles_the_full_reservation(probe):
+    seed_summaries(probe, "Synthetic summary")
+    probe.gemini.queue_generate(Reply(200, {"output": "Synthetic answer", "usage": {"available": False}}))
+    now = int(time.time())
+    result = probe.call("/reports/compute", kind="summary", now=now, budget_ms=30000)
+    assert result["report"]["status"] == "ok"
+    slot, reservation, settlement = result["budget"]
+    assert slot == ["slot", now]
+    assert reservation[0] == "reserve" and reservation[1] > 0
+    assert settlement == ["settle", reservation[1], reservation[1], now]
+
+
+def test_when_only_fresh_mail_fits_the_budget_the_report_still_includes_it(probe: Probe) -> None:
+    request = {"kind": "recommendation", "top_n": 10, "now": NOW, "budget_ms": 30_000}
+    probe.insert("summaries", event_id="new", created_at=NOW - HOUR, subject="s", summary="续签护照", model="m")
+    estimate = probe.call("/reports/compute", tokens=False, **request)
+    assert estimate["budget"][1][0] == "reserve"
+    limit = estimate["budget"][1][1]
+
+    probe.insert(
+        "summaries", event_id="old", created_at=NOW - 3 * DAY, subject="s", summary="三天前仍待处理", model="m"
+    )
+    probe.gemini.queue_generate(text_reply(json.dumps(PICKS)))
+    result = probe.call("/reports/compute", token_limit=limit, **request)
+    both, fresh = [call[1] for call in result["budget"] if call[0] == "reserve"]
+    assert both > fresh == limit
+    body = result["report"]
+    assert (body["new_count"], body["carryover_count"], body["task_count"]) == (1, 0, 1)
+    [call] = probe.gemini.calls()
+    assert "续签护照" in call.user and "三天前仍待处理" not in call.user
 
 
 def test_the_newsletter_gets_the_counts_on_demand(probe):

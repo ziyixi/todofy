@@ -168,6 +168,17 @@ describe('migrations and query plans', () => {
     db.close();
   });
 
+  it('keeps the first task when two conversions read the same pending mail', () => {
+    insertSummary(db, 'ready', { task_id: '' });
+    const convert = db.prepare(mailboxSql.MARK_CONVERTED.sql);
+    expect(convert.run('task-1', 10, 'ready', '').changes).toBe(1);
+    expect(convert.run('task-2', 20, 'ready', '').changes).toBe(0);
+    expect(db.prepare('SELECT task_id, triaged_at FROM summaries').get()).toEqual({
+      task_id: 'task-1',
+      triaged_at: 10,
+    });
+  });
+
   it('discovers all core SQL queries', () => {
     expect(QUERIES.length).toBeGreaterThanOrEqual(28);
   });
