@@ -42,6 +42,11 @@ const REASONS: Readonly<Record<Reason, ReasonEntry>> = {
     message: 'the staged balance import exceeds the row limit',
     zh: '一次最多导入 100,000 条账户余额记录',
   },
+  BALANCE_IMPORT_STALE: {
+    code: Code.ABORTED,
+    message: 'preview the current account balances before confirming the import',
+    zh: '余额预览已过期，请刷新预览后再确认',
+  },
   IMPORT_SESSION_NOT_FOUND: {
     code: Code.NOT_FOUND,
     message: 'the staged balance import session was not found or has expired',
