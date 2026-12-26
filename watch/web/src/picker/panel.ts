@@ -18,6 +18,7 @@ export interface PanelOptions {
   readonly single: boolean;
   readonly picks: readonly Pick[];
   readonly routine: Routine;
+  readonly onRoutine?: (routine: Routine) => void;
   /** Blocks to offer, and the line over them. */
   readonly hints: { readonly title: string; readonly blocks: readonly number[] };
   readonly saveLabel: (count: number) => string;
@@ -64,6 +65,7 @@ export class PickPanel {
     this.open = this.picks.length - 1;
     const routine = routineFields(this.routine, (next) => {
       this.routine = next;
+      options.onRoutine?.(next);
       this.pace();
     });
     const foot = el('div', { class: 'pick-foot' }, routine, this.note.element, this.save);

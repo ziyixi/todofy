@@ -122,6 +122,7 @@ export function Dialog({
         if (
           event.key === 'Escape' &&
           !event.nativeEvent.isComposing &&
+          event.keyCode !== 229 &&
           event.currentTarget.querySelector('[data-popup-open]')
         )
           event.preventDefault();

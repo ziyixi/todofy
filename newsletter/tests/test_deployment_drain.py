@@ -216,7 +216,8 @@ def test_reopening_preserves_interrupted_history_across_stops_and_restart(
         assert closed["inflight"]["activities"] == 0
         assert closed["unknown"]["interrupted_activities"] == 32
         assert closed["unknown"]["delivery"] == 1
-        assert closed["unknown"]["packets"] == 1
+        # Keep the old projection in storage, outside the drain counts.
+        assert "packets" not in closed["unknown"]
 
         gate.reopen_admission()
         reopened = gate.status()

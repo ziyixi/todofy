@@ -52,3 +52,14 @@ it('stays open when a press inside it is let go on the backdrop', () => {
   fireEvent.click(dialog, { detail: 1 });
   expect(close).toHaveBeenCalledOnce();
 });
+
+it('leaves Escape to an input method over an open popup', () => {
+  render(
+    <Dialog title="Synthetic" onClose={vi.fn()}>
+      <input data-popup-open="" />
+    </Dialog>,
+  );
+  const field = screen.getByRole('textbox');
+  expect(fireEvent.keyDown(field, { key: 'Escape', keyCode: 229 })).toBe(true);
+  expect(fireEvent.keyDown(field, { key: 'Escape' })).toBe(false);
+});

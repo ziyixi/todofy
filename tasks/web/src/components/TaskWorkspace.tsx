@@ -550,7 +550,7 @@ export function TaskWorkspace(props: Props) {
           <button className="text-button history-toggle" onClick={() => setHistoryVisible((current) => !current)}>
             {historyVisible ? 'Hide' : 'Show'} completion history
           </button>
-          {historyVisible && <CompletedHistory onOpen={(id) => void openTask(id)} />}
+          {historyVisible && <CompletedHistory timeZone={catalog.timeZone} onOpen={(id) => void openTask(id)} />}
         </>
       )}
     </div>

@@ -258,7 +258,10 @@ export function registerAlarmTools(
           at,
           resetMovedTrials(stores.trials),
         );
-        const timed = known === undefined || [change.cron, once, change.channel].some((given) => given !== undefined);
+        const timed =
+          known === undefined ||
+          (change.enabled === true && !known.enabled && known.once_at !== undefined) ||
+          [change.cron, once, change.channel].some((given) => given !== undefined);
         return {
           task: change.task,
           ...set,

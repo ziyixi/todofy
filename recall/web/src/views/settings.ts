@@ -414,22 +414,29 @@ function retentionBlock(ctx: ViewContext, status: ServiceStatus, shared: Setting
       paint();
       return;
     }
-    const saved = await inTurn(shared, () =>
-      act(
+    const saved = await inTurn(shared, () => {
+      // A list write can advance the shared etag, or reload a different retention window after a conflict.
+      // A choice based on the old window might now shorten it without confirmation.
+      if ((shared.current.textRetentionDays ?? null) !== days) {
+        toast('保留期限已变更，请重新选择。', { tone: 'info' });
+        return Promise.resolve(null);
+      }
+      const { etag } = shared.current;
+      return act(
         (requestId) =>
           api.updateSettings({
             settings: {
               name: 'settings',
               ...(next === null ? {} : { textRetentionDays: next }),
-              etag: shared.current.etag,
+              etag,
             },
             updateMask: { paths: ['text_retention_days', 'etag'] },
             requestId,
           }),
         next === null ? '正文和截图会一直留在云端' : `正文和截图在云端保留 ${retentionName(next)}`,
         () => undefined,
-      ),
-    );
+      );
+    });
     // The card may have been drawn again since, with new counts.
     if (saved !== null) shared.repaint.get('retention')?.();
   };

@@ -22,7 +22,11 @@ describe('host routing', () => {
 
   it('answers an unknown host with 404 and calls nothing', async () => {
     const { env, core, assets } = fakes(production);
-    for (const url of ['https://elsewhere.example/health', 'https://elsewhere.example/api/summary']) {
+    for (const url of [
+      'https://elsewhere.example/health',
+      'https://elsewhere.example/api/summary',
+      `https://other-${HOOKS_HOST}/health`,
+    ]) {
       const response = await send(env, url);
       expect(response.status).toBe(404);
       expect(response.headers.get('cache-control')).toBe('no-store');

@@ -106,6 +106,7 @@ describe('What the console draws of the recorded calls', () => {
       ['private-jobs', haiku, 100, 97, 3, 5000, false],
       ['todofy', haiku, 1, 1, 0, 100, false],
     ]);
+    expect(summary.buckets.map(({ costAvailableCount }) => costAvailableCount)).toEqual([1, 12, 1, 100, 1]);
     expect(summary.totalCapMicrousd).toBe(cycleTotal(testBudget, Date.now()));
   });
 

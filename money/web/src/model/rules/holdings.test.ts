@@ -746,6 +746,77 @@ describe('cash after the last shares leave a plan', () => {
     },
   );
 
+  it.each([false, true])('routes the whole out-of-range deposit to review, preserving new shares (%s)', (add) => {
+    const rows = [holding(before, plan, 'EXMP', 1, 100), cash(sale, 30_100)];
+    if (add) rows.push(holding(sale, plan, 'NEW', 5, 100));
+    const balances = balancesOf(plan, 'stock_plan', { [before]: 10_000, [sale]: 3_010_000 + (add ? 50_000 : 0) });
+    for (const order of [rows, rows.toReversed()]) {
+      expect(vests(balances, order)).toEqual(add ? [[sale, 50_000, false]] : []);
+      expect(classifyLedger([], balances, order).review).toMatchObject([
+        { day: sale, cents: 3_010_000, reason: '股票清仓缺当日报价，现金入账超出前日估值区间，暂不自动计入收入' },
+      ]);
+    }
+  });
+
+  it.each([true, false])('closes a fully settled sale before the next cash deposit (quoted: %s)', (known) => {
+    const next = '2026-03-10';
+    const balances = balancesOf(plan, 'stock_plan', { [before]: 1_000_000, [sale]: 1_120_000, [next]: 3_120_000 });
+    const rows = [shares, cash(sale, 11_200), cash(next, 31_200)];
+    if (known) rows.push(holding(sale, 'Example Prices', 'EXMP', 0, 112));
+    expect(vests(balances, rows.toReversed())).toEqual([[next, 2_000_000, false]]);
+    expect(classifyLedger([], balances, rows).review).toEqual([]);
+  });
+
+  it.each([8_499, 8_500])('closes an unquoted sale at the 85% boundary after %i', (paid) => {
+    const balances = balancesOf(plan, 'stock_plan', {
+      [before]: 1_000_000,
+      [sale]: paid * 100,
+      [later]: (paid + 500) * 100,
+    });
+    const rows = [shares, cash(sale, paid), cash(later, paid + 500)];
+    expect(vests(balances, rows)).toEqual(paid === 8_500 ? [[later, 50_000, false]] : []);
+  });
+
+  it('compares the entire second payment with the remaining unquoted allowance', () => {
+    const balances = balancesOf(plan, 'stock_plan', { [before]: 1_000_000, [sale]: 400_000, [later]: 1_500_200 });
+    const rows = [shares, cash(sale, 4_000), cash(later, 15_001), holding(later, plan, 'NEW', 1, 1)];
+    expect(vests(balances, rows)).toEqual([[later, 100, false]]);
+    expect(classifyLedger([], balances, rows).review).toMatchObject([{ day: later, cents: 1_100_100 }]);
+  });
+
+  it('allows a 90% and 10% split before releasing the price allowance', () => {
+    const next = '2026-03-10';
+    const balances = balancesOf(plan, 'stock_plan', {
+      [before]: 1_000_000,
+      [sale]: 1_008_000,
+      [later]: 1_120_000,
+      [next]: 1_220_000,
+    });
+    const rows = [
+      shares,
+      holding(sale, 'Example Prices', 'EXMP', 0, 112),
+      cash(sale, 10_080),
+      cash(later, 11_200),
+      cash(next, 12_200),
+    ];
+    expect(vests(balances, rows)).toEqual([[next, 100_000, false]]);
+  });
+
+  it('combines sales in either order and releases both at settlement', () => {
+    const rows = [shares, holding(before, plan, 'OTHER', 10, 100), cash(sale, 11_000), cash(later, 12_000)];
+    const balances = balancesOf(plan, 'stock_plan', { [before]: 1_100_000, [sale]: 1_100_000, [later]: 1_200_000 });
+    for (const order of [rows, rows.toReversed()]) {
+      expect(vests(balances, order)).toEqual([[later, 100_000, false]]);
+      expect(classifyLedger([], balances, order).review).toEqual([]);
+    }
+  });
+
+  it.each(['2026-03-13', '2026-03-14'])('keeps the seven-day window inclusive on %s', (paid) => {
+    const balances = balancesOf(plan, 'stock_plan', { [before]: 1_000_000, [sale]: 0, [paid]: 1_000_000 });
+    const rows = [shares, cash(paid, 10_000)];
+    expect(vests(balances, rows)).toEqual(paid.endsWith('13') ? [] : [[paid, 1_000_000, false]]);
+  });
+
   it('keeps cash without a recent sale and matches delayed settlement only once', () => {
     const end = '2026-03-16';
     const balances = balancesOf(plan, 'stock_plan', {

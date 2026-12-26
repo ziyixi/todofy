@@ -113,6 +113,7 @@ function flowsInto(entries: readonly ClassifiedEntry[], key: string, name: strin
 }
 
 export interface UnrecognizedContext {
+  readonly holdingReview?: readonly ReviewItem[];
   readonly balances: readonly BalancePoint[];
   readonly displayName: (account: string, ending: string) => string;
   readonly explainedDeltas: ReadonlySet<string>;
@@ -150,7 +151,7 @@ export function flagUnrecognized(entries: readonly ClassifiedEntry[], ctx: Unrec
   const { displayName } = ctx;
   const recurringIncome = recurringIncomeMerchants(entries);
   const kept: ClassifiedEntry[] = [];
-  const review: ReviewItem[] = [];
+  const review = [...(ctx.holdingReview ?? [])];
 
   entries.forEach((entry, index) => {
     if (!isUnrecognizedTransaction(entry, recurringIncome)) {

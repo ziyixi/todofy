@@ -132,7 +132,7 @@
       </td></tr>
      </table>
 {% endfor %}
-     <p class="muted" style="font-family:{{ sans }};font-size:12px;line-height:1.8;color:#697669;margin:0 0 8px;">{% for row in personal.rows %}{{ row.lead }}{% for chip in row.chips %} {{ chip.text }}{% endfor %} {% endfor %}{{ personal.legend }}</p>
+     <p class="muted" style="font-family:{{ sans }};font-size:12px;line-height:1.8;color:#697669;margin:0 0 8px;">{% for row in personal.rows %}{{ row.lead }}{% for chip in row.chips %} {{ chip.text }}{% endfor %} {% endfor %}</p>
 {% if personal.limitations %}
      <p class="muted" style="font-family:{{ sans }};font-size:12px;line-height:1.8;color:#61705d;margin:12px 0 0;word-wrap:break-word;overflow-wrap:anywhere;">{{ personal.limitations }}</p>
 {% endif %}

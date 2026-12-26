@@ -707,7 +707,7 @@ class Launcher {
 
   private onSearchKey(event: KeyboardEvent): void {
     // While an input method composes, its keys are its own: Enter takes the word and opens nothing.
-    if (event.isComposing) return;
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Enter') {
       event.preventDefault();
       this.openSelected();
@@ -724,7 +724,7 @@ class Launcher {
   }
 
   private onPageKey(event: KeyboardEvent): void {
-    if (event.isComposing) return;
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key === '/' && !typing(event)) {
       event.preventDefault();
       this.search.focus();

@@ -117,7 +117,7 @@ function TaskSection({ event }: { event: MailEvent }) {
               <a key="t" href={taskUrl(event.taskId)} target="_blank" rel="noopener noreferrer" className="link">
                 {event.taskId}
                 <ExternalLink size={14} aria-hidden="true" />
-                <span className="visually-hidden">（在新窗口打开 Tasks）</span>
+                <span className="visually-hidden">（在新窗口打开「任务」）</span>
               </a>
             ) : (
               <span key="t" className="muted">

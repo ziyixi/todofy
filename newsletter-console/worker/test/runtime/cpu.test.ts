@@ -125,7 +125,8 @@ async function session({ h, meter }: ConsoleIsolate, index: number): Promise<Mea
   const cold = await meter.measure(COLD, () => read('/api/v1/overview', OVERVIEW), 1);
   // The cap's first run is one number per isolate too (its first 2 MiB answer), so every isolate measures it.
   const worst = await meter.measure(WORST_LABEL, () => read(`/api/v1/${EDITION}/rendering`, WORST), RUNS);
-  if (index !== COLD_ISOLATES - 1) return [cold, worst];
+  // A replacement for a timed-out isolate has a higher index and must run the full session too.
+  if (index < COLD_ISOLATES - 1) return [cold, worst];
   return [
     cold,
     worst,

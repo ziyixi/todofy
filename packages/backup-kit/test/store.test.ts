@@ -5,7 +5,16 @@
  */
 import { FakeBackupObjects } from '@ziyixi/backup-copy/testing';
 import { expect, it, vi } from 'vitest';
-import { EVIDENCE_ROOT, LATEST, MANIFEST, RESTORE_KEY, RESTORE_RETRY_MS, sqlBackup, sqlRestore } from '../src/index.ts';
+import {
+  BACKUP_STALE_MS,
+  EVIDENCE_ROOT,
+  LATEST,
+  MANIFEST,
+  RESTORE_KEY,
+  RESTORE_RETRY_MS,
+  sqlBackup,
+  sqlRestore,
+} from '../src/index.ts';
 import {
   EXPECT_MS,
   PULL_PATIENCE_MS,
@@ -41,13 +50,14 @@ function store({ bucket = new Bucket(), copies = new FakeBackupObjects(), rows =
   `);
   const write = (id: string) => db.prepare('INSERT INTO notes VALUES (?, ?)').run(id, `note ${id}`);
   for (const id of rows) write(id);
-  const host = storeHost(storage, { job, restore: sqlRestore(job), bucket: bucket.bucket, copies });
+  const restore = sqlRestore(job);
+  const host = storeHost(storage, { job, restore, bucket: bucket.bucket, copies });
   const notes = () =>
     db
       .prepare('SELECT id FROM notes ORDER BY id')
       .all()
       .map((row) => row.id);
-  return { bucket, copies, db, host, notes, values, write };
+  return { bucket, copies, db, host, notes, values, write, restore };
 }
 type Store = ReturnType<typeof store>;
 
@@ -78,6 +88,7 @@ it('takes a store with rows as it is, and copies the files its rows name', async
   expect(host.due(done)).toBe(NOW + DAY);
   expect(host.status(done)).toMatchObject({ state: 'succeeded', second_copy: { state: 'succeeded' } });
   expect(host.status(done)).not.toHaveProperty('restore');
+  expect(host.status(done + BACKUP_STALE_MS + 1).second_copy).toMatchObject({ stale: true });
   expect(storeReport(host.report(), done).signals).toEqual([]);
 });
 
@@ -266,7 +277,7 @@ it('never starts over empty while the manifest of the newest backup is gone', as
 
 it('tries a backup it cannot read, and a restore that failed, again an hour later', async () => {
   const old = await backedUp();
-  const { host, notes, values } = store(old);
+  const { host, notes, values, restore } = store(old);
   const manifest = old.bucket.objects.get(PREFIX + MANIFEST);
   await old.bucket.bucket.put(PREFIX + MANIFEST, '{}');
   expect(old.bucket.objects.has(LATEST)).toBe(true);
@@ -281,8 +292,12 @@ it('tries a backup it cannot read, and a restore that failed, again an hour late
   const state = values.get(RESTORE_KEY) as object;
   const failed = refused + 2 * RESTORE_AGAIN_MS;
   values.set(RESTORE_KEY, { ...state, phase: 'failed', finished_at: failed, error_code: 'part_missing' });
+  const retry = vi.spyOn(restore, 'startRestore');
+  // The latest pointer can change while the original restore waits for its next attempt.
+  await old.bucket.bucket.put(LATEST, JSON.stringify({ key: 'backups/2026-11-30T052300Z/' }));
   expect(host.due(failed)).toBe(failed + RESTORE_AGAIN_MS);
   await run(host, failed + RESTORE_AGAIN_MS, () => !host.settling());
+  expect(retry.mock.calls[0]?.[2]).toBe(PREFIX);
   expect(notes()).toEqual(['a', 'b']);
 });
 

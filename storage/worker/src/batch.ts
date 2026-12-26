@@ -267,7 +267,7 @@ async function verifiedEntry(
   const failed = pathFailure(entry);
   if (entry['.tag'] === 'success') metadata = objectMetadata({ ...entry, '.tag': 'file' }, namespace, expected.key);
   else if (failed === 'conflict') {
-    // With refresh, start, append and finish, 32 conflicts use 36 of an invocation's 50 subrequests.
+    // With refresh, start, append and finish, 32 conflicts use 36 subrequests.
     const existing = await dropbox.json('files/get_metadata', {
       path: providerPath(namespace, expected.key),
       include_deleted: false,

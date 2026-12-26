@@ -15,10 +15,11 @@ export function useDeleteConfirmation(open: boolean, busy: boolean, onCancel: ()
   }, [open, busy]);
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    const composing = event.nativeEvent.isComposing || event.keyCode === 229;
     if (event.key === 'Enter') {
       event.stopPropagation();
-      if (event.repeat || event.nativeEvent.isComposing) event.preventDefault();
-    } else if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+      if (event.repeat || composing) event.preventDefault();
+    } else if (event.key === 'Escape' && !composing) {
       event.preventDefault();
       event.stopPropagation();
       onCancel();

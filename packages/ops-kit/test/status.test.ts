@@ -249,6 +249,12 @@ describe('the guard with shed support', () => {
     meta.writes.length = 0;
     expect(setGuardRows(meta, shed(2), NOW + HOUR_MS, SHEDDING)).toMatchObject({ ok: { set_at: statusTime(NOW) } });
     expect(meta.writes).toEqual([]);
+    setGuardRows(meta, shed(2, 'synthetic_capacity'), NOW + HOUR_MS, SHEDDING);
+    expect(activeShed(meta, NOW + HOUR_MS)).toEqual({
+      reason: 'synthetic_capacity',
+      until: NOW + 2 * HOUR_MS,
+      setAt: NOW + HOUR_MS,
+    });
     expect(setGuardRows(meta, shed(3), NOW + HOUR_MS, SHEDDING)).toMatchObject({
       ok: { until: until(3), set_at: statusTime(NOW + HOUR_MS) },
     });

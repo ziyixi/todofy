@@ -10,6 +10,7 @@
  * again from nothing with its next vest. A row whose units are always 0 only carries a price (market.ts), and so do all
  * rows of a 401(k): retirement.ts says why its units are not counted.
  */
+import { monthOf } from '../months.ts';
 import { securityPrices, type PriceSeries } from './market.ts';
 import {
   accountKey,
@@ -27,6 +28,7 @@ import {
   type BalancePoint,
   type ClassifiedEntry,
   type HoldingPoint,
+  type ReviewItem,
 } from './types.ts';
 
 const MAX_HOLDING_GAP_DAYS = 14;
@@ -63,6 +65,7 @@ export function isHoldingCoveredDay(spans: readonly HoldingSpan[] | undefined, t
 }
 
 export interface HoldingsResult {
+  readonly review: readonly ReviewItem[];
   readonly entries: readonly ClassifiedEntry[];
   readonly explainedDeltas: ReadonlySet<string>;
   /** Accounts whose inflows are covered by consecutive complete holding days `(start, end]`. */
@@ -429,15 +432,38 @@ interface Vest {
 /** What was sold and has not shown as cash yet. */
 interface Sale {
   readonly day: string;
-  /** Without a quote that day, no part of the cash can be called a definite vest. */
-  cents: number | null;
+  readonly baseCents: number;
+  readonly maxCents: number;
+  readonly quoted: boolean;
+  cents: number;
+}
+
+/** Pay the principal of all eligible sales before using any price allowance. Never carry unused slack past settlement. */
+function settleCash(sales: Sale[], day: string, cash: number): { income: number; review: number } {
+  const open = sales.filter((sale) => sale.cents > 0 && daysBetween(sale.day, day) <= SETTLE_DAYS);
+  const uncertain = open.some((sale) => !sale.quoted) && cash > open.reduce((sum, sale) => sum + sale.cents, 0);
+  let left = cash;
+  for (const sale of open) {
+    const principal = sale.baseCents - (sale.maxCents - sale.cents);
+    const used = Math.min(left, principal);
+    sale.cents -= used;
+    left -= used;
+  }
+  for (const sale of open) {
+    const used = Math.min(left, sale.cents);
+    sale.cents -= used;
+    left -= used;
+    const enough = sale.quoted ? sale.baseCents : Math.round(sale.baseCents * 0.85);
+    if (sale.maxCents - sale.cents >= enough) sale.cents = 0;
+  }
+  return uncertain ? { income: 0, review: cash } : { income: left, review: 0 };
 }
 
 /**
  * What the employer added to one plan. New shares are a vest. So is new cash that no sale of the days before explains:
  * shares that vested and were sold between two looks.
  */
-function vestsOf(deltas: readonly HoldingDelta[]): Vest[] {
+function vestsOf(deltas: readonly HoldingDelta[], review: ReviewItem[]): Vest[] {
   const sales: Sale[] = [];
   const byDay = new Map<string, HoldingDelta[]>();
   for (const delta of deltas) byDay.set(delta.toDay, [...(byDay.get(delta.toDay) ?? []), delta]);
@@ -446,6 +472,7 @@ function vestsOf(deltas: readonly HoldingDelta[]): Vest[] {
     .flatMap(([day, sameDay]) => {
       let shares = 0;
       let cash = 0;
+      sameDay.sort((a, b) => a.security.localeCompare(b.security));
       for (const { security, deltaQtyMicros, priceMicros, priceKnownOnDay } of sameDay) {
         const value = holdingValueCents(Math.abs(deltaQtyMicros), priceMicros);
         if (CASH_FUND.test(security)) {
@@ -453,52 +480,60 @@ function vestsOf(deltas: readonly HoldingDelta[]): Vest[] {
         } else if (deltaQtyMicros > 0) {
           shares += value;
         } else {
-          sales.push({ day, cents: priceKnownOnDay ? Math.round(value * (1 + SALE_PRICE_SLACK)) : null });
+          const maxCents = Math.round(value * (priceKnownOnDay ? 1 + SALE_PRICE_SLACK : 1.5));
+          sales.push({ day, baseCents: value, quoted: priceKnownOnDay, maxCents, cents: maxCents });
         }
       }
       // Proceeds can explain cash, never newly issued shares, regardless of the order of the rows.
-      for (const sale of sales) {
-        if (daysBetween(sale.day, day) > SETTLE_DAYS) continue;
-        if (sale.cents === null) {
-          cash = 0;
-          break;
-        }
-        const used = Math.min(cash, sale.cents);
-        sale.cents -= used;
-        cash -= used;
-      }
-      const cents = shares + cash;
       const [delta] = sameDay;
-      return delta === undefined || cents < MIN_HOLDING_INCOME_CENTS ? [] : [{ delta, cents }];
+      if (delta === undefined) return [];
+      const settled = settleCash(sales, day, cash);
+      if (settled.review > 0) {
+        review.push({
+          id: `sale:${day}:${delta.acctKey}`,
+          day,
+          month: monthOf(day),
+          title: '股票清仓后现金入账',
+          account: delta.displayName,
+          cents: settled.review,
+          reason: '股票清仓缺当日报价，现金入账超出前日估值区间，暂不自动计入收入',
+          source: 'balance_jump',
+        });
+      }
+      const cents = shares + settled.income;
+      return cents < MIN_HOLDING_INCOME_CENTS && settled.review === 0 ? [] : [{ delta, cents }];
     });
 }
 
-function emitVests(prepared: PreparedHoldings, explainedDeltas: Set<string>): ClassifiedEntry[] {
+function emitVests(prepared: PreparedHoldings, explainedDeltas: Set<string>, review: ReviewItem[]): ClassifiedEntry[] {
   const byPlan = new Map<string, HoldingDelta[]>();
   for (const delta of prepared.deltas) {
     if (prepared.transferredIds.has(delta.id) || delta.kind !== 'stock_plan' || delta.priceMicros <= 0) continue;
     byPlan.set(delta.acctKey, [...(byPlan.get(delta.acctKey) ?? []), delta]);
   }
-  return [...byPlan.values()].flatMap(vestsOf).map(({ delta, cents }) => {
-    markMatchingBalanceDeltas(prepared.balanceDeltas, delta, explainedDeltas);
-    return {
-      day: delta.toDay,
-      merchant: EXACT_EQUITY_INCOME_NAME,
-      amountCents: -cents,
-      kind: INCOME,
-      category: EXACT_EQUITY_INCOME_NAME,
-      parentCategory: EXACT_EQUITY_INCOME_NAME,
-      account: delta.account,
-      accountEnding: delta.accountEnding,
-      excluded: false,
-      estimated: false,
-      synthetic: true,
-      sourceKind: 'equity',
-      savingsKind: 'investment',
-      place: delta.displayName,
-      rule: 'equity-income',
-    };
-  });
+  const vests = [...byPlan.values()].flatMap((deltas) => vestsOf(deltas, review));
+  for (const { delta } of vests) markMatchingBalanceDeltas(prepared.balanceDeltas, delta, explainedDeltas);
+  return vests
+    .filter(({ cents }) => cents > 0)
+    .map(({ delta, cents }) => {
+      return {
+        day: delta.toDay,
+        merchant: EXACT_EQUITY_INCOME_NAME,
+        amountCents: -cents,
+        kind: INCOME,
+        category: EXACT_EQUITY_INCOME_NAME,
+        parentCategory: EXACT_EQUITY_INCOME_NAME,
+        account: delta.account,
+        accountEnding: delta.accountEnding,
+        excluded: false,
+        estimated: false,
+        synthetic: true,
+        sourceKind: 'equity',
+        savingsKind: 'investment',
+        place: delta.displayName,
+        rule: 'equity-income',
+      };
+    });
 }
 
 export interface HoldingsContext {
@@ -603,9 +638,10 @@ export function emitHoldingIncome(
   alreadyExplained: ReadonlySet<string>,
 ): HoldingsResult {
   const explainedDeltas = new Set<string>(alreadyExplained);
-  const vests = emitVests(prepared, explainedDeltas);
+  const review: ReviewItem[] = [];
+  const vests = emitVests(prepared, explainedDeltas, review);
   const { coveredSpans, anomalyCount } = prepared;
-  return { entries: [...entries, ...vests], explainedDeltas, coveredSpans, anomalyCount };
+  return { entries: [...entries, ...vests], review, explainedDeltas, coveredSpans, anomalyCount };
 }
 
 /** Convenience wrapper running both security-transfer pairing and holding income emission in one call. */
