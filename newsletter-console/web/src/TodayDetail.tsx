@@ -86,6 +86,10 @@ function DirectionSources({ direction }: { direction: string }) {
   return <Chart drawing={drawing} />;
 }
 
+function countTime(run: Run | undefined): string {
+  return run?.state === 'running' || run?.state === 'queued' ? '截至目前' : '最近一次';
+}
+
 function DirectionWindow({ id, days, run }: WindowProps) {
   const options = useMemo(() => directionDays(days, id, openToday), [days, id]);
   const row = run?.funnel?.find((each) => each.direction === id);
@@ -94,7 +98,7 @@ function DirectionWindow({ id, days, run }: WindowProps) {
       <Lead>
         {row
           ? words(
-              `最近一次 ${(row.pooled_count ?? 0) + (row.dropped_count ?? 0)} 条线索里 ${row.pooled_count ?? 0} 条进候选`,
+              `${countTime(run)} ${(row.pooled_count ?? 0) + (row.dropped_count ?? 0)} 条线索里 ${row.pooled_count ?? 0} 条进候选`,
               `入选 ${row.selected_count ?? 0} 条`,
               `刊出 ${row.published_count ?? 0} 条`,
               row.elapsed_seconds !== undefined && `用了 ${duration(row.elapsed_seconds)}`,
@@ -120,7 +124,7 @@ function DropWindow({ id, days, run }: WindowProps) {
       bars(
         directionBars(
           run,
-          `最近一次各方向${dropReason(id)}的线索`,
+          `${countTime(run)}各方向${dropReason(id)}的线索`,
           (row) => dropped(row, id) ?? 0,
           () => undefined,
           openToday,
@@ -138,7 +142,7 @@ function DropWindow({ id, days, run }: WindowProps) {
     <>
       <Lead>{why[id] ?? '候选池没有收下的线索。'}</Lead>
       <Days options={options} />
-      <h3>最近一次，按方向</h3>
+      <h3>{countTime(run)}，按方向</h3>
       {today ? <Chart drawing={today} /> : null}
     </>
   );
@@ -224,7 +228,7 @@ function FeedsWindow({ days, run }: WindowProps) {
       <Lead>
         {run?.feeds
           ? words(
-              `最近一次 ${run.feeds.source_count ?? 0} 个订阅源里 ${run.feeds.ok_count ?? 0} 个正常`,
+              `${countTime(run)} ${run.feeds.source_count ?? 0} 个订阅源里 ${run.feeds.ok_count ?? 0} 个正常`,
               run.feeds.seed_count !== undefined && `送来 ${count(run.feeds.seed_count)} 条`,
             )
           : '最近一次运行没有订阅源的记录'}
@@ -259,7 +263,7 @@ function CandidatesWindow({ days, run }: WindowProps) {
       bars(
         directionBars(
           run,
-          '最近一次各方向进候选的线索',
+          `${countTime(run)}各方向进候选的线索`,
           (row) => row.pooled_count ?? 0,
           (row) => `入选 ${row.selected_count ?? 0}`,
           openToday,
@@ -269,9 +273,16 @@ function CandidatesWindow({ days, run }: WindowProps) {
   );
   return (
     <>
-      <Lead>{words(`最近一次 ${run?.candidate_count ?? 0} 条候选`, `入选 ${run?.selected_count ?? 0} 条`)}。</Lead>
+      <Lead>
+        {!run
+          ? '没有运行记录'
+          : run.state === 'queued'
+            ? '这次运行还没有开始'
+            : words(`${countTime(run)} ${run.candidate_count ?? 0} 条候选`, `入选 ${run.selected_count ?? 0} 条`)}
+        。
+      </Lead>
       <Days options={options} />
-      <h3>最近一次，按方向</h3>
+      <h3>{countTime(run)}，按方向</h3>
       {today ? <Chart drawing={today} /> : null}
     </>
   );
