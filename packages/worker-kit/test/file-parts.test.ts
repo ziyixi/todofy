@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import {
   deleteUnder,
+  fromOwnerPage,
   PART_SHA256_HEADER,
   partBytes,
   partCount,
@@ -89,6 +90,13 @@ describe('a part', () => {
     );
   }
 
+  it('requires explicit local development for a part from a loopback page', async () => {
+    const url = new URL('http://127.0.0.1:8790/upload/file/0');
+    const request = new Request(url, { headers: { ...OWN, origin: url.origin } });
+    expect(await fromOwnerPage({ request, url, env })).toBe(false);
+    expect(await fromOwnerPage({ request, url, env: { ...env, DEV_AUTH_BYPASS: 'true' } })).toBe(true);
+  });
+
   it('goes into the bucket with its SHA-256, and is noted then', async () => {
     expect((await send()).response.status).toBe(200);
     expect(stored).toEqual([{ key: 'files/one/000', sha256: DIGEST }]);
@@ -160,6 +168,9 @@ describe('the parts of a file', () => {
   });
 
   it('break off when a later one is gone or its bucket fails', async () => {
+    // A length check alone cannot detect a missing part between two that already total seven bytes.
+    const gap = await pouredParts(bucket, ['f/000', 'f/009', 'f/001'], 7);
+    await expect(new Response(gap).text()).rejects.toThrow('missing');
     const broken = await pouredParts(bucket, ['f/000', 'f/009'], 7);
     await expect(new Response(broken).text()).rejects.toThrow();
     const failing = {
