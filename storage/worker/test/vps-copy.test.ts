@@ -331,6 +331,14 @@ describe('the second copy of a VPS backup', () => {
 });
 
 describe('the copies kept', () => {
+  it('leaves the first incomplete copy alone while there is no complete copy', async () => {
+    const bucket = new Bucket();
+    const key = COPY_ROOT + 'backups/2026-12-01T112000Z/items/00001.ndjson.gz';
+    await bucket.put(key, 'synthetic');
+    expect(await copyRetention(bucket)).toEqual([]);
+    expect(bucket.objects.has(key)).toBe(true);
+  });
+
   it('keeps the newest complete copies and deletes older and incomplete ones', async () => {
     const bucket = new Bucket();
     const day = (n: number) => `backups/2026-12-${String(n).padStart(2, '0')}T112000Z/`;
