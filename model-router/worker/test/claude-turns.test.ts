@@ -374,6 +374,28 @@ describe('Claude conversations', () => {
     expect(result.history?.unconstrained).toBe(true);
   });
 
+  it('keeps the first request’s usage when continuing a paused turn fails', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(blockStream([search, searchResult], 'pause_turn'))
+      .mockImplementation(() =>
+        Promise.resolve(
+          Response.json(
+            { type: 'error', error: { type: 'invalid_request_error', message: 'synthetic' } },
+            { status: 400 },
+          ),
+        ),
+      );
+    const result = await invokeClaude(
+      { ...config({ model: 'claude-sonnet-5-5' }), input: 'Synthetic continuation' },
+      sonnet(fetcher),
+      { history: { messages: [] }, webResearch: true },
+    );
+    expect(result.error).toBeDefined();
+    expect(result.usage).toMatchObject({ inputTokens: 1000, outputTokens: 200 });
+    expect(result.history).toBeUndefined();
+  });
+
   it('does not save a failed turn into the history', async () => {
     const fetcher = vi
       .fn<typeof fetch>()

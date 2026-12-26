@@ -414,6 +414,66 @@ describe('Private calls at the same time', () => {
     }
   }, 30_000);
 
+  it('refuses a cold start when the ledger cannot be read', async () => {
+    const h = await startHarness();
+    try {
+      await h.db.prepare('DROP TABLE requests').run();
+      const answer = await h.caller('private-app', generatePath, {
+        model: api,
+        input: 'Synthetic query',
+        max_output_tokens: 128,
+      });
+      expect(parseStatus(answer.status, await answer.json())?.reason).toBe('MODEL_STORAGE_UNAVAILABLE');
+      expect(h.calls).toHaveLength(0);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it.each(['unrecorded', 'pending', 'concurrent'])('includes a %s charge when reading a cycle total', async (kind) => {
+    const h = await startHarness();
+    try {
+      const app = 'private-app';
+      const now = Date.UTC(2027, 0, 15, 12);
+      const move = async (ms: number) => {
+        const response = await h.mf.dispatchFetch(origin + '/__test/advance-clock', {
+          method: 'POST',
+          body: JSON.stringify({ ms }),
+        });
+        expect(response.status).toBe(204);
+      };
+      await move(now - Date.now());
+      const cost = 662;
+      const recorded = kind === 'pending' ? 8 : 0;
+      const cap = callerBudget(testBudget, app, now).capMicrousd;
+      await seedCost(h, cap - (recorded + 1) * cost, { app, started: now });
+      const call = () => h.caller(app, generatePath, { model: api, input: 'Synthetic query', max_output_tokens: 128 });
+      if (kind === 'concurrent') {
+        expect(
+          (await h.mf.dispatchFetch(origin + '/__test/spend-during-read', { method: 'POST', body: '{}' })).status,
+        ).toBe(204);
+      } else {
+        if (kind === 'unrecorded')
+          await h.db
+            .prepare(
+              "CREATE TRIGGER reject_call BEFORE INSERT ON requests BEGIN SELECT RAISE(FAIL, 'synthetic refusal'); END",
+            )
+            .run();
+        for (let i = 0; i <= recorded; i++) {
+          const response = await call();
+          expect(response.status).toBe(200);
+          await response.arrayBuffer();
+        }
+        await move(6 * 60_000);
+      }
+      const blocked = await call();
+      expect(parseStatus(blocked.status, await blocked.json())?.reason).toBe('CALLER_SPEND_LIMIT');
+      expect(h.calls).toHaveLength(recorded + 1);
+    } finally {
+      await h.dispose();
+    }
+  });
+
   it('refuse at once a batch that does not fit beside one still being submitted', async () => {
     const harness = await startHarness();
     try {
@@ -478,3 +538,36 @@ describe('Private calls at the same time', () => {
     }
   }, 30_000);
 });
+
+it('writes the last buffered private calls to D1 without a later call', async () => {
+  const harness = await startHarness();
+  try {
+    const client = harness.forCaller('private-app');
+    // An isolate's first eight calls are rows of their own; the others wait in memory for their hourly row.
+    for (let i = 0; i < 9; i += 1) {
+      const answer = await client.generate({ model: api, input: `Synthetic call ${i}`, maxOutputTokens: 128 });
+      expect(answer.error).toBeUndefined();
+    }
+    harness.openaiReplies.push({ status: 400, body: { error: { code: 'invalid_request' } } });
+    expect(
+      (await client.generate({ model: api, input: 'Synthetic refused call', maxOutputTokens: 128 })).error,
+    ).toBeDefined();
+    const rows = async () =>
+      (
+        await harness.db
+          .prepare(
+            "SELECT state, count(*) AS calls, sum(json_extract(generation_json,'$.generation.usage.estimated_cost_microusd')) AS cost FROM requests GROUP BY state ORDER BY state",
+          )
+          .all()
+      ).results;
+    expect(await rows()).toEqual([{ state: 'succeeded', calls: 8, cost: 8 * 662 }]);
+    await vi.waitFor(async () => {
+      expect(await rows()).toEqual([
+        { state: 'failed', calls: 1, cost: 0 },
+        { state: 'succeeded', calls: 9, cost: 9 * 662 },
+      ]);
+    }, 20_000);
+  } finally {
+    await harness.dispose();
+  }
+}, 40_000);
