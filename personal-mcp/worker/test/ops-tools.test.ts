@@ -18,7 +18,7 @@ import { getOption, type DescField } from '@ziyixi/proto/protobuf';
 import { fieldRules } from '@ziyixi/proto/wire-json';
 import { OPS_AGENT_TOOLS, registerOpsAgentTools } from '../src/ops-agent-tools.ts';
 import { OPS_OWNER_TOOLS, registerOpsOwnerTools } from '../src/ops-owner-tools.ts';
-import { requestOf } from '../src/ops-tools.ts';
+import { dispatch, requestOf } from '../src/ops-tools.ts';
 import { createToolCaller, listTools, type ListedTool } from './harness.ts';
 import { OPS_ANSWERS, OPS_INPUTS, OPS_METHODS } from './ops-answers.ts';
 
@@ -168,6 +168,13 @@ describe('the operations connections', () => {
     expect(property(tools.ops_decide, 'decision', 'yes').description).toContain('no answer: ask again');
     // A note of a field the request does not have stops the module from loading.
     expect(() => requestOf('decide', { 'decision.plan': 'Synthetic.' })).toThrow('decide: no field decision.plan');
+  });
+
+  it('rejects an unknown field in the binding request before contacting Home', async () => {
+    const calls: Call[] = [];
+    const home = fakeHome('agent', calls, (method) => OPS_ANSWERS[method]);
+    await expect(dispatch(home, 'readOverview', { extra: true })).rejects.toMatchObject({ code: -32602 });
+    expect(calls).toEqual([]);
   });
 
   it('refuse what is past a bound, or a report without its lock or what its result needs, before Home', async () => {
