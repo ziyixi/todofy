@@ -19,6 +19,14 @@ on:
     - cron: '23 15 * * *'
   workflow_dispatch:
     inputs:
+      through_busy_times:
+        description: Allow a manual release during busy times on this first attempt only
+        type: boolean
+        default: false
+      bypass_reason:
+        description: Short reason code without names or personal details
+        type: string
+        default: ''
       force_home:
         description: Treat Home's private inputs as changed, so Home's artifact is built
         type: boolean
@@ -76,6 +84,7 @@ jobs:
       force_home: ${{ steps.select.outputs.force_home }}
       home_owed: ${{ steps.select.outputs.home_owed }}
       release_deferred: ${{ steps.select.outputs.release_deferred }}
+      through_busy_times: ${{ steps.select.outputs.through_busy_times }}
       source: ${{ steps.select.outputs.source }}
       revision: ${{ steps.select.outputs.revision }}
       released_parent: ${{ steps.select.outputs.released_parent }}
@@ -97,6 +106,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LANE_CI_RUN_ID: ${{ github.event.workflow_run.id }}
           LANE_FORCE_HOME: ${{ inputs.force_home }}
+          LANE_THROUGH_BUSY_TIMES: ${{ inputs.through_busy_times }}
         run: python3 .github/scripts/private_lane.py select --github-output "$GITHUB_OUTPUT"
 
   # The run's source in a job name, where a run's job listing shows it (private_revision.py reads which pin a settled
@@ -200,6 +210,7 @@ jobs:
     with:
       revision: ${{ needs.select.outputs.revision }}
       source: ${{ needs.select.outputs.source }}
+      through_busy_times: ${{ needs.select.outputs.through_busy_times == 'true' }}
       require_forward: true
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
