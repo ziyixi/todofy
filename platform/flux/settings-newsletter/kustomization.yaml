@@ -1,0 +1,10 @@
+# Stage the validated bundle beside this file, never the source tree or the validation receipt.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: personal-cloud
+configMapGenerator:
+  - name: settings-newsletter
+    files:
+      - bundle.json
+    options:
+      disableNameSuffixHash: true
