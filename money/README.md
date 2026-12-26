@@ -8,6 +8,10 @@ does not:
    rest split into how often and how much each time;
 3. how net worth changed, split into the owner's own savings and the rest (mostly the market).
 
+Income is more than the salary rows: stock that vested, a 401(k) deposit and Treasury interest have no row of their own
+in the finance app. [Income rules](docs/design.md#income-rules) says how each is found from balances and holdings, and
+why a price move is never income.
+
 The month link keeps an explicit comparison across reloads. Back closes a detail window on the same page.
 [Navigation](docs/design.md#page) describes which summaries the browser can reopen without keeping private data.
 
@@ -17,7 +21,7 @@ Older history comes once from the owner's export file, on the page.
 
 | Read | For |
 | --- | --- |
-| [docs/design.md](docs/design.md) | The hand-over, storage, limits, signals and page |
+| [docs/design.md](docs/design.md) | The hand-over, storage, limits, signals, income rules and page |
 | [docs/backup.md](docs/backup.md) | Daily backup, second copy, drill and restore |
 | [AGENTS.md](AGENTS.md) | Rules for a change here |
 | [proto/money/feed/v1](../proto/money/feed/v1/ledger_feed.proto) | The hand-over's contract |

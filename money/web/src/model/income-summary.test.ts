@@ -1,4 +1,5 @@
 /** Synthetic unit tests for the three-part summary (挣到的钱 / 转来转去的钱 / 账面涨跌). */
+import { balancesOf, entry, holding } from '../test/ledger.ts';
 import { makeBook } from './book.ts';
 import { buildThreePartSummary } from './income-summary.ts';
 import { monthOf } from './months.ts';
@@ -91,7 +92,7 @@ describe('buildThreePartSummary', () => {
         kind: 'stock_plan',
         balanceCents: 3_600_000,
       },
-      // 401(k) payroll deposit (+$1,500 estimated)
+      // 401(k) payroll deposit (+$1,500, exact from its holdings)
       {
         day: '2026-01-02',
         account: 'Example 401k',
@@ -122,7 +123,11 @@ describe('buildThreePartSummary', () => {
         balanceCents: 8_032_000,
       },
     ];
-    const book = makeBook(raw, { start: '2026-01-01', end: '2026-01-31', missing: [], balances });
+    const holdings = [
+      holding('2026-01-02', 'Example 401k', 'EXIDX', 400, 100),
+      holding('2026-01-03', 'Example 401k', 'EXIDX', 415, 100),
+    ];
+    const book = makeBook(raw, { start: '2026-01-01', end: '2026-01-31', missing: [], balances, holdings });
     const jan = { from: monthOf('2026-01-01'), to: monthOf('2026-01-01') };
     const bookMoves = moves(book.rows, book.accountKinds);
     // Net worth grows by +$15,000 while saved = $12,820 income - $1,000 spend = $11,820 -> market paper gain = +$3,180
@@ -144,7 +149,8 @@ describe('buildThreePartSummary', () => {
       payrollCents: 150_000,
       transferCents: 60_000,
       totalCents: 210_000,
-      estimated: true,
+      estimated: false,
+      known: true,
     });
     expect(summary.earned.totalIncomeCents).toBe(1_282_000);
     // Market gain (+$3,180) is NEVER counted in earned income!
@@ -264,11 +270,11 @@ describe('buildThreePartSummary', () => {
     const bookMoves = moves(book.rows, book.accountKinds);
     const summary = buildThreePartSummary(book, bookMoves, [], feb);
 
-    // $1,000 (Reserve -> Checking, deduped!) + $500 (Alpha -> Beta, deduped!) + $300 (Gamma withdrawal) = $1,800
+    // The bank's row counts, not the balance: $995 (Reserve -> Checking, once) + $500 (Alpha -> Beta, deduped!) + $300 (Gamma withdrawal)
     expect(summary.transfers.count).toBe(3);
-    expect(summary.transfers.totalCents).toBe(180_000);
+    expect(summary.transfers.totalCents).toBe(179_500);
     expect(summary.transfers.routes.map((route) => [route.label, route.place, route.cents])).toEqual([
-      ['Example Reserve → Example Checking', 'Example Reserve', 100_000],
+      ['Example Reserve → Example Checking', 'Example Reserve', 99_500],
       ['Savings Alpha → Savings Beta', 'Savings Beta', 50_000],
       ['Savings Gamma → 其他账户', 'Savings Gamma', 30_000],
     ]);
@@ -278,69 +284,74 @@ describe('buildThreePartSummary', () => {
     }
   });
 
-  it('never renders `<Account>（估算） → <Account>` self-routes for estimated retirement transfers', () => {
-    // Roth IRA balance rises $700 with no checking leg -> retirement.ts emits an estimated synthetic TRANSFER
-    // with merchant `Example Roth IRA存入（估算）` on `Example Roth IRA` (place = `Example Roth IRA`).
-    // placeName() strips `存入` leaving `Example Roth IRA（估算）`; TransfersPanel must normalize `（估算）` and
-    // never emit `Example Roth IRA（估算） → Example Roth IRA`.
-    const raw: RawEntry[] = [
-      {
-        day: '2026-03-01',
-        merchant: 'Example Employer Payroll',
-        amountCents: -500_000,
-        kind: INCOME,
-        category: '工资',
-        parentCategory: '工资',
-        account: 'Example Checking',
-        accountEnding: '0001',
-        excluded: false,
-      },
-      {
-        day: '2026-03-15',
-        merchant: 'Example Employer Payroll',
-        amountCents: -500_000,
-        kind: INCOME,
-        category: '工资',
-        parentCategory: '工资',
-        account: 'Example Checking',
-        accountEnding: '0001',
-        excluded: false,
-      },
-    ];
-    const balances: BalancePoint[] = [
-      {
-        day: '2026-03-01',
-        account: 'Example Roth IRA',
-        accountEnding: '0098',
-        kind: 'roth_ira',
-        balanceCents: 2_000_000,
-      },
-      {
-        day: '2026-03-02',
-        account: 'Example Roth IRA',
-        accountEnding: '0098',
-        kind: 'roth_ira',
-        balanceCents: 2_070_000,
-      },
-    ];
-    const book = makeBook(raw, { start: '2026-03-01', end: '2026-03-31', missing: [], balances });
-    const mar = { from: monthOf('2026-03-01'), to: monthOf('2026-03-01') };
-    const bookMoves = moves(book.rows, book.accountKinds);
-    const summary = buildThreePartSummary(book, bookMoves, [], mar);
+  const march = { from: monthOf('2026-03-01'), to: monthOf('2026-03-01') };
+  const summaryOf = (rows: readonly RawEntry[], balances: readonly BalancePoint[]) => {
+    const book = makeBook(rows, { start: '2026-03-01', end: '2026-03-31', missing: [], balances });
+    return buildThreePartSummary(book, moves(book.rows, book.accountKinds), [], march);
+  };
+  const level = (account: string, kind: BalancePoint['kind'], cents: number) =>
+    balancesOf(account, kind, { '2026-03-01': cents });
 
-    expect(summary.transfers.routes).toEqual([
-      {
-        label: '其他账户 → Example Roth IRA',
-        place: 'Example Roth IRA',
-        cents: 70_000,
-        estimated: true,
-      },
+  it('never names an account as its own other side', () => {
+    const deposit = entry({
+      day: '2026-03-02',
+      merchant: 'Example Roth Deposit',
+      amountCents: -70_000,
+      kind: TRANSFER,
+      account: 'Example Roth',
+    });
+    const { transfers, earned } = summaryOf([deposit], level('Example Roth', 'roth_ira', 2_000_000));
+    expect(transfers.routes).toEqual([
+      { label: '其他账户 → Example Roth', place: 'Example Roth', cents: 70_000, estimated: false },
     ]);
-    for (const route of summary.transfers.routes) {
-      const [from = '', to = ''] = route.label.split(' → ');
-      const clean = (name: string) => name.replace(/\s*[（(]估算[)）]\s*$/u, '').trim();
-      expect(clean(from)).not.toBe(clean(to));
-      expect(route.label).not.toContain('（估算）');
-    }
+    expect(earned.retirement.transferCents).toBe(70_000);
+  });
+
+  it('counts what a bank sent to a Roth IRA as put aside, not what moved there from another retirement account', () => {
+    const sent = (account: string, amountCents: number) =>
+      entry({
+        day: '2026-03-02',
+        merchant: `Transfer to Example Roth ${String(amountCents)}`,
+        amountCents,
+        kind: TRANSFER,
+        account,
+        accountEnding: '',
+      });
+    const { earned } = summaryOf(
+      [sent('Example Checking', 50_000), sent('Managed Roth', 400_000), sent('Old 401k', 900_000)],
+      [
+        ...level('Example Checking', 'checking', 1_000_000),
+        ...level('Example Roth', 'roth_ira', 2_000_000),
+        ...level('Managed Roth', 'roth_ira', 1_000_000),
+        ...level('Old 401k', 'retirement_401k', 1_000_000),
+      ],
+    );
+    expect(earned.retirement).toMatchObject({ payrollCents: 0, transferCents: 50_000 });
+  });
+
+  it('tells "no data" from 0 for the stock and the 401(k) that only balances could show', () => {
+    const salary = entry({ day: '2026-03-06', merchant: 'Example Payroll', amountCents: -500_000, kind: INCOME });
+    const without = summaryOf([salary], []);
+    expect(without.earned.equity).toMatchObject({ cents: 0, known: false });
+    expect(without.earned.retirement).toMatchObject({ totalCents: 0, known: false });
+    expect(without.earned.salary.known).toBe(true);
+    const plans = [...level('Example Stock Plan', 'stock_plan', 0), ...level('Old 401k', 'retirement_401k', 100_000)];
+    const watched = summaryOf([salary], plans);
+    expect(watched.earned.equity).toMatchObject({ cents: 0, known: true });
+    expect(watched.earned.retirement.known).toBe(true);
+    // What a plan's broker sent to the bank says it too.
+    const sale = entry({ day: '2026-03-10', merchant: 'Etrade Moneylink', amountCents: -300_000, kind: TRANSFER });
+    expect(summaryOf([salary, sale], []).earned.equity).toMatchObject({ cents: 300_000, known: true, estimated: true });
+  });
+
+  it('keeps what an employer pays into a health account apart from the salary', () => {
+    const paidIn = (merchant: string, amountCents: number) =>
+      entry({ day: '2026-03-04', merchant, amountCents, kind: TRANSFER, account: 'Example Health Account' });
+    const { earned } = summaryOf(
+      [paidIn('Employer Contribution', -100_000), paidIn('Employee Contributions', -20_000)],
+      level('Example Health Account', 'hsa', 500_000),
+    );
+    expect(earned.salary.cents).toBe(0);
+    expect(earned.other).toMatchObject({ cents: 120_000, groups: ['健康账户存入'] });
   });
 });

@@ -88,7 +88,6 @@ py_binary(
 py_library(
     name = "completeness",
     srcs = ["completeness.py"],
-    data = ["signal_baseline.json"],
     imports = ["."],
     deps = [
         ":catalog",

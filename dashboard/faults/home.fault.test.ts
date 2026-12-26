@@ -25,6 +25,10 @@ import { allHealthy, approvedPolicy, apps, healthy, HOME, MINUTE, publishPolicy,
 
 const TICKED = /"event":"tick","ran":true/u;
 
+/** An approved policy with a scheduled task for Home to start. */
+const wakingPolicy = (): string =>
+  approvedPolicy((policy) => ({ ...policy, fix_run: { ...policy['fix_run'], wake_task: 'trig_synthetic01' } }));
+
 /** What the last round found, by app: no error, or its code. */
 async function errors(service: RunningService): Promise<Record<string, string | undefined>> {
   const { apps: read } = await service.client(DashboardUiService).getOpsView({ name: 'opsView' });
@@ -58,9 +62,11 @@ serviceTest('gives a silent, slow, failing or lying app a state of its own, and 
   await service.logged(TICKED, faults.length);
 });
 
-serviceTest('says to GitHub when it last finished a round, and nothing while it finishes none', async (context) => {
+serviceTest('says when it last finished a round, and wakes the repair run once it finishes none', async (context) => {
   allHealthy(context);
-  const service = await context.start();
+  const task = context.mockHost('https://api.anthropic.com', 'POST', '/v1/claude_code/routines/trig_synthetic01/fire');
+  onCall(task).willByDefault(reply<unknown, RawReply>({ status: 200 }));
+  const service = await context.start({ env: { REPAIR_WAKE_TOKEN: 'synthetic_repair_wake_token' } });
   await ready(service);
   const stamp = async () => (await service.sql('DB', "SELECT updated_ms FROM settings WHERE name = 'home_round'"))[0];
   await round(service);
@@ -69,9 +75,24 @@ serviceTest('says to GitHub when it last finished a round, and nothing while it 
   await round(service);
   const second = await stamp();
   expect(Number(second?.updated_ms)).toBeGreaterThan(Number(first?.updated_ms));
-  // deploy/watch-home.ts reads the row (worker/src/round-stamp.ts): an old one there starts the repair run.
-  await service.advanceClock(3 * 60 * MINUTE);
+
+  // A silent app whose last state the code cannot read: no round gets to its end from now on.
+  onCall(context.binding('MAIL_HERO')).willByDefault(fail('unavailable'));
+  const unreadable = { checked_at: Date.now(), ok: true, error: null, consecutive_failures: 0, status: {} };
+  await service.call(HOME, 'putDoc', 'status:mail-hero', unreadable, Date.now());
+  await publishPolicy(service, wakingPolicy());
+  const calls = task.calls.length;
+  for (let failed = 1; failed <= 3; failed += 1) await round(service);
   expect(await stamp()).toEqual(second);
+  expect(task.calls).toHaveLength(calls);
+  // Two hours after the last good round, by the cron handler outside the object that fails.
+  await round(service);
+  expect(task.calls).toHaveLength(calls + 1);
+  await service.logged(/"event":"home_down","outcome":"woken"/u);
+  // Not again half an hour later: the run has six hours.
+  await round(service);
+  await service.logged(/"event":"home_down","outcome":"waits"/u);
+  expect(task.calls).toHaveLength(calls + 1);
 });
 
 serviceTest('ends a round in which nothing answers, within its budget of calls', async (context) => {
@@ -165,10 +186,6 @@ serviceTest('asks the website for one sync when its answer was lost, and learns 
   expect((await ask()).request?.requestId).toBe(requestId);
   expect(sent.calls).toBe(1);
 });
-
-/** An approved policy with a scheduled task for Home to start. */
-const wakingPolicy = (): string =>
-  approvedPolicy((policy) => ({ ...policy, fix_run: { ...policy['fix_run'], wake_task: 'trig_synthetic01' } }));
 
 serviceTest('opens repair_unanswered once Home called the repair run twice and nobody came', async (context) => {
   allHealthy(context);

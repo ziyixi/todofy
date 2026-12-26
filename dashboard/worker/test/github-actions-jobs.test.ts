@@ -191,6 +191,92 @@ describe('the jobs of a failed run', () => {
     expect(one?.signature).not.toBe(two?.signature);
   });
 
+  /** A cancelled run that lasted 41 minutes and its jobs, by the shared cases' names; the Mac build's limit is 40. */
+  const cancelled = (at: number) => run('cancelled', at, { created_at: new Date(at - 41 * MIN).toISOString() });
+  const timedOut = (): Response => {
+    const answer = jobCases.cases.find(({ name }) => name === 'a job was cancelled at its time limit on its machine');
+    // The case's 30 minutes stand for this workflow's 40.
+    return Response.json(JSON.parse(JSON.stringify(answer?.answer).replaceAll('T10:30:', 'T10:40:')));
+  };
+  const stopped = answerOf(jobCases.cases.findIndex(({ name }) => name.startsWith('somebody stopped the run')));
+
+  it('that a time limit ended are a failure, although GitHub calls the run cancelled', async () => {
+    const late = cancelled(NOW - HOUR);
+    const { doc, asked } = await tick(await start(), NOW, [late], timedOut);
+    expect(asked).toEqual([late.id]);
+    expect(actionsConditions(doc, NOW)).toMatchObject([
+      { code: MAC, metrics: { timed_out: 1, run_id: late.id }, since: late.updated_at },
+    ]);
+    expect(withFailedJobs(actionsConditions(doc, NOW), doc)[0]).toMatchObject({
+      ids: { failed_job: 'Build-and-test' },
+    });
+    // The same completion is not asked about again, and a success after it is the end of it.
+    const again = await tick(doc, NOW + HOUR, [late], timedOut);
+    expect(again.asked).toEqual([]);
+    expect(actionsConditions(again.doc, NOW + HOUR)).toEqual(actionsConditions(doc, NOW + HOUR));
+    const good = await tick(again.doc, NOW + 2 * HOUR, [run('success', NOW + HOUR), late], timedOut);
+    expect([actionsConditions(good.doc, NOW), good.asked]).toEqual([[], []]);
+  });
+
+  it('that a person or a newer run stopped change nothing, and are asked for once', async () => {
+    const before = await tick(await start(), NOW - 4 * HOUR, [run('failure', NOW - 5 * HOUR)], broken);
+    const ended = cancelled(NOW - HOUR);
+    const passed = await tick(before.doc, NOW, [ended], stopped);
+    expect(passed.asked).toEqual([ended.id]);
+    expect(actionsConditions(passed.doc, NOW)).toEqual(actionsConditions(before.doc, NOW));
+    expect((await tick(passed.doc, NOW + HOUR, [ended], stopped)).asked).toEqual([]);
+    // Unknown jobs are asked for again; a run too short for any limit, or older than a decisive one, never.
+    const unread = await tick(before.doc, NOW, [ended], noJobs);
+    expect((await tick(unread.doc, NOW + HOUR, [ended], timedOut)).doc.workflows['tasks-mac.yml']?.run).toMatchObject({
+      conclusion: 'timed_out',
+    });
+    const short = run('cancelled', NOW - HOUR, { created_at: new Date(NOW - HOUR - 9 * MIN).toISOString() });
+    const later = [run('success', NOW - 30 * MIN), cancelled(NOW - HOUR)];
+    for (const runs of [[short], later]) expect((await tick(await start(), NOW, runs, timedOut)).asked).toEqual([]);
+  });
+
+  it('that a time limit ended are found behind newer runs that somebody stopped', async () => {
+    // Two that waited behind it and lost their place: one for longer than the shortest limit, one for less.
+    const late = cancelled(NOW - 3 * HOUR);
+    const long = run('cancelled', NOW - 2 * HOUR, { created_at: new Date(NOW - 2 * HOUR - 41 * MIN).toISOString() });
+    const short = run('cancelled', NOW - HOUR, { created_at: new Date(NOW - HOUR - MIN).toISOString() });
+    let read = 0;
+    const jobs = () => ((read += 1) === 1 ? stopped() : timedOut());
+    const { doc, asked } = await tick(await start(), NOW, [short, long, late], jobs);
+    expect(asked).toEqual([long.id, late.id]);
+    expect(actionsConditions(doc, NOW)).toMatchObject([{ code: MAC, metrics: { timed_out: 1, run_id: late.id } }]);
+    // Neither is asked about again, and what is no longer listed is forgotten.
+    const again = await tick(doc, NOW + HOUR, [short, long, late], jobs);
+    expect(again.asked).toEqual([]);
+    expect(actionsConditions(again.doc, NOW)).toEqual(actionsConditions(doc, NOW));
+    expect(again.doc.workflows['tasks-mac.yml']?.passed).toHaveLength(1);
+    expect((await tick(doc, NOW, [short], jobs)).doc.workflows['tasks-mac.yml']?.passed).toEqual([]);
+  });
+
+  it('of more runs than a tick reads are asked for one after the other', async () => {
+    const runs = [1, 2, 3].map((hours) => cancelled(NOW - hours * HOUR));
+    const first = await tick(await start(), NOW, runs, stopped);
+    expect(first.asked).toEqual([runs[0]?.id, runs[1]?.id]);
+    const second = await tick(first.doc, NOW, runs, stopped);
+    expect(second.asked).toEqual([runs[2]?.id]);
+    expect((await tick(second.doc, NOW, runs, stopped)).asked).toEqual([]);
+  });
+
+  it('of a cancelled run and of the failure before it are both read in one tick', async () => {
+    const [late, own] = [cancelled(NOW - HOUR), run('failure', NOW - 3 * HOUR)];
+    const { doc, asked } = await tick(
+      await start(),
+      NOW,
+      [late, own],
+      (() => {
+        let read = 0;
+        return () => ((read += 1) === 1 ? stopped() : broken());
+      })(),
+    );
+    expect(asked).toEqual([late.id, own.id]);
+    expect(actionsConditions(doc, NOW)).toMatchObject([{ code: MAC, metrics: { run_id: own.id, jobs_failed: 2 } }]);
+  });
+
   it('say nothing without the token: neither a wait nor its end', () => {
     expect(actionsResolved(NO_ACTIONS, ACTIONS_NO_RUNNER_CODE, NOW)).toBe(false);
   });

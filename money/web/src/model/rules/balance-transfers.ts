@@ -1,10 +1,16 @@
 /**
- * Rule 5: Cross-account balance transfer inference.
- * Infers an internal transfer when account A's balance drops and account B's balance rises by a matching amount
- * within a few days (tolerating missing intermediate balance days) AND both sides clearly exceed their respective
- * account's normal daily fluctuation. Reclassifies matching single-sided transactions to transfers with the resolved
- * destination account, and marks matched balance deltas as explained.
+ * Rule 5: which of the owner's accounts a transfer went to or came from, when the ledger has only one side of it.
+ * - A row whose other side is in the ledger too needs nothing: savings.ts pairs the two.
+ * - A row with one side is matched with the balance change it made in an account that has no row for it. Only bank
+ *   accounts send transfers: never a card or a loan, a categorised purchase or the payment of a bill. A 401(k) is paid
+ *   by the employer and a stock plan by its vests, so no transfer of the owner's arrives there.
+ * - A brokerage account moves with the market every day, so there the change must be far beyond what prices do. A
+ *   transfer that names an institution goes to an account there, and one whose name nearly always goes with one account
+ *   goes there too.
+ * - Accounts without rows may send each other money: a drop and a rise of one amount become a transfer.
  */
+import { BILL_PAYMENT, pairSides, transferName } from '../sides.ts';
+import { explainsStep, flowsByAccount } from './row-match.ts';
 import {
   accountKey,
   daysBetween,
@@ -15,25 +21,46 @@ import {
   LIABILITY_KINDS,
   MARKET_PRICED_KINDS,
   median,
+  normalizeMerchant,
   SPENDING,
   steadyBalances,
   TRANSFER,
   type BalanceDelta,
   type BalanceKind,
   type BalancePoint,
-  type BalanceTransferMatch,
   type ClassifiedEntry,
 } from './types.ts';
 
 const MAX_BALANCE_GAP_DAYS = 7;
 const MIN_TRANSFER_CENTS = 10_000;
-const MIN_MATCH_DAYS = -2;
-const MAX_MATCH_DAYS = 7;
+/** An uncategorised payment or deposit that may be a transfer is at least this large. */
+const MIN_UNNAMED_CENTS = 50_000;
+/** The balance may show a transfer some days before the bank dates it, and up to a week later. */
+const MIN_MATCH_DAYS = -4;
+const MAX_MATCH_DAYS = 8;
 const AMOUNT_TOLERANCE_RATIO = 0.02;
 const AMOUNT_TOLERANCE_FLOOR = 500;
 const MIN_NOISE_SAMPLES = 5;
 const ACTIVE_DAY_RATIO = 0.4;
 const NOISE_MULTIPLIER = 3;
+/** The market's part of a change on the day a transfer arrives, */
+const NOISE_IN_AMOUNT = 4;
+/** and the most it may be of the balance when the transfer names the account's institution, */
+const NAMED_MOVE = 0.05;
+/** but never more than this share of the amount: a small transfer would fit any day. */
+const MAX_AMOUNT_SHARE = 0.25;
+/** In an account that moves with the market a smaller transfer than this many usual moves cannot be told apart. */
+const CLEAR_NOISE_MULTIPLIER = 5;
+const LASTING_DAYS = 7;
+/** Transfers of one name on neighbouring days may arrive as one. */
+const MAX_BATCH = 3;
+/** A change this many times what stays of it was shown twice at first. */
+const TWICE_LEAST = 1.5;
+/** A name stands for one account when this many of its transfers, and this share of them, went there. */
+const DOMINANT_ROWS = 3;
+const DOMINANT_SHARE = 0.8;
+
+const RETIREMENT_KINDS = new Set<BalanceKind>(['retirement_401k', 'roth_ira']);
 const SAVINGS_KINDS = new Set<BalanceKind>([
   'savings',
   'cd',
@@ -43,10 +70,35 @@ const SAVINGS_KINDS = new Set<BalanceKind>([
   'retirement_401k',
   'roth_ira',
 ]);
+const KNOWN_INCOME_WORDS =
+  /\b(?:payroll|salary|paycheck|direct\s*dep(?:osit)?|bonus|tax|irs|dividend|interest|reimburs\w*|employer|refund)\b|工资|薪资|奖金|退税|分红|利息|报销/i;
+/** Words of account names that say what an account is, not whose. */
+const GENERIC_WORDS = new Set(
+  'account accounts individual brokerage investment investments savings checking credit managed traditional health plan example total cash high yield rewards'.split(
+    ' ',
+  ),
+);
 
 interface AccountNoise {
   readonly absPerDay: number;
   readonly pctPerDay: number;
+}
+
+interface Series {
+  readonly key: string;
+  readonly name: string;
+  readonly account: string;
+  readonly kind: BalanceKind;
+  readonly points: readonly BalancePoint[];
+  readonly noise: AccountNoise;
+}
+
+interface Step extends BalanceDelta {
+  readonly series: Series;
+  /** The move of an ordinary day over as many days as this one took. */
+  readonly noiseCents: number;
+  /** How much of the change is still there some days later. */
+  readonly lastingCents: number;
 }
 
 function percentile(values: readonly number[], ratio: number): number {
@@ -57,327 +109,395 @@ function percentile(values: readonly number[], ratio: number): number {
 }
 
 /** Measures an account's typical daily balance fluctuation from short consecutive intervals (1-3 days). */
-function accountNoise(points: readonly BalancePoint[]): AccountNoise {
-  const clean = steadyBalances(points);
-  const allAbs: number[] = [];
-  const allPct: number[] = [];
-  const nonZeroAbs: number[] = [];
-  const nonZeroPct: number[] = [];
-
+function accountNoise(clean: readonly BalancePoint[]): AccountNoise {
+  const moves: { readonly abs: number; readonly pct: number }[] = [];
   for (let index = 1; index < clean.length; index++) {
     const prev = clean[index - 1];
     const curr = clean[index];
     if (prev === undefined || curr === undefined) continue;
     const gap = daysBetween(prev.day, curr.day);
     if (gap <= 0 || gap > 3) continue;
-    const scale = Math.sqrt(gap);
-    const absMove = Math.abs(curr.balanceCents - prev.balanceCents) / scale;
-    const pctMove = prev.balanceCents > 0 ? absMove / prev.balanceCents : 0;
-    allAbs.push(absMove);
-    allPct.push(pctMove);
-    if (curr.balanceCents !== prev.balanceCents) {
-      nonZeroAbs.push(absMove);
-      nonZeroPct.push(pctMove);
-    }
+    const abs = Math.abs(curr.balanceCents - prev.balanceCents) / Math.sqrt(gap);
+    moves.push({ abs, pct: prev.balanceCents > 0 ? abs / prev.balanceCents : 0 });
   }
-  if (allAbs.length < MIN_NOISE_SAMPLES) return { absPerDay: 0, pctPerDay: 0 };
-  if (nonZeroAbs.length / allAbs.length >= ACTIVE_DAY_RATIO)
-    return { absPerDay: median(nonZeroAbs), pctPerDay: median(nonZeroPct) };
-  return { absPerDay: percentile(allAbs, 0.75), pctPerDay: percentile(allPct, 0.75) };
-}
-
-function exceedsNormalFluctuation(delta: BalanceDelta, noise: AccountNoise): boolean {
-  const magnitude = Math.abs(delta.deltaCents);
-  if (magnitude < MIN_TRANSFER_CENTS) return false;
-  const scale = Math.sqrt(delta.gapDays);
-  if (MARKET_PRICED_KINDS.has(delta.kind) && delta.prevCents > 0 && noise.pctPerDay > 0) {
-    const threshold = Math.max(
-      MIN_TRANSFER_CENTS,
-      Math.round(delta.prevCents * noise.pctPerDay * NOISE_MULTIPLIER * scale),
-    );
-    return magnitude >= threshold;
-  }
-  const threshold = Math.max(MIN_TRANSFER_CENTS, Math.round(noise.absPerDay * NOISE_MULTIPLIER * scale));
-  return magnitude >= threshold;
-}
-
-function amountsMatch(a: number, b: number): boolean {
-  const limit = Math.max(AMOUNT_TOLERANCE_FLOOR, Math.round(Math.max(a, b) * AMOUNT_TOLERANCE_RATIO));
-  return Math.abs(a - b) <= limit;
+  if (moves.length < MIN_NOISE_SAMPLES) return { absPerDay: 0, pctPerDay: 0 };
+  const active = moves.filter(({ abs }) => abs > 0);
+  if (active.length / moves.length >= ACTIVE_DAY_RATIO)
+    return { absPerDay: median(active.map(({ abs }) => abs)), pctPerDay: median(active.map(({ pct }) => pct)) };
+  return {
+    absPerDay: percentile(
+      moves.map(({ abs }) => abs),
+      0.75,
+    ),
+    pctPerDay: percentile(
+      moves.map(({ pct }) => pct),
+      0.75,
+    ),
+  };
 }
 
 function savingsKindOf(kind: BalanceKind): 'investment' | 'retirement' | 'savings' | undefined {
-  if (kind === 'retirement_401k' || kind === 'roth_ira') return 'retirement';
+  if (RETIREMENT_KINDS.has(kind)) return 'retirement';
   if (kind === 'investment' || kind === 'stock_plan' || kind === 'hsa') return 'investment';
   if (kind === 'savings' || kind === 'cd') return 'savings';
   return undefined;
 }
 
-interface CandidatePair {
-  readonly drop: BalanceDelta;
-  readonly rise: BalanceDelta;
-  readonly score: number;
-}
-
-function findPairs(drops: readonly BalanceDelta[], rises: readonly BalanceDelta[]): [BalanceDelta, BalanceDelta][] {
-  const candidates: CandidatePair[] = [];
-  for (const drop of drops) {
-    const dropAmount = -drop.deltaCents;
-    for (const rise of rises) {
-      if (drop.key === rise.key) continue;
-      const offset = daysBetween(drop.toDay, rise.toDay);
-      if (offset < MIN_MATCH_DAYS || offset > MAX_MATCH_DAYS) continue;
-      if (!amountsMatch(dropAmount, rise.deltaCents)) continue;
-      const diff = Math.abs(dropAmount - rise.deltaCents);
-      candidates.push({ drop, rise, score: diff * 10 + Math.abs(offset) });
-    }
-  }
-  candidates.sort((a, b) => a.score - b.score);
-  const usedDrops = new Set<string>();
-  const usedRises = new Set<string>();
-  const matched: [BalanceDelta, BalanceDelta][] = [];
-  for (const { drop, rise } of candidates) {
-    const dId = deltaId(drop);
-    const rId = deltaId(rise);
-    if (usedDrops.has(dId) || usedRises.has(rId)) continue;
-    usedDrops.add(dId);
-    usedRises.add(rId);
-    matched.push([drop, rise]);
-  }
-  return matched;
-}
-
-function matchTransactionIndex(
-  entries: readonly ClassifiedEntry[],
-  delta: BalanceDelta,
-  sign: 1 | -1,
-  usedTx: ReadonlySet<number>,
-): number {
-  const expected = Math.abs(delta.deltaCents);
-  return entries.findIndex((entry, index) => {
-    if (usedTx.has(index) || entry.excluded) return false;
-    if (accountKey(entry.account, entry.accountEnding) !== delta.key) return false;
-    if (Math.sign(entry.amountCents) !== sign) return false;
-    if (!amountsMatch(Math.abs(entry.amountCents), expected)) return false;
-    const offset = daysBetween(delta.fromDay, entry.day);
-    return offset >= -2 && offset <= delta.gapDays + 2;
+function seriesOf(
+  balances: readonly BalancePoint[],
+  displayName: (account: string, ending: string) => string,
+): Series[] {
+  return [...groupBalances(balances).values()].flatMap((raw) => {
+    const points = steadyBalances(raw);
+    const latest = points.at(-1);
+    if (latest === undefined || LIABILITY_KINDS.has(latest.kind)) return [];
+    return [
+      {
+        key: accountKey(latest.account, latest.accountEnding),
+        name: displayName(latest.account, latest.accountEnding),
+        account: latest.account,
+        kind: latest.kind,
+        points,
+        noise: accountNoise(points),
+      },
+    ];
   });
 }
 
-export interface BalanceTransferResult {
-  readonly entries: readonly ClassifiedEntry[];
-  readonly matches: readonly BalanceTransferMatch[];
-  readonly explainedDeltas: ReadonlySet<string>;
+/** The changes of an account beyond its ordinary ones. */
+function stepsOf(series: Series): Step[] {
+  const { points, name, noise, kind } = series;
+  return deltasOf(points, name, MAX_BALANCE_GAP_DAYS).flatMap((delta) => {
+    const byPrice = MARKET_PRICED_KINDS.has(kind) && delta.prevCents > 0;
+    const perDay = byPrice ? delta.prevCents * noise.pctPerDay : noise.absPerDay;
+    const noiseCents = perDay * Math.sqrt(delta.gapDays);
+    const least = Math.max(MIN_TRANSFER_CENTS, noiseCents * NOISE_MULTIPLIER);
+    if (Math.abs(delta.deltaCents) < least) return [];
+    const later = points.findLast(({ day }) => day >= delta.toDay && daysBetween(delta.toDay, day) <= LASTING_DAYS);
+    return [{ ...delta, series, noiseCents, lastingCents: (later?.balanceCents ?? delta.currCents) - delta.prevCents }];
+  });
 }
 
-function collectBalanceChanges(
-  balances: readonly BalancePoint[],
-  displayName: (account: string, ending: string) => string,
-  alreadyExplained: ReadonlySet<string>,
-): { readonly drops: BalanceDelta[]; readonly rises: BalanceDelta[] } {
-  const drops: BalanceDelta[] = [];
-  const rises: BalanceDelta[] = [];
-  for (const points of groupBalances(balances).values()) {
-    const latest = points.at(-1);
-    if (latest === undefined || LIABILITY_KINDS.has(latest.kind)) continue;
-    const name = displayName(latest.account, latest.accountEnding);
-    const noise = accountNoise(points);
-    for (const delta of deltasOf(points, name, MAX_BALANCE_GAP_DAYS)) {
-      if (alreadyExplained.has(deltaId(delta)) || !exceedsNormalFluctuation(delta, noise)) continue;
-      if (delta.deltaCents <= -MIN_TRANSFER_CENTS) drops.push(delta);
-      else if (delta.deltaCents >= MIN_TRANSFER_CENTS) rises.push(delta);
-    }
+/** How far a change may be from the amount that caused it. */
+function toleranceOf(step: Step, cents: number, named = false): number {
+  const amount = Math.abs(cents);
+  const rounding = Math.max(AMOUNT_TOLERANCE_FLOOR, amount * AMOUNT_TOLERANCE_RATIO);
+  if (!MARKET_PRICED_KINDS.has(step.kind)) return rounding;
+  const market = Math.max(step.noiseCents * NOISE_IN_AMOUNT, named ? step.prevCents * NAMED_MOVE : 0);
+  return Math.max(rounding, Math.min(market, amount * MAX_AMOUNT_SHARE));
+}
+
+/** The transfers both sides of which the ledger has. */
+function twoSided(entries: readonly ClassifiedEntry[]): [ClassifiedEntry, ClassifiedEntry][] {
+  const transfers = entries.filter((entry) => !entry.excluded && entry.kind === TRANSFER);
+  return pairSides(transfers, ({ day, merchant, amountCents, account, accountEnding }) => ({
+    day,
+    merchant,
+    cents: amountCents,
+    account: accountKey(account, accountEnding),
+  }));
+}
+
+/** Whether a row may be one side of a transfer between the owner's accounts. */
+function mayBeSide(entry: ClassifiedEntry, kinds: ReadonlyMap<string, BalanceKind>): boolean {
+  if (entry.excluded || entry.synthetic === true || entry.sourceKind !== undefined) return false;
+  const kind = kinds.get(accountKey(entry.account, entry.accountEnding));
+  if (kind !== undefined && LIABILITY_KINDS.has(kind)) return false;
+  if (BILL_PAYMENT.test(entry.merchant)) return false;
+  if (entry.kind === TRANSFER) return Math.abs(entry.amountCents) >= MIN_TRANSFER_CENTS;
+  if (entry.category !== '' || Math.abs(entry.amountCents) < MIN_UNNAMED_CENTS) return false;
+  if (entry.kind === SPENDING) return entry.amountCents > 0;
+  return entry.kind === INCOME && entry.amountCents < 0 && !KNOWN_INCOME_WORDS.test(entry.merchant);
+}
+
+function namesInstitution(merchant: string, account: string): boolean {
+  const words = normalizeMerchant(merchant).split(' ');
+  return normalizeMerchant(account)
+    .split(' ')
+    .some((word) => word.length >= 4 && !GENERIC_WORDS.has(word) && words.includes(word));
+}
+
+/** Whether money of the owner's may arrive in (or leave) an account of this kind by a transfer. */
+function takesTransfer(kind: BalanceKind, arriving: boolean): boolean {
+  if (kind === 'retirement_401k') return false;
+  return kind !== 'stock_plan' || !arriving;
+}
+
+/** One transfer, or two or three of one name that the other account shows as one change. */
+interface Batch {
+  readonly indexes: readonly number[];
+  readonly from: string;
+  readonly name: string;
+  readonly merchant: string;
+  readonly firstDay: string;
+  readonly lastDay: string;
+  readonly cents: number;
+}
+
+interface Fit {
+  readonly batch: Batch;
+  readonly step: Step;
+  readonly score: number;
+}
+
+type Rows = ReadonlyMap<number, ClassifiedEntry>;
+
+function batchesOf(rows: Rows): Batch[] {
+  const batches: Batch[] = [];
+  let open: Batch[] = [];
+  for (const [index, entry] of [...rows].sort(([, a], [, b]) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))) {
+    const single: Batch = {
+      indexes: [index],
+      from: accountKey(entry.account, entry.accountEnding),
+      name: transferName(entry.merchant),
+      merchant: entry.merchant,
+      firstDay: entry.day,
+      lastDay: entry.day,
+      cents: entry.amountCents,
+    };
+    open = open.filter(({ lastDay }) => daysBetween(lastDay, entry.day) <= 1);
+    const joined = open
+      .filter((batch) => batch.indexes.length < MAX_BATCH && batch.from === single.from && batch.name === single.name)
+      .filter((batch) => Math.sign(batch.cents) === Math.sign(single.cents))
+      .map((batch) => ({
+        ...batch,
+        indexes: [...batch.indexes, index],
+        lastDay: entry.day,
+        cents: batch.cents + entry.amountCents,
+      }));
+    open.push(single, ...joined);
+    batches.push(single, ...joined);
   }
-  return { drops, rises };
+  return batches;
 }
 
-interface ReclassifyOptions {
-  readonly place?: string;
-  readonly savingsKind?: 'investment' | 'retirement' | 'savings';
-  readonly skipMove?: boolean;
+/** How well a balance change fits a transfer: the smaller the better, null for not at all. */
+function scoreOf(batch: Batch, step: Step): number | null {
+  const amount = Math.abs(batch.cents);
+  if (step.key === batch.from || !takesTransfer(step.kind, batch.cents > 0)) return null;
+  if (daysBetween(batch.lastDay, step.toDay) < MIN_MATCH_DAYS || amount < step.noiseCents * CLEAR_NOISE_MULTIPLIER)
+    return null;
+  const offset = daysBetween(batch.firstDay, step.toDay);
+  if (offset > MAX_MATCH_DAYS || step.lastingCents / batch.cents < 0.5) return null;
+  const tolerance = toleranceOf(step, batch.cents, namesInstitution(batch.merchant, step.account));
+  const score = Math.abs(offset) / 20 + batch.indexes.length / 4;
+  const diff = Math.abs(step.deltaCents - batch.cents);
+  if (diff <= tolerance) return score + diff / tolerance;
+  // Some accounts show an arrival twice for a few days: then only what stays is the transfer.
+  const settled = Math.abs(step.lastingCents - batch.cents);
+  const twice = Math.abs(step.deltaCents) >= Math.abs(step.lastingCents) * TWICE_LEAST;
+  return twice && settled <= tolerance ? score + 1 + settled / tolerance : null;
 }
 
-function reclassifyLeg(
-  next: ClassifiedEntry[],
-  index: number,
-  usedTx: Set<number>,
-  { place, savingsKind, skipMove }: ReclassifyOptions,
-): void {
-  const row = next[index];
-  if (row === undefined) return;
-  usedTx.add(index);
-  next[index] = {
-    ...row,
+/** For each name, how many of its transfers went to which account. */
+type Votes = Map<string, Map<string, number>>;
+
+function vote(votes: Votes, name: string, key: string): void {
+  const own = votes.get(name) ?? new Map<string, number>();
+  own.set(key, (own.get(key) ?? 0) + 1);
+  votes.set(name, own);
+}
+
+/** The account that nearly all transfers of one name go to; `others` more of that name went somewhere unknown. */
+function dominantKey(votes: Votes, name: string, others = 0): string | undefined {
+  const own = [...(votes.get(name) ?? [])].sort((a, b) => b[1] - a[1]);
+  const sum = own.reduce((total, [, count]) => total + count, others);
+  const [first] = own;
+  return first !== undefined && first[1] >= DOMINANT_ROWS && first[1] / sum >= DOMINANT_SHARE ? first[0] : undefined;
+}
+
+/** Every balance change that a transfer may have made. */
+function fitsOf(rows: Rows, steps: readonly Step[], pairedVotes: Votes): Fit[] {
+  const lonely = new Map<string, number>();
+  for (const { merchant } of rows.values())
+    lonely.set(transferName(merchant), (lonely.get(transferName(merchant)) ?? 0) + 1);
+  const fits = batchesOf(rows).flatMap((batch) => {
+    const known = dominantKey(pairedVotes, batch.name, lonely.get(batch.name));
+    return steps.flatMap((step): Fit[] => {
+      if (known !== undefined && known !== step.key) return [];
+      const score = scoreOf(batch, step);
+      return score === null ? [] : [{ batch, step, score }];
+    });
+  });
+  // A transfer that names an institution goes to an account there.
+  const accounts = [...new Set(steps.map(({ account }) => account))];
+  return fits.filter(
+    ({ batch, step }) =>
+      !MARKET_PRICED_KINDS.has(step.kind) ||
+      namesInstitution(batch.merchant, step.account) ||
+      !accounts.some((account) => namesInstitution(batch.merchant, account)),
+  );
+}
+
+interface Placement {
+  readonly name: string;
+  readonly kind: BalanceKind;
+}
+
+function placeRow(entry: ClassifiedEntry, other: Placement, ownKind: BalanceKind | undefined): ClassifiedEntry {
+  const leaves = entry.amountCents > 0;
+  const keeps = SAVINGS_KINDS.has(other.kind);
+  const between = !keeps && (ownKind === undefined || !SAVINGS_KINDS.has(ownKind));
+  const savingsKind = leaves ? savingsKindOf(other.kind) : undefined;
+  return {
+    ...entry,
     kind: TRANSFER,
-    ...(place === undefined ? {} : { place }),
+    ...(keeps ? { place: other.name } : {}),
     ...(savingsKind === undefined ? {} : { savingsKind }),
-    ...(skipMove === true ? { skipMove: true } : {}),
+    ...(between ? { skipMove: true } : {}),
     rule: 'balance-transfers',
   };
 }
 
-function applyMatchedPair(
-  pair: readonly [BalanceDelta, BalanceDelta],
-  next: ClassifiedEntry[],
-  usedTx: Set<number>,
-  matches: BalanceTransferMatch[],
-  explainedDeltas: Set<string>,
-): void {
-  const [drop, rise] = pair;
-  explainedDeltas.add(deltaId(drop));
-  explainedDeltas.add(deltaId(rise));
-  const amount = Math.round((-drop.deltaCents + rise.deltaCents) / 2);
-  matches.push({
-    fromKey: drop.key,
-    toKey: rise.key,
-    fromDisplay: drop.displayName,
-    toDisplay: rise.displayName,
-    day: drop.toDay,
-    cents: amount,
-  });
-  const outIdx = matchTransactionIndex(next, drop, 1, usedTx);
-  const inIdx = matchTransactionIndex(next, rise, -1, usedTx);
-  const destKind = savingsKindOf(rise.kind);
-  const neitherSavings = !SAVINGS_KINDS.has(drop.kind) && !SAVINGS_KINDS.has(rise.kind);
-  if (outIdx >= 0) {
-    reclassifyLeg(next, outIdx, usedTx, {
-      ...(SAVINGS_KINDS.has(rise.kind) ? { place: rise.displayName } : {}),
-      ...(destKind === undefined ? {} : { savingsKind: destKind }),
-      ...(neitherSavings ? { skipMove: true } : {}),
-    });
-  }
-  if (inIdx >= 0) {
-    const fromPlace = SAVINGS_KINDS.has(drop.kind) && !SAVINGS_KINDS.has(rise.kind) ? drop.displayName : undefined;
-    reclassifyLeg(next, inIdx, usedTx, {
-      ...(fromPlace === undefined ? {} : { place: fromPlace }),
-      ...(neitherSavings ? { skipMove: true } : {}),
-    });
-  }
-  if (outIdx < 0 && inIdx < 0 && !neitherSavings) {
-    next.push(...syntheticTransfers(drop, rise, amount, destKind));
-  }
+function isOpenOn({ points }: Series, day: string): boolean {
+  return points.some((point) => Math.abs(daysBetween(day, point.day)) <= MAX_MATCH_DAYS);
 }
 
-/** Matches cross-account balance drops and rises as internal transfers when both exceed normal daily noise. */
+/** The accounts that the two-sided transfers of each name go between. */
+function votesOf(pairs: readonly (readonly [ClassifiedEntry, ClassifiedEntry])[]): Votes {
+  const votes: Votes = new Map();
+  for (const [out, into] of pairs) {
+    vote(votes, transferName(out.merchant), accountKey(into.account, into.accountEnding));
+    vote(votes, transferName(into.merchant), accountKey(out.account, out.accountEnding));
+  }
+  return votes;
+}
+
+/** Gives every one-sided row the account it can be matched with, and marks that account's change as explained. */
+function placeOneSided(
+  entries: readonly ClassifiedEntry[],
+  steps: readonly Step[],
+  kinds: ReadonlyMap<string, BalanceKind>,
+  explained: Set<string>,
+): ClassifiedEntry[] {
+  const pairs = twoSided(entries);
+  const paired = new Set(pairs.flat());
+  const rows = new Map([...entries.entries()].filter(([, entry]) => !paired.has(entry) && mayBeSide(entry, kinds)));
+  const placed = new Map<number, Series>();
+  const votes: Votes = new Map();
+  const open = steps.filter((step) => !explained.has(deltaId(step)));
+  for (const { batch, step } of fitsOf(rows, open, votesOf(pairs)).sort((a, b) => a.score - b.score)) {
+    if (explained.has(deltaId(step)) || batch.indexes.some((index) => placed.has(index))) continue;
+    explained.add(deltaId(step));
+    vote(votes, batch.name, step.key);
+    for (const index of batch.indexes) placed.set(index, step.series);
+  }
+  const byKey = new Map(steps.map(({ key, series }) => [key, series]));
+  for (const [index, entry] of rows) {
+    const series = byKey.get(dominantKey(votes, transferName(entry.merchant)) ?? '');
+    if (placed.has(index) || series === undefined || entry.kind !== TRANSFER || !isOpenOn(series, entry.day)) continue;
+    placed.set(index, series);
+  }
+  return entries.map((entry, index) => {
+    const series = placed.get(index);
+    const ownKind = kinds.get(accountKey(entry.account, entry.accountEnding));
+    return series === undefined ? entry : placeRow(entry, series, ownKind);
+  });
+}
+
+/** Whether a drop and a rise may be one transfer between accounts without rows. */
+function mayPair(drop: Step, rise: Step): boolean {
+  if (drop.key === rise.key || rise.kind === 'stock_plan') return false;
+  // A 401(k) moves only to and from other retirement money: a change of employers, or a rollover.
+  if (rise.kind === 'retirement_401k') return RETIREMENT_KINDS.has(drop.kind) || drop.kind === 'investment';
+  if (drop.kind === 'retirement_401k') return RETIREMENT_KINDS.has(rise.kind) || rise.kind === 'investment';
+  return true;
+}
+
+function pairSteps(drops: readonly Step[], rises: readonly Step[]): [Step, Step][] {
+  const candidates = drops.flatMap((drop) =>
+    rises.flatMap((rise) => {
+      const offset = daysBetween(drop.toDay, rise.toDay);
+      if (!mayPair(drop, rise) || offset < MIN_MATCH_DAYS || offset > MAX_MATCH_DAYS) return [];
+      const [out, into] = [-drop.deltaCents, rise.deltaCents];
+      const diff = Math.abs(out - into);
+      if (diff > Math.max(AMOUNT_TOLERANCE_FLOOR, Math.max(out, into) * AMOUNT_TOLERANCE_RATIO)) return [];
+      return [{ drop, rise, score: diff * 10 + Math.abs(offset) }];
+    }),
+  );
+  candidates.sort((a, b) => a.score - b.score);
+  const used = new Set<string>();
+  const pairs: [Step, Step][] = [];
+  for (const { drop, rise } of candidates) {
+    if (used.has(deltaId(drop)) || used.has(deltaId(rise))) continue;
+    used.add(deltaId(drop));
+    used.add(deltaId(rise));
+    pairs.push([drop, rise]);
+  }
+  return pairs;
+}
+
+/** The rows of a transfer that only the two balances show. */
+function transferRows(drop: Step, rise: Step): ClassifiedEntry[] {
+  const [fromSavings, intoSavings] = [SAVINGS_KINDS.has(drop.kind), SAVINGS_KINDS.has(rise.kind)];
+  if (!fromSavings && !intoSavings) return [];
+  const amount = Math.round((-drop.deltaCents + rise.deltaCents) / 2);
+  const savingsKind = savingsKindOf(rise.kind);
+  const common = {
+    day: drop.toDay,
+    kind: TRANSFER,
+    category: '',
+    parentCategory: '',
+    excluded: false,
+    estimated: true,
+    synthetic: true,
+    rule: 'balance-transfers',
+  } as const;
+  const out: ClassifiedEntry = {
+    ...common,
+    merchant: `转到${rise.displayName}`,
+    amountCents: amount,
+    account: drop.account,
+    accountEnding: drop.accountEnding,
+    ...(fromSavings ? {} : { place: rise.displayName }),
+    ...(savingsKind === undefined ? {} : { savingsKind }),
+  };
+  const into: ClassifiedEntry = {
+    ...common,
+    merchant: `转自${drop.displayName}`,
+    amountCents: -amount,
+    account: rise.account,
+    accountEnding: rise.accountEnding,
+    ...(intoSavings ? {} : { place: drop.displayName }),
+    ...(savingsKind === undefined ? {} : { savingsKind }),
+  };
+  if (fromSavings && intoSavings) return [out, into];
+  return intoSavings ? [out] : [into];
+}
+
+export interface BalanceTransferResult {
+  readonly entries: readonly ClassifiedEntry[];
+  readonly explainedDeltas: ReadonlySet<string>;
+}
+
+/** Finds the other account of transfers that the ledger has one side of, or none. */
 export function inferBalanceTransfers(
   entries: readonly ClassifiedEntry[],
   balances: readonly BalancePoint[],
   displayName: (account: string, ending: string) => string,
   alreadyExplained: ReadonlySet<string> = new Set(),
 ): BalanceTransferResult {
-  const { drops, rises } = collectBalanceChanges(balances, displayName, alreadyExplained);
-  const next = [...entries];
-  const matches: BalanceTransferMatch[] = [];
-  const explainedDeltas = new Set<string>(alreadyExplained);
-  const usedTx = new Set<number>();
-
-  for (const pair of findPairs(drops, rises)) applyMatchedPair(pair, next, usedTx, matches, explainedDeltas);
-
-  // Also reclassify one-sided misclassified spending/income rows whose exact amount matches an unexplained opposite rise.
-  matchOneSidedRows(next, rises, usedTx, explainedDeltas, matches);
-  return { entries: next, matches, explainedDeltas };
-}
-
-function syntheticTransfers(
-  drop: BalanceDelta,
-  rise: BalanceDelta,
-  amount: number,
-  destKind: 'investment' | 'retirement' | 'savings' | undefined,
-): ClassifiedEntry[] {
-  const fromSavings = SAVINGS_KINDS.has(drop.kind);
-  const intoSavings = SAVINGS_KINDS.has(rise.kind);
-  if (fromSavings && intoSavings) {
-    return [
-      {
-        day: drop.toDay,
-        merchant: `转到${rise.displayName}`,
-        amountCents: amount,
-        kind: TRANSFER,
-        category: '',
-        parentCategory: '',
-        account: drop.account,
-        accountEnding: drop.accountEnding,
-        excluded: false,
-        synthetic: true,
-        rule: 'balance-transfers',
-      },
-      {
-        day: drop.toDay,
-        merchant: `转自${drop.displayName}`,
-        amountCents: -amount,
-        kind: TRANSFER,
-        category: '',
-        parentCategory: '',
-        account: rise.account,
-        accountEnding: rise.accountEnding,
-        excluded: false,
-        synthetic: true,
-        ...(destKind === undefined ? {} : { savingsKind: destKind }),
-        rule: 'balance-transfers',
-      },
-    ];
+  const all = seriesOf(balances, displayName);
+  const kinds = new Map(balances.map((point) => [accountKey(point.account, point.accountEnding), point.kind]));
+  const explained = new Set<string>(alreadyExplained);
+  const flows = flowsByAccount(entries);
+  const steps = all.flatMap(stepsOf).filter((step) => !explained.has(deltaId(step)));
+  for (const step of steps) {
+    const own = flows.get(step.key);
+    if (own !== undefined && explainsStep(own, step, step.deltaCents, toleranceOf(step, step.deltaCents)))
+      explained.add(deltaId(step));
   }
-  return [
-    {
-      day: drop.toDay,
-      merchant: `转到${rise.displayName}`,
-      amountCents: intoSavings ? amount : -amount,
-      kind: TRANSFER,
-      category: '',
-      parentCategory: '',
-      account: intoSavings ? drop.account : rise.account,
-      accountEnding: intoSavings ? drop.accountEnding : rise.accountEnding,
-      excluded: false,
-      synthetic: true,
-      place: intoSavings ? rise.displayName : drop.displayName,
-      ...(destKind === undefined ? {} : { savingsKind: destKind }),
-      rule: 'balance-transfers',
-    },
-  ];
-}
 
-function matchOneSidedRows(
-  entries: ClassifiedEntry[],
-  rises: readonly BalanceDelta[],
-  usedTx: Set<number>,
-  explainedDeltas: Set<string>,
-  matches: BalanceTransferMatch[],
-): void {
-  for (const rise of rises) {
-    const rId = deltaId(rise);
-    if (explainedDeltas.has(rId) || !SAVINGS_KINDS.has(rise.kind)) continue;
-    const idx = entries.findIndex((entry, index) => {
-      if (usedTx.has(index) || entry.excluded) return false;
-      if (entry.kind !== SPENDING && entry.kind !== TRANSFER) return false;
-      if (entry.amountCents < MIN_TRANSFER_CENTS) return false;
-      if (accountKey(entry.account, entry.accountEnding) === rise.key) return false;
-      const offset = daysBetween(entry.day, rise.toDay);
-      if (offset < MIN_MATCH_DAYS || offset > MAX_MATCH_DAYS) return false;
-      if (!amountsMatch(entry.amountCents, rise.deltaCents)) return false;
-      return (
-        entry.kind === TRANSFER || entry.category === '' || (entry.kind === SPENDING && entry.amountCents >= 50_000)
-      );
-    });
-    if (idx < 0) continue;
-    const row = entries[idx];
-    if (row === undefined || row.kind === INCOME) continue;
-    usedTx.add(idx);
-    explainedDeltas.add(rId);
-    const destKind = savingsKindOf(rise.kind);
-    entries[idx] = {
-      ...row,
-      kind: TRANSFER,
-      place: rise.displayName,
-      ...(destKind === undefined ? {} : { savingsKind: destKind }),
-      rule: 'balance-transfers',
-    };
-    matches.push({
-      fromKey: accountKey(row.account, row.accountEnding),
-      toKey: rise.key,
-      fromDisplay: row.account,
-      toDisplay: rise.displayName,
-      day: row.day,
-      cents: row.amountCents,
-    });
+  const placed = placeOneSided(entries, steps, kinds, explained);
+  const open = steps.filter((step) => !explained.has(deltaId(step)));
+  const added: ClassifiedEntry[] = [];
+  for (const [drop, rise] of pairSteps(
+    open.filter(({ deltaCents }) => deltaCents < 0),
+    open.filter(({ deltaCents }) => deltaCents > 0),
+  )) {
+    explained.add(deltaId(drop));
+    explained.add(deltaId(rise));
+    added.push(...transferRows(drop, rise));
   }
+  return { entries: [...placed, ...added], explainedDeltas: explained };
 }

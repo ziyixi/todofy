@@ -9,11 +9,10 @@ problems() names what is wrong with the list (rule WORKFLOW): a workflow file of
 entry, an entry without a file, a schedule that differs from the file's cron lines, a workflow that runs on main by
 itself (a schedule, a push, another workflow's run) without a watcher, a field the entry's `watch` rules out, or a
 `redispatch_hours` that Deploy could not act on (redispatch.py starts such a workflow when GitHub skipped its schedule).
-Home
-bundles home_copy() (dashboard/worker/src/actions-workflows.json): the workflows it reads, each with its item code, how
-long it may go without a run and the one event it counts, and the workflows that must stay enabled. The private
-repository's entries name only its workflow files; its own test applies problems() to its checkout. Standard library
-and the locked PyYAML (workflow_sources.workflow_data).
+Home bundles home_copy() (dashboard/worker/src/actions-workflows.json): the workflows it reads, each with its item code,
+how long it may go without a run, the one event it counts and its jobs' time limits (redispatch.py reads these too), and
+the workflows that must stay enabled. The private repository's entries name only its workflow files; its own test
+applies problems() to its checkout. Standard library and the locked PyYAML (workflow_sources.workflow_data).
 """
 
 from __future__ import annotations
@@ -57,7 +56,7 @@ FIELDS = {
 # whose newest scheduled or job-token run is older than its redispatch_hours. The bounds keep an hourly schedule's own
 # delays from starting a second run, and leave the dispatched run time to finish before Home's overdue_hours.
 REDISPATCHER = "deploy.yml"
-REDISPATCH_MIN_HOURS = 6
+REDISPATCH_MIN_HOURS = 2
 REDISPATCH_HEADROOM_HOURS = 6
 
 
@@ -92,6 +91,31 @@ def self_events(on: dict[str, Any]) -> list[str]:
     if "workflow_run" in on and "main" in run.get("branches", []):
         found.append("workflow_run")
     return found
+
+
+# GitHub's own limit for a job that names none.
+DEFAULT_LIMIT_MINUTES = 360
+CALLED = re.compile(r"^\./\.github/workflows/([a-z0-9][a-z0-9-]{0,60}\.yml)$")
+
+
+def job_limits(path: Path) -> dict[str, list[int]]:
+    """The minutes each job of the workflow may run, all an expression names, by the job's name on GitHub.
+
+    `*` stands for what GitHub fills in: an expression, a matrix leg's values and the calling job's name before a slash.
+    """
+    found: dict[str, set[int]] = {}
+    for key, job in (workflow_data(path).get("jobs") or {}).items():
+        if called := CALLED.match(str(job.get("uses", ""))):
+            limits = {f"* / {name}": minutes for name, minutes in job_limits(path.with_name(called[1])).items()}
+        else:
+            name = re.sub(r"\$\{\{.*?\}\}", "*", str(job.get("name", key)))
+            if "strategy" in job and "*" not in name:
+                name += " (*)"
+            named = re.findall(r"\b[0-9]+\b", str(job.get("timeout-minutes", DEFAULT_LIMIT_MINUTES)))
+            limits = {name: [int(minutes) for minutes in named]}
+        for name, minutes in limits.items():
+            found.setdefault(name, set()).update(minutes)
+    return {name: sorted(minutes) for name, minutes in sorted(found.items())}
 
 
 def _entry_problems(entry: dict[str, Any], on: dict[str, Any] | None) -> list[str]:
@@ -226,7 +250,7 @@ def problems(listed: list[dict[str, Any]], root: Path, repository: str) -> list[
     return out
 
 
-def home_copy(listed: list[dict[str, Any]]) -> dict[str, Any]:
+def home_copy(listed: list[dict[str, Any]], root: Path = REPO) -> dict[str, Any]:
     """What Home bundles: the workflows it reads, in the list's order, and the workflows that must stay enabled."""
     public = [entry for entry in listed if entry["repository"] == "public"]
     read = [
@@ -236,6 +260,7 @@ def home_copy(listed: list[dict[str, Any]]) -> dict[str, Any]:
             "name": entry["name"],
             "overdue_hours": entry.get("overdue_hours", 0),
             "event": entry.get("events", ""),
+            "limit_minutes": job_limits(root / ".github" / "workflows" / entry["file"]),
         }
         for entry in public
         if entry["watch"] == "home"

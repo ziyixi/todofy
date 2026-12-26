@@ -3,9 +3,13 @@
  * - Equal-and-opposite rows on the same account and day cancel out as reversals.
  * - Transfers into investment/brokerage accounts and HSA fund purchases are never spending; they are reclassified
  *   as transfers/investments (and internal fund buys inside an HSA/investment account do not create fake withdrawals).
+ * - "Employee contribution" and "Employer contribution" rows are pay that went straight into the account: income.
  */
 import {
   accountKey,
+  EXACT_RETIREMENT_INCOME_NAME,
+  HEALTH_INCOME_NAME,
+  INCOME,
   LIABILITY_KINDS,
   normalizeMerchant,
   SPENDING,
@@ -30,6 +34,8 @@ const INVESTMENT_MERCHANT =
   /\b(?:brokerage|invest(?:ment|ing)?|mutual\s+fund|index\s+fund|etf|securities|treasury\s*direct|hsa\s+(?:invest|fund|buy|purchase|contrib)|fund\s+(?:buy|purchase)|buy\s+shares)\b|券商|投资账户|买基金|基金申购|基金买入|健康账户买基金/i;
 const FUND_PURCHASE =
   /\b(?:fund|etf|index|stock|share|mutual|invest|buy|purchase|reinvest|dividend|sweep)\b|基金|买入|申购|投资|定投/i;
+const FUND_TRADE = /^(?:investment|fund|buy|sell|purchase|sale)\b|基金/i;
+const PAYROLL_CONTRIBUTION = /^(?:employee|employer)(?:\s+\w+)?\s+contributions?\b/i;
 const MEDICAL_EXPENSE =
   /\b(?:pharmacy|medical|doctor|dental|vision|clinic|hospital|rx|health\s*care|copay)\b|看病|医疗|药房|医院|牙科|眼科/i;
 const FEE_EXPENSE = /\b(?:fee|commission|charge)\b|手续费|管理费/i;
@@ -39,6 +45,8 @@ function shouldCancelPair(a: ClassifiedEntry, b: ClassifiedEntry, kind: BalanceK
   if (a.excluded || b.excluded || a.amountCents === 0 || a.amountCents !== -b.amountCents) return false;
   if (a.day !== b.day || accountKey(a.account, a.accountEnding) !== accountKey(b.account, b.accountEnding))
     return false;
+  // What payroll put in and the fund bought with it on the same day are two things.
+  if (PAYROLL_CONTRIBUTION.test(a.merchant) !== PAYROLL_CONTRIBUTION.test(b.merchant)) return false;
   const merchantA = normalizeMerchant(a.merchant);
   const merchantB = normalizeMerchant(b.merchant);
   if (merchantA !== '' && merchantA === merchantB) return true;
@@ -112,13 +120,32 @@ function isInternalFundBuy(entry: ClassifiedEntry, kind: BalanceKind | undefined
   return true;
 }
 
+/** What the salary, or the employer beside it, paid into a health or retirement account: earned, and never in the bank. */
+function payrollContribution(entry: ClassifiedEntry, kind: BalanceKind | undefined): ClassifiedEntry {
+  const retires = kind === 'retirement_401k';
+  const name = retires ? EXACT_RETIREMENT_INCOME_NAME : HEALTH_INCOME_NAME;
+  return {
+    ...entry,
+    kind: INCOME,
+    category: name,
+    parentCategory: name,
+    ...(retires ? { sourceKind: 'retirement', savingsKind: 'retirement' } : { savingsKind: 'investment' }),
+    rule: 'investments',
+  };
+}
+
 function reclassifyEntry(
   entry: ClassifiedEntry,
   accountKinds: ReadonlyMap<string, BalanceKind>,
   knownInvestments: readonly KnownInvestmentAccount[],
 ): ClassifiedEntry {
-  if (entry.excluded || entry.kind !== SPENDING) return entry;
+  if (entry.excluded) return entry;
   const ownKind = accountKinds.get(accountKey(entry.account, entry.accountEnding));
+  if (entry.amountCents < 0 && PAYROLL_CONTRIBUTION.test(entry.merchant)) return payrollContribution(entry, ownKind);
+  // Buying or selling a fund inside a health account leaves the money where it is.
+  if (entry.kind === TRANSFER && ownKind === 'hsa' && FUND_TRADE.test(entry.merchant))
+    return { ...entry, rule: 'investments', skipMove: true };
+  if (entry.kind !== SPENDING) return entry;
   if (isInternalFundBuy(entry, ownKind)) {
     return {
       ...entry,

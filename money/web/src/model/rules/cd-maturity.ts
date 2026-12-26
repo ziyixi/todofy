@@ -3,6 +3,8 @@
  * When a CD matures and pays out into a bank account, the source often records the whole payout as income, while the
  * CD account balance may remain positive for up to ~1 month before dropping to zero. Anchors on the proceeds arrival
  * date, matches the CD's positive balance before zeroing as principal (transfer), and counts only interest as income.
+ * A payout of the last days is matched while the CD still shows its balance. Interest that the CD had rows for was
+ * counted when it was paid.
  */
 import { monthOf } from '../months.ts';
 import {
@@ -32,6 +34,9 @@ const AFTER_DAYS = 14;
 const CLOSED_STALE_DAYS = 3;
 const RECURRING_AMOUNT_TOLERANCE = 0.25;
 const ACCRUED_PAYOUT_SLACK = 1.05;
+/** While the CD still shows its balance, a deposit without a word about it may be at most this much more. */
+const OPEN_MAX_INTEREST = 0.06;
+const OPEN_PENALTY = 5_000;
 
 interface ClosedCd {
   readonly key: string;
@@ -42,17 +47,23 @@ interface ClosedCd {
   readonly openedDay: string | null;
   readonly points: readonly BalancePoint[];
   readonly lastPositiveCents: number;
+  /** The newest balances still show it: it may have matured in the last days, or not yet. */
+  readonly open: boolean;
+  /** Its interest has rows of its own, so only what came after the last balance is new. */
+  readonly paysInterest: boolean;
 }
 
 function collectAccountClosedCds(
   points: readonly BalancePoint[],
   latestAll: string,
   displayName: (account: string, ending: string) => string,
+  payers: ReadonlySet<string>,
 ): ClosedCd[] {
   const first = points[0];
   if (first === undefined || points.some((point) => LIABILITY_KINDS.has(point.kind))) return [];
   if (!points.some((point) => point.kind === 'cd') && !CD_NAME.test(first.account)) return [];
   const key = accountKey(first.account, first.accountEnding);
+  const paysInterest = payers.has(key);
   const closed: ClosedCd[] = [];
   let streak: BalancePoint[] = first.balanceCents > 0 ? [first] : [];
   let openedDay: string | null = null;
@@ -76,6 +87,8 @@ function collectAccountClosedCds(
         openedDay,
         points: streak,
         lastPositiveCents: prev.balanceCents,
+        open: false,
+        paysInterest,
       });
       streak = [];
       openedDay = null;
@@ -83,13 +96,7 @@ function collectAccountClosedCds(
   }
 
   const last = points.at(-1);
-  if (
-    closed.length === 0 &&
-    last !== undefined &&
-    last.balanceCents > 0 &&
-    latestAll !== '' &&
-    daysBetween(last.day, latestAll) >= CLOSED_STALE_DAYS
-  ) {
+  if (last !== undefined && last.balanceCents > 0) {
     closed.push({
       key,
       kind: last.kind,
@@ -99,19 +106,27 @@ function collectAccountClosedCds(
       openedDay,
       points: streak,
       lastPositiveCents: last.balanceCents,
+      open: daysBetween(last.day, latestAll) < CLOSED_STALE_DAYS,
+      paysInterest,
     });
   }
   return closed;
 }
 
 function findClosedCds(
+  entries: readonly ClassifiedEntry[],
   balances: readonly BalancePoint[],
   displayName: (account: string, ending: string) => string,
 ): ClosedCd[] {
   const latestAll = balances.reduce((latest, point) => (point.day > latest ? point.day : latest), '');
+  const payers = new Set(
+    entries
+      .filter((entry) => !entry.excluded && entry.kind === INCOME && entry.amountCents < 0)
+      .map((entry) => accountKey(entry.account, entry.accountEnding)),
+  );
   const closed: ClosedCd[] = [];
   for (const rawPoints of groupBalances(balances).values())
-    closed.push(...collectAccountClosedCds(steadyBalances(rawPoints), latestAll, displayName));
+    closed.push(...collectAccountClosedCds(steadyBalances(rawPoints), latestAll, displayName, payers));
   return closed;
 }
 
@@ -132,6 +147,7 @@ function principalAtArrival(cd: ClosedCd, arrivalDay: string): number {
 function resolvePrincipalCents(cd: ClosedCd, arrivalDay: string, payout: number): number | null {
   const openingPrincipal = cd.points[0]?.balanceCents ?? 0;
   if (
+    !cd.paysInterest &&
     openingPrincipal > 0 &&
     openingPrincipal < cd.lastPositiveCents &&
     payout >= openingPrincipal &&
@@ -222,8 +238,9 @@ function candidateFor(
   if (principalCents === null) return null;
   const hasCdWords = CD_PAYOUT_WORDS.test(entry.merchant) || CD_PAYOUT_WORDS.test(entry.category);
   if (!hasCdWords && !allowsNonKeywordMatch(entry, byMerchant)) return null;
-  const keywordPenalty = hasCdWords ? 0 : 10_000;
-  return { entryIndex, cdIndex, principalCents, score: keywordPenalty + Math.abs(lag) * 10 };
+  if (cd.open && !hasCdWords && -entry.amountCents > principalCents * (1 + OPEN_MAX_INTEREST)) return null;
+  const penalty = (hasCdWords ? 0 : 10_000) + (cd.open ? OPEN_PENALTY : 0);
+  return { entryIndex, cdIndex, principalCents, score: penalty + Math.abs(lag) * 10 };
 }
 
 function selectMatches(
@@ -262,7 +279,7 @@ export function splitCdMaturity(
   balances: readonly BalancePoint[],
   displayName: (account: string, ending: string) => string,
 ): CdMaturityResult {
-  const closed = findClosedCds(balances, displayName);
+  const closed = findClosedCds(entries, balances, displayName);
   const explainedDeltas = new Set<string>();
   if (closed.length === 0) return { entries: [...entries], explainedDeltas };
   const matches = selectMatches(entries, closed);

@@ -28,34 +28,37 @@ const MINUTES = 60_000;
 const HOUR = 60 * MINUTES;
 const DAY = 24 * HOUR;
 const STATE = { binding: 'MONEY', object: 'money-v1' };
-const today = new Date().toISOString().slice(0, 10);
 
-const INPUT: feed.ReplaceLedgerDaysRequest = {
-  start_day: today,
-  end_day: today,
-  transactions: [
-    {
-      key: 'row-1',
-      day: today,
-      merchant: 'Example Grocer',
-      amount_cents: 1250,
-      kind: 'spending',
-      category: 'Groceries',
-      parent_category: 'Food',
-      account: 'Example Checking',
-    },
-  ],
-  totals: { transaction_count: 1, income_cents: 0, spending_cents: 1250 },
+/** The ledger of the day it is `ahead` of now: what the assistant hands over once the clock was moved that far. */
+const ledgerOf = (ahead = 0): feed.ReplaceLedgerDaysRequest => {
+  const day = new Date(Date.now() + ahead).toISOString().slice(0, 10);
+  return {
+    start_day: day,
+    end_day: day,
+    transactions: [
+      {
+        key: `row-${day}`,
+        day,
+        merchant: 'Example Grocer',
+        amount_cents: 1250,
+        kind: 'spending',
+        category: 'Groceries',
+        parent_category: 'Food',
+        account: 'Example Checking',
+      },
+    ],
+    totals: { transaction_count: 1, income_cents: 0, spending_cents: 1250 },
+  };
 };
 const TAKEN = { ok: { transaction_count: 1 } };
-const give = (service: RunningService) => service.call(STATE, 'replaceLedgerDays', INPUT);
+const give = (service: RunningService, ahead = 0) => service.call(STATE, 'replaceLedgerDays', ledgerOf(ahead));
 
 /**
  * One day's hand-over, as the assistant makes it. A new ledger first asks Storage whether there is a backup of itself;
  * one that hears nothing asks again for an hour before it takes any.
  */
-async function handOver(service: RunningService): Promise<void> {
-  const taken = async () => expect(await give(service)).toMatchObject(TAKEN);
+async function handOver(service: RunningService, ahead = 0): Promise<void> {
+  const taken = async () => expect(await give(service, ahead)).toMatchObject(TAKEN);
   try {
     await waitFor(taken, { timeout: 3000 });
   } catch {
@@ -123,13 +126,15 @@ serviceTest(
     await service.advanceClock(51 * HOUR);
     expect(await reported(service)).toContain('ledger_stale');
     expect(await causes(service, 'ledger_stale')).toEqual([]);
+    const later = ledgerOf(51 * HOUR);
     const refused = (await service.call(STATE, 'replaceLedgerDays', {
-      ...INPUT,
-      totals: { ...INPUT.totals, spending_cents: 9999 },
+      ...later,
+      totals: { ...later.totals, spending_cents: 9999 },
     })) as { refused?: string };
     expect(refused.refused).toBeTruthy();
     expect(await causes(service, 'ledger_stale')).toEqual([refused.refused]);
-    await handOver(service);
+    // The ledger of a day more than two back fills a gap: it does not say that the daily run works again.
+    await handOver(service, 51 * HOUR);
     expect(await reported(service)).not.toContain('ledger_stale');
   },
 );

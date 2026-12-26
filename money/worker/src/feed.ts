@@ -1,8 +1,9 @@
 /**
- * The assistant's two hand-overs (proto/money/feed/v1), each of which replaces a range of days in one transaction or is
+ * The assistant's four hand-overs (proto/money/feed/v1), each of which replaces a range of days in one transaction or is
  * refused whole, and then nothing changes. ReplaceLedgerDays brings every transaction of the range with the source's own
- * totals: the app adds the rows up itself. ReplaceNetWorthDays brings what everything was worth on some days of it. A
- * refusal is remembered as its code and time only, until a hand-over of the same kind is accepted.
+ * totals: the app adds the rows up itself. ReplaceNetWorthDays brings what everything was worth on some days of it,
+ * ReplaceAccountBalances what each account held, and ReplaceAccountHoldings the units and prices behind that. A refusal
+ * is remembered as its code and time only, until a hand-over of the same kind is accepted.
  */
 import { create, type DescMessage, type MessageShape } from '@ziyixi/proto/protobuf';
 import {

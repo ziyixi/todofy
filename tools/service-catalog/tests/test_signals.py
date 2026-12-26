@@ -314,15 +314,6 @@ class FileTests(Case):
             "  'side-car': {\n    stuck: 'now',\n  },\n} as const;\n",
         )
 
-    def test_the_baseline_is_a_sorted_list(self):
-        self.assertEqual(signals.read_baseline(self.root), set())
-        self.write(signals.BASELINE, signals.baseline_text(["mail/b", "mail/a"]))
-        self.assertEqual(signals.read_baseline(self.root), {"mail/a", "mail/b"})
-        for text in ('{"unproven": ["mail/b", "mail/a"]}', '{"unproven": ["mail/a"], "more": []}', "[]"):
-            self.write(signals.BASELINE, text)
-            with self.assertRaisesRegex(signals.SignalError, "signal_baseline"):
-                signals.read_baseline(self.root)
-
 
 if __name__ == "__main__":
     unittest.main()
