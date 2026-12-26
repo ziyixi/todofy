@@ -50,7 +50,7 @@ export interface Harness {
   completePicture(path: string, lease: string, body: Uint8Array): Promise<Response>;
   opsStatus(): Promise<{ readonly signals: readonly { readonly code: string }[]; counters: Record<string, number> }>;
   /** test-worker.ts's calls. */
-  state(call: 'startBackup' | 'loseEverything' | 'shift', ...args: unknown[]): Promise<void>;
+  state(call: 'startBackup' | 'loseEverything' | 'shift' | 'failedStepDelay', ...args: unknown[]): Promise<unknown>;
   copies(): Promise<FakeState>;
   keys(bucket: 'FILES' | 'BACKUPS', prefix?: string): Promise<string[]>;
   empty(bucket: 'FILES' | 'BACKUPS'): Promise<void>;
@@ -176,9 +176,7 @@ export async function startHarness(
       );
     },
     opsStatus: async () => (await probe('status', [])) as Awaited<ReturnType<Harness['opsStatus']>>,
-    state: async (call, ...args) => {
-      await probe(call, args);
-    },
+    state: (call, ...args) => probe(call, args),
     copies: async () =>
       (await (await (await mf.getWorker('storage')).fetch('http://storage/state')).json()) as FakeState,
     keys,

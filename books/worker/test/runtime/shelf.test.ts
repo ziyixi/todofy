@@ -59,6 +59,15 @@ describe('a file', () => {
     expect(await h.api.finishUpload({ name: `books/${A}` })).toMatchObject({ state: State.WAITING });
     const back = new Uint8Array(await (await h.fetch(`/originals/${A}`)).arrayBuffer());
     expect(sha256(back)).toBe(sha256(new Uint8Array(await new Blob([first, last]).arrayBuffer())));
+    // A finished upload must be backed up in full even before conversion.
+    await h.state('startBackup');
+    await until('the two-part backup', async () =>
+      (await h.copies()).objects.some(({ key }) => key.endsWith('/manifest.json')),
+    );
+    const originals = (await h.copies()).objects
+      .map(({ key }) => key)
+      .filter((key) => key.startsWith('evidence/originals/'));
+    expect(originals.sort()).toEqual([`evidence/originals/${A}/000`, `evidence/originals/${A}/001`]);
   });
 
   it('comes from the owner’s page only', async () => {

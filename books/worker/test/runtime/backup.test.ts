@@ -6,6 +6,7 @@
 import { Book_State as State } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { Mark_Color as Color } from '@ziyixi/proto/books/ui/v1/reading_pb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ALARM_RETRY_MS } from '../../src/limits.ts';
 import {
   addBook,
   convertNext,
@@ -46,6 +47,12 @@ async function backedUp(): Promise<number> {
   await convertNext(h);
   const { revision = 0 } = (await shelf()).books[0] ?? {};
   await h.api.updateMark({ mark, allowMissing: true });
+  await h.api.recordReading({
+    name: `books/${A}/reading`,
+    place: { block: 'b2', offset: 3, chapter: 0, page: 1, letter: 43, device: 'phone' },
+    readSeconds: 60,
+    day: new Date().toISOString().slice(0, 10),
+  });
   await sendBook(h, HALF);
   expect(await parts()).toEqual([0]);
   await h.state('startBackup');
@@ -72,6 +79,10 @@ async function comesBack(revision: number): Promise<void> {
 }
 
 describe('the backup', () => {
+  it('arms a retry when the backup step rejects', async () => {
+    expect(await h.state('failedStepDelay')).toBe(ALARM_RETRY_MS);
+  });
+
   it('finds a shelf still empty after a converter asked it for work, so that a late copy may fill it', async () => {
     const refusal = async () => reasonOf(await rejection(h.backupApi.restoreBackup({ name: 'backupStatus' })));
     expect((await h.converter.claimBook({ edition: 1 })).bookId).toBe('');
@@ -84,6 +95,8 @@ describe('the backup', () => {
     await backedUp();
     const copied = (await h.copies()).objects.map(({ key }) => key);
     expect(copied).toContain(`evidence/originals/${A}/000`);
+    expect(copied).not.toContain(`evidence/originals/${HALF}/000`);
+    expect(copied.some((key) => key.includes('/tables/reading_days/'))).toBe(true);
     expect(copied.some((key) => key.includes('/tables/marks/'))).toBe(true);
     expect(copied.filter((key) => /passages|jobs/.test(key))).toEqual([]);
     // Outside loopback the dev login counts as no login at all; the backup has nothing to report.
