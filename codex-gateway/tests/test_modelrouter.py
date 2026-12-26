@@ -78,6 +78,7 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(answer.error)
             self.assertEqual(answer.model, MODEL)
             self.assertTrue(answer.usage.available)
+            self.assertEqual(answer.usage.billing_kind, "subscription")
             self.assertEqual(
                 (
                     answer.usage.input_tokens,
@@ -246,6 +247,15 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([answer.usage.available for answer in answers], [False, False, True])
         self.assertEqual(answers[2].usage.input_tokens, 101)
         self.assertEqual(answers[2].usage.output_tokens, 21)
+
+    async def test_malformed_first_snapshot_is_not_zero_usage(self):
+        counters = {"inputTokens": -1, "outputTokens": 1, "cachedInputTokens": 0}
+        executor = self.executor(FakeSdk(FakeTurn(counters=counters)))
+        name = await self.create(executor)
+        answer = await executor.generate(GenerateRequest(conversation=name, input="first"), self.home)
+        self.assertIsNone(answer.error)
+        self.assertFalse(answer.usage.available)
+        await executor.close(name)
 
     async def test_decreasing_or_malformed_usage_remains_unknown(self):
         for counters in (
@@ -429,6 +439,17 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(sdk.closed)
         self.assertEqual(executor.contexts, {})
 
+    async def test_quota_during_context_setup_preserves_http429(self):
+        sdk = FakeSdk()
+        executor = self.executor(sdk)
+        error = CodexRpcError(-32000, "Synthetic rejection", {"codexErrorInfo": "usageLimitExceeded"})
+        with patch.object(sdk, "__aenter__", side_effect=error), self.assertRaises(RpcError) as quota:
+            await self.create(executor)
+        self.assertEqual(quota.exception.http_status, 429)
+        self.assertEqual(quota.exception.reason, "MODEL_QUOTA")
+        self.assertTrue(sdk.closed)
+        self.assertEqual(executor.contexts, {})
+
     async def test_invalid_request_during_context_setup_preserves_http400(self):
         sdk = FakeSdk()
         executor = self.executor(sdk)
@@ -566,6 +587,26 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
         await executor.close(request.name)
         self.assertIsNone(await self.executor(FakeSdk()).close(request.name))
         self.assertEqual(list(self.home.glob("*.sqlite3")), [])
+
+    async def test_shutdown_finishes_later_contexts_when_one_cannot_close(self):
+        other = FakeSdk()
+        executor = self.executor(other)
+        first = await self.create(executor)
+        second = await self.create(executor)
+        blocked = FakeSdk()
+        executor.contexts[first].client = blocked
+        blocked.close_raises = True
+        try:
+            with self.assertRaisesRegex(RuntimeError, "SDK cleanup failed"):
+                await executor.shutdown()
+        finally:
+            blocked.close_raises = False
+        self.assertTrue(other.closed)
+        self.assertNotIn(second, executor.contexts)
+        self.assertIn(first, executor.contexts)
+        await executor.shutdown()
+        self.assertTrue(blocked.closed)
+        self.assertFalse(executor.contexts)
 
     async def test_close_failure_never_acknowledges_or_discards_an_open_context(self):
         sdk = FakeSdk()

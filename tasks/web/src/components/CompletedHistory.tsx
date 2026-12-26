@@ -8,7 +8,7 @@ import type { Completion } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 
 // feature: view.completed.history
 // ui: lists/completed.history
-export function CompletedHistory({ onOpen }: { onOpen: (id: string) => void }) {
+export function CompletedHistory({ onOpen, timeZone }: { onOpen: (id: string) => void; timeZone: string }) {
   const [items, setItems] = useState<Completion[]>([]);
   const [nextPage, setNextPage] = useState('');
   const {
@@ -40,7 +40,11 @@ export function CompletedHistory({ onOpen }: { onOpen: (id: string) => void }) {
           <CheckCheck size={17} />
           <span>{displayedTitle(item.title)}</span>
           <time>
-            {item.completeTime ? new Date(Number(item.completeTime.seconds) * 1000).toLocaleString(LOCALE) : ''}
+            {item.completeTime
+              ? new Date(Number(item.completeTime.seconds) * 1000).toLocaleString(LOCALE, {
+                  timeZone: timeZone || undefined,
+                })
+              : ''}
           </time>
         </button>
       ))}

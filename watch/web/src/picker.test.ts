@@ -453,6 +453,8 @@ describe('重新拍', () => {
     if (!name) throw new Error('nothing picked');
     name.value = 'Lowest';
     name.dispatchEvent(new Event('input'));
+    button(root, '每天').click();
+    button(root, '放进任务').click();
     button(root, '重新拍').click();
     return { root, server, shots, asked };
   }
@@ -501,8 +503,13 @@ describe('重新拍', () => {
     await until(() => kept.asked.length === 1);
     expect(kept.asked[0]).toContain('选好的 1 块');
     expect([kept.shots.length, named(kept.root)?.value]).toEqual([1, 'Lowest']);
+    button(kept.root, '打开网页').click();
+    await until(() => kept.asked.length === 2 && !button(kept.root, '打开网页').disabled);
+    expect([kept.shots.length, named(kept.root)?.value]).toEqual([1, 'Lowest']);
     const again = await picked(() => page({ fetch: { httpStatus: 200 } }));
     await until(() => again.shots.length === 2 && named(again.root) === null);
+    expect(button(again.root, '每天').getAttribute('aria-pressed')).toBe('true');
+    expect(button(again.root, '放进任务').getAttribute('aria-pressed')).toBe('true');
     button(again.root, '重新拍').click();
     await until(() => again.shots.length === 3);
     expect(again.asked).toHaveLength(1);

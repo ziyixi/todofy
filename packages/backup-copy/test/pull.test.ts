@@ -5,7 +5,7 @@
  * Storage cannot serve it (not connected yet, restoring, failing) both wait and try again hourly, shown in the status;
  * content that does not match the copy's metadata ends the pull with a code, and the copies go on. Synthetic only.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CONTINUE_MS,
   COPY_KEY,
@@ -205,6 +205,50 @@ describe('pull-back', () => {
     await drive();
     expect(pull()).toMatchObject({ phase: 'done', outcome: 'part_missing', prefix: OLDER });
     expect([...bucket.objects.keys()].filter((key) => key.endsWith('manifest.json'))).toEqual([]);
+  });
+
+  it('reads every listing page and fetches a part by its target into its original key', async () => {
+    const part = OLD + 'part';
+    const target = 'objects/shared-part';
+    await copies.preload(target, new Uint8Array([8, 9]));
+    await copies.preload(
+      OLD + 'manifest.json',
+      new TextEncoder().encode(JSON.stringify({ parts: [{ key: part, target, bytes: 2 }] })),
+    );
+    vi.spyOn(copies, 'list')
+      .mockResolvedValueOnce({ objects: [], next_cursor: 'more' })
+      .mockResolvedValueOnce({
+        objects: [{ key: OLD + 'manifest.json' }],
+        next_cursor: '',
+      });
+    await drive();
+    expect(pull()).toMatchObject({ pages: 2, outcome: 'pulled' });
+    expect(bucket.objects.get(part)?.bytes).toEqual(new Uint8Array([8, 9]));
+    expect(bucket.objects.has(target)).toBe(false);
+  });
+
+  it.each([true, false])('refuses a part with the wrong size (already local: %s)', async (local) => {
+    await copied(OLD, [10]);
+    const part = OLD + 't/00001.ndjson.gz';
+    if (local) bucket.put(part, new Uint8Array(11));
+    else await copies.preload(part, new Uint8Array(11));
+    await runCopy(deps(), T0);
+    await runCopy(deps(), T0 + CONTINUE_MS);
+    expect(pull()).toMatchObject({ outcome: local ? 'copy_conflict' : 'part_mismatch' });
+    expect(bucket.objects.has(OLD + 'manifest.json')).toBe(false);
+  });
+
+  it('leaves the cursor at the part whose write rejected and retries before the manifest', async () => {
+    await copied(OLD, [10, 20]);
+    const part = OLD + 't/00001.ndjson.gz';
+    await runCopy(deps(), T0);
+    vi.spyOn(bucket.bucket, 'put').mockRejectedValueOnce(new Error('write failed'));
+    await runCopy(deps(), T0 + CONTINUE_MS);
+    expect(pull()).toMatchObject({ phase: 'pulling', offset: 0, errors: 1 });
+    expect(bucket.objects.size).toBe(0);
+    await drive();
+    expect(calls('get').filter((key) => key === part)).toHaveLength(2);
+    expect([...bucket.objects.keys()].at(-1)).toBe(OLD + 'manifest.json');
   });
 
   it('retries a failed read and goes on from the object it stopped at', async () => {

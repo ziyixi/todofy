@@ -226,13 +226,16 @@ def test_validation_catches_accidentally_dropped_content(source, expression):
         email_templates.validate_template(source.replace(expression, ""))
 
 
-def test_a_template_may_draw_the_retired_open_mark_and_legend(source):
-    legend, chip = "{{ personal.legend }}", "{{ chip.text }}"
-    assert legend in source
-    email_templates.validate_template(source.replace(legend, ""))
-    email_templates.validate_template(
-        source.replace(chip, "{% if chip.open %}○{% endif %}" + chip)
-    )
+@pytest.mark.parametrize(
+    "retired", ["{{ personal.legend }}", "{% if chip.open %}○{% endif %}"]
+)
+def test_templates_cannot_depend_on_retired_reminder_fields(source, retired):
+    chip = "{{ chip.text }}"
+    assert chip in source
+    assert retired not in source
+    email_templates.validate_template(source)
+    with pytest.raises(email_templates.TemplateValidationError):
+        email_templates.validate_template(source.replace(chip, retired + chip))
 
 
 def test_unknown_nested_property_fails_strictly_and_errors_never_expose_content(

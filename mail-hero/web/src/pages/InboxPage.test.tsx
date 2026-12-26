@@ -76,7 +76,7 @@ it('groups the letters by tier with their sentence, and opens the first beside t
   const invoice = within(later).getByRole('button', { name: /Shop.*Synthetic invoice/ });
   expect(await within(reader()).findByText('Synthetic body')).toBeTruthy();
   expect(within(reader()).getByText('合成合同周四前回复。')).toBeTruthy();
-  const task = within(reader()).getByRole('link', { name: '已经在 Tasks 里' });
+  const task = within(reader()).getByRole('link', { name: '在「任务」中打开' });
   expect(task.getAttribute('href')).toMatch(/^https:\/\/tasks\..*\/\?task=task-1$/);
   expect(
     within(reader())

@@ -151,7 +151,7 @@ function warmFocusWeek(): void {
 }
 
 /**
- * The goal catalog is the other large answer an isolate may write first, and its first read ran nearest Free's 10 ms
+ * The goal catalog is the other large answer an isolate may write first, and its first read came closest to 10 ms
  * (GitHub runners: 8.7 reference ms, p50 of 52 runs, twice above 10): getGoalCatalog runs here whole over a stub D1
  * batch of the most Objectives and Key Results a year holds, so its mapping and codec run before an isolate's first
  * catalog read does. Measured 2026-10-29 in two series of four alternating runs (every run the median of five

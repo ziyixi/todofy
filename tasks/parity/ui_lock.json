@@ -1,7 +1,7 @@
 {
   "catalog": {"web": "df0828d07d684883", "mac": "949b2a166759bb9c"},
 
-  "date.panel": {"web": "a56aeca17e3bec16", "mac": "f0c0b6de8f2892e5"},
+  "date.panel": {"web": "a56aeca17e3bec16", "mac": "aeb296f493f26750", "one_sided": "mac: The Mac popup now takes pending form dates on outside clicks and saves. Web already handles this in SchedulePicker and useTypedDates."},
 
   "focus": {"web": "3a8a15c18779caea", "mac": "f86a6a0b07e1be6c"},
 
@@ -9,19 +9,19 @@
 
   "gtd": {"web": "55b210f004295920", "mac": "a1231cd640419352", "one_sided": "web: The web wrote counts in the browser's language; the Mac's have no separators to translate"},
 
-  "kit": {"web": "1f1b5dfde9aa3c54", "mac": "d18b5dfd8d368ff8", "one_sided": "web: Only how the browser answers: Back closes an open window, a message stands above it and keeps its action in one piece, a set time is typed over, Tab goes on from the trigger, a wide row of choices wraps on a phone, a name longer than a window wraps in its title as the Mac's text does, a finger has more room to press, and buttonsOnly is for a window that shows a new key once. Nothing at rest looks different, and the Mac has no Back, no touch screen, no phone width, no such window and its own focus order."},
+  "kit": {"web": "1f1b5dfde9aa3c54", "mac": "ac06c9c17e61f652", "one_sided": "mac: The Mac popup now takes pending form dates on outside clicks and saves. Web already handles this in SchedulePicker and useTypedDates."},
 
-  "lists": {"web": "642d98859e6655aa", "mac": "560b98a8383ef8c8", "one_sided": "web: web catches up with the Mac: QuickEdit passes onRecurrenceChange"},
+  "lists": {"web": "663e90b7d230ae02", "mac": "43045d912d3eb7d1"},
 
-  "mail": {"web": "716cf4ae1b3025dc", "mac": "19b3c6f085467c36"},
+  "mail": {"web": "7b02b7e0a71163ad", "mac": "19b3c6f085467c36", "one_sided": "web: Web now uses the host error formatter for mail category saves. Mac already uses describeError."},
 
   "plan": {"web": "bf4af9554bf6d713", "mac": "d2c4859bb7230687", "one_sided": "web: The logged time of a session that asks Still going? counts only the suggestion; StatusMarks.tsx draws it for Focus, and Plan shows nothing different"},
 
   "settings": {"web": "486f80d09e2ef91b", "mac": "aa776e668ede750f", "one_sided": "mac: The Mac named the summary's hour in the Mac's own language; the web's is in English already"},
 
-  "shell": {"web": "6dd347334c154113", "mac": "bdddcbc362f413da"},
+  "shell": {"web": "a271f57badb235e5", "mac": "bdddcbc362f413da", "one_sided": "web: Web dialogs handle browser keyboard code 229 while composing. AppKit handles composition natively."},
 
-  "task.details": {"web": "86db836e638ebd5e", "mac": "35620f0dc1767887"},
+  "task.details": {"web": "5220ca56c98a7893", "mac": "fc8e4e38c13c5f68"},
 
   "task.menu": {"web": "e525dccddd1ac414", "mac": "124327dd64b8fd2a", "one_sided": "mac: the Mac catches up with the web: Move to lists projects in the sidebar's order, subprojects under their parent"}
 }

@@ -7,13 +7,21 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, URL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
-import { GenerateRequestSchema, UsageSchema } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
+import {
+  GenerateRequestSchema,
+  ModelErrorSchema,
+  UsageSchema,
+} from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import type { RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { admit } from '../src/budget.ts';
-import { running } from '../src/generation.ts';
-import { Store, timestamp } from '../src/store.ts';
+import { completeGeneration, running, type SpendHooks } from '../src/generation.ts';
+import { routeFor } from '../src/catalog.ts';
+import { pictureTokens } from '../src/pictures.ts';
+import { reservedCostMicrousd } from '../src/providers/pricing.ts';
+import { estimateTokens } from '../src/providers/usage.ts';
+import { Store, timestamp, STUCK_MS, BATCH_STUCK_MS, pendingPrivateCost } from '../src/store.ts';
 import type { Env } from '../src/types.ts';
 
 interface TraceStep {
@@ -70,7 +78,7 @@ interface BoundStmt {
 }
 
 /** Minimal D1Database shim backed by real SQLite (`node:sqlite`) with every production migration applied. */
-function memoryStore(): { store: Store; close: () => void } {
+function memoryStore(): { store: Store; sql: DatabaseSync; close: () => void } {
   const sql = new DatabaseSync(':memory:');
   for (const migration of MIGRATIONS) sql.exec(migration);
   const makeStmt = (query: string, values: (string | number | null)[] = []): BoundStmt => ({
@@ -107,6 +115,7 @@ function memoryStore(): { store: Store; close: () => void } {
   const store = new Store({ DB: db, REQUEST_BODIES: bodies } as unknown as Env);
   return {
     store,
+    sql,
     close: () => {
       sql.close();
     },
@@ -229,6 +238,7 @@ async function replayInterleavedTrace(trace: BudgetTrace): Promise<void> {
           expect(batch.amount).toBe(step.amount);
           const settled = await store.settleBatch(makeEnded(batch.rec, 'succeeded', step.cost ?? 0));
           expect(settled).toBe(true);
+          expect(await store.settleBatch(makeEnded(batch.rec, 'succeeded', 1))).toBe(false);
         }
       }
       expect(await store.cycleCallerTotal(app, CYCLE), `trace ${String(trace.id)} spent`).toBe(step.spent);
@@ -264,4 +274,124 @@ describe('ModelBudget multi-step ledger traces against real Router Store', () =>
       await replayInterleavedTrace(trace);
     }
   });
+});
+
+it('expires ordinary and conversation rows at their own in-flight boundaries', async () => {
+  const { store, close } = memoryStore();
+  try {
+    const app = 'todofy';
+    await store.start(makeRunning(app, 'plain', false), SAMPLE_REQ);
+    await store.start(makeRunning(app, 'batch', true), SAMPLE_REQ);
+    expect(await store.runningCount(app, NOW + STUCK_MS)).toBe(2);
+    expect(await store.runningCount(app, NOW + STUCK_MS + 1)).toBe(1);
+    expect(await store.runningCount(app, NOW + BATCH_STUCK_MS)).toBe(1);
+    expect(await store.runningCount(app, NOW + BATCH_STUCK_MS + 1)).toBe(0);
+  } finally {
+    close();
+  }
+});
+
+it('reports when a final write failed for either storage path', async () => {
+  const { store, sql, close } = memoryStore();
+  try {
+    const call = makeRunning('todofy', 'ordinary', false);
+    await store.start(call, SAMPLE_REQ);
+    sql.exec('PRAGMA query_only = ON');
+    expect(await store.finish(makeEnded(call, 'succeeded', 10), SAMPLE_REQ)).toBe(false);
+    expect(await store.finishPrivate(makeEnded(makeRunning('private-app', 'solo', false), 'succeeded', 10), true)).toBe(
+      false,
+    );
+    expect(await store.runningCount('todofy', NOW + 100)).toBe(1);
+  } finally {
+    close();
+  }
+});
+
+it('retains refused hourly totals, isolates callers and adds later flushes to the same hour', async () => {
+  const { store, sql, close } = memoryStore();
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  let id = 0;
+  const write = async (app: string, cost: number) =>
+    await store.finishPrivate(makeEnded(makeRunning(app, 'rollup-' + String(++id), false), 'succeeded', cost));
+  const flush = async () => {
+    const waiting = store.flushPrivateLater();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await waiting;
+  };
+  try {
+    // The first calls of an isolate are recorded individually.
+    for (let i = 0; i < 8; i++) await write('private-app', 0);
+    await write('private-app', 11);
+    await write('private-jobs', 13);
+    expect(pendingPrivateCost('anthropic', CYCLE, 'private-app')).toBe(11);
+    expect(pendingPrivateCost('anthropic', CYCLE, 'private-jobs')).toBe(13);
+    sql.exec('PRAGMA query_only=ON');
+    await flush();
+    expect(pendingPrivateCost('anthropic', CYCLE)).toBe(24);
+    sql.exec('PRAGMA query_only=OFF');
+    await flush();
+    expect(pendingPrivateCost('anthropic', CYCLE)).toBe(0);
+    expect(await store.cycleCost('anthropic', CYCLE)).toBe(24);
+    await write('private-app', 7);
+    await flush();
+    expect(await store.cycleCost('anthropic', CYCLE)).toBe(31);
+  } finally {
+    vi.useRealTimers();
+    close();
+  }
+});
+
+it.each([false, true])('reserves the whole input and output when a reply is lost (context=%s)', async (context) => {
+  const { store, close } = memoryStore();
+  const effective = create(GenerateRequestSchema, {
+    model: MODEL,
+    input: 'Synthetic question',
+    instructions: [{ text: 'Read the synthetic report and explain the date.' }],
+    ...(context
+      ? { conversation: 'conversations/synthetic' }
+      : { pictures: [{ mimeType: 'image/jpeg', dataBase64: '/9j/AAAA' }] }),
+  });
+  const app = 'todofy';
+  const trace = makeRunning(app, 'unavailable', false);
+  const value = trace.generation;
+  if (!value) throw new Error('missing generation');
+  const recordCycleCost = vi.fn();
+  const hooks: SpendHooks = {
+    books: () => true,
+    gone: () => false,
+    recordCycleCost,
+    readCycleCost: () => Promise.resolve(0),
+    readCallerCycleCost: () => Promise.resolve(0),
+    readInflight: () => Promise.resolve(0),
+    admitting: async (_claim, work) => ({ value: await work(), release: () => undefined }),
+  };
+  try {
+    await store.start(trace, effective);
+    value.error = create(ModelErrorSchema, { code: 14, reason: 'UNAVAILABLE' });
+    await completeGeneration(
+      {
+        app,
+        cycle: CYCLE,
+        started: NOW,
+        duration: 0,
+        effective,
+        value,
+        trace,
+        route: routeFor(MODEL),
+        limited: 'anthropic',
+        release: () => undefined,
+      },
+      store,
+      hooks,
+    );
+    const input =
+      estimateTokens('Synthetic question\n\nRead the synthetic report and explain the date.') +
+      pictureTokens(effective);
+    const expected = reservedCostMicrousd(MODEL, input, context ? 64_000 : 16_384);
+    expect(expected).toBeGreaterThan(0);
+    expect(recordCycleCost).toHaveBeenCalledExactlyOnceWith('anthropic', CYCLE, expected, false);
+  } finally {
+    close();
+  }
 });

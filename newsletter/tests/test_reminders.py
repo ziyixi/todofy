@@ -354,9 +354,7 @@ def test_the_mail_puts_dated_rows_on_their_own_list():
     )
     rows = rendering.personal_rows(selection.items)
     assert [row["lead"] for row in rows["rows"]] == ["12:30", "账号"]
-    assert rows["rows"][1]["chips"] == [
-        {"text": "示例平台 新令牌", "open": False}
-    ]
+    assert rows["rows"][1]["chips"] == [{"text": "示例平台 新令牌"}]
     assert [(row["lead"], row["title"]) for row in rows["coming"]] == [
         ("3/15 周六", "15:00 示例书店取书")
     ]

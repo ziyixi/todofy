@@ -49,6 +49,7 @@ function Categories({ catalog, onClose, onSaved }: { catalog: Catalog; onClose: 
         language="en"
         busy={false}
         actions={categoryActions}
+        describeError={describeError}
         onClose={onClose}
         onSaved={onSaved}
       />

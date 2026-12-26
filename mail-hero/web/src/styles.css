@@ -1802,6 +1802,11 @@ a:focus-visible {
   overflow-wrap: anywhere;
 }
 .letter-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  overflow-wrap: anywhere;
   margin: 0 0 16px;
   padding: 11px 14px;
   border-radius: var(--pc-radius-m);
@@ -1810,7 +1815,6 @@ a:focus-visible {
   line-height: 1.6;
 }
 .letter-task {
-  margin-left: 8px;
   color: var(--pc-accent-fg);
   font-size: var(--pc-text-xs);
 }
