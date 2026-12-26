@@ -552,7 +552,7 @@ struct TaskEditorSheet: View {
 
     /// Save changes, or Add task: back to the task the dialog came from, or closed.
     private func saveAndClose() async {
-        guard await edit.saveToClose() else { return }
+        guard await Overlays.shared.takeTypedDate(), await edit.saveToClose() else { return }
         await model.returnAfterSave(request)
     }
 

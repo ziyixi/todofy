@@ -104,7 +104,7 @@ struct QuickEditCard: View {
     }
 
     private func save() async {
-        guard let original, !saving else { return }
+        guard let original, !saving, await Overlays.shared.takeTypedDate() else { return }
         guard !form.draft.title.trimmingCharacters(in: .whitespaces).isEmpty else {
             error = "Add a task name."
             return

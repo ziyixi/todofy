@@ -10,6 +10,12 @@ final class DatesTests: XCTestCase {
         XCTAssertEqual(TaskDates.weekday("2026-12-11"), 5)
     }
 
+    func testCompletionUsesTheAccountZoneAcrossMidnight() throws {
+        let date = try XCTUnwrap(TaskDates.parseInstant("2026-03-01T02:30:00Z"))
+        XCTAssertTrue(TaskDates.completion(date, "America/Los_Angeles").contains("Feb 28, 2026"))
+        XCTAssertTrue(TaskDates.completion(date, "Asia/Tokyo").contains("Mar 1, 2026"))
+    }
+
     func testTodayFollowsTheAccountZone() {
         let instant = Date(timeIntervalSince1970: 1_796_966_400)  // 2026-12-11T05:20:00Z
         XCTAssertEqual(TaskDates.today("America/Los_Angeles", now: instant), "2026-12-10")

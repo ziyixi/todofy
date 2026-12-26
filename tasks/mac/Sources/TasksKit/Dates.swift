@@ -101,14 +101,10 @@ public enum TaskDates {
         return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
-    /// A localized short time of an instant ("3:30 PM").
-    public static func shortTime(_ datetime: String, _ timeZone: String) -> String {
-        guard let date = parseInstant(datetime) else { return "" }
-        let formatter = DateFormatter()
-        formatter.timeZone = TimeZone(identifier: timeZone) ?? .current
-        formatter.dateStyle = .none
-        formatter.timeStyle = .short
-        return formatter.string(from: date)
+    /// The history list uses the task owner's day and time, including when the device is abroad.
+    public static func completion(_ date: Date, _ timeZone: String) -> String {
+        date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: english,
+                                       timeZone: calendar(timeZone).timeZone))
     }
 
     public static func parseInstant(_ text: String) -> Date? {

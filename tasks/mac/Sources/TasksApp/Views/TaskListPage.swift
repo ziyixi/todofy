@@ -660,7 +660,7 @@ struct CompletedHistory: View {
                     Button(item.title) { Task { await model.openTask(item.taskId) } }.buttonStyle(.kitBare)
                     Spacer()
                     if let time = item.completeTime {
-                        Text(time.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: TaskDates.english)))
+                        Text(TaskDates.completion(time, model.timeZone))
                             .font(.caption).foregroundStyle(Palette.muted)
                     }
                 }

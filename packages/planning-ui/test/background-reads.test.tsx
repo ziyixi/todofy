@@ -1,6 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
+import { usePlusData } from '../src/app-data';
 import { createPrototype, describeError } from './fixture';
 import type { PlusActions, PlusData, PlusSnapshot, View } from '../src/model';
 import { settle } from './setup';
@@ -274,4 +275,30 @@ it('never lets an older overlapping read replace a newer one', async () => {
   expect(
     within(screen.getByRole('region', { name: 'Committed' })).getByText('Clear out the old development branch'),
   ).toBeTruthy();
+});
+
+it('clears a week error after a successful load without clearing a write failure', async () => {
+  const actions = createPrototype();
+  const data = await actions.load();
+  vi.spyOn(actions, 'loadDays').mockRejectedValueOnce(new Error('week unavailable'));
+  const { result } = renderHook(() =>
+    usePlusData({
+      actions,
+      language: 'en',
+      describeError,
+      snapshot: { data, readAt: Date.now() },
+      background: false,
+    }),
+  );
+  const read = () =>
+    act(async () => {
+      await result.current.changeWeek('2026-10-18');
+    });
+  await read();
+  expect(result.current.error).toBe('week unavailable');
+  await read();
+  expect(result.current.error).toBe('');
+  act(() => result.current.setError('save failed'));
+  await read();
+  expect(result.current.error).toBe('save failed');
 });
