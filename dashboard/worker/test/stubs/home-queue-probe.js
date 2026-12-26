@@ -6,6 +6,7 @@ import worker, { HomeApi, HomeState, OpsAgentApi, OpsReportApi } from '../../src
 import { Ledger } from '../../src/guardrails/ledger.ts';
 import { observedAfter } from '../../src/guardrails/verify.ts';
 import { ItemStore } from '../../src/items/store.ts';
+import { NO_DRIFT } from '../../src/drift.ts';
 import { REGISTRY } from '../../src/registry.ts';
 
 export { HomeApi, OpsAgentApi, OpsReportApi };
@@ -53,6 +54,52 @@ export class HomeQueueProbe extends HomeState {
   /** One Alarm at `now`, through the object's serialized chain. */
   probeAlarm(now) {
     return this.runAlarm(now);
+  }
+
+  probeRefresh(at) {
+    return this.refreshScope('home', at);
+  }
+
+  // Observe the status supplied to the settings pass, just as a real tick would.
+  async probeTick(at, fail = false) {
+    const read = this.readRefused.bind(this);
+    const poll = this.pollUsage.bind(this);
+    let status = 'not_called';
+    this.readRefused = (now, statuses) => {
+      status = statuses['mail-hero']?.app ?? null;
+      return read(now, statuses);
+    };
+    if (fail) this.pollUsage = () => Promise.reject(new Error('synthetic interruption'));
+    try {
+      const { ran } = await this.tick(at);
+      return { ran, status };
+    } finally {
+      this.pollUsage = poll;
+      this.readRefused = read;
+    }
+  }
+
+  async probeInterruptedDrift(at) {
+    this.putDoc('drift', { ...NO_DRIFT, continue_at: at }, at);
+    const run = this.runDrift.bind(this);
+    this.runDrift = () => Promise.reject(new Error('synthetic drift failure'));
+    try {
+      await this.continueDrift(at);
+    } finally {
+      this.runDrift = run;
+    }
+  }
+
+  async probeRetiredAlarm(at) {
+    await this.ctx.storage.setAlarm(at);
+    const run = this.runAlarm.bind(this);
+    this.runAlarm = () => Promise.reject(new Error('unexpected work on a retired object'));
+    try {
+      await super.alarm();
+      return await this.ctx.storage.getAlarm();
+    } finally {
+      this.runAlarm = run;
+    }
   }
 
   /** When the object's Alarm is armed, or null. */
