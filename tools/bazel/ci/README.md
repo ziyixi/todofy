@@ -319,7 +319,11 @@ every artifact. The `CI gate` additionally requires `reuse_run_id` whenever `reu
 ## Merge readiness
 
 `merge_ready.py <head> [--main origin/main]` is the agents' check before squash-merging a green branch onto a `main`
-that moved ([Merging a green branch](../../../docs/ci-cd.md#merging-a-green-branch)). It reads only local Git: whether
+that moved ([Merging a green branch](../../../docs/ci-cd.md#merging-a-green-branch)). It compares the proposed
+base to the current tip of `refs/heads/main` on `origin` before checking history, even for an explicit revision.
+Fetch again on `MAIN_STALE`. If Git cannot read the remote, `MAIN_UNAVAILABLE` blocks the merge.
+In a standalone repository with no remotes, `--main main` compares local branches.
+With a current base it checks whether
 `main` is already in the head (`UP_TO_DATE`), whether `git merge-tree --write-tree` merges the two cleanly
 (`CONFLICT` otherwise) and whether the branch and `main` changed a path in common since their merge base
 (`SHARED_FILES`, renames counted under both paths, at most 20 listed). It prints one `MERGE_READY` or
