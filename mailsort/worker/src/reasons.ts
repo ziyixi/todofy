@@ -65,7 +65,7 @@ export const REASONS: Readonly<Record<Reason, ReasonEntry>> = {
   RELOAD_REQUIRED: {
     code: Code.FAILED_PRECONDITION,
     message: 'mailsort was updated: reload the page',
-    zh: '邮件分拣已更新，请刷新页面',
+    zh: '邮件 › 分拣已更新，请刷新页面',
   },
   CONSOLIDATION_ACTIVE: {
     code: Code.FAILED_PRECONDITION,
