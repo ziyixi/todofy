@@ -19,7 +19,7 @@
       ],
       "properties": {
         "tasks": {
-          "description": "Exactly what the Worker accepted from Gemini (JSON output constrained by the responseSchema from core/report_schema.py), ordered by rank. At most top_n items with ranks 1..top_n; fewer, even none, is valid and never padded. None when the window was empty or the model's output could not be used.",
+          "description": "What the Worker accepted from the daily-picks declaration, ordered by rank. At most top_n items with ranks 1..top_n. A shorter or empty list is valid and is never padded. Empty when there was no mail or the model's output could not be used.",
           "type": "array",
           "maxItems": 10,
           "items": {
@@ -158,7 +158,7 @@
       ],
       "properties": {
         "tasks": {
-          "description": "Exactly what the Worker accepted from Gemini (JSON output constrained by the responseSchema from core/report_schema.py), ordered by rank. At most top_n items with ranks 1..top_n; fewer, even none, is valid and never padded. None when the window was empty or the model's output could not be used.",
+          "description": "What the Worker accepted from the daily-picks declaration, ordered by rank. At most top_n items with ranks 1..top_n. A shorter or empty list is valid and is never padded. Empty when there was no mail or the model's output could not be used.",
           "type": "array",
           "maxItems": 0,
           "items": {
@@ -295,7 +295,7 @@
       ],
       "properties": {
         "tasks": {
-          "description": "Exactly what the Worker accepted from Gemini (JSON output constrained by the responseSchema from core/report_schema.py), ordered by rank. At most top_n items with ranks 1..top_n; fewer, even none, is valid and never padded. None when the window was empty or the model's output could not be used.",
+          "description": "What the Worker accepted from the daily-picks declaration, ordered by rank. At most top_n items with ranks 1..top_n. A shorter or empty list is valid and is never padded. Empty when there was no mail or the model's output could not be used.",
           "type": "array",
           "maxItems": 0,
           "items": {
@@ -434,7 +434,7 @@
       ],
       "properties": {
         "tasks": {
-          "description": "Exactly what the Worker accepted from Gemini (JSON output constrained by the responseSchema from core/report_schema.py), ordered by rank. At most top_n items with ranks 1..top_n; fewer, even none, is valid and never padded. None when the window was empty or the model's output could not be used.",
+          "description": "What the Worker accepted from the daily-picks declaration, ordered by rank. At most top_n items with ranks 1..top_n. A shorter or empty list is valid and is never padded. Empty when there was no mail or the model's output could not be used.",
           "type": "array",
           "maxItems": 10,
           "items": {

@@ -15,8 +15,8 @@
 // _decode_recommendation), so a report that keeps them is one the newsletter accepts: no control characters
 // but tab, line feed and carriage return, text that is not blank (Python's str.strip(), the newsletter's test,
 // so the whitespace below is Python's, not ECMAScript's \s), bounded lengths and counts, no tasks when the model
-// saw no mail, a summary of the window whenever it saw some. What a rule cannot say stays with todofy-core:
-// ranks are unique and at most top_n (core/report_schema.py parse_recommendations).
+// saw no mail, a summary of the window whenever it saw some. The Worker checks that ranks are unique and
+// at most top_n (todofy/worker/src/core/report-schema.ts, readRecommendations).
 //
 // One verdict changed on purpose. The hand-written schemas wrote "not blank" as \S, which Python's re reads as the
 // newsletter does but ECMAScript (the regular expressions JSON Schema specifies, and ajv's) reads differently on two
@@ -185,9 +185,9 @@ message SummaryReport {
 message RecommendationReport {
   option (common.wire.v1.message).discriminator = "status";
 
-  // Exactly what the Worker accepted from Gemini (JSON output constrained by the responseSchema from
-  // core/report_schema.py), ordered by rank. At most top_n items with ranks 1..top_n; fewer, even none, is valid and
-  // never padded. None when the window was empty or the model's output could not be used.
+  // What the Worker accepted from the daily-picks declaration, ordered by rank. At most top_n items with
+  // ranks 1..top_n. A shorter or empty list is valid and is never padded. Empty when there was no mail or
+  // the model's output could not be used.
   repeated RecommendedTask tasks = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {

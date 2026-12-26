@@ -63,14 +63,14 @@ describe('the Newsletter engine', () => {
     const newsletter = {
       ...engine,
       unknown_count: 3,
-      unknown_by_kind: { interrupted_activities: 2, packets: 0, delivery: 1 },
+      unknown_by_kind: { interrupted_activities: 2, workflow_attempts: 0, delivery: 1 },
       latest_delivery_state: 'provider_accepted',
       latest_delivery_time: '2026-10-02T23:30:00Z',
     } as unknown as Newsletter;
     render(<NewsletterView newsletter={newsletter} now={NOW} />);
     expect(stateOf('后台进程')).toBe('ok');
     expect(row('其中 运行中断')).toHaveTextContent('2');
-    expect(screen.queryByText('其中 采编记录')).toBeNull();
+    expect(screen.queryByText('其中 工作流步骤')).toBeNull();
     expect(row('最近一次投递')).toHaveTextContent('邮件服务已接收');
     const link = screen.getByRole('link', { name: /运行、期刊与备份详情/ });
     expect(link).toHaveAttribute('href', import.meta.env.VITE_NEWSLETTER_URL);

@@ -44,7 +44,6 @@
           "deadline_seconds": 5400,
           "requested_model": "gpt-6.1-sol",
           "config_revision": "89abcdef0123456789abcdef0123456789abcdef",
-          "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
           "edition": "editions/00000000-0000-4000-8000-000000000029",
           "delivery_state": "provider_accepted",
           "usage": {
@@ -144,9 +143,8 @@
           "drain_state": "active",
           "unknown_count": 1,
           "unknown_category_counts": {
-            "delivery": 0,
+            "delivery": 1,
             "interrupted_activities": 0,
-            "packets": 1,
             "workflow_attempts": 0
           }
         },
@@ -199,7 +197,6 @@
             "deadline_seconds": 5400,
             "requested_model": "gpt-6.1-sol",
             "config_revision": "89abcdef0123456789abcdef0123456789abcdef",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000029",
             "delivery_state": "provider_accepted",
             "usage": {
@@ -404,7 +401,6 @@
             "deadline_seconds": 5400,
             "requested_model": "gpt-6.1-sol",
             "config_revision": "0123456789abcdef0123456789abcdef01234567",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "failure": {
               "node_id": "selection",
               "error_code": "timeout",
@@ -562,7 +558,6 @@
             "deadline_seconds": 5400,
             "requested_model": "gpt-6.1-sol",
             "config_revision": "0123456789abcdef0123456789abcdef01234567",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000027",
             "delivery_state": "provider_accepted",
             "usage": {
@@ -770,7 +765,6 @@
             "deadline_seconds": 5400,
             "requested_model": "gpt-6.1-sol",
             "config_revision": "0123456789abcdef0123456789abcdef01234567",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000026",
             "delivery_state": "simulated",
             "usage": {},
@@ -845,7 +839,6 @@
             "deadline_seconds": 5400,
             "requested_model": "gpt-6.1-sol",
             "config_revision": "0123456789abcdef0123456789abcdef01234567",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000025",
             "delivery_state": "provider_accepted",
             "usage": {
@@ -1014,7 +1007,6 @@
             "deadline_seconds": 5400,
             "requested_model": "gpt-6.1-sol",
             "config_revision": "0123456789abcdef0123456789abcdef01234567",
-            "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
             "edition": "editions/00000000-0000-4000-8000-000000000024",
             "delivery_state": "provider_accepted",
             "usage": {
@@ -1318,7 +1310,6 @@
         "deadline_seconds": 5400,
         "requested_model": "gpt-6.1-sol",
         "config_revision": "0123456789abcdef0123456789abcdef01234567",
-        "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
         "failure": {
           "node_id": "selection",
           "error_code": "timeout",
@@ -1499,7 +1490,6 @@
         "deadline_seconds": 5400,
         "requested_model": "gpt-6.1-sol",
         "config_revision": "0123456789abcdef0123456789abcdef01234567",
-        "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
         "edition": "editions/00000000-0000-4000-8000-000000000027",
         "delivery_state": "provider_accepted",
         "usage": {
@@ -1724,7 +1714,6 @@
             "entry_count": 41,
             "group_count": 29,
             "consensus_group_count": 1,
-            "max_outlet_count": 3,
             "top_groups": [
               {"title": "Harbor workers end strike after port deal", "outlet_count": 3},
               {"title": "River delta flood barrier vote delayed", "outlet_count": 2},
@@ -1753,21 +1742,18 @@
               "category": "Politics and elections",
               "topic": "Synthetic Port labour dispute",
               "text": "Harbor workers in Synthetic Port end a two-week strike after the Port Authority agrees a wage deal.",
-              "source_urls": ["https://example.com/world/harbor-strike-ends"],
               "stage": "published",
               "match": "Harbor workers end strike after port deal"
             },
             {
               "category": "Disasters and accidents",
               "text": "The River Delta Council postpones its vote on the Delta Flood Barrier after a court challenge; the barrier vote is delayed to spring.",
-              "source_urls": ["https://example.net/news/barrier"],
               "stage": "pooled",
               "match": "合成：河口防洪闸表决推迟"
             },
             {
               "category": "Business and economy",
               "text": "Synthetic Cloud cuts its GPU rental prices by a third.",
-              "source_urls": ["https://example.net/news/gpu"],
               "stage": "dropped",
               "drop_reason": "research_cap",
               "match": "Cloud GPU rental prices fall"
@@ -1775,7 +1761,6 @@
             {
               "category": "Business and economy",
               "text": "Synthetic Lab publishes the Sparse Attention Benchmark.",
-              "source_urls": ["https://example.net/news/benchmark"],
               "stage": "dropped",
               "drop_reason": "research_cap",
               "match": "合成：稀疏注意力基准"
@@ -1783,21 +1768,18 @@
             {
               "category": "Business and economy",
               "text": "Synthetic Chipworks halts shipments of its inference chips to two markets.",
-              "source_urls": ["https://example.net/news/chips"],
               "stage": "cut",
               "match": "Synthetic Chipworks halts inference chip shipments"
             },
             {
               "category": "Health and environment",
               "text": "A clinic network in Synthetic Province reports a rise in seasonal flu cases.",
-              "source_urls": ["https://example.net/news/flu"],
               "stage": "uncertain",
               "match": "Synthetic Province clinics busy"
             },
             {
               "category": "Disasters and accidents",
               "text": "A landslide keeps the Synthetic Coast rail line closed for a third day.",
-              "source_urls": ["https://example.net/news/landslide"],
               "stage": "previous",
               "match": "Landslide closes Synthetic Coast rail line"
             },
@@ -1805,7 +1787,6 @@
               "category": "Armed conflicts and attacks",
               "topic": "Synthetic border dispute",
               "text": "Border guards of two synthetic states exchange fire near Synthetic Pass.",
-              "source_urls": ["https://example.net/news/border"],
               "stage": "unseen"
             }
           ]
@@ -1833,7 +1814,6 @@
         "deadline_seconds": 5400,
         "requested_model": "gpt-6.1-sol",
         "config_revision": "0123456789abcdef0123456789abcdef01234567",
-        "config_digest": "1111111111111111111111111111111111111111111111111111111111111111",
         "edition": "editions/00000000-0000-4000-8000-000000000027",
         "delivery_state": "provider_accepted",
         "usage": {
@@ -2058,7 +2038,6 @@
             "entry_count": 41,
             "group_count": 29,
             "consensus_group_count": 1,
-            "max_outlet_count": 3,
             "top_groups": [
               {"title": "Harbor workers end strike after port deal", "outlet_count": 3},
               {"title": "River delta flood barrier vote delayed", "outlet_count": 2},
@@ -2087,21 +2066,18 @@
               "category": "Politics and elections",
               "topic": "Synthetic Port labour dispute",
               "text": "Harbor workers in Synthetic Port end a two-week strike after the Port Authority agrees a wage deal.",
-              "source_urls": ["https://example.com/world/harbor-strike-ends"],
               "stage": "published",
               "match": "Harbor workers end strike after port deal"
             },
             {
               "category": "Disasters and accidents",
               "text": "The River Delta Council postpones its vote on the Delta Flood Barrier after a court challenge; the barrier vote is delayed to spring.",
-              "source_urls": ["https://example.net/news/barrier"],
               "stage": "pooled",
               "match": "合成：河口防洪闸表决推迟"
             },
             {
               "category": "Business and economy",
               "text": "Synthetic Cloud cuts its GPU rental prices by a third.",
-              "source_urls": ["https://example.net/news/gpu"],
               "stage": "dropped",
               "drop_reason": "research_cap",
               "match": "Cloud GPU rental prices fall"
@@ -2109,7 +2085,6 @@
             {
               "category": "Business and economy",
               "text": "Synthetic Lab publishes the Sparse Attention Benchmark.",
-              "source_urls": ["https://example.net/news/benchmark"],
               "stage": "dropped",
               "drop_reason": "research_cap",
               "match": "合成：稀疏注意力基准"
@@ -2117,21 +2092,18 @@
             {
               "category": "Business and economy",
               "text": "Synthetic Chipworks halts shipments of its inference chips to two markets.",
-              "source_urls": ["https://example.net/news/chips"],
               "stage": "cut",
               "match": "Synthetic Chipworks halts inference chip shipments"
             },
             {
               "category": "Health and environment",
               "text": "A clinic network in Synthetic Province reports a rise in seasonal flu cases.",
-              "source_urls": ["https://example.net/news/flu"],
               "stage": "uncertain",
               "match": "Synthetic Province clinics busy"
             },
             {
               "category": "Disasters and accidents",
               "text": "A landslide keeps the Synthetic Coast rail line closed for a third day.",
-              "source_urls": ["https://example.net/news/landslide"],
               "stage": "previous",
               "match": "Landslide closes Synthetic Coast rail line"
             },
@@ -2139,7 +2111,6 @@
               "category": "Armed conflicts and attacks",
               "topic": "Synthetic border dispute",
               "text": "Border guards of two synthetic states exchange fire near Synthetic Pass.",
-              "source_urls": ["https://example.net/news/border"],
               "stage": "unseen"
             }
           ]

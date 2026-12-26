@@ -124,7 +124,7 @@ export function runFacts(overview: Overview, runs: readonly Run[]): Fact[] {
   return facts;
 }
 
-/** 采编记录 1，邮件投递 2: which records do not say how they ended. */
+/** Which records have no confirmed outcome. */
 function unknownWords({ service }: Overview): string {
   const kinds = Object.entries(service?.unknown_category_counts ?? {}).filter(([, many]) => many > 0);
   return kinds.length === 0

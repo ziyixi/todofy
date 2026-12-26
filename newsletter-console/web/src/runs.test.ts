@@ -76,7 +76,9 @@ describe('one line a run', () => {
 describe('the engine and what it calls', () => {
   it('names what waits and what did not say how it ended, and leaves out a zero', () => {
     const facts = runFacts(overview, runs).map(({ name, value }) => `${name} ${value}`);
-    expect(facts).toContain('结果没有确认 采编记录 1 条');
+    expect(facts.join()).not.toContain('结果没有确认');
+    const unknown = { unknown_count: 1, unknown_category_counts: { delivery: 1, workflow_attempts: 0 } };
+    expect(runFacts({ service: unknown }, [])).toContainEqual({ name: '结果没有确认', value: '邮件投递 1 条' });
     expect(facts.join()).not.toMatch(/排队|进行中/);
     const service = { queued_count: 1, inflight_count: 2, unknown_count: 3, unknown_category_counts: {} };
     const busy = runFacts({ service }, []).map(({ name, value }) => `${name} ${value}`);

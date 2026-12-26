@@ -1175,9 +1175,6 @@ class ConsoleReader:
                 predicate,
             ) in monitoring_status.UNKNOWN_SOURCES.items()
         }
-        # The v1 overview still includes packet projections. Retire this
-        # read with the public contract and its byte-for-byte fixture.
-        unknown["packets"] = snap.count("packets", "projection='unknown'")
         return overview_pb.ServiceState(
             worker_healthy=healthy,
             drain_state=views.drain_state(drain),

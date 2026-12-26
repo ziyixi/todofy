@@ -104,7 +104,7 @@ export function Popover({ open, anchor, onClose, align = 'start', children, clas
         close('blur');
         return;
       }
-      if (event.key !== 'Escape' || event.isComposing) return;
+      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
       // The popover closes first; a dialog under it stays open.
       event.preventDefault();
       event.stopPropagation();

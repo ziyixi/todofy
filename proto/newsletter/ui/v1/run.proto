@@ -24,6 +24,9 @@ option java_package = "science.ziyixi.newsletter.ui.v1";
 // `stories` without their reasons, and `funnel`. ListRuns answers the list view: `name`, `issue_date`, `trigger`,
 // `state`, `stop_reason`, the times, `edition`, `delivery_state`, `failure` and `usage`.
 message Run {
+  reserved 12;
+  reserved "config_digest";
+
   option (google.api.resource) = {
     type: "news.ziyixi.science/Run"
     pattern: "runs/{run}"
@@ -82,8 +85,6 @@ message Run {
   // The content-config revision the run froze (a commit SHA of the published branch, or `packaged`); empty when it
   // had none.
   string config_revision = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The digest of that content-config bundle.
-  string config_digest = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Its edition, empty when it has none.
   string edition = 13 [
     (google.api.field_behavior) = OUTPUT_ONLY,
@@ -334,6 +335,9 @@ message DropCount {
 
 // One direction's headline feeds as the researcher read them: one front page, grouped by event.
 message HeadlineSummary {
+  reserved 7;
+  reserved "max_outlet_count";
+
   // The direction's ID.
   string direction = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Its headline feeds.
@@ -346,8 +350,6 @@ message HeadlineSummary {
   int32 group_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Groups that enough distinct outlets carried for a consensus (3).
   int32 consensus_group_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The largest group's outlets.
-  int32 max_outlet_count = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The first three groups, in rank order.
   repeated HeadlineGroup top_groups = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
@@ -462,6 +464,9 @@ message ReferenceCheck {
 
 // One reference event and the furthest stage of the run that strongly matched it.
 message ReferenceEvent {
+  reserved 4;
+  reserved "source_urls";
+
   // The furthest stage a strong match reached.
   enum Stage {
     // Never written.
@@ -492,8 +497,6 @@ message ReferenceEvent {
   string topic = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The event (reference text, untrusted).
   string text = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The sources it cites (http or https), at most two.
-  repeated string source_urls = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The furthest stage a strong match reached.
   Stage stage = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
   // For DROPPED: history, duplicate, research_cap or pool_cap; empty when the pool did not record why.
