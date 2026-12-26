@@ -181,8 +181,10 @@ function useActions() {
     } catch (error) {
       const reason = error instanceof Error ? error.message : '操作失败，请重试';
       if (modal === null) tell(reason, 'danger');
+      else if ((modal === 'edit' || modal === 'rotate') && error instanceof ApiError && error.status === 409)
+        setActionError('目标已更新，请关闭窗口并重新打开，核对最新内容后再保存。');
       else setActionError(reason);
-      // The Worker bumps the version itself (e.g. a Retry-After pause); reload it so a retry is not another 409.
+      // Immediate actions and newly opened editors should see the latest version.
       if (error instanceof ApiError && error.status === 409)
         await queryClient.invalidateQueries({ queryKey: ['endpoints'] });
     } finally {
@@ -198,18 +200,21 @@ export default function EndpointsPage() {
   const overview = useQuery(overviewQuery);
   const [selectedId, setSelectedId] = useState('');
   const { modal, setModal, busy, actionError, setActionError, perform } = useActions();
+  // A background refresh can replace the selection while the form still holds the previous version.
+  const [opened, setOpened] = useState<Endpoint>();
   const [draft, setDraft] = useState<EndpointDraft>(blank);
   const [requestId, setRequestId] = useState('');
   const [unblocked, setUnblocked] = useState<{ id: string; at: number } | null>(null);
   const items = endpoints.data || [];
   const selected = items.find((item) => idOf(item.name) === selectedId) || items[0];
-  const needsNewCredential = modal === 'edit' && !!selected && credentialRequired(draft, selected);
+  const needsNewCredential = modal === 'edit' && !!opened && credentialRequired(draft, opened);
   // The first endpoint stays selected once the list arrives, even if a new one sorts before it.
   const firstItem = items[0];
   if (!selectedId && firstItem) setSelectedId(idOf(firstItem.name));
   function open(kind: typeof modal, endpoint?: Endpoint) {
     setActionError('');
     setRequestId(newRequestId());
+    setOpened(endpoint);
     setDraft(endpoint ? draftOf(endpoint) : blank);
     if (endpoint) setSelectedId(idOf(endpoint.name));
     setModal(kind);
@@ -224,9 +229,9 @@ export default function EndpointsPage() {
       );
     // The form's fields, and the credential only while a new origin or authentication type asks for one: one typed
     // before the old address was put back belongs to another service.
-    else if (selected)
+    else if (opened)
       void perform(
-        () => api.updateEndpoint(updateRequest(selected, fields, needsNewCredential ? draft.credential : '')),
+        () => api.updateEndpoint(updateRequest(opened, fields, needsNewCredential ? draft.credential : '')),
         '目标已更新。新 URL 只影响之后的邮件。',
       );
   }
@@ -292,7 +297,7 @@ export default function EndpointsPage() {
       {modal && (
         <EndpointDialogs
           modal={modal}
-          selected={selected}
+          selected={opened}
           draft={draft}
           setDraft={setDraft}
           requestId={requestId}
