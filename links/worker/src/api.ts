@@ -27,6 +27,7 @@ import { create, type DescMessage, type MessageShape } from '@ziyixi/proto/proto
 import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { Code, errorDetail, RpcError } from '@ziyixi/proto/rpc-status';
 import { fromWire, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
+import { COMMON_REASONS } from '@ziyixi/worker-kit/status';
 import { publicHost, type Env } from './env.ts';
 import { asciiLower, normalizeKey } from './keys.ts';
 import {
@@ -64,40 +65,13 @@ export type Reason =
  */
 export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly message: string; readonly zh: string }>> =
   {
-    UNAUTHORIZED: {
-      code: Code.UNAUTHENTICATED,
-      message: 'no valid Cloudflare Access login for the owner',
-      zh: '未登录或凭据无效',
-    },
-    ACCESS_NOT_CONFIGURED: {
-      code: Code.UNAVAILABLE,
-      message: 'the Access settings are incomplete',
-      zh: 'Cloudflare Access 配置不完整',
-    },
-    NOT_CONFIGURED: { code: Code.UNAVAILABLE, message: 'a required secret is missing', zh: '服务缺少必需的密钥配置' },
-    CSRF_FAILED: {
-      code: Code.PERMISSION_DENIED,
-      message: 'the Origin, the X-CSRF-Token header or the media type is not valid',
-      zh: '请求来源或格式无效，请刷新页面后重试',
-    },
-    BAD_REQUEST: { code: Code.INVALID_ARGUMENT, message: 'the request is not valid', zh: '请求格式不正确' },
+    ...COMMON_REASONS,
     NOT_FOUND: { code: Code.NOT_FOUND, message: 'no such resource', zh: '找不到这个短链接' },
-    METHOD_NOT_ALLOWED: {
-      code: Code.UNIMPLEMENTED,
-      message: 'this method is not allowed on this path',
-      zh: '不支持该请求方法',
-    },
-    UNAVAILABLE: {
-      code: Code.UNAVAILABLE,
-      message: 'the service is unavailable; repeat the request',
-      zh: '服务暂时不可用，请稍后再试',
-    },
     RESTORE_RUNNING: {
       code: Code.UNAVAILABLE,
       message: 'the database waits for its backup, or for the end of a restore',
       zh: '正在从备份恢复短链接，完成后再打开',
     },
-    INTERNAL: { code: Code.INTERNAL, message: 'internal error', zh: '服务出错了，请稍后刷新页面' },
     LINK_EXISTS: { code: Code.ALREADY_EXISTS, message: 'a link holds this key', zh: '这个短链接已存在' },
     LINK_DELETED: { code: Code.FAILED_PRECONDITION, message: 'the link is deleted', zh: '这个短链接已删除，请先恢复' },
     NOT_DELETED: { code: Code.ALREADY_EXISTS, message: 'the link is not deleted', zh: '这个短链接没有被删除' },

@@ -169,6 +169,7 @@ describe('the launcher', () => {
     const { root, host } = await mount(new FakeServer([link('gh')]));
     type(search(root), 'gh');
     search(root).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }));
+    search(root).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, keyCode: 229 }));
     expect(host.visited).toEqual([]);
   });
 
@@ -349,6 +350,7 @@ describe('the launcher', () => {
     button(row(root, 'gh'), '编辑').click();
     const input = root.querySelector('[name="description"]') as HTMLElement;
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, keyCode: 229 }));
     expect(title(root)).toBe('编辑 s/gh');
     press(input, 'Escape');
     expect(root.querySelector('form')).toBeNull();
