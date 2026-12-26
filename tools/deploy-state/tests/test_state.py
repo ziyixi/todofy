@@ -343,10 +343,11 @@ class Releases(unittest.TestCase):
             "1111111111111111": row("unchanged", "unchanged", A),
             "fedcba9876543210": row("unchanged", "unchanged", C),
         }
-        words = {"2222222222222222": row("skipped", "x", A), "3333333333333333": row("deferred", "x", A)}
+        rows["3333333333333333"] = row("deferred", "busy", A)
+        words = {"2222222222222222": row("skipped", "x", A), "4444444444444444": row("unknown", "x", A)}
         record = {"id": 9, "sha": B, "payload": {"units": rows | words}}
         api = FakeApi(self.lane([]) | deployments("", [record], "private") | statuses(9, ["success"]))
-        # The other words were never written, or no longer are: the lane releases, leaves unchanged or holds.
+        # A successful batch may still owe one unit. Other actions are not part of the receipt contract.
         self.assertEqual(state.private_release(api, REPO)["private_units"], rows)
 
     def test_two_verified_receipts_of_one_commit_are_no_retry(self):
