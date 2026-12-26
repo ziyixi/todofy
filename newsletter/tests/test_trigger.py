@@ -2,6 +2,7 @@
 
 import argparse
 import ast
+import datetime
 import io
 import json
 import pathlib
@@ -52,6 +53,8 @@ def transport(trigger, monkeypatch):
             assert timeout == 30
             self.requests.append(request)
             if self.failure is not None:
+                if len(self.requests) > 1:
+                    pytest.fail("unexpected repeat of a failed request")
                 raise self.failure
             return io.BytesIO(self.raw)
 
@@ -63,6 +66,25 @@ def transport(trigger, monkeypatch):
 
     monkeypatch.setattr(trigger.urllib_request, "build_opener", build)
     return client
+
+
+def test_default_issue_date_uses_the_configured_day_at_utc_midnight(
+    trigger, monkeypatch
+):
+    class Clock(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 9, 6, 0, 15, tzinfo=datetime.UTC).astimezone(tz)
+
+    monkeypatch.delitem(trigger.os.environ, "NEWSLETTER_ISSUE_DATE")
+    monkeypatch.setitem(
+        trigger.os.environ, "NEWSLETTER_TIME_ZONE", "America/Los_Angeles"
+    )
+    monkeypatch.setattr(trigger.datetime, "datetime", Clock)
+    options = argparse.Namespace(
+        send=False, wait=False, timeout=3600, poll_interval=10
+    )
+    assert trigger.Config.from_args(options).issue_date == "2026-09-05"
 
 
 def test_only_authenticated_https_run_endpoint_is_called(
@@ -190,6 +212,7 @@ def test_http_failure_is_not_retried_and_never_echoes_vendor_response(
     [
         TimeoutError("private-timeout"),
         urllib_error.URLError("private-network-error"),
+        urllib_error.URLError(ConnectionResetError("lost reply")),
         RuntimeError("private-unexpected-transport-error"),
     ],
 )

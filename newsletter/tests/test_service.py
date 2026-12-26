@@ -73,6 +73,13 @@ def test_http_full_flow_and_simulation(settings, packet_request):
         app.create_app(settings, start_worker=False)
     ) as client:
         assert client.get("/healthz").status_code == 200
+        for path in (
+            "/docs",
+            "/redoc",
+            "/openapi.json",
+            "/console/api/newsletter/v1/overview",
+        ):
+            assert client.get(path).status_code == 404
         assert client.post("/v1/runs", json={}).status_code == 401
         assert (
             client.post(
@@ -82,6 +89,11 @@ def test_http_full_flow_and_simulation(settings, packet_request):
         )
         edition = create_issue(client, packet_request)
         assert edition["state"] == "queued"
+        for suffix in ("", "/preview"):
+            assert (
+                client.get(f"/v1/editions/{edition['id']}{suffix}").status_code
+                == 401
+            )
         run_worker(client)
         edition = client.get(
             f"/v1/editions/{edition['id']}", headers=headers()
@@ -93,6 +105,9 @@ def test_http_full_flow_and_simulation(settings, packet_request):
         )
         assert preview.status_code == 200
         assert "MOCK" in preview.text
+        assert (
+            "sandbox allow-popups" in preview.headers["content-security-policy"]
+        )
         assert preview.headers["Cache-Control"] == "no-store"
         assert not list(settings.data_dir.glob("outbox/*.eml"))
         url = f"/v1/editions/{edition['id']}/send"
@@ -100,6 +115,13 @@ def test_http_full_flow_and_simulation(settings, packet_request):
         assert (
             client.post(url, json=request, headers=headers()).status_code == 401
         )
+        mismatch = client.post(
+            f"/v1/editions/{_RUN_ID}/send",
+            json=request,
+            headers=headers("send"),
+        )
+        assert mismatch.status_code == 409
+        assert not list(settings.data_dir.glob("outbox/*.eml"))
         wrong = {**request, "expected_render_hash": "0" * 64}
         assert (
             client.post(url, json=wrong, headers=headers("send")).status_code
@@ -686,3 +708,50 @@ def test_task_healthy_detects_terminated_worker_and_rejects_runs(settings):
             headers=headers(),
         )
         assert rejected.status_code == 503
+
+
+def test_cancelled_transaction_rolls_back_and_releases_the_writer(store):
+    store.db.execute("CREATE TEMP TABLE synthetic_work(value INTEGER)")
+
+    def cancelled():
+        with store.transaction():
+            store.db.execute("INSERT INTO synthetic_work VALUES (1)")
+            raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        cancelled()
+    with store.transaction():
+        assert (
+            store.db.execute("SELECT count(*) FROM synthetic_work").fetchone()[
+                0
+            ]
+            == 0
+        )
+
+
+@pytest.mark.asyncio
+async def test_worker_keeps_a_wake_received_while_checking_for_work(
+    store, tmp_path, monkeypatch
+):
+    worker = newsletter_worker.Worker(
+        store, editor.MockEditor(), tmp_path / "jobs", 10
+    )
+    calls = 0
+
+    async def scan():
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise asyncio.CancelledError
+        worker.wake.set()
+        return False
+
+    async def wait():
+        assert worker.wake.is_set()
+        return True
+
+    monkeypatch.setattr(worker, "step", scan)
+    monkeypatch.setattr(worker.wake, "wait", wait)
+    with pytest.raises(asyncio.CancelledError):
+        await worker.run()
+    assert calls == 2

@@ -26,6 +26,23 @@ def test_factory_does_not_open_storage_or_start_dependencies(
     assert not settings.data_dir.exists()
 
 
+def test_a_new_owner_of_the_store_marks_old_leases_interrupted(settings):
+    with testclient.TestClient(
+        newsletter_app.create_app(settings, start_worker=False)
+    ) as client:
+        client.app.state.store.db.execute(
+            "INSERT INTO deployment_activities "
+            "VALUES ('old-job','worker','active')"
+        )
+    with testclient.TestClient(
+        newsletter_app.create_app(settings, start_worker=False)
+    ) as client:
+        state = client.app.state.store.db.execute(
+            "SELECT state FROM deployment_activities WHERE id='old-job'"
+        ).fetchone()
+        assert state[0] == "interrupted"
+
+
 def test_two_apps_do_not_share_authentication_or_storage(settings):
     second = dataclasses.replace(
         settings,
