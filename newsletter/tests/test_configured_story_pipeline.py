@@ -65,6 +65,16 @@ def test_live_lifespan_checks_active_configuration_before_advertising_readiness(
     monkeypatch.setattr(preflight, "preflight", offline_provider_preflight)
     monkeypatch.setattr(editor.ModelEditor, "execute", forbidden)
     monkeypatch.setattr(newsletter_worker.Worker, "run", forbidden)
+    recovered = []
+    recover = newsletter_workflow_pipeline.DagPipeline.recover
+
+    def recovering(pipeline):
+        recover(pipeline)
+        recovered.append(pipeline)
+
+    monkeypatch.setattr(
+        newsletter_workflow_pipeline.DagPipeline, "recover", recovering
+    )
     app = newsletter_app.create_app(settings, start_worker=False)
     if state == "valid":
         with testclient.TestClient(app) as client:
@@ -73,6 +83,7 @@ def test_live_lifespan_checks_active_configuration_before_advertising_readiness(
                 app.state.worker.pipeline,
                 newsletter_workflow_pipeline.DagPipeline,
             )
+            assert recovered == [app.state.worker.pipeline]
             assert app.state.worker_task is None
             assert (
                 app.state.store.db.execute(

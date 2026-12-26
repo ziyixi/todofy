@@ -122,6 +122,61 @@ def test_terminal_deep_attempt_preserves_brief_and_dispositions(
 
 
 @pytest.mark.asyncio
+async def test_timeout_during_a_step_publishes_the_checkpoint(
+    rig_factory, monkeypatch
+):
+    rig = rig_factory()
+    seed_checkpoint(rig)
+
+    async def expired(*_args, **_kwargs):
+        raise TimeoutError
+
+    monkeypatch.setattr(
+        newsletter_workflow_engine.WorkflowEngine, "step", expired
+    )
+    assert await rig.pipeline.collect_next()
+    assert_partial_publication(rig)
+
+
+@pytest.mark.asyncio
+async def test_busy_render_queue_preserves_the_frozen_tail_for_reentry(
+    rig_factory, monkeypatch
+):
+    rig = rig_factory(expired=True)
+    seed_checkpoint(rig)
+    run_id = rig.run["id"]
+
+    def full(*_args, **_kwargs):
+        raise store.StoreError("busy", "synthetic full queue")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(rig.store, "prepare", full)
+        assert await rig.pipeline.collect_next()
+    assert rig.runs.get(run_id)["state"] == "collecting"
+    frozen = rig.publications.get_publication(run_id)
+    assert frozen is not None
+    status = rig.pipeline.repository.get(run_id)
+    assert rig.pipeline.finish_graph(rig.run, rig.definition, status)
+    assert_partial_publication(rig)
+    assert rig.publications.get_publication(run_id) == frozen
+
+
+def test_interrupted_workflow_queues_again_and_keeps_a_terminal_request_key(
+    rig_factory,
+):
+    rig = rig_factory()
+    run_id = rig.run["id"]
+    assert rig.runs.claim()
+    rig.runs.recover()
+    assert rig.runs.get(run_id)["state"] == "queued"
+    rig.runs.update(run_id, state="blocked", error_code="workflow_deadline")
+    repeated = rig.runs.start(
+        rig.request, rig.instructions, workflow_snapshot=rig.snapshot
+    )
+    assert (repeated["id"], repeated["state"]) == (run_id, "blocked")
+
+
+@pytest.mark.asyncio
 async def test_expired_budget_publishes_saved_brief_without_models(
     rig_factory,
 ):
@@ -720,6 +775,7 @@ async def test_graceful_cancellation_during_render_uses_same_safe_resume_policy(
         "missing_evidence",
         "changed_evidence",
         "unknown_send",
+        "unknown_without_row",
         "same_date_send",
         "render_already_frozen",
         "already_failed",
@@ -754,6 +810,9 @@ def test_render_recovery_keeps_evidence_legacy_and_send_guards(
         rig.store.db.execute("DELETE FROM packets")
     elif unsafe == "changed_evidence":
         rig.store.db.execute("UPDATE packets SET body='{}'")
+    elif unsafe == "unknown_without_row":
+        # The edition records the attempt even without its send row.
+        rig.store.finish(identifier, delivery_state="unknown")
     elif unsafe in {"unknown_send", "same_date_send"}:
         rig.store.db.execute(
             "INSERT INTO sends VALUES(?,?,?,?)",
