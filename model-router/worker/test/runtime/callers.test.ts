@@ -19,6 +19,7 @@ import { budgetCycle, callerBudget, providerStop } from '../../src/budget.ts';
 it('authenticates before parsing private bodies and never grants Newsletter owner history access', async () => {
   const harness = await startHarness({ ownerBypass: false });
   try {
+    expect((await harness.mf.dispatchFetch(origin + '/')).status).toBe(401);
     const denied = await harness.mf.dispatchFetch(origin + generatePath, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -80,14 +81,19 @@ it('maintenance returns standard UNAVAILABLE before parsing while history, healt
       ['POST', '/embeddings:embed'],
       ['POST', '/conversations'],
     ] as const) {
-      for (const caller of ['owner', 'newsletter', 'binding']) {
+      for (const caller of ['owner', 'newsletter', 'binding', 'private-app']) {
         const headers = {
           'content-type': 'application/json',
           origin,
           'x-csrf-token': '1',
           ...(caller === 'newsletter' ? { authorization: `Bearer ${machineToken}` } : {}),
         };
-        const worker = caller === 'binding' ? await harness.mf.getWorker('caller-todofy') : null;
+        const worker =
+          caller === 'binding'
+            ? await harness.mf.getWorker('caller-todofy')
+            : caller === 'private-app'
+              ? await harness.mf.getWorker('caller-private-app')
+              : null;
         const init = { method, headers, body: '{broken synthetic JSON' };
         const response = worker
           ? await worker.fetch(`${origin}/api/model/v1${path}`, init)
