@@ -16,14 +16,7 @@ import {
   type ListRequestsRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { keepsContent, PRIVATE_CALLER_APPS, providerFor } from './catalog.ts';
-import {
-  capWindowStart,
-  type Budget,
-  type Cycle,
-  type PremiseBreach,
-  type PremiseKind,
-  type SpendProvider,
-} from './budget.ts';
+import { type Budget, type Cycle, type PremiseBreach, type PremiseKind, type SpendProvider } from './budget.ts';
 import { withoutFiles } from './pictures.ts';
 import { currentBudget } from './settings.ts';
 import type { Env } from './types.ts';
@@ -290,12 +283,11 @@ export class Store {
   async cycleCost(provider: SpendProvider, { startMs, endMs }: Cycle): Promise<number> {
     return (await this.env.DB.prepare(LIMITED_COST[provider]).bind(startMs, endMs).first<number>('cost')) ?? 0;
   }
-  /** One caller's share of that estimate (the same partial index, then its app), from its cap window's start. */
+  /** One caller's share of the provider estimate over the same cycle. */
   async cycleCallerCost(app: string, provider: SpendProvider, cycle: Cycle): Promise<number> {
-    const start = capWindowStart(await this.budget(), app, cycle);
     return (
       (await this.env.DB.prepare(`${LIMITED_COST[provider]} AND app = ?`)
-        .bind(start, cycle.endMs, app)
+        .bind(cycle.startMs, cycle.endMs, app)
         .first<number>('cost')) ?? 0
     );
   }
@@ -345,18 +337,13 @@ export class Store {
       lastMs: row.last_ms,
     }));
   }
-  /**
-   * One caller's recorded estimate for `cycle` over every limited provider, in microusd: its budget
-   * cap's spend, counted from its cap window's start (budget.ts capWindowStart). Read through requests_app_started, the
-   * caller's own rows of the cycle.
-   */
+  /** One caller's cycle estimate in microusd over every limited provider, using requests_app_started. */
   async cycleCallerTotal(app: string, cycle: Cycle): Promise<number> {
-    const start = capWindowStart(await this.budget(), app, cycle);
     return (
       (await this.env.DB.prepare(
         limitedCostSql(`app = ? AND (model GLOB 'openai/*' OR model GLOB 'claude-*' OR model GLOB 'gemini-*')`),
       )
-        .bind(app, start, cycle.endMs)
+        .bind(app, cycle.startMs, cycle.endMs)
         .first<number>('cost')) ?? 0
     );
   }

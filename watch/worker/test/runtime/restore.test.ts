@@ -426,6 +426,8 @@ describe('the monthly restore drill', () => {
           stability: { skipConfirmation: true },
         },
       });
+      // The scratch still has an empty table from the previous schema.
+      await h.drillSql('CREATE TABLE previous_schema(id INTEGER PRIMARY KEY)');
       // The first alarm backs the store up at once; the drill's first call comes only after that backup completed.
       let at = T0 + HOUR;
       let drillAt: number | undefined;
@@ -437,6 +439,7 @@ describe('the monthly restore drill', () => {
         else at = Math.max(at + 1000, result.next);
       }
       if (drillAt === undefined) throw new Error('no drill call');
+      expect(await h.drillSql("SELECT name FROM sqlite_schema WHERE name = 'previous_schema'")).toEqual([]);
       expect((await h.backup.getBackupStatus({ name: 'backupStatus' })).lastBackup).toBe('backups/2026-10-01T010000Z/');
       expect(await h.drillState()).toMatchObject({
         backup: 'backups/2026-10-01T010000Z/',

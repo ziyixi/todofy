@@ -87,6 +87,8 @@ function ciState(name: string, unit: LedgerUnit, ci: LedgerCi | null): { failed:
  * verified at or after it). */
 export function caughtUp(unit: LedgerUnit | undefined, wanted: LedgerDesiredUnit): boolean {
   if (unit === undefined || wanted.source === null || unit.source !== wanted.source) return false;
+  if (Object.values(unit.private_units ?? {}).some((row) => row.action === 'deferred' || row.action === 'held'))
+    return false;
   if (wanted.after === undefined) return true;
   return unit.verified_at !== null && unit.verified_at >= wanted.after;
 }
@@ -193,7 +195,7 @@ function privateSubUnitRow(
   now: number,
 ): UnitRelease {
   const holdUntil = privateHoldUntil(opaqueId, sub, parent.desired, now);
-  const deferReason = holdUntil !== null ? 'hold' : undefined;
+  const deferReason = holdUntil !== null ? 'hold' : sub.action === 'deferred' ? 'busy' : undefined;
   // An unchanged one runs what its inputs ask for: the later commit the lane released is not asked of it.
   const desiredSha = sub.action === 'unchanged' ? null : (sub.desired ?? parent.desired?.units.private?.source ?? null);
   const { state, since } = privateSubUnitState(

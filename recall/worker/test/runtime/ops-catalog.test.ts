@@ -475,8 +475,8 @@ describe('archive_sync_now with real alarms', () => {
       expect(await h.alarmAt(), 'a refused run').toBe(armed);
       // A change: the archive's own pass would come within the hour.
       await liveChange(h);
-      expect(((await h.alarmAt()) ?? 0) - Date.now()).toBeGreaterThan(2 * SOON_MS);
-      const asked = Date.now();
+      const scheduled = (await h.alarmAt()) ?? 0;
+      expect(scheduled - Date.now()).toBeGreaterThan(2 * SOON_MS);
       expect(await h.opsRunOp(input(runId(22)))).toMatchObject({ state: 'queued' });
       const run = await until(
         () => h.opsGetOpRun(runId(22)),
@@ -484,7 +484,8 @@ describe('archive_sync_now with real alarms', () => {
         SOON_MS,
       );
       expect(run).toMatchObject({ state: 'succeeded', counters: { passes: 1 } });
-      expect(Date.parse(String(run['finished_at'])) - asked, 'its pass came at once').toBeLessThan(SOON_MS);
+      // Polling already bounds the wait. The operation must beat the archive's previously scheduled pass.
+      expect(Date.parse(String(run['finished_at']))).toBeLessThan(scheduled);
       expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup).toMatchObject({
         errorCode: '',
         pendingCount: 0,
