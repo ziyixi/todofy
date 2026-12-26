@@ -1,7 +1,6 @@
 /**
  * Worker "home" (docs/design.md). The fetch and scheduled handlers only authenticate, route and call
- * the HomeState object over RPC (Workers Free: 10 ms CPU per invocation); HomeState does the work
- * (30 s CPU per invocation).
+ * the HomeState object over RPC. HomeState builds the views and runs the checks.
  */
 import '@ziyixi/tracing/worker';
 import { within } from '@ziyixi/worker-kit/dependency';
