@@ -123,11 +123,11 @@
     },
     "money": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51954702473",
-      "source": "1dbaed58928321d53abb459dc8de4c77a218c0d4",
-      "verified_at": "2026-12-26T13:33:35Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/52002774331",
+      "source": "af471e1f48c1754ba2de8a26e2a2c4f915994f9d",
+      "verified_at": "2026-12-26T20:18:34Z",
       "versions": {
-        "money": "95f54cdb-92b8-4d13-aefc-18193e4f7010"
+        "money": "b51df8c3-ffd6-44f8-99cc-e3ef2df59272"
       }
     },
     "newsletter": {
