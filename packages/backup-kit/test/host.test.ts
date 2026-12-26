@@ -15,6 +15,7 @@ import {
   startCheck,
   type BackupHost,
 } from '../src/host.ts';
+import { CHECK_KEY, checkDue } from '../src/check.ts';
 import { d1Backup, MANIFEST, VERIFY_ERRORS, VERIFY_RETRY_MS, verifyOps } from '../src/index.ts';
 import { Bucket, clock, database, NOW, objectStorage, PREFIX } from './helpers.ts';
 
@@ -166,6 +167,7 @@ it('starts a backup at once when Home asks, and leaves the daily one where it wa
   const manual = runOf(start(backup, 'backup_now', now));
   expect(manual.state).toBe('queued');
   expect(backup.due()).toBe(now);
+  expect(runOf(start(backup, 'backup_verify', now)).code).toBe('busy');
   await run(backup, now);
   expect(runOf(backup.getOpRun(manual.run_id, now))).toMatchObject({
     state: 'succeeded',
@@ -207,6 +209,45 @@ it('without its bucket does nothing, says nothing and ends the runs that waited'
   expect(backupReport(unbound.report(), later)).toMatchObject({ counters: {}, signals: [] });
   for (const op of ['backup_now', 'backup_verify'])
     expect(runOf(start(unbound, op, later)).code).toBe('backup_unconfigured');
+});
+
+it('keeps the last completed verification while the next checks its original backup', async () => {
+  const { host, storage, bucket } = app();
+  const backup = host();
+  const done = await run(backup, NOW);
+  startCheck(storage, 'first', done);
+  await run(backup, done);
+  const previous = lastCheck(storage);
+  expect(previous?.code).toBeNull();
+  startCheck(storage, 'next', done + DAY);
+  expect(lastCheck(storage)).toEqual(previous);
+  // The next backup holds verification until it finishes and changes the latest pointer.
+  await backup.step(done + DAY);
+  expect(checkDue(storage, bucket.bucket)).toBe(Infinity);
+  bucket.objects.delete(PREFIX + MANIFEST);
+  await run(backup, done + DAY);
+  expect(lastCheck(storage)).toMatchObject({ run_id: 'next', prefix: PREFIX, code: 'manifest_missing' });
+});
+
+it('holds a pending second copy while the next backup writes', async () => {
+  const { host, job, storage, bucket, copies } = app();
+  await run(backupHost(storage, { job, bucket: bucket.bucket }), NOW);
+  const bound = host();
+  await bound.step(NOW + DAY);
+  expect(bound.report().backup?.status).toBe('running');
+  expect(copies.calls).toHaveLength(0);
+});
+
+it.each([true, false])('explains a missing verification job with bucket bound=%s', async (bound) => {
+  const { host, storage } = app();
+  const backup = host();
+  const done = await run(backup, NOW);
+  const check = runOf(start(backup, 'backup_verify', done));
+  storage.kv.delete(CHECK_KEY);
+  expect(runOf(host(bound).getOpRun(check.run_id, done))).toMatchObject({
+    state: 'failed',
+    code: bound ? 'run_lost' : 'backup_unconfigured',
+  });
 });
 
 it('keeps no ledger for an app that keeps its runs itself, whose check runs all the same', async () => {
