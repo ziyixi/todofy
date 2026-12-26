@@ -31,6 +31,10 @@ describe('readExport', () => {
     ]);
   });
 
+  it('recognizes a mixed-case exclusion flag', () => {
+    expect(readExport(file('2026-02-11,Shop,1.25,posted,,,TrUe,regular,Card,1111,,'))[0]?.excluded).toBe(true);
+  });
+
   it('finds the columns wherever they stand', () => {
     const text = '\uFEFFAccount,Type,Amount,Name,Date\n卡,regular,1.00,店,2024-01-02';
     expect(readExport(text)[0]).toMatchObject({ account: '卡', accountEnding: '', amountCents: 100, category: '' });

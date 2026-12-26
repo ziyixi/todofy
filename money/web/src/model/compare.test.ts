@@ -28,6 +28,11 @@ describe('pairOf', () => {
     expect(pair.then.every((row) => row.day <= '2025-12-21')).toBe(true);
   });
 
+  it('steps back the full length of a multi-month comparison', () => {
+    const pair = pairOf(book, { from: monthOf('2026-07-01'), to: monthOf('2026-09-01') }, 'before');
+    expect(pair.thenRange).toEqual({ from: monthOf('2026-04-01'), to: monthOf('2026-06-01') });
+  });
+
   it('compares a month with the whole month before it', () => {
     const pair = pairOf(book, month('2026-11-01'), 'before');
     expect(pair.name).toBe('上个月');
@@ -100,5 +105,15 @@ describe('halve', () => {
   it('has no price to compare when one side paid nothing', () => {
     expect(halve('外食', [], payments(2, 2_000))).toMatchObject({ byCount: 4_000, byPrice: 0 });
     expect(halfWords(halve('外食', payments(2, 2_000), []))).toBe('这次没有');
+  });
+});
+
+it('counts purchases only, includes refunds in the net and averages both unit prices', () => {
+  const split = halve('吃', payments(2, 1000), [...payments(3, 2100), ...payments(1, -300)]);
+  expect(split).toMatchObject({
+    then: { count: 2, each: 1000 },
+    now: { count: 3, cents: 6000, each: 2000 },
+    byCount: 1500,
+    byPrice: 2500,
   });
 });
