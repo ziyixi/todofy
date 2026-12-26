@@ -143,7 +143,11 @@ export function Overview({ api, models }: { api: RouterApi; models: readonly Mod
   const opened = useOpened();
   const usage = useQuery({
     queryKey: ['router-usage', 'summary'],
-    queryFn: () => api.getUsage(DAYS_READ),
+    queryFn: async () => {
+      const summary = await api.getUsage(DAYS_READ);
+      if (!summary.cycle_start_time || !summary.cycle_end_time) throw new Error('未收到预算周期，请刷新后重试。');
+      return summary;
+    },
   });
   const view = useMemo(
     () =>

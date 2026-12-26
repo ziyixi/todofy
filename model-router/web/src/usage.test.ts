@@ -89,7 +89,8 @@ describe('the cycle', () => {
           ...week,
           on('2026-10-26'),
         ],
-        budget_month: '2026-09-24T00:00:00.000Z/2026-11-01T00:00:00.000Z',
+        cycle_start_time: '2026-09-24T00:00:00.000Z',
+        cycle_end_time: '2026-11-01T00:00:00.000Z',
         total_cap_microusd: 62_000_000,
         caller_budgets: [
           { key: 'todofy', cap_microusd: 5_000_000, estimated_cost_microusd: 1_000_000 },

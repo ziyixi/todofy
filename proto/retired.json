@@ -64,6 +64,10 @@
     {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_CONSOLIDATION_NOT_BLOCKED", "number": 13, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"}
   ],
   "fields": [
+    {"field": "flows.ui.v1.Flow.month_cost_usd", "number": 13, "since": "2026-12-26", "reason": "the price is a rolling thirty-day total"},
+    {"field": "flows.ui.v1.FlowLimits.model_usd_per_month", "number": 2, "since": "2026-12-26", "reason": "the model limit is over a rolling thirty days"},
+    {"field": "mailsort.ui.v2.ClaudeBudget.month", "number": 3, "since": "2026-12-26", "reason": "the usage window is the previous thirty days"},
+    {"field": "mailsort.ui.v2.ClaudeBudget.limit_usd", "number": 4, "since": "2026-12-26", "reason": "the caller has no separate monthly allowance"},
     {"field": "ops.v1.OpsStatus.credentials", "number": 14, "since": "2026-12-24", "reason": "the comparison of held credentials with the owner's offline copy never had the copy's side and is removed; every app and Home move together"},
     {"field": "watch.ui.v1.WatchEvent.change", "number": 4, "since": "2026-10-27", "reason": "set only on the retired rule confirmations"},
     {"field": "watch.ui.v1.Snapshot.structure_json", "number": 6, "since": "2026-10-27", "reason": "the browser accessibility tree is no longer captured; Markdown, links, metadata and the screenshot remain"},

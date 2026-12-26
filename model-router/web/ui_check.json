@@ -128,7 +128,8 @@
     "GET /api/model/v1/usage?days=31": {
       "status": 200,
       "body": {
-        "budget_month": "2026-10-24T00:00:00.000Z/2026-11-24T00:00:00.000Z",
+        "cycle_start_time": "2026-10-24T00:00:00.000Z",
+        "cycle_end_time": "2026-11-24T00:00:00.000Z",
         "total_cap_microusd": 80000000,
         "provider_budgets": [
           {
@@ -4650,7 +4651,8 @@
     "GET /api/model/v1/usage?days=90&time_zone=America%2FLos_Angeles": {
       "status": 200,
       "body": {
-        "budget_month": "2026-10-24T00:00:00.000Z/2026-11-24T00:00:00.000Z",
+        "cycle_start_time": "2026-10-24T00:00:00.000Z",
+        "cycle_end_time": "2026-11-24T00:00:00.000Z",
         "total_cap_microusd": 80000000,
         "provider_budgets": [
           {
