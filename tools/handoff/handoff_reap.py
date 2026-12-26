@@ -16,6 +16,7 @@ Supported `Check:` specifications (validated by handoff_check.py R5):
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import subprocess
 import sys
@@ -69,7 +70,7 @@ def _default_fetch_url(url: str) -> tuple[int, str]:
             return int(response.status), response.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as err:
         return int(err.code), ""
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except (OSError, http.client.HTTPException):
         return 0, ""
 
 

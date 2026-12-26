@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import handoff_check
 import handoff_reap
@@ -29,6 +31,13 @@ def _follow_up(area: str, check: str, updated: str = "2026-12-10") -> str:
 
 
 class HandoffReapTest(unittest.TestCase):
+    def test_a_cut_response_never_confirms_a_probe(self):
+        with mock.patch.object(handoff_reap.urllib.request, "urlopen") as fetch:
+            response = fetch.return_value.__enter__.return_value
+            response.status = 200
+            response.read.side_effect = http.client.IncompleteRead(b"{")
+            self.assertEqual(handoff_reap._default_fetch_url("https://example.invalid"), (0, ""))
+
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

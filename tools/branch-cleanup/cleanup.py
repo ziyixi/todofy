@@ -24,6 +24,7 @@ it only lists. Branch names of this repository are public; nothing else of a pul
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import sys
@@ -109,7 +110,7 @@ def http_send(token: str, base: str) -> Send:
                 body = answer.read()
         except urllib.error.HTTPError as error:
             raise ApiError(f"github_status_{error.code}") from None
-        except (OSError, urllib.error.URLError, TimeoutError):
+        except (OSError, http.client.HTTPException):
             raise ApiError("github_unreachable") from None
         return json.loads(body) if body else None
 

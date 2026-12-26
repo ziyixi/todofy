@@ -38,9 +38,13 @@ const KEYS = [
 
 productionWorkerCase({ config, keys: KEYS, name: 'home' });
 
-test('observability is on, with its default logs', () => {
+test('keeps application logs without a line for every invocation', () => {
   // Its spans go nowhere until the account has our own trace store's destination.
-  assert.deepEqual(config.observability, { enabled: true, traces: { enabled: false } });
+  assert.deepEqual(config.observability, {
+    enabled: true,
+    logs: { enabled: true, invocation_logs: false },
+    traces: { enabled: false },
+  });
 });
 
 entryCase({ APP, config });
