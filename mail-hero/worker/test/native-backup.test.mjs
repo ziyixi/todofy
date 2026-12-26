@@ -622,9 +622,9 @@ test('native backup request IDs are deduplicated for 30 days, so the request cap
 });
 
 test('a busy coordinator arms another wake and has a watchdog before maintenance', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
   const f = fixture();
   t.after(() => f.close());
-  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
   f.db.exec('UPDATE capacity_control SET initialized=1');
   const entered = Promise.withResolvers(),
     resume = Promise.withResolvers();
@@ -646,9 +646,9 @@ test('a busy coordinator arms another wake and has a watchdog before maintenance
 });
 
 test('the end of a pause starts a repair and an unavailable database schedules a short retry', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
   const f = fixture();
   t.after(() => f.close());
-  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
   f.db.exec('UPDATE capacity_control SET initialized=1');
   f.db.prepare('UPDATE control SET value=? WHERE id=1').run(Date.now() + 86_400_000);
   f.db
@@ -674,9 +674,9 @@ test('a delivery can recover past the parse crash limit and settling never erase
 });
 
 test('a second copy that cannot persist its first step still leaves a wake', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
   const f = fixture({ env: { BACKUP_STORE: {}, BACKUP_COPIES: {} } });
   t.after(() => f.close());
-  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
   f.db.prepare('UPDATE control SET value=? WHERE id=1').run(Date.now() + 86_400_000);
   const { kv } = f.coordinator;
   kv.put('second_copy_newest', {
