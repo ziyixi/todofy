@@ -28,8 +28,6 @@ export interface CallerBudget {
   perCallMicrousd: number;
   /** The account's recorded Anthropic estimate at which this caller yields to the others, or null. */
   yieldAnthropicMicrousd: number | null;
-  /** The instant before which this caller's spend does not count against its cap, or null (the whole cycle counts). */
-  countedFromMs: number | null;
 }
 
 /** What holds in one cycle: the owner's total, each provider's stop and each caller's budget. */
@@ -69,7 +67,6 @@ const NOTHING: CallerBudget = {
   inflight: 0,
   perCallMicrousd: 0,
   yieldAnthropicMicrousd: null,
-  countedFromMs: null,
 };
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -86,18 +83,15 @@ function micro(value: unknown, where: string): number {
 
 function parseCaller(value: unknown, where: string): CallerBudget {
   const own = fields(value, where);
-  const { inflight, counted_from: from } = own;
+  const { inflight } = own;
   if (typeof inflight !== 'number' || !Number.isInteger(inflight) || inflight < 0)
     throw new Error(`${where}.inflight: not a count`);
-  const countedFromMs = from === undefined ? null : typeof from === 'string' ? Date.parse(from) : Number.NaN;
-  if (Number.isNaN(countedFromMs)) throw new Error(`${where}.counted_from: not an instant`);
   return {
     capMicrousd: micro(own.cap_usd, `${where}.cap_usd`),
     inflight,
     perCallMicrousd: micro(own.per_call_usd, `${where}.per_call_usd`),
     yieldAnthropicMicrousd:
       own.yield_anthropic_usd === undefined ? null : micro(own.yield_anthropic_usd, `${where}.yield_anthropic_usd`),
-    countedFromMs,
   };
 }
 
@@ -167,24 +161,13 @@ function parseStart(cycle: Fields): CycleStart {
   return { day, timeMs, offsetMs };
 }
 
-/** A budget of calendar months as it was written before cycles (`total_usd` and `months` at the top). */
-function calendarMonths(own: Fields): Fields {
-  const months = Object.entries(fields(own.months ?? {}, 'months'));
-  return {
-    ...own,
-    cycle: { total_usd: own.total_usd, day: 1, time: '00:00', utc_offset: '+00:00' },
-    cycles: Object.fromEntries(months.map(([month, value]) => [`${month}-01`, value])),
-  };
-}
-
 /**
  * The budget in budget.json's shape, or an Error naming what is wrong with it. Keys this version does not know are left
  * alone, since the settings may be written before the Worker that reads them is released; a caller they do not name gets
  * nothing.
  */
 export function parseBudget(value: unknown): Budget {
-  const given = fields(value, 'budget');
-  const own = given.cycle === undefined ? calendarMonths(given) : given;
+  const own = fields(value, 'budget');
   const cycle = fields(own.cycle, 'cycle');
   const start = parseStart(cycle);
   const providers = fields(own.providers, 'providers');
@@ -248,14 +231,6 @@ export function budgetCallers(budget: Budget): readonly string[] {
 /** A caller's budget for the cycle of `now`; one the budget does not name gets nothing, so it never starts a call. */
 export function callerBudget(budget: Budget, app: string, now: number): CallerBudget {
   return cycleBudget(budget, now).callers.get(app) ?? NOTHING;
-}
-
-/**
- * Where a caller's spend starts counting against its cap in `cycle`: the cycle's start, or the caller's `counted_from`
- * when that falls later. Only a budget of calendar months names that instant (calendarMonths).
- */
-export function capWindowStart(budget: Budget, app: string, cycle: Cycle): number {
-  return Math.max(cycle.startMs, callerBudget(budget, app, cycle.startMs).countedFromMs ?? 0);
 }
 
 export type Admission = 'admit' | 'CALLER_SPEND_LIMIT' | 'CALLER_INFLIGHT_LIMIT';
