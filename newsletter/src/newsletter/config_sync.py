@@ -8,6 +8,7 @@ usable release; an explicit local pin survives future polls and restarts.
 from __future__ import annotations
 
 import argparse
+import asyncio
 from collections.abc import Iterator
 import contextlib
 import dataclasses
@@ -125,7 +126,7 @@ class GitHubSource:
     """Fetch one immutable public release without inherited credentials."""
 
     def __init__(
-        self, repository: str, transport: httpx.BaseTransport | None = None
+        self, repository: str, transport: httpx.AsyncBaseTransport | None = None
     ):
         if not REPOSITORY.fullmatch(repository):
             raise SyncError("CONFIG_REPOSITORY_INVALID")
@@ -135,12 +136,15 @@ class GitHubSource:
     def _get(
         self, suffix: str, *, raw: bool = False, limit: int = MAX_BUNDLE_BYTES
     ) -> bytes:
+        return asyncio.run(self._download(suffix, raw, limit))
+
+    async def _download(self, suffix: str, raw: bool, limit: int) -> bytes:
         # Public configuration requires no credential. Only the fixed TLS
         # origin is read; redirects and download_url values are never followed.
-        deadline = time.monotonic() + DOWNLOAD_SECONDS
         try:
-            with (
-                httpx.Client(
+            async with (
+                asyncio.timeout(DOWNLOAD_SECONDS),
+                httpx.AsyncClient(
                     timeout=30,
                     follow_redirects=False,
                     trust_env=False,
@@ -166,14 +170,12 @@ class GitHubSource:
                 if response.status_code != 200:
                     raise SyncError("CONFIG_GITHUB_UNAVAILABLE")
                 result = bytearray()
-                for chunk in response.iter_bytes():
+                async for chunk in response.aiter_bytes():
                     result.extend(chunk)
                     if len(result) > limit:
                         raise SyncError("CONFIG_DOWNLOAD_TOO_LARGE")
-                    if time.monotonic() > deadline:
-                        raise SyncError("CONFIG_GITHUB_NETWORK_ERROR")
                 return bytes(result)
-        except httpx.HTTPError:
+        except (httpx.HTTPError, TimeoutError):
             raise SyncError("CONFIG_GITHUB_NETWORK_ERROR") from None
 
     def resolve(self) -> str:
