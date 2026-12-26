@@ -30,7 +30,10 @@ function world(rows, status = 200, task = TASK, writes = 'up') {
     if (rows === MISSING_TABLE) return Promise.resolve(rows);
     if (writes === 'down' && !sql.startsWith('SELECT')) return Promise.reject(new Error('read only'));
     const named = Object.fromEntries(params.map((value, index) => [`?${index + 1}`, value]));
-    return Promise.resolve(db.prepare(sql).all(named));
+    const result = db.prepare(sql).all(named);
+    // D1 applied the write but no caller received the acknowledgement, including the losing observer.
+    if (sql.startsWith('INSERT') && writes === 'lost') return Promise.reject(new Error('lost receipt'));
+    return Promise.resolve(result);
   };
   const fetcher = (url, init) => {
     sent.push([url, JSON.parse(init.body), init.headers.authorization, woken()]);
@@ -73,6 +76,24 @@ test('wakes the run once when both sides look at the same moment', async () => {
   const { sent, watch } = world({ home_round: NOW - STOPPED_MS, home_round_woken: NOW - 2 * AGAIN_MS });
   assert.deepEqual((await Promise.all([watch(), watch(TOKEN, NOW + 5)])).toSorted(), ['waits', 'woken']);
   assert.equal(sent.length, 1);
+});
+
+test('recovers a committed claim with a lost response without duplicating a same-millisecond wake', async () => {
+  const { watch, sent, woken } = world({ home_round: NOW - STOPPED_MS }, 200, TASK, 'lost');
+  assert.deepEqual((await Promise.all([watch(), watch()])).toSorted(), ['waits', 'woken']);
+  assert.equal(sent.length, 1);
+  assert.equal(woken(), NOW);
+  assert.equal(await watch(TOKEN, NOW + 1), 'waits');
+});
+
+test('a recovered claim follows the ordinary refusal and ambiguous-response rules', async () => {
+  const refused = world({ home_round: NOW - STOPPED_MS }, 403, TASK, 'lost');
+  await assert.rejects(refused.watch(), { message: 'HOME_WATCH_WAKE_HTTP_403' });
+  assert.equal(refused.woken(), null);
+  const unknown = world({ home_round: NOW - STOPPED_MS }, null, TASK, 'lost');
+  assert.equal(await unknown.watch(), 'uncertain');
+  assert.equal(await unknown.watch(TOKEN, NOW + 1), 'waits');
+  assert.equal(unknown.sent.length, 1);
 });
 
 test('wakes nobody while the database takes no writes, which leaves the row of a Home that is well old too', async () => {
