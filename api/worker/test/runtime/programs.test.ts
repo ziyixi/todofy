@@ -1,5 +1,6 @@
 /** What a program can do with its key, and what it cannot: over HTTP, with the owner's page as it grants and takes back. */
 import { describe, expect, it } from 'vitest';
+import { requestIdFor } from '../../src/keys.ts';
 import { asked, reason, withEntry } from './harness.ts';
 
 const DELETE_WATCH = 'watch/watch.ui.v1.WatchUiService.DeleteWatch';
@@ -103,12 +104,13 @@ describe('a call', () => {
       const { headers, ...rest } = await asked(answer);
       expect(rest).toMatchObject({ access: 'read-write', verb: 'GET', path: '/api/v1/watches/one/changes' });
       expect(rest.query).toEqual({ page_size: '5' });
+      expect(headers).not.toHaveProperty('authorization');
       expect(JSON.stringify(headers)).not.toContain('pcloud_');
     }));
 
   it('that changes something needs a number, and is made once for it', () =>
     withEntry(async (entry) => {
-      const { key } = await entry.program({ changeApps: ['links', 'watch'] });
+      const { key, name } = await entry.program({ changeApps: ['links', 'watch'] });
       const change = (number: string | undefined, body: unknown = { title: 'one' }, url = `${WATCHES}?watch_id=a`) =>
         entry.call(key, url, { verb: 'POST', body, ...(number === undefined ? {} : { number }) });
       for (const none of [undefined, 'short', 'with a space'])
@@ -118,6 +120,7 @@ describe('a call', () => {
       const { calls, query, body } = await asked(first);
       expect(query).toMatchObject({ watch_id: 'a' });
       expect(query.request_id).toMatch(UUID4);
+      expect(query.request_id).toBe(await requestIdFor(name.slice('programs/'.length), 'number-1'));
       expect(JSON.parse(body)).toEqual({ title: 'one' });
       const again = await change('number-1');
       expect(again.headers.get('idempotency-replayed')).toBe('true');
@@ -128,6 +131,9 @@ describe('a call', () => {
       await entry.busy(20_000);
       expect((await asked(await change('number-3'))).calls).toBe(calls + 2);
       expect((await change('number-1')).headers.get('idempotency-replayed')).toBe('true');
+      const { calls: kept } = await entry.api.listCalls({});
+      expect(kept).toHaveLength(3);
+      expect(kept[0]).toMatchObject({ replayed: true, httpStatus: 200 });
       // A day later the number is free again.
       await entry.pass(25);
       expect((await asked(await change('number-1'))).calls).toBe(calls + 3);
@@ -208,11 +214,16 @@ describe('a call', () => {
   it('comes no more often than a program may, counted for each alone', () =>
     withEntry(async (entry) => {
       const [one, two] = [await entry.program({ changeApps: ['watch'] }), await entry.program({ readApps: ['watch'] })];
-      const burst = async (key: string, count: number) => {
-        const answers = await Promise.all(Array.from({ length: count }, () => entry.call(key, WATCHES)));
-        return answers.filter(({ status }) => status === 429);
-      };
-      const refused = await burst(one.key, 260);
+      // Keep all 260 requests in the burst without opening 260 loopback connections at once.
+      const answers: Response[] = [];
+      const count = 260;
+      for (let from = 0; from < count; from += 32) {
+        const length = Math.min(32, count - from);
+        answers.push(...(await Promise.all(Array.from({ length }, () => entry.call(one.key, WATCHES)))));
+      }
+      expect(answers).toHaveLength(count);
+      expect(answers.every(({ status }) => status === 200 || status === 429)).toBe(true);
+      const refused = answers.filter(({ status }) => status === 429);
       // The minute may turn once meanwhile.
       expect(refused.length).toBeGreaterThanOrEqual(20);
       expect(Number(refused[0]?.headers.get('retry-after'))).toBeGreaterThan(0);
