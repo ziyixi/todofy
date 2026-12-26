@@ -128,6 +128,7 @@ export function upstreamFetch(env: Pick<Env, 'DEV_FAKE_UPSTREAM' | 'DEV_AUTH_BYP
         method: request.method,
         headers,
         body: request.body,
+        signal: request.signal,
         redirect: 'manual',
       }),
     );
