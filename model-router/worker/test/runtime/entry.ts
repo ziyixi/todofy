@@ -1,5 +1,6 @@
 import worker, { Inference, RouterEngine, Ops } from '../../src/index.ts';
 import type { DrillTable } from '../../src/drill.ts';
+import { handlePrivateInference } from '../../src/engine.ts';
 import { Store } from '../../src/store.ts';
 import type { Env } from '../../src/types.ts';
 import type { Upkeep, UpkeepReport } from '../../src/upkeep.ts';
@@ -20,6 +21,7 @@ interface Reach {
 interface TestableRouterEngine {
   testRun(from: number, until: number): Promise<UpkeepReport>;
   testDrill(): Promise<DrillAnswer>;
+  testRefusePending(): Promise<void>;
   testKeep(amounts: Record<string, number>): Promise<void>;
 }
 const testable: ThisType<Reach> & TestableRouterEngine = {
@@ -48,6 +50,22 @@ const testable: ThisType<Reach> & TestableRouterEngine = {
       .one().n;
     return { code: refused ?? state?.error_code, verification: state?.verification, tables };
   },
+  /** Fail one pending-turn write after submission to the synthetic provider. */
+  testRefusePending() {
+    const storage = this.ctx.storage;
+    const put = storage.put.bind(storage);
+    Object.defineProperty(storage, 'put', {
+      configurable: true,
+      value(...args: unknown[]) {
+        if (typeof args[0] === 'string' && args[0].startsWith('batch-turn:')) {
+          Reflect.deleteProperty(storage, 'put');
+          return Promise.reject(new Error('synthetic storage failure'));
+        }
+        return Reflect.apply(put, storage, args) as Promise<void>;
+      },
+    });
+    return Promise.resolve();
+  },
   /** Keeps amounts in the object's storage under their keys. */
   async testKeep(amounts) {
     await this.ctx.storage.put(amounts);
@@ -61,6 +79,31 @@ const hooks: Record<string, (env: Env, body: Body) => Promise<unknown>> = {
   drill: (env) => engine(env).testDrill(),
   keep: (env, amounts) => engine(env).testKeep(amounts),
   cleanup: (env) => new Store(env).cleanup(),
+  'refuse-pending': (env) => engine(env).testRefusePending(),
+  // Finish a second request just after the first read its total. No timers or shared I/O across requests.
+  'spend-during-read': (env) => {
+    const original = Reflect.get(Store.prototype, 'cycleCallerCost');
+    Store.prototype.cycleCallerCost = async function (app, provider, cycle) {
+      const cost = await original.call(this, app, provider, cycle);
+      if (provider === 'openai') {
+        Store.prototype.cycleCallerCost = original;
+        const request = new Request('http://127.0.0.1/api/model/v1/generations:generate', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            model: 'openai/gpt-6.1-sol',
+            input: 'Synthetic concurrent generation',
+            max_output_tokens: 128,
+          }),
+        });
+        const answer = await handlePrivateInference(request, env, app);
+        await answer.arrayBuffer();
+        if (!answer.ok) throw new Error('synthetic nested call failed');
+      }
+      return cost;
+    };
+    return Promise.resolve();
+  },
   'advance-clock': (_env, { ms }) => {
     const now = Date.now.bind(Date);
     Date.now = () => now() + ms;
