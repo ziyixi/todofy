@@ -103,16 +103,19 @@ const daily = (time: string): Schedule => {
 const slotAfter = (times: readonly string[], at: number): number =>
   Math.min(...times.flatMap((time) => nextDue(daily(time), at) ?? []));
 
-/** The slot that hands out what is due at `due`, which may be up to SLOT_SPARE_MINUTES before it; null without any. */
-export function slotOf(times: readonly string[], due: number): number | null {
-  return times.length === 0 ? null : slotAfter(times, due - SLOT_SPARE_MINUTES * MINUTE_MS - 1);
+/** The first alarm close enough to the due time that had not already rung when the reminder was set. */
+export function firstSlotOf(times: readonly string[], due: number, earliest?: number): number | null {
+  const after = due - SLOT_SPARE_MINUTES * MINUTE_MS - 1;
+  return times.length === 0 ? null : slotAfter(times, Math.max(after, earliest ?? after));
 }
 
 /** The clock time at which what is due at `due` is done. */
-export const doneAt = (times: readonly string[], due: number): string => clockTime(slotOf(times, due) ?? due);
+export const doneAt = (times: readonly string[], due: number, earliest?: number): string =>
+  clockTime(firstSlotOf(times, due, earliest) ?? due);
 
 /** From when on what is due at `due` waits for no alarm any more. */
-export const slotFrom = (times: readonly string[], due: number): number => Math.max(due, slotOf(times, due) ?? due);
+export const slotFrom = (times: readonly string[], due: number, earliest?: number): number =>
+  Math.max(due, firstSlotOf(times, due, earliest) ?? due);
 
 /** The registry's rule for how long a run is worth making up. */
 export interface Limits {
@@ -139,9 +142,9 @@ function defaultEnd(due: number, next: number, times: readonly string[]): number
  * From when on the run due at `due` is late, and until when it is worth doing: never past the task's next time, and one
  * that waits for a slot not before the alarm there had its time.
  */
-export function limitsOf(rule: Limits, schedule: Schedule, due: number, times: readonly string[]) {
+export function limitsOf(rule: Limits, schedule: Schedule, due: number, times: readonly string[], earliest?: number) {
   const next = nextDue(schedule, due) ?? Number.POSITIVE_INFINITY;
-  const slot = slotFrom(times, due);
+  const slot = slotFrom(times, due, earliest);
   const end = rule.valid_default === 1 ? defaultEnd(due, next, times) : due + rule.valid_minutes * MINUTE_MS;
   const waited = slot > due ? slot + LATE_RING_MINUTES * MINUTE_MS : end;
   const valid_until = Math.min(Math.max(end, waited), next);
@@ -162,14 +165,14 @@ export interface OffSlot {
 }
 
 /** The times of `schedule` that are not a slot, in the slots' zone; none without fixed times. */
-export function offSlots(schedule: Schedule, times: readonly string[], now: number): OffSlot[] {
+export function offSlots(schedule: Schedule, times: readonly string[], now: number, earliest = now): OffSlot[] {
   if (times.length === 0) return [];
   const { once } = schedule;
   return (once === undefined ? nextRound(schedule, now) : [once])
     .filter((due) => !times.includes(clockTime(due)))
     .map((due) => {
       // A reminder cannot be moved to a time that is past, nor wait for an alarm that has rung.
-      const done = Math.max(slotOf(times, due) ?? due, once === undefined ? 0 : slotAfter(times, now));
+      const done = firstSlotOf(times, due, once === undefined ? undefined : earliest) ?? due;
       const before = Math.max(...times.flatMap((time) => lastDue(daily(time), due) ?? []));
       const nearest = due - before < Math.abs(done - due) && (once === undefined || before > now) ? before : done;
       const midnight = midnightAfter(due, SLOT_ZONE);

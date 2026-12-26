@@ -21,7 +21,15 @@ import { assistantOf, UNNAMED } from './assistants.ts';
 import { onceAt, parseSchedule } from './cron.ts';
 import { forget, reminderAlarms, replaces, wordsOf, workOf } from './reminders.ts';
 import { cronOf, earlyMs, NO_CHANNEL, type RegisteredTask, RUNNING_MS } from './schedules.ts';
-import { type AssistantRecordStores, identifier, line, RULE_FIELDS, slug, WRITE } from './schedule-tools.ts';
+import {
+  type AssistantRecordStores,
+  identifier,
+  line,
+  resetMovedTrials,
+  RULE_FIELDS,
+  slug,
+  WRITE,
+} from './schedule-tools.ts';
 import { RUN_MEMORY, withMemory } from './run-memory.ts';
 import { SLOT_TIME, SLOTS_MAX } from './slots.ts';
 import { localAnswer } from './source-tools.ts';
@@ -68,7 +76,8 @@ export function alarms(stores: AssistantRecordStores, now: number) {
     const schedule = row.once_at === null ? parseSchedule(cronOf(row)) : onceAt(row.once_at, row.zone);
     const valid_minutes = row.make_up === 'none' ? undefined : row.valid_minutes;
     const soon = earlyMs(row) < DRIFT_MINUTES * 60_000;
-    return schedule === null ? [] : [{ task: row.task, channel: row.channel, schedule, valid_minutes, soon }];
+    const earliest = row.once_at === null ? undefined : row.seen_at;
+    return schedule === null ? [] : [{ task: row.task, channel: row.channel, schedule, valid_minutes, soon, earliest }];
   });
   const placed = tasks.filter(({ channel }) => channel !== NO_CHANNEL);
   const homeless = tasks.filter(({ channel }) => channel === NO_CHANNEL).map(({ task }) => task);
@@ -243,9 +252,12 @@ export function registerAlarmTools(
           );
         if (known === undefined) forget(stores, stores.schedules.dropReminders(at));
         // Who gives no name adds a task for the assistant whose alarms will ring for it, not one that no alarm hands out.
-        const set = stores.schedules.set(wanted, who ?? stores.assistants.inCharge()?.assistant ?? UNNAMED, at);
-        if (known !== undefined && change.channel !== undefined && change.channel !== known.channel)
-          stores.trials.forget([change.task]);
+        const set = stores.schedules.set(
+          wanted,
+          who ?? stores.assistants.inCharge()?.assistant ?? UNNAMED,
+          at,
+          resetMovedTrials(stores.trials),
+        );
         const timed = known === undefined || [change.cron, once, change.channel].some((given) => given !== undefined);
         return {
           task: change.task,

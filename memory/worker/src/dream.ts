@@ -163,6 +163,8 @@ function planMerge(ctx: PlanContext, op: DreamOperation, reason: string, mergeGr
   requireEtag(op.targetExpectedEtag, target);
   if (!holds(source, ctx.today) || !holds(target, ctx.today))
     violate('ACTION_MERGE requires both source and target memories to be active');
+  if (source.newsletter !== target.newsletter)
+    violate('cannot auto-merge memories with different newsletter visibility; ask the owner');
   if (isPolarityContradiction(source.summary, target.summary))
     violate('contradictory memories cannot be auto-merged; ask the owner');
   claim(ctx.touched, source.id);
@@ -191,7 +193,6 @@ function planMerge(ctx: PlanContext, op: DreamOperation, reason: string, mergeGr
     quote,
     first_day,
     last_day,
-    newsletter: target.newsletter === 1 || source.newsletter === 1 ? 1 : 0,
     mutes: JSON.stringify(mutes),
     related: JSON.stringify(targetRelated),
   };
@@ -353,9 +354,8 @@ export function applyMemoryDream(
     const existing = store.dreamRun(dreamId);
     if (existing !== undefined) {
       if (existing.request_hash !== requestHash) throw memoryError('DREAM_ID_CONFLICT');
-      const changes = store.dreamChanges(dreamId);
       return create(ApplyMemoryDreamResponseSchema, {
-        dream: dreamMessage(existing, changes, today),
+        ...(existing.change_count > 0 ? { dream: dreamMessage(existing, store.dreamChanges(dreamId), today) } : {}),
         appliedCount: existing.change_count,
         recordedAskCount: 0,
         noop: existing.change_count === 0,
@@ -370,16 +370,6 @@ export function applyMemoryDream(
   const validatedAsks = validateAsks(request.recordedAsks, byId);
   const writes = planAll(ctx, request.operations);
   if (request.dryRun) return previewDreamResponse({ dreamId, writer, summary, requestHash, writes, now, today });
-  if (writes.length === 0) {
-    for (const ask of buildAskRows(validatedAsks, byId, new Map(), dreamId, now)) store.putDreamAsk(ask);
-    return create(ApplyMemoryDreamResponseSchema, {
-      appliedCount: 0,
-      recordedAskCount: validatedAsks.length,
-      noop: true,
-      replayed: false,
-      dryRun: false,
-    });
-  }
   const afterRev = new Map<string, number>();
   const changes: DreamChangeRow[] = writes.map((item, index) => {
     const after = amend(writing, item.before, item.next, item.confirmedAt);
@@ -409,12 +399,12 @@ export function applyMemoryDream(
     change_count: changes.length,
     rolled_back_at: 0,
   };
-  store.putDreamRun(run, changes);
+  if (changes.length || validatedAsks.length) store.putDreamRun(run, changes);
   return create(ApplyMemoryDreamResponseSchema, {
-    dream: dreamMessage(run, changes, today),
+    ...(changes.length > 0 ? { dream: dreamMessage(run, changes, today) } : {}),
     appliedCount: changes.length,
     recordedAskCount: validatedAsks.length,
-    noop: false,
+    noop: changes.length === 0,
     replayed: false,
     dryRun: false,
   });

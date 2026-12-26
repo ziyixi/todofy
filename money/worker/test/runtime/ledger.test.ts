@@ -441,12 +441,19 @@ describe('staged daily account balance file import', () => {
       name: 'ledger',
       sessionId,
       expectedRowCount: 5,
+      etag: preview.etag,
       requestId: commitRequestId,
     });
     expect(committed).toMatchObject({ startDay, endDay, rowCount: 5, addedCount: 4, changedCount: 1, deletedCount: 1 });
     // Repeating commit with the same requestId replays idempotently.
     expect(
-      await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: 5, requestId: commitRequestId }),
+      await h.api.commitBalanceImport({
+        name: 'ledger',
+        sessionId,
+        expectedRowCount: 5,
+        etag: preview.etag,
+        requestId: commitRequestId,
+      }),
     ).toEqual(committed);
 
     // Outside-range balance, transactions, and net worth remain untouched.
@@ -474,14 +481,21 @@ describe('staged daily account balance file import', () => {
       rowOffset: 0,
       balances: stagedRows,
     });
-    expect(await h.api.previewBalanceImport({ name: 'ledger', sessionId: secondSession })).toMatchObject({
+    const next = await h.api.previewBalanceImport({ name: 'ledger', sessionId: secondSession });
+    expect(next.etag).not.toBe(preview.etag);
+    expect(next).toMatchObject({
       rowCount: 5,
       addedCount: 0,
       changedCount: 0,
       deletedCount: 0,
     });
     expect(
-      await h.api.commitBalanceImport({ name: 'ledger', sessionId: secondSession, expectedRowCount: 5 }),
+      await h.api.commitBalanceImport({
+        name: 'ledger',
+        sessionId: secondSession,
+        expectedRowCount: 5,
+        etag: next.etag,
+      }),
     ).toMatchObject({
       rowCount: 5,
       addedCount: 0,
@@ -636,7 +650,13 @@ describe('staged daily account balance file import', () => {
       deletedCount: 0,
     });
     expect(
-      await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: 5400, requestId: randomUUID() }),
+      await h.api.commitBalanceImport({
+        name: 'ledger',
+        sessionId,
+        expectedRowCount: 5400,
+        etag: preview.etag,
+        requestId: randomUUID(),
+      }),
     ).toMatchObject({ rowCount: 5400, addedCount: 5400, changedCount: 0, deletedCount: 0 });
 
     // Read all 5,400 rows back via default paginated QueryAccountBalances (pageSize 4000 -> 2 pages).
@@ -713,7 +733,12 @@ describe('staged daily account balance file import', () => {
       changedCount: 0,
       deletedCount: 0,
     });
-    const commit = await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: totalRows });
+    const commit = await h.api.commitBalanceImport({
+      name: 'ledger',
+      sessionId,
+      expectedRowCount: totalRows,
+      etag: preview.etag,
+    });
     expect(commit).toMatchObject({
       rowCount: totalRows,
       addedCount: totalRows,
@@ -792,6 +817,35 @@ describe("the owner's ledger", () => {
     expect([second > first, same]).toEqual([true, count]);
     await h.api.importLedger({ name: 'ledger', startDay: ago(60), endDay: ago(50), transactions: [] });
     expect((await read())[0]).toBeGreaterThan(second);
+  });
+
+  it('gives a new time when balances or holdings were replaced, for the sums are made of them too', async () => {
+    const read = async () => {
+      const { updateTime } = await h.api.getLedger({ name: 'ledger' });
+      return updateTime === undefined ? 0 : timestampMs(updateTime);
+    };
+    const [day, account] = [ago(2), { account: 'Example Brokerage', account_ending: '0042' }];
+    await h.replaceAccountBalances({
+      ...{ start_day: day, end_day: day },
+      balances: [{ day, ...account, kind: 'investment', balance_cents: 100_000 }],
+    });
+    const balances = await read();
+    expect(balances).toBeGreaterThan(TODAY - 60_000);
+    await h.replaceAccountHoldings({
+      ...{ start_day: day, end_day: day },
+      holdings: [{ day, ...account, security: 'EXMP', units_micros: '10000000', price_micros: '100000000' }],
+    });
+    const holdings = await read();
+    expect(holdings).toBeGreaterThan(balances);
+    const sessionId = randomUUID();
+    const row = { account: 'Example Checking', accountEnding: '0001', kind: AccountKind.CHECKING, balanceCents: 5_000 };
+    await h.api.stageBalanceImport({
+      ...{ name: 'ledger', sessionId, startDay: day, endDay: day },
+      balances: [{ day, ...row }],
+    });
+    expect(await read()).toBe(holdings);
+    await h.api.commitBalanceImport({ name: 'ledger', sessionId, expectedRowCount: 1 });
+    expect(await read()).toBeGreaterThan(holdings);
   });
 
   it('pages through the days, oldest first', async () => {

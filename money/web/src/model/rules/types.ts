@@ -213,17 +213,20 @@ export function buildDisplayNames(
 }
 
 /**
- * Unambiguous BalanceKind per (account, account_ending) key. When two accounts share the same (account, ending) with
- * different kinds, omits that ambiguous key so transaction-side rules do not misclassify one kind as the other.
+ * The BalanceKind of each (account, account_ending) key, as its newest day has it: a day handed over with another kind is
+ * a slip or was corrected later. Two kinds on the same day are two accounts of one name: that key is left out, so that
+ * transaction-side rules do not take one for the other.
  */
 export function buildAccountKinds(balances: readonly BalancePoint[]): Map<string, BalanceKind> {
-  const seen = new Map<string, Set<BalanceKind>>();
-  for (const point of balances) {
-    const key = accountKey(point.account, point.accountEnding);
-    seen.set(key, (seen.get(key) ?? new Set<BalanceKind>()).add(point.kind));
+  const newest = new Map<string, { readonly day: string; readonly kinds: Set<BalanceKind> }>();
+  for (const { account, accountEnding, day, kind } of balances) {
+    const key = accountKey(account, accountEnding);
+    const own = newest.get(key);
+    if (own === undefined || day > own.day) newest.set(key, { day, kinds: new Set([kind]) });
+    else if (day === own.day) own.kinds.add(kind);
   }
   const kinds = new Map<string, BalanceKind>();
-  for (const [key, values] of seen) {
+  for (const [key, { kinds: values }] of newest) {
     if (values.size === 1) {
       const [only] = values;
       if (only !== undefined) kinds.set(key, only);

@@ -94,25 +94,20 @@ function recordCommitment(db: D1Database, row: TaskRow, now: number): D1Prepared
 export interface Settlement {
   /** How long the related session really was, in whole minutes; at most what it counted. */
   recordedSeconds?: number | undefined;
-  /**
-   * The day that was checked: its queue rows are done too, whatever day the related session counts on. While a
-   * repeating task stays open, a session of a later day belongs to the next occurrence and goes on.
-   */
-  checkedDay?: string;
 }
 /**
- * A completion settles Focus in its own batch, with no extra read: a related session is saved as a record (when it
- * reaches a minute) and stops, and the subtree's steps queued on that session's day, else on `day`, are done. The
- * record holds what the session counted, or less by focus-ask.ts's savedSeconds, whose rule this SQL repeats.
+ * Save the session on its own day. An advancing repeat settles one queue day for the whole subtree: the selected
+ * day if it has any open row, else the session day. A later timer belongs to another occurrence. A final completion
+ * closes both days. The record follows savedSeconds in focus-ask.ts.
  */
 function settleFocus(
   db: D1Database,
   id: string,
   day: string,
   now: number,
-  { recordedSeconds, checkedDay: checked = '', closes }: Settlement & { closes: boolean },
+  { recordedSeconds, closes }: Settlement & { closes: boolean },
 ): D1PreparedStatement[] {
-  const lastDay = checked && !closes ? checked : '9999-12-31';
+  const lastDay = closes ? '9999-12-31' : day;
   return [
     db
       .prepare(
@@ -128,9 +123,15 @@ function settleFocus(
     db
       .prepare(
         `${subtree} UPDATE day_steps SET done_at=?,updated_at=? WHERE task_id IN (SELECT id FROM descendants)
-        AND done_at IS NULL AND deleted_at IS NULL AND day IN (COALESCE((SELECT day FROM ${relatedTimer}),?),?)`,
+        AND done_at IS NULL AND deleted_at IS NULL AND day IN (
+          SELECT ? UNION ALL SELECT day FROM ${relatedTimer}
+          AND (? OR NOT EXISTS (
+            SELECT 1 FROM day_steps WHERE day=? AND task_id IN (SELECT id FROM descendants)
+            AND done_at IS NULL AND deleted_at IS NULL
+          ))
+        )`,
       )
-      .bind(id, now, now, lastDay, day, checked),
+      .bind(id, now, now, day, lastDay, Number(closes), day),
     db
       .prepare(
         `${subtree} UPDATE focus_timer SET state='idle',task_id='',day='',area='',target_seconds=NULL,started_at=NULL,

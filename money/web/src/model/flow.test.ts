@@ -1,4 +1,3 @@
-import { holding } from '../test/ledger.ts';
 import { SAMPLE_BOOK as book } from '../test/sample.ts';
 import {
   EQUITY_INCOME_NAME,
@@ -11,7 +10,7 @@ import {
 } from './book.ts';
 import { brief, flowGraph, OTHER_ACCOUNTS, REST, shownGroup, shownGroups, type Graph } from './flow.ts';
 import { monthOf } from './months.ts';
-import { INCOME, SPENDING, type BalancePoint, type RawEntry } from './rules/index.ts';
+import { INCOME, SPENDING, TRANSFER, type BalancePoint, type RawEntry } from './rules/index.ts';
 import { moves } from './savings.ts';
 
 const year = { from: monthOf('2026-01-01'), to: monthOf('2026-12-01') };
@@ -254,6 +253,17 @@ describe('more sources than there is room for', () => {
         accountEnding: '0001',
         excluded: false,
       },
+      {
+        day: '2026-01-03',
+        merchant: 'Employee Contribution',
+        amountCents: -150_000,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: 'Example 401k',
+        accountEnding: '',
+        excluded: false,
+      },
     ];
     const balances: BalancePoint[] = [
       {
@@ -353,11 +363,7 @@ describe('more sources than there is room for', () => {
       { day: '2026-02-17', account: 'Example CD', accountEnding: '0099', kind: 'cd', balanceCents: 1_000_000 },
       { day: '2026-02-18', account: 'Example CD', accountEnding: '0099', kind: 'cd', balanceCents: 0 },
     ];
-    // 401(k): 500 units before, 15 more on 01-03 at 100 each.
-    const holdings = ['01', '02', '03', '04', '05'].map((day, index) =>
-      holding(`2026-01-${day}`, 'Example 401k', 'EXIDX', index < 2 ? 500 : 515, 100),
-    );
-    const led = makeBook(raw, { start: '2026-01-01', end: '2026-02-28', missing: [], balances, holdings });
+    const led = makeBook(raw, { start: '2026-01-01', end: '2026-02-28', missing: [], balances });
     const jan = { from: monthOf('2026-01-01'), to: monthOf('2026-01-01') };
     const graph = flowGraph(led, { range: jan, moves: moves(led.rows, led.accountKinds), by: 'category' });
     expect(unbalanced(graph)).toEqual([]);

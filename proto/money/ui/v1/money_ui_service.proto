@@ -301,6 +301,8 @@ message PreviewBalanceImportResponse {
   int32 deleted_count = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Per-account summary, ordered by account name, last digits and kind.
   repeated BalanceImportAccountSummary accounts = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Version of the live balances used for this preview. Pass it back when confirming.
+  string etag = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of CommitBalanceImport.
@@ -322,6 +324,8 @@ message CommitBalanceImportRequest {
     (google.api.field_behavior) = OPTIONAL,
     (google.api.field_info).format = UUID4
   ];
+  // The etag from PreviewBalanceImport. Missing or stale values require a fresh preview before writing.
+  string etag = 5 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Output of CommitBalanceImport.
