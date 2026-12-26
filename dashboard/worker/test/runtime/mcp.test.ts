@@ -108,7 +108,7 @@ describe('private Home snapshot', () => {
     expect(h.outboundLog.length).toBe(outboundBefore);
   });
 
-  it('serves cached Free and Paid usage over HomeService.ReadUsage without outbound calls', async () => {
+  it('serves the cached usage over HomeService.ReadUsage without outbound calls', async () => {
     h = await startFlows({ bindings: { CANARY_ENABLED: 'false' } });
     answerProbes(h);
     await h.tick(NOW);
@@ -119,10 +119,10 @@ describe('private Home snapshot', () => {
     };
     const result = await stub.readUsage(NOW);
     expectWire(ReadUsageResponseSchema, result);
-    expect(result.usage.plan).toBe('free');
+    expect(result.usage.plan).toBe('paid');
     expect(result.usage.billing_period_start).toBe('2026-09-24');
     expect(result.usage.billing_period_end).toBe('2026-10-23');
-    expect(result.usage.alternate_rows?.find((r) => r.id === 'workers_cpu_ms')?.limit).toBe(30_000_000);
+    expect(result.usage.rows.find((r) => r.id === 'workers_cpu_ms')?.limit).toBe(30_000_000);
     expect(h.outboundLog.length).toBe(outboundBefore);
   });
 });

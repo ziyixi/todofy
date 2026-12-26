@@ -3,11 +3,9 @@
  * test/stubs/home-queue-probe.js, whose wall-clock Alarm stays off and which runs one Alarm at a pinned instant), stub
  * apps over real `Ops` service bindings. The guardrails' ledger rows are recorded as the guardrails write them. Covered:
  * an app's run over ops.catalog.v1 (runOp once, getOpRun later, the result in the ledger and the audit), a lost answer
- * sent again with the same run id and input, an app's refusal, a card's runs refused once the owner stopped the agent, a
- * shed through setGuard and its undo on Home, a shed over another override (never the agent's over the owner's, never
- * over a stop set on Home, never a shorter one), an interrupted shed never applied again once the owner's override
- * replaced it, each of Home's own operations through its existing code path (a refresh of an app that stays
- * unreachable: the reads its verification takes; a usage window run from a line's anomaly item, which clears the item
+ * sent again with the same run id and input, an app's refusal, a card's runs refused once the owner stopped the agent,
+ * each of Home's own operations through its existing code path (a refresh of an app that stays unreachable: the reads
+ * its verification takes; a usage window run from a line's anomaly item, which clears the item
  * and passes, and from an exhaustion item, which does not; an interrupted usage window, the open windows' cap and a
  * window ended on 用量; a backup verification's steps in the Alarm), the Alarm shared with the backup (one Alarm, the
  * earliest due), no queue work while a restore is unfinished, a tick that never runs the queue, and the outbound
@@ -17,7 +15,7 @@
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import { outboundPerRefresh, outboundPerTick } from '../../src/registry.ts';
-import { answerProbes, PATHS, startFlows, status, type FlowHarness } from './flows.ts';
+import { answerProbes, startFlows, status, type FlowHarness } from './flows.ts';
 import { agentPolicy, storeAgentMode, type QueueProbe, type StubApp } from './harness.ts';
 
 /**
@@ -66,7 +64,6 @@ function row(fields: Record<string, unknown> = {}): Record<string, unknown> {
     lease_id: null,
     request_id: 'h-synthetic',
     item: null,
-    kind: 'run',
     app: 'mail-hero',
     op: 'backup_now',
     tier: 'T1',
@@ -74,7 +71,6 @@ function row(fields: Record<string, unknown> = {}): Record<string, unknown> {
     target: null,
     until: null,
     params: {},
-    undo_of: null,
     state: 'queued',
     ...fields,
   };
@@ -115,7 +111,7 @@ async function start(
   h = flows;
   answerProbes(flows);
   await flows.answer('mail-hero', 'status', {
-    value: await status('mail-hero', { capabilities: ['canary_producer', 'guard', 'op_catalog'] }),
+    value: await status('mail-hero', { capabilities: ['canary_producer', 'op_catalog'] }),
   });
   const home = await flows.queue();
   await home.probeKv(...SETTLED);
@@ -241,186 +237,6 @@ describe("a card's runs", () => {
     expect(await home.probeSelect("SELECT via, result FROM ops_audit WHERE op = 'run_result'")).toEqual([
       { via: 'ops', result: 'agent_off' },
     ]);
-  });
-});
-
-describe("the guard's runs", () => {
-  it("sheds an app through setGuard until the run's end, and the owner's undo on Home clears it", async () => {
-    const { h: flows, home } = await start();
-    const shed = row({
-      op: 'shed',
-      undo: 'expires',
-      until: T + 5 * HOUR,
-      via: 'ops_owner',
-      request_id: 'r-shed',
-    });
-    await home.probeRecord([shed]);
-    await home.probeAlarm(T);
-    expect(await flows.callsOf('mail-hero', 'setGuard')).toEqual([
-      [{ level: 'shed', reason: 'owner_shed', until: new Date(T + 5 * HOUR).toISOString() }],
-    ]);
-    expect(await home.probeDoc('guard_override:mail-hero')).toEqual({
-      level: 'shed',
-      until: T + 5 * HOUR,
-      set_at: T,
-      run_id: shed.run_id,
-    });
-    expect(await runs(home)).toMatchObject([{ state: 'succeeded', effect_until: T + 5 * HOUR }]);
-    expect(await home.probeArmed()).toBeNull();
-    // The owner takes it back on Home, with a passkey for exactly that change: the Alarm comes for it at once.
-    const change = shed.run_id as string;
-    const proof = await flows.prove({ kind: 'undo', change });
-    const undone = await flows.post(`/api/v1/opsChanges/${change}:undo`, { proof, request_id: uuid() });
-    expect(undone.status).toBe(200);
-    expect(await home.probeArmed()).toBe(T);
-    await home.probeAlarm(T + MIN);
-    expect(await flows.callsOf('mail-hero', 'setGuard')).toEqual([
-      [{ level: 'normal', reason: 'quota_normal', until: null }],
-    ]);
-    expect(await home.probeDoc('guard_override:mail-hero')).toBeNull();
-    expect((await runs(home))[1]).toMatchObject({ state: 'succeeded', counters: '{"changed":1}' });
-  });
-
-  it("refuses the agent's shed over an override the owner set on Home", async () => {
-    const { h: flows, home } = await start();
-    const proof = await flows.prove({ kind: 'guard_clear', app: 'mail-hero' });
-    const answer = await flows.post(PATHS.guard, { app: 'mail-hero', level: 'normal', proof });
-    expect(answer.status).toBe(200);
-    await flows.callsOf('mail-hero', 'setGuard');
-    await home.probeRecord([row({ op: 'shed', undo: 'expires', until: T + HOUR })]);
-    await home.probeAlarm(T);
-    expect(await runs(home)).toMatchObject([{ state: 'refused', code: 'override_active' }]);
-    expect(await flows.callsOf('mail-hero', 'setGuard')).toEqual([]);
-  });
-});
-
-describe('a shed over another override', () => {
-  const shed = (until: number, fields: Record<string, unknown> = {}): Record<string, unknown> =>
-    row({
-      op: 'shed',
-      undo: 'expires',
-      until,
-      via: 'ops_owner',
-      request_id: `r-${uuid()}`,
-      ...fields,
-    });
-  const undone = async (home: QueueProbe, id: unknown) =>
-    (await home.probeSelect<{ undone_at: number | null }>('SELECT undone_at FROM ops_runs WHERE run_id = ?', id))[0]
-      ?.undone_at;
-
-  it('never shortens or lifts a stop the owner set on Home: only Home changes it', async () => {
-    const { h: flows, home } = await start();
-    expect((await flows.post(PATHS.guard, { app: 'mail-hero', level: 'shed' })).status).toBe(200);
-    const owner = await home.probeDoc('guard_override:mail-hero');
-    await flows.callsOf('mail-hero', 'setGuard');
-    // Shorter or longer, the owner's command through the MCP does not take the Home stop's place; it never was in effect.
-    await home.probeRecord([shed(T + HOUR), shed(T + 30 * HOUR)]);
-    await home.probeAlarm(T);
-    expect(await runs(home)).toMatchObject([
-      { state: 'refused', code: 'override_active' },
-      { state: 'refused', code: 'override_active' },
-    ]);
-    expect(await home.probeDoc('guard_override:mail-hero')).toEqual(owner);
-    expect(await flows.callsOf('mail-hero', 'setGuard')).toEqual([]);
-  });
-
-  it("keeps the owner's shed through the MCP from the agent's, and never shortens a shed", async () => {
-    const { home } = await start();
-    const first = shed(T + 5 * HOUR);
-    await home.probeRecord([first]);
-    await home.probeAlarm(T);
-    // The agent's shed, shorter or longer, does not replace the owner's.
-    await home.probeRecord([
-      shed(T + 2 * HOUR, {
-        via: 'ops',
-        request_id: 'h-synthetic',
-        at: T + MIN,
-      }),
-      shed(T + 9 * HOUR, {
-        via: 'ops',
-        request_id: 'h-synthetic',
-        at: T + MIN,
-      }),
-    ]);
-    await home.probeAlarm(T + MIN);
-    expect((await runs(home)).slice(1)).toMatchObject([
-      { state: 'refused', code: 'override_active' },
-      { state: 'refused', code: 'override_active' },
-    ]);
-    // The owner's shorter shed neither; a longer one extends it, and the first is no longer in effect.
-    const shorter = shed(T + 3 * HOUR, { at: T + 2 * MIN });
-    const longer = shed(T + 8 * HOUR, { at: T + 2 * MIN });
-    await home.probeRecord([shorter, longer]);
-    await home.probeAlarm(T + 2 * MIN);
-    expect((await runs(home)).slice(3)).toMatchObject([
-      { state: 'refused', code: 'override_active' },
-      { state: 'succeeded', effect_until: T + 8 * HOUR },
-    ]);
-    expect(await home.probeDoc('guard_override:mail-hero')).toMatchObject({
-      level: 'shed',
-      until: T + 8 * HOUR,
-      run_id: longer.run_id,
-    });
-    expect(await undone(home, first.run_id)).toBe(T + 2 * MIN);
-    expect(await undone(home, longer.run_id)).toBeNull();
-  });
-
-  it('keeps the shed in effect when the call for a longer one fails', async () => {
-    const { h: flows, home } = await start();
-    const first = shed(T + 5 * HOUR);
-    await home.probeRecord([first]);
-    await home.probeAlarm(T);
-    const before = await home.probeDoc('guard_override:mail-hero');
-    await flows.callsOf('mail-hero', 'setGuard');
-    await flows.answer('mail-hero', 'setGuard', { throw: 'unavailable' });
-    await home.probeRecord([shed(T + 8 * HOUR, { at: T + MIN })]);
-    await home.probeAlarm(T + MIN);
-    expect((await runs(home))[1]).toMatchObject({ state: 'failed', next_at: null });
-    // The first one is still a change in effect, and the next tick asks the app for it again, never for normal.
-    expect(await home.probeDoc('guard_override:mail-hero')).toEqual(before);
-    expect(await undone(home, first.run_id)).toBeNull();
-    await flows.callsOf('mail-hero', 'setGuard');
-    await flows.answer('mail-hero', 'setGuard', undefined);
-    await flows.tick(T + 30 * MIN);
-    expect(await flows.callsOf('mail-hero', 'setGuard')).toEqual([
-      [{ level: 'shed', reason: 'owner_shed', until: new Date(T + 5 * HOUR).toISOString() }],
-    ]);
-  });
-});
-
-describe('an interrupted shed', () => {
-  it('is never applied again over the override the owner set on Home since', async () => {
-    const { h: flows, home } = await start();
-    // Its start wrote `sent` and its override, then the isolate went away before setGuard answered.
-    const shed = row({
-      op: 'shed',
-      undo: 'expires',
-      until: T + 5 * HOUR,
-      via: 'ops_owner',
-      request_id: 'r-cut',
-    });
-    await home.probeRecord([shed]);
-    await home.probeSelect(
-      "UPDATE ops_runs SET state = 'sent', calls = 1, sends = 1, next_at = ? WHERE run_id = ?",
-      T + MIN,
-      shed.run_id,
-    );
-    await home.probeSelect(
-      'INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)',
-      'guard_override:mail-hero',
-      JSON.stringify({ level: 'shed', until: T + 5 * HOUR, set_at: T, run_id: shed.run_id }),
-      T,
-    );
-    // The owner's override on Home replaces it; the next Alarm finds the run `sent`.
-    const proof = await flows.prove({ kind: 'guard_clear', app: 'mail-hero' });
-    expect((await flows.post(PATHS.guard, { app: 'mail-hero', level: 'normal', proof })).status).toBe(200);
-    const owner = await home.probeDoc('guard_override:mail-hero');
-    expect(owner).toMatchObject({ level: 'normal' });
-    await flows.callsOf('mail-hero', 'setGuard');
-    await home.probeAlarm(T + MIN);
-    expect(await runs(home)).toMatchObject([{ state: 'lost', code: 'undone', next_at: null }]);
-    expect(await home.probeDoc('guard_override:mail-hero')).toEqual(owner);
-    expect(await flows.callsOf('mail-hero', 'setGuard')).toEqual([]);
   });
 });
 
@@ -666,7 +482,7 @@ describe("Home's own operations", () => {
     expect(await home.probeSelect('SELECT id FROM usage_windows WHERE run_id = ?', refused.run_id)).toEqual([]);
   });
 
-  it('usage_window ended on 用量: the run is undone and no longer a change in effect', async () => {
+  it('usage_window ended on 用量: the run ended early and is no longer a change in effect', async () => {
     const { h: flows, home } = await start();
     // Under way at the owner's instant (DEV_NOW is T).
     const run = row({
@@ -693,78 +509,6 @@ describe("Home's own operations", () => {
       { undone_at: T },
     ]);
     expect(await changes()).toEqual([]);
-  });
-
-  it("a change undone by hand is in effect until the app's own status shows it put back", async () => {
-    const { h: flows, home } = await start();
-    const sorting = async (off: boolean, at: number) => {
-      await flows.answer('mailsort', 'status', {
-        value: await status('mailsort', {
-          capabilities: ['op_catalog'],
-          modes: { maintenance: false, sorting_off: off, live: !off },
-          generated_at: new Date(at).toISOString(),
-        }),
-      });
-      await flows.tick(at);
-      return ((await (await flows.fetch('/api/v1/opsInbox')).json()) as { changes: { op: string }[] }).changes.map(
-        (change) => change.op,
-      );
-    };
-    const run = row({
-      app: 'mailsort',
-      op: 'mode_off',
-      tier: 'T2',
-      undo: 'manual',
-      via: 'ops_owner',
-      request_id: 'r-off',
-      at: T + 10 * MIN,
-    });
-    expect(await sorting(false, T + 10 * MIN)).toEqual([]);
-    await home.probeRecord([run]);
-    await flows.answer('mailsort', 'runOp', {
-      value: opRun(String(run.run_id), 'succeeded', {
-        op: 'mode_off',
-        started_at: new Date(T + 10 * MIN).toISOString(),
-        finished_at: new Date(T + 10 * MIN).toISOString(),
-        counters: { changed: 1 },
-      }),
-    });
-    await home.probeAlarm(T + 10 * MIN);
-    expect(await runs(home)).toMatchObject([{ state: 'succeeded', code: null }]);
-    expect(await sorting(true, T + 20 * MIN)).toEqual(['mode_off']);
-    // The owner turns sorting on again in the app's own settings: Home reads it and lists the change no more.
-    expect(await sorting(false, T + 30 * MIN)).toEqual([]);
-    expect(await home.probeSelect('SELECT undone_at FROM ops_runs WHERE run_id = ?', run.run_id)).toEqual([
-      { undone_at: T + 30 * MIN },
-    ]);
-  });
-
-  it("switch_quota_plan: the owner's on Home switches the plan; any other caller is refused before anything runs", async () => {
-    const { home } = await start();
-    await home.probeRecord([
-      row({
-        app: 'home',
-        op: 'switch_quota_plan',
-        tier: 'T2',
-        undo: 'manual',
-        via: 'ops_owner',
-        request_id: 'r-mcp',
-      }),
-      row({
-        app: 'home',
-        op: 'switch_quota_plan',
-        tier: 'T2',
-        undo: 'manual',
-        via: 'home',
-        request_id: 'r-home',
-      }),
-    ]);
-    await home.probeAlarm(T);
-    expect(await runs(home)).toMatchObject([
-      { state: 'refused', code: 'via_refused' },
-      { state: 'succeeded', counters: '{"paid":1}' },
-    ]);
-    expect(await home.probeDoc('meta')).toMatchObject({ quota_plan: 'paid' });
   });
 
   it("backup_verify: the queue's start only records it, the Alarm checks the backup in its own steps, a later read ends it", async () => {

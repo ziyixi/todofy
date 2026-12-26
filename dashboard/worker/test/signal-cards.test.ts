@@ -11,7 +11,7 @@ import type { CapabilityCondition } from '../src/capability-report.ts';
 import { CATALOG_NEAR_LIMIT_CODE } from '../src/catalog-size.ts';
 import { ACTIONS_CODES } from '../src/github-actions.ts';
 import { GUARD_CODES } from '../src/guardrails/conditions.ts';
-import { ALLOWANCES, PAID_ALLOWANCES, type Allowance } from '../src/limits.ts';
+import { ALLOWANCES, QUOTA_ORDER } from '../src/limits.ts';
 import { POLICY_INVALID_CODE } from '../src/ops-policy.ts';
 import { PROBE_ERRORS } from '../src/probe.ts';
 import { REGISTRY } from '../src/registry.ts';
@@ -59,13 +59,12 @@ const DIGEST_CODES = [
 const ANY_ENTRY_CHECKS = every<CapabilityCondition['code']>()(['capability_unreported']);
 
 /**
- * What the digest and the strip raise about an app's entry: its Ops reads and guard writes failing, its status down
- * (digest.ts), and the reasons the strip observes on it (evaluate.ts, probe.ts).
+ * What the digest and the strip raise about an app's entry: its Ops reads failing, its status down (digest.ts),
+ * and the reasons the strip observes on it (evaluate.ts, probe.ts).
  */
 const ENTRY_CODES = [
   'app_down',
   'app_unreachable',
-  'guard_apply_failed',
   'unreachable',
   'stale',
   'never_checked',
@@ -75,26 +74,19 @@ const ENTRY_CODES = [
   ...PROBE_ERRORS,
 ];
 
-/** Every quota row either plan has, with its period in each. */
-const ROWS: readonly [string, Allowance][] = [...Object.entries(ALLOWANCES), ...Object.entries(PAID_ALLOWANCES)];
-const MONTHLY = new Set(ROWS.filter(([, allowance]) => allowance.period === 'monthly').map(([id]) => id));
-const PAID_MONTHLY = Object.entries(PAID_ALLOWANCES)
-  .filter(([, allowance]) => allowance.period === 'monthly')
-  .map(([id]) => id);
+const MONTHLY = QUOTA_ORDER.filter((id) => ALLOWANCES[id].period === 'monthly');
 
 /**
- * The account's usage (digest.ts): a row high on either plan, projected high on Paid's monthly rows, a Durable Object
- * namespace's share of Free's duration, stores over their declared size (store-limits.ts), a history line's anomaly, a
+ * The account's usage (digest.ts): a row high, a monthly row projected high, stores over their declared size (store-limits.ts), a history line's anomaly, a
  * monthly line's forecast running out, and the error rate of Workers without an entry (evaluate.ts).
  */
 const CLOUDFLARE_CODES = [
-  ...ROWS.map(([id]) => `${id}_high`),
-  ...PAID_MONTHLY.map((id) => `${id}_projected_high`),
-  'do_namespace_duration_high',
+  ...QUOTA_ORDER.map((id) => `${id}_high`),
+  ...MONTHLY.map((id) => `${id}_projected_high`),
   'd1_store_over_limit',
   'r2_store_over_limit',
   ...HISTORY_LINES.map((line) => `${line}_anomaly`),
-  ...HISTORY_LINES.filter((line) => MONTHLY.has(line)).map((line) => `${line}_exhaustion`),
+  ...HISTORY_LINES.filter((line) => (MONTHLY as readonly string[]).includes(line)).map((line) => `${line}_exhaustion`),
   'error_rate',
 ];
 

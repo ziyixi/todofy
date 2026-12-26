@@ -1,9 +1,8 @@
 /**
  * contracts/ops-v1: the exact bytes the watch app's Ops code answers for fixed synthetic state (WatchState's own
  * SQLite, here node:sqlite behind the SqlStorage surface Store uses). The dashboard reads these answers: every case is
- * compared as compact JSON with test/golden/ops-v1.json, and three of them are the contract's fixtures
- * (OpsStatus/watch-ok.json, OpsStatus/watch-degraded.json, GuardState/shed-watch.json), which proto/'s codecs, Todofy's
- * schema check and the dashboard's reader test as well. `UPDATE_GOLDEN=1 npx vitest run test/ops-golden.test.ts`
+ * compared as compact JSON with test/golden/ops-v1.json, and two of them are the contract's fixtures
+ * (OpsStatus/watch-ok.json, OpsStatus/watch-degraded.json), which proto/'s codecs, Todofy's schema check and the dashboard's reader test as well. `UPDATE_GOLDEN=1 npx vitest run test/ops-golden.test.ts`
  * rewrites the golden file (never the fixtures); only for an intended change of the contract.
  *
  * Unlike Mail Hero's and Todofy's, these answers are not checked against contracts/ops-v1/legacy: a dashboard
@@ -14,7 +13,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { validate } from '../../../contracts/ops-v1/validate.mjs';
 import type { FailureCode } from '../src/health.ts';
-import { activeShed, guardState, iso, NEW_CHANGES_COUNTED, setGuard, uiUrl, watchStatus } from '../src/ops-status.ts';
+import { NEW_CHANGES_COUNTED, uiUrl, watchStatus } from '../src/ops-status.ts';
 import { Store } from '../src/store.ts';
 import type { StoreReport } from '@ziyixi/backup-kit/store';
 import { sqlStorage } from './sqlite.ts';
@@ -106,8 +105,6 @@ function cases(): Record<string, unknown> {
   watch(degraded, 'older', 'broken', { failures: 5, start: NOW - 5 * DAY, code: 'HTTP_ERROR' });
   watch(degraded, 'fine', 'active');
   degraded.setMeta('last_alarm_at', String(NOW - 13 * HOUR));
-  const shed = { level: 'shed', reason: 'do_rows_read_high', until: '2026-10-02T01:00:00Z' };
-  const guarded = setGuard(degraded, shed, NOW - 30 * MINUTE);
 
   const never = store();
   watch(never, 'new', 'active');
@@ -115,7 +112,6 @@ function cases(): Record<string, unknown> {
   const broken = store();
   broken.run('DROP TABLE changes');
 
-  const guards = store();
   const daily = backedUp('ok', Date.parse('2026-10-01T11:23:04Z'));
   return {
     'status/ok': watchStatus(fresh, env, NOW, daily),
@@ -124,15 +120,6 @@ function cases(): Record<string, unknown> {
     'status/degraded': watchStatus(degraded, env, NOW, backedUp('failed', NOW - 4 * DAY)),
     'status/never-ran': watchStatus(never, env, NOW, NOTHING),
     'status/unavailable': watchStatus(broken, env, NOW, NOTHING),
-    'guard/normal': guardState(guards, NOW),
-    'guard/set-shed': guarded,
-    'guard/shed': guardState(degraded, NOW),
-    'guard/shed-again': setGuard(degraded, shed, NOW),
-    'guard/renewed': setGuard(degraded, { ...shed, until: iso(NOW + 20 * HOUR) }, NOW),
-    'guard/cleared': setGuard(degraded, { level: 'normal', reason: 'quota_recovered', until: null }, NOW),
-    'guard/refused-too-far': setGuard(guards, { level: 'shed', reason: 'x', until: iso(NOW + 40 * HOUR) }, NOW),
-    'guard/refused-past': setGuard(guards, { level: 'shed', reason: 'x', until: iso(NOW - HOUR) }, NOW),
-    'guard/refused-shape': setGuard(guards, { level: 'shed', reason: 'Not A Code', until: iso(NOW + HOUR) }, NOW),
   };
 }
 
@@ -145,45 +132,20 @@ test('every Ops answer for the synthetic states is byte for byte the golden one'
     expect(JSON.stringify(value), name).toBe(JSON.stringify(golden[name]));
 });
 
-test("three answers are the contract's watch fixtures, byte for byte", () => {
+test("two answers are the contract's watch fixtures, byte for byte", () => {
   const actual = cases();
   const compact = (value: unknown): string => JSON.stringify(value);
   expect(compact(actual['status/ok'])).toBe(compact(fixture('OpsStatus/watch-ok.json')));
   expect(compact(actual['status/degraded'])).toBe(compact(fixture('OpsStatus/watch-degraded.json')));
-  expect(compact(actual['guard/shed'])).toBe(compact(fixture('GuardState/shed-watch.json')));
 });
 
-test('every answer passes the generated schema; a refusal is invalid_input', () => {
-  for (const [name, value] of Object.entries(cases())) {
-    const answer = typeof value === 'object' && value !== null && 'ok' in value ? value.ok : value;
-    if (typeof answer === 'object' && answer !== null && 'error' in answer) {
-      expect(answer, name).toEqual({ error: 'invalid_input' });
-      continue;
-    }
-    expect(validate(SCHEMA, name.startsWith('status/') ? 'OpsStatus' : 'GuardState', answer), name).toEqual([]);
-  }
+test('every answer passes the generated schema', () => {
+  for (const [name, answer] of Object.entries(cases())) expect(validate(SCHEMA, 'OpsStatus', answer), name).toEqual([]);
 });
 
 test('a status holds counts and codes only: never a watch name, a URL of a watched site or page text', () => {
   const text = JSON.stringify(cases());
   for (const leak of ['合成示例', 'example.org', 'kettle', 'jobs', 'quiet']) expect(text).not.toContain(leak);
-});
-
-test('the guard: a shed ends at its until; the same shed keeps its set_at', () => {
-  const target = store();
-  const shed = { level: 'shed', reason: 'do_rows_read_high', until: iso(NOW + HOUR) };
-  setGuard(target, shed, NOW - 10 * MINUTE);
-  expect(activeShed(target, NOW)).toEqual({ reason: 'do_rows_read_high', until: NOW + HOUR, setAt: NOW - 10 * MINUTE });
-  setGuard(target, shed, NOW);
-  expect(activeShed(target, NOW)?.setAt).toBe(NOW - 10 * MINUTE);
-  expect(activeShed(target, NOW + HOUR)).toBeNull();
-  expect(guardState(target, NOW + HOUR)).toEqual({
-    level: 'normal',
-    reason: null,
-    until: null,
-    set_at: null,
-    deferred: [],
-  });
 });
 
 test('new changes are counted up to a bound (one index row each)', () => {

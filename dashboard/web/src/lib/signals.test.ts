@@ -1,5 +1,5 @@
 import { registry } from '../test/fixtures';
-import { cardOf, heldName, lossOf, OWNER_QUESTION, signalHelp, signalName } from './signals';
+import { cardOf, lossOf, OWNER_QUESTION, signalHelp, signalName } from './signals';
 
 const REG = registry();
 const CARDS = REG.signals ?? [];
@@ -51,12 +51,11 @@ describe('signals', () => {
     expect(new Set(CARDS.map(({ repair }) => repair)).size).toBe(4);
   });
 
-  it("names what holds a part: the owner's own shed as the guard names it, else the signal", () => {
-    expect(heldName(REG, 'mail-hero', 'owner_shed')).toBe('手动降载');
+  it('names every signal that holds a part', () => {
     const holds = REG.flows.flatMap((flow) =>
       flow.stages.flatMap((stage) => (stage.hold_signals ?? []).map((code) => ({ entry: stage.entry ?? '', code }))),
     );
     expect(holds.length).toBeGreaterThan(0);
-    for (const { entry, code } of holds) expect(heldName(REG, entry, code), `${entry} ${code}`).not.toMatch(/未登记/);
+    for (const { entry, code } of holds) expect(signalName(REG, entry, code), `${entry} ${code}`).not.toMatch(/未登记/);
   });
 });

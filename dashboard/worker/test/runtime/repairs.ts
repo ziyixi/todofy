@@ -24,7 +24,7 @@ const TASK = 'trig_0Synthetic0Repair0Task';
 const WAKE_URL = `https://api.anthropic.com/v1/claude_code/routines/${TASK}/fire`;
 
 /** Mail Hero takes operations here, which its fixture does not. */
-const CAPABILITIES = ['canary_producer', 'guard', 'op_catalog'];
+const CAPABILITIES = ['canary_producer', 'op_catalog'];
 
 type Signal = OpsStatus['signals'][number];
 /** An app's error `code`, there since `at`. */

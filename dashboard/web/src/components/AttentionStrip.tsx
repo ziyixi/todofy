@@ -8,7 +8,7 @@ import {
 } from '../../../worker/src/api-types.ts';
 import { formatClock, formatDayTime, formatDuration, formatFullTime } from '../lib/format';
 import { flowOf, nameOf, stageOf, targetHash, targetLabel, type Reg } from '../lib/registry';
-import { heldName, lossOf, LOSSES, signalName, type Loss } from '../lib/signals';
+import { lossOf, LOSSES, signalName, type Loss } from '../lib/signals';
 import { routeHash } from '../router';
 import { LevelMark, LevelShape } from './status';
 import { AttentionActions } from './AttentionActions';
@@ -84,7 +84,7 @@ function StripExtras({ reg, held, info }: { reg: Reg; held: Attention['held']; i
           <li key={`held:${item.entry}:${item.code}`}>
             <a className="tag tag-held" href={targetHash(reg, item.target)}>
               <LevelShape level="held" size={10} />
-              已暂停：{what}（{heldName(reg, item.entry, item.code)}）
+              已暂停：{what}（{signalName(reg, item.entry, item.code)}）
             </a>
           </li>
         );
@@ -211,7 +211,7 @@ export function AttentionStrip({
           {lastTick
             ? `定时检查已 ${formatDuration(now.getTime() - new Date(lastTick).getTime())} 未运行`
             : '定时检查还没有运行过'}
-          ：自动降载和金丝雀都已停止，页面数据可能过时。
+          ：巡检和金丝雀都已停止，页面数据可能过时。
         </p>
       ) : null}
       {unavailable > 0 ? (

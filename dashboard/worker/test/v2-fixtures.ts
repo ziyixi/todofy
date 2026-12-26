@@ -215,7 +215,7 @@ export function usageView(usage: SyntheticUsage = usageWithScripts(5), now = NOW
     last_error: null,
     last_error_at: null,
     consecutive_failures: 0,
-    rows: data?.rows ?? [],
+    rows: data?.paid_rows ?? [],
     unclassified_r2_operations: data?.unclassified_r2_operations ?? 0,
   };
 }
@@ -230,6 +230,7 @@ export function usageDoc(usage: SyntheticUsage = usageWithScripts(5), now = NOW)
     day: '2026-09-29',
     month: '2026-09-01',
     rows: data.rows,
+    paid_rows: data.paid_rows,
     resources: data.resources,
     last_attempt_at: now,
   };

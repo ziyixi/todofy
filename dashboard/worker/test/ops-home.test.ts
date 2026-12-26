@@ -185,23 +185,22 @@ describe('the inbox', () => {
     ]);
   });
 
-  it('names each change in effect, and whether Home can put it back', async () => {
+  it('names each change in effect', async () => {
     const ops = await setUp();
     const until = NOW + 3 * HOUR;
     const timed = { undo: 'expires', until } as const;
-    ops.ledger.record(run(null, { run_id: 'op-1', op: 'shed', ...timed }));
+    ops.ledger.record(run(null, { run_id: 'op-1', op: 'pause_processing', app: 'todofy', ...timed }));
     ops.ledger.record(run(null, { run_id: 'op-2', op: 'pause_sending', ...timed, via: 'home', at: NOW - MINUTE }));
     // It ran and left nothing to put back.
     ops.ledger.record(run(null, { run_id: 'op-3' }));
     expect((await inbox(ops)).changes).toEqual([
       {
         name: 'opsChanges/op-1',
-        app: 'mail-hero',
-        op: 'shed',
+        app: 'todofy',
+        op: 'pause_processing',
         until: iso(until),
         undo: 'expires',
-        undoable: true,
-        op_title: '延后后台任务',
+        op_title: '暂停处理',
       },
       {
         name: 'opsChanges/op-2',
@@ -209,7 +208,6 @@ describe('the inbox', () => {
         op: 'pause_sending',
         until: iso(until),
         undo: 'home',
-        undoable: false,
         op_title: '暂停投递',
       },
     ]);
@@ -228,7 +226,7 @@ describe('the inbox', () => {
         result: 'ok',
         verify: null,
       });
-      const change = { run_id: `op-${String(n)}`, op: 'shed', undo: 'expires', until: NOW + HOUR } as const;
+      const change = { run_id: `op-${String(n)}`, op: 'pause_sending', undo: 'expires', until: NOW + HOUR } as const;
       ops.ledger.record(run(null, change));
     }
     const codes = Array.from({ length: NOT_YET_MAX + 3 }, (_, n) => `${APP}/synthetic_${String(n)}`);
@@ -447,7 +445,9 @@ describe("an app's record", () => {
     ops.ledger.record(run(null, { run_id: 'op-retry', op: 'retry_failed_deliveries' }));
     const refusal = "state = 'refused', code = 'daily_cap', finished_at = at + 60000";
     ops.store.storage.sql.exec(`UPDATE ops_runs SET ${refusal} WHERE run_id = 'op-retry'`);
-    ops.ledger.record(run(null, { run_id: 'op-undo', op: 'shed', kind: 'undo', undo_of: 'op-shed' }));
+    // A row an older release's undo left is no run of its operation.
+    ops.ledger.record(run(null, { run_id: 'op-undo', op: 'pause_sending' }));
+    ops.store.storage.sql.exec("UPDATE ops_runs SET kind = 'undo', undo_of = 'op-1' WHERE run_id = 'op-undo'");
     const record = await recordOf(ops, 'mail-hero');
     expect([record.name, record.generated_at]).toEqual(['appRecords/mail-hero', iso(NOW)]);
     const declared = REGISTRY.operations.filter((operation) => operation.entry === 'mail-hero');
@@ -475,8 +475,7 @@ describe("an app's record", () => {
         finished_at: iso(NOW - 29 * MINUTE),
       },
     ]);
-    // An undo is no run of its operation.
-    expect(operation('shed')).toMatchObject({ undo: 'expires', until_max_hours: 36, runs: [] });
+    expect(operation('pause_sending')).toMatchObject({ undo: 'expires', until_max_hours: 24, runs: [] });
     expect(record.items.map((item) => [item.name, item.state])).toEqual([
       [nameOf(second), 'new'],
       [nameOf(first), 'closed'],
@@ -490,7 +489,6 @@ describe("an app's record", () => {
       open(ops, 'synthetic_slow', { app: 'dashboard', object: `part-${String(n)}` });
     const own = await recordOf(ops, 'home');
     expect([own.items.length, own.items_omitted]).toEqual([APP_ITEMS_MAX, 2]);
-    expect(own.operations.find((operation) => operation.id === 'switch_quota_plan')?.home_only).toBe(true);
     // A private app has a record too.
     expect(await recordOf(ops, APP)).toMatchObject({ operations: [], items: [] });
     for (const name of ['appRecords/no-such-app', 'opsItems/M-1', 'mail-hero'])
@@ -594,19 +592,8 @@ describe("the owner's writes on Home", () => {
     expect(ops.readRows('SELECT doc FROM state WHERE key = ?', SWITCHES_KEY)).toHaveLength(1);
   });
 
-  it('put a change back and restore a batch with the passkey, each as an operation of its own', async () => {
+  it('restore a batch with the passkey, as an operation of its own', async () => {
     const ops = await setUp();
-    ops.ledger.record(run(null, { run_id: 'op-shed', op: 'shed', undo: 'expires', until: NOW + 3 * HOUR }));
-    const undo = (name: string, proof?: string): Promise<HomeAnswer<unknown>> =>
-      ops.state.undoOpsChange(name, proof, request(++requests), NOW);
-    expect(await undo('opsChanges/op-shed')).toEqual(refused('passkey_required', true));
-    const undoing = await undo('opsChanges/op-shed', await prove(ops, { kind: 'undo', change: 'op-shed' }));
-    const { run_id } = value(undoing) as W.UndoOpsChangeResponse;
-    expect(ops.ledger.get(run_id)).toMatchObject({ kind: 'undo', undo_of: 'op-shed', via: 'home' });
-    expect((await inbox(ops)).changes).toEqual([]);
-    expect(await undo('opsChanges/op-shed')).toEqual(refused('change_not_found'));
-    expect(await undo('op-shed')).toEqual(refused('invalid_input'));
-
     const batch = 'synthetic:20261128-batch';
     const restore = (proof?: string): Promise<HomeAnswer<unknown>> =>
       ops.state.restoreStorageBatch(batch, proof, request(++requests), NOW);

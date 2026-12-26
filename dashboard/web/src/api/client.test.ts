@@ -62,25 +62,24 @@ describe('api client', () => {
   });
 
   it('sends same-origin JSON mutations directly with the request_id', async () => {
-    const calls = installFetch(() => json({ guard: scenario.ops.guard }));
-    expect(await api.setGuard('shed', 'mail-hero', undefined, REQUEST_ID)).toEqual({ guard: scenario.ops.guard });
-    // A clear carries the owner's passkey proof.
-    await api.setGuard('normal', 'mail-hero', SECRET, REQUEST_ID);
-    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`POST ${PATHS.guard}`, `POST ${PATHS.guard}`]);
-    expect(calls.map((call) => [call.headers['x-csrf-token'], call.headers['content-type'], call.body])).toEqual([
-      ['1', 'application/json', `{"level":"shed","request_id":"${REQUEST_ID}","app":"mail-hero"}`],
-      [
-        '1',
-        'application/json',
-        `{"level":"normal","request_id":"${REQUEST_ID}","app":"mail-hero","proof":"${SECRET}"}`,
-      ],
-    ]);
+    const calls = installFetch(() => json({ run_id: 'op-synthetic' }));
+    // What the owner's passkey confirms carries its proof.
+    expect(await api.restoreStorageBatch('tasks-copies:sample-1', SECRET, REQUEST_ID)).toEqual({
+      run_id: 'op-synthetic',
+    });
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(['POST /api/v1/opsInbox:restoreStorageBatch']);
+    expect(calls[0]?.headers).toMatchObject({ 'x-csrf-token': '1', 'content-type': 'application/json' });
+    expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({
+      batch: 'tasks-copies:sample-1',
+      proof: SECRET,
+      request_id: REQUEST_ID,
+    });
   });
 
   it('makes a request_id per action unless the caller passes one', async () => {
-    const calls = installFetch(() => json({ guard: scenario.ops.guard }));
-    await api.setGuard('shed', 'mail-hero');
-    await api.setGuard('shed', 'mail-hero');
+    const calls = installFetch(() => json({ run_id: 'op-synthetic' }));
+    await api.restoreStorageBatch('tasks-copies:sample-1', SECRET);
+    await api.restoreStorageBatch('tasks-copies:sample-1', SECRET);
     const ids = calls
       .filter((call) => call.method === 'POST')
       .map((call) => (JSON.parse(call.body ?? '{}') as { request_id: string }).request_id);
@@ -123,7 +122,7 @@ describe('api client', () => {
 
   it('names the token failure with the Worker’s reason', async () => {
     installFetch(() => apiError(401, 'unauthorized', '未登录或凭据无效'));
-    await expect(api.setGuard('shed', 'mail-hero')).rejects.toMatchObject({
+    await expect(api.startCanary('mail-todofy')).rejects.toMatchObject({
       status: 401,
       code: 'unauthorized',
       message: '未登录或凭据无效',

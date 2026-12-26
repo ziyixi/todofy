@@ -18,7 +18,6 @@ position = 32
 type = "ops_v1"
 provider = "fleet"
 binding = "CODEX_GATEWAY"
-guard = false
 
 # Where its spans go (the plugin `tracing`), in OpenTelemetry's own OTLP; the store being away costs it nothing.
 [[dependencies]]

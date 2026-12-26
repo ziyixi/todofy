@@ -511,7 +511,7 @@ class CatalogTests(unittest.TestCase):
     def test_a_probe_beside_ops_is_typed_and_same_origin(self):
         manifest = DEMO.replace(
             NONE,
-            'type = "ops_v1"\nbinding = "DEMO"\nguard = false\n'
+            'type = "ops_v1"\nbinding = "DEMO"\n'
             '[entries.status.probe]\npath = "/robots.txt"\nexpect = [200]\ncontent_type = "text/plain"',
         )
 
@@ -752,7 +752,6 @@ position = 2
 type = "ops_v1"
 provider = "fleet"
 binding = "NEWSLETTER"
-guard = false
 """
 
     def vps(self, operations="", test="", change=("", "")):
@@ -762,7 +761,7 @@ guard = false
         (root / "newsletter/app.toml").write_text(self.NEWSLETTER.format(test=test).replace(*change) + operations)
         return load_bound(root, FLEET_BINDING)
 
-    def test_vps_monitor_requires_exact_provider_entrypoint_and_no_guard(self):
+    def test_vps_monitor_requires_the_exact_provider_and_entrypoint(self):
         loaded = self.vps()
         self.assertEqual(loaded.entries[-1]["status"]["provider"], "fleet")
         # Home's binding is generated from the status: Fleet's one VpsOps, told the app by its props; never an Ops.
@@ -770,7 +769,6 @@ guard = false
         # The entry is the app's own (its workloads' part-of label names the same id).
         for change in [
             ('provider = "fleet"', 'provider = "other"'),
-            ("guard = false", "guard = true"),
             ('id = "newsletter"\nname', 'id = "newsletter-engine"\nname'),
             ("ghcr.io/ziyixi/", "ghcr.io/other/"),
         ]:
@@ -824,13 +822,9 @@ guard = false
         head, tail = DEMO.split("[[workers]]", 1)
         return self.fixture(head + test + "[[workers]]" + tail.replace(NONE, status) + operations)
 
-    def guarded(self, operations, guard="true", test=""):
-        """The fixture with an ops_v1 status on Home's (synthetic) binding of the Ops entrypoint."""
-        root = self.operations_fixture(operations, test, f'type = "ops_v1"\nbinding = "DEMO"\nguard = {guard}')
-        return load_bound(root, DEMO_BINDING)
-
     def test_homes_dependencies_are_the_ops_bindings_with_the_worker_that_answers(self):
-        region = catalog.ops_dependencies_region(self.guarded("", guard="false"))
+        root = self.operations_fixture("", "", 'type = "ops_v1"\nbinding = "DEMO"')
+        region = catalog.ops_dependencies_region(load_bound(root, DEMO_BINDING))
         [declared] = tomllib.loads(region)["dependencies"]
         self.assertEqual(
             {key: declared[key] for key in ("app", "service", "via", "name")},
@@ -852,7 +846,6 @@ guard = false
                     "tier": "T1",
                     "undo": "idempotent",
                     "until_max_hours": None,
-                    "effect_mode": None,
                     "target": None,
                     "per_utc_day": None,
                     "via": None,
@@ -911,9 +904,6 @@ guard = false
             "until zero": op.replace('"idempotent"', '"expires"') + "until_max_hours = 0\n",
             "until beyond a kept run": op.replace('"idempotent"', '"expires"') + "until_max_hours = 721\n",
             "until bool": op.replace('"idempotent"', '"expires"') + "until_max_hours = true\n",
-            "effect mode of a run that undoes itself": op + 'effect_mode = "demo_off"\n',
-            "effect mode without a status": op.replace('"T1"', '"T2"').replace('"idempotent"', '"manual"')
-            + 'effect_mode = "demo_off"\n',
             "target none": op + 'target = "none"\n',
             "target text": op + 'target = "a folder"\n',
             "per day zero": op + "per_utc_day = 0\n",
@@ -950,14 +940,6 @@ guard = false
         for name, operations in mutations.items():
             with self.subTest(name), self.assertRaises(catalog.CatalogError):
                 catalog.load_catalog(self.operations_fixture(operations))
-
-    def test_a_change_undone_by_hand_names_the_status_mode_that_shows_it(self):
-        op = self.OPERATION.replace('"T1"', '"T2"').replace('"idempotent"', '"manual"')
-        named = self.guarded(op + 'effect_mode = "demo_off"\n', "false", self.TEST).operations
-        self.assertEqual([(row["undo"], row["effect_mode"]) for row in named], [("manual", "demo_off")])
-        for change in (op + 'effect_mode = "Demo-Off"\n', self.OPERATION + 'effect_mode = "demo_off"\n'):
-            with self.subTest(change=change), self.assertRaisesRegex(catalog.CatalogError, "effect_mode"):
-                self.guarded(change, "false", self.TEST)
 
     def test_an_operation_run_names_the_apps_own_test(self):
         for test in (
@@ -1004,50 +986,11 @@ guard = false
             with self.subTest(status=status), self.assertRaisesRegex(catalog.CatalogError, "entry"):
                 catalog.load_catalog(self.operations_fixture(operations, status=status))
 
-    def test_the_guard_is_the_operation_shed_of_every_guarded_entry(self):
-        shed = (
-            '\n[[operations]]\nid = "shed"\ntitle = "延后后台任务"\ndescription = "合成的守护：到期前延后后台任务。"\n'
-            'method = "set_guard"\ntier = "T1"\nundo = "expires"\nuntil_max_hours = 36\ncost = { model_microusd = 0 }\n'
-            'expected_signals = [{ source = "demo", code = "guard_shed" }]\n'
-        )
-        self.assertEqual(
-            [(op["entry"], op["id"], op["method"]) for op in self.guarded(shed).operations],
-            [("demo", "shed", "set_guard")],
-        )
-        self.assertEqual(self.guarded("", guard="false").operations, [])
-        # Both directions: a guarded entry without shed, shed without the guard.
-        for operations, guard in (("", "true"), (shed, "false")):
-            with self.subTest(guard=guard), self.assertRaisesRegex(catalog.CatalogError, "guard"):
-                self.guarded(operations, guard)
-        for old, new in (
-            ('id = "shed"', 'id = "defer"'),
-            ('tier = "T1"', 'tier = "T2"'),
-            ("until_max_hours = 36", "until_max_hours = 37"),
-            ('undo = "expires"\nuntil_max_hours = 36', 'undo = "idempotent"'),
-            ('method = "set_guard"', 'method = "set_guard"\ntarget = "watch"'),
-            ('method = "set_guard"', 'method = "set_guard"\nper_utc_day = 1'),
-            ('method = "set_guard"', 'method = "set_guard"\nvia = ["agent", "owner_mcp"]'),
-        ):
-            with self.subTest(change=new), self.assertRaises(catalog.CatalogError):
-                self.guarded(shed.replace(old, new))
-        # The guard is never on an entry Home does not bind.
-        with self.assertRaises(catalog.CatalogError):
-            catalog.load_catalog(self.operations_fixture(shed, ""))
-
     def test_the_real_operations_are_declared_once_on_their_entries(self):
         loaded = public()
-        self.assertEqual(
-            [(op["entry"], op["id"]) for op in loaded.operations if op["method"] == "set_guard"],
-            [("mail-hero", "shed"), ("todofy", "shed"), ("watch", "shed"), ("personal-mcp", "shed")],
-        )
         for op in loaded.operations:
             with self.subTest(op=op["entry"] + ":" + op["id"]):
-                if op["method"] == "set_guard":
-                    self.assertEqual(
-                        (op["until_max_hours"], op["expected_signals"]),
-                        (36, [{"source": op["entry"], "code": "guard_shed"}]),
-                    )
-                elif op["method"] == "home":
+                if op["method"] == "home":
                     # Home's own: its test compares the manifest with the table its code runs.
                     self.assertEqual(op["entry"], "home")
                     source = (catalog.REPO / loaded.apps["dashboard"]["operations_test"]).read_text(encoding="utf-8")

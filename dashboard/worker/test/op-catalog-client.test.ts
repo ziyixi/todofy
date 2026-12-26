@@ -26,7 +26,7 @@ import { contractErrors } from './contract.ts';
 const NOW = Date.parse('2026-11-28T12:00:00Z');
 const HOUR = 3_600_000;
 const RUN_ID = 'op-2026-11-28-3f9c1a2b';
-const STATUS = { capabilities: ['canary_producer', 'guard', 'op_catalog'] };
+const STATUS = { capabilities: ['canary_producer', 'op_catalog'] };
 const input = (fields: Record<string, unknown> = {}) =>
   ({
     run_id: RUN_ID,
@@ -94,7 +94,6 @@ const declared = (fields: Partial<OperationDef> = {}): OperationDef => ({
   tier: 'T2',
   undo: 'expires',
   until_max_hours: 33,
-  effect_mode: null,
   target: 'folder',
   per_utc_day: null,
   via: ['owner_mcp', 'owner_home'],
@@ -111,17 +110,18 @@ describe('what the client offers', () => {
       method: 'run_op',
       tier: 'T1',
     });
-    // The guard's shed is ops-v1's setGuard, never a run; another app's operation is not this one's.
-    expect(catalogOperation('mail-hero', 'shed')).toBeUndefined();
+    // Another app's operation is not this one's, and Home's own (the canary's) are never a run.
     expect(catalogOperation('todofy', 'backup_now')).toBeUndefined();
-    expect(REGISTRY.operations.some((op) => op.entry === 'mail-hero' && op.id === 'shed')).toBe(true);
+    const own = 'canary_run';
+    expect(REGISTRY.operations.find((op) => op.id === own)).toMatchObject({ entry: 'home', method: 'home' });
+    expect(catalogOperation('mail-hero', own)).toBeUndefined();
     const { env, calls } = recordingEnv({ runOp: () => run(), getOpRun: () => run() });
     for (const [fields, app] of [
-      [{ op: 'shed' }, 'mail-hero'],
+      [{ op: own }, 'mail-hero'],
       [{ op: 'reboot_everything' }, 'mail-hero'],
       [{}, 'todofy'],
-      [{ op: 'shed' }, 'todofy'],
-      [{ op: 'shed' }, 'watch'],
+      [{ op: own }, 'todofy'],
+      [{ op: own }, 'watch'],
       [{}, 'fleet'],
     ] as const) {
       expect(await call(env, fields, STATUS, app)).toEqual({ ok: false, code: 'not_offered' });

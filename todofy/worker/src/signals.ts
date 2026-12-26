@@ -7,7 +7,6 @@ export const SIGNALS = {
   due_backlog: 'now',
   gemini_budget_80: 'now',
   gemini_budget_95: 'now',
-  guard_shed: 'nothing',
   maintenance_mode: 'now',
   op_paused: 'nothing',
   processing_paused: 'nothing',

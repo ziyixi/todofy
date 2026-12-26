@@ -40,7 +40,6 @@
     "ui_url": "https://mail.example.org/",
     "capabilities": [
       "canary_producer",
-      "guard",
       "op_catalog"
     ]
   },
@@ -57,15 +56,11 @@
       "backup_active": true
     },
     "guard": {
-      "level": "shed",
-      "reason": "d1_reads_high",
-      "until": "2026-09-29T13:00:00.000Z",
-      "set_at": "2026-09-29T12:00:00.000Z",
-      "deferred": [
-        "raw_reconcile",
-        "lifecycle_retention",
-        "canary_cleanup"
-      ]
+      "level": "normal",
+      "reason": null,
+      "until": null,
+      "set_at": null,
+      "deferred": []
     },
     "signals": [
       {
@@ -119,12 +114,6 @@
         "metrics": {}
       },
       {
-        "code": "guard_shed",
-        "metrics": {
-          "seconds_left": 3600
-        }
-      },
-      {
         "code": "send_paused",
         "metrics": {}
       }
@@ -150,7 +139,6 @@
     "ui_url": "https://mail.example.org/",
     "capabilities": [
       "canary_producer",
-      "guard",
       "op_catalog"
     ]
   },
@@ -167,10 +155,10 @@
       "backup_active": true
     },
     "guard": {
-      "level": "shed",
-      "reason": "d1_reads_high",
-      "until": "2026-09-29T13:00:00.000Z",
-      "set_at": "2026-09-29T12:00:00.000Z",
+      "level": "normal",
+      "reason": null,
+      "until": null,
+      "set_at": null,
       "deferred": []
     },
     "signals": [
@@ -256,12 +244,6 @@
         "metrics": {}
       },
       {
-        "code": "guard_shed",
-        "metrics": {
-          "seconds_left": 3600
-        }
-      },
-      {
         "code": "send_paused",
         "metrics": {}
       }
@@ -287,7 +269,6 @@
     "ui_url": "https://mail.example.org/",
     "capabilities": [
       "canary_producer",
-      "guard",
       "op_catalog"
     ]
   },
@@ -350,7 +331,6 @@
     "ui_url": "https://mail.example.org/",
     "capabilities": [
       "canary_producer",
-      "guard",
       "op_catalog"
     ]
   },
@@ -408,7 +388,6 @@
     "ui_url": "https://mail.example.org/",
     "capabilities": [
       "canary_producer",
-      "guard",
       "op_catalog"
     ]
   },
@@ -458,7 +437,6 @@
     "ui_url": "https://mail.example.org/",
     "capabilities": [
       "canary_producer",
-      "guard",
       "op_catalog"
     ]
   },
@@ -489,11 +467,10 @@
     "ui_url": "https://mail.example.org/",
     "capabilities": [
       "canary_producer",
-      "guard",
       "op_catalog"
     ]
   },
-  "status/unavailable-shed": {
+  "status/unavailable-snapshot": {
     "version": "ops-v1",
     "app": "mail-hero",
     "generated_at": "2026-09-29T12:00:00.000Z",
@@ -503,15 +480,11 @@
       "force_send_paused": false
     },
     "guard": {
-      "level": "shed",
-      "reason": "d1_reads_high",
-      "until": "2026-09-29T13:00:00.000Z",
-      "set_at": "2026-09-29T12:00:00.000Z",
-      "deferred": [
-        "raw_reconcile",
-        "lifecycle_retention",
-        "canary_cleanup"
-      ]
+      "level": "normal",
+      "reason": null,
+      "until": null,
+      "set_at": null,
+      "deferred": []
     },
     "signals": [
       {
@@ -524,7 +497,6 @@
     "ui_url": "https://mail.example.org/",
     "capabilities": [
       "canary_producer",
-      "guard",
       "op_catalog"
     ]
   },
@@ -566,56 +538,8 @@
     "ui_url": null,
     "capabilities": [
       "canary_producer",
-      "guard",
       "op_catalog"
     ]
-  },
-  "guard/normal": {
-    "level": "normal",
-    "reason": null,
-    "until": null,
-    "set_at": null,
-    "deferred": []
-  },
-  "guard/shed": {
-    "level": "shed",
-    "reason": "d1_reads_high",
-    "until": "2026-09-29T18:00:00.000Z",
-    "set_at": "2026-09-29T12:00:00.000Z",
-    "deferred": [
-      "raw_reconcile",
-      "lifecycle_retention",
-      "canary_cleanup"
-    ]
-  },
-  "guard/shed-again": {
-    "level": "shed",
-    "reason": "d1_reads_high",
-    "until": "2026-09-29T18:00:00.000Z",
-    "set_at": "2026-09-29T12:00:00.000Z",
-    "deferred": [
-      "raw_reconcile",
-      "lifecycle_retention",
-      "canary_cleanup"
-    ]
-  },
-  "guard/renewed": {
-    "level": "shed",
-    "reason": "d1_reads_high",
-    "until": "2026-09-29T20:00:00.000Z",
-    "set_at": "2026-09-29T12:01:00.000Z",
-    "deferred": [
-      "raw_reconcile",
-      "lifecycle_retention",
-      "canary_cleanup"
-    ]
-  },
-  "guard/cleared": {
-    "level": "normal",
-    "reason": null,
-    "until": null,
-    "set_at": null,
-    "deferred": []
   },
   "delivery/unknown": {
     "state": "unknown",

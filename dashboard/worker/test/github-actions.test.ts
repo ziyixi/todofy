@@ -436,7 +436,6 @@ describe('a failed run', () => {
       },
       latestFinished: null,
       lastTickAt: NOW,
-      guardFailures: Object.fromEntries(OPS_APPS.map((app) => [app, 0])) as DigestInput['guardFailures'],
       apps: Object.fromEntries(
         OPS_APPS.map((app) => [app, { consecutive_failures: 0, status: null, status_at: null }]),
       ) as DigestInput['apps'],

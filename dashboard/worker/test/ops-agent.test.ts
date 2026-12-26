@@ -108,8 +108,8 @@ describe('OpsAgentApi', () => {
       ['owner', 'decide', { ...decide, via: 'home' }],
       ['owner', 'decide', { ...decide, decision: { kind: 'approve' } }],
       ['owner', 'decide', { ...decide, decision: { kind: 'note', note: '字'.repeat(501) } }],
-      ['owner', 'command', { request_id: request(3), command: { kind: 'run', op: 'shed' } }],
-      ['owner', 'command', { command: { kind: 'undo', change_id: 'op-1' } }],
+      ['owner', 'command', { request_id: request(3), command: { kind: 'run', op: 'pause_sending' } }],
+      ['owner', 'command', { request_id: request(4), command: { kind: 'undo', change_id: 'op-1' } }],
     ];
     for (const [role, method, input] of refused)
       expect([method, input, await outcome(ops[role], method, input)]).toEqual([method, input, 'invalid_input']);

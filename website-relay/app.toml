@@ -31,7 +31,6 @@ position = 8
 # Complete content checks and verified publication receipts, via a private binding.
 type = "ops_v1"
 binding = "NOTION_PUBLISH"
-guard = false
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
 [plugins.jobs]

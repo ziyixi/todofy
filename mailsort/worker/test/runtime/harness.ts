@@ -109,7 +109,6 @@ export interface Harness {
   readonly up: FakeUpstream;
   readonly logs: string[];
   opsStatus(): Promise<Record<string, unknown>>;
-  opsSetGuard(input: unknown): Promise<unknown>;
   /** ops.catalog.v1 over the same entrypoint (a rejection's message ends with its error code). */
   opsRunOp(input: unknown): Promise<Record<string, unknown>>;
   opsGetOpRun(runId: unknown): Promise<Record<string, unknown>>;
@@ -278,7 +277,6 @@ async function startRuntime(options: HarnessOptions, bindings: Record<string, st
               if (op === 'sql') return Response.json({ ok: await stub.sqlForTests(...args) })
               if (op === 'meter') return Response.json({ ok: await stub.takeRowMeter() })
               if (op === 'ops_status') return Response.json({ ok: await env.OPS.status() })
-              if (op === 'ops_guard') return Response.json({ ok: await env.OPS.setGuard(args[0]) })
               if (op === 'ops_run') return Response.json({ ok: await env.OPS.runOp(args[0]) })
               if (op === 'ops_get') return Response.json({ ok: await env.OPS.getOpRun(args[0]) })
               return Response.json({ error: 'unknown op' })
@@ -370,7 +368,6 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     logs,
     fetch: fetchSort,
     opsStatus: async () => (await probe('ops_status', [])) as Record<string, unknown>,
-    opsSetGuard: (input) => probe('ops_guard', [input]),
     opsRunOp: async (input) => (await probe('ops_run', [input])) as Record<string, unknown>,
     opsGetOpRun: async (runId) => (await probe('ops_get', [runId])) as Record<string, unknown>,
     api: createHttpClient(MailsortUiService, send),

@@ -36,7 +36,6 @@ position = 42
 # the backup. Never a title, a composer or how long somebody practised.
 type = "ops_v1"
 binding = "PIANO"
-guard = false
 
 [[access]]
 key = "piano"

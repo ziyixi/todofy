@@ -10,7 +10,7 @@ import { startHarness, type Harness } from './harness.ts';
 
 const NOW = Date.parse('2026-11-28T12:00:00Z');
 const RUN_ID = 'op-2026-11-28-3f9c1a2b';
-const STATUS = { capabilities: ['canary_producer', 'guard', 'op_catalog'] };
+const STATUS = { capabilities: ['canary_producer', 'op_catalog'] };
 const INPUT = { run_id: RUN_ID, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' };
 const QUEUED = {
   run_id: RUN_ID,
@@ -92,12 +92,12 @@ describe('the ops.catalog.v1 client over a service binding', () => {
 
   it('calls nothing for an operation the registry does not offer, an app without op_catalog or a refused input', async () => {
     await harness.scenarios({ 'mail-hero': { runOp: { value: QUEUED }, getOpRun: { value: QUEUED } } });
-    expect(await run({ op: 'shed' })).toEqual({ ok: false, code: 'not_offered' });
+    expect(await run({ op: 'synthetic_gone' })).toEqual({ ok: false, code: 'not_offered' });
     expect(await harness.catalog({ method: 'getOpRun', app: 'fleet', runId: RUN_ID, status: STATUS })).toEqual({
       ok: false,
       code: 'not_offered',
     });
-    expect(await read(RUN_ID, { capabilities: ['canary_producer', 'guard'] })).toEqual({
+    expect(await read(RUN_ID, { capabilities: ['canary_producer'] })).toEqual({
       ok: false,
       code: 'no_capability',
     });

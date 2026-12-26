@@ -34,7 +34,7 @@
 - 新副本是普通 v2 文件，不新增加密、公钥或秘密；旧 v1 密文恢复保持兼容。`native-work/<id>/` 只是临时工作清单，不改变冻结恢复格式。邮件文件的字节在 `content/<SHA-256>.bin`，各份快照共用（`native-backup-content.ts`）：从不改写成别的字节，只在轮转之后删没有任何保留快照提到的，有一份 manifest 读不到就不删。Worker secrets 不导出。
 - 新账户在收件前从第二副本[自动恢复](docs/native-backup.md#自动恢复)。只恢复到没有邮件的 D1 和空邮件桶。尚未确认副本状态和恢复过程中暂停收件、写入、解析、投递、清理和备份。权限拒绝不能证明没有副本。保留 event ID、冻结的 payload 和投递结果。
 - 新的协调器业务表随 `control.json` 保存并在 `native-restore.ts` 恢复。可重建的状态在[重建演练](../tools/rebuild-drill/README.md)逐项说明原因。D1 表按外键顺序导入。离线恢复仍隔离停发，核对最新删除清单和消费者交付状态后才考虑切换。
-- Ops 只经同账户 service binding，不新增公共路由。status 有界只读；shed 只推迟已登记的非关键维护，不能推迟收件、解析、投递、重试或备份。canary 带固定标记，不产生真实业务副作用。
+- Ops 只经同账户 service binding，不新增公共路由。status 有界只读。canary 带固定标记，不产生真实业务副作用。
 - Home 的 `retry_failed_deliveries`（ops.catalog.v1）把 owner 式单次重试（同一 event_id、冻结 payload 和 revision）无人值守地用到 30 天手动窗口内，超出自动的 7 天/48 次：每次运行每个事件最多一次，每次最多 20 封、每天最多 4 次；结构性、认证和策略错误不重试；遇 404/405/3xx 与 owner 重试相同，立即阻断目标直到 6 小时后的自动复查；与其他路由类阻断相同，8 次自动复查用完后保持阻断直到 owner 解除，操作不在最后一次复查上运行。
 - 第二副本（`worker/src/second-copy.ts`，经 Storage 的 `BackupObjects`，绑定 `BACKUP_COPIES`）保留最新 7 份完整快照、第 7 份所在日的全部快照，以及 Storage 最近一次演练成功的快照和它引用的对象。演练失败保留原记录。仅对 `mail-hero-copies` 按清单退役更早且未固定的快照与无引用对象，经 Storage 回收站和宽限期删除。另一条快照链（新账户或协调器丢状态，按 `cut_seq` 识别）暂缓 60 天再退役。
 

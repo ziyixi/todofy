@@ -9,7 +9,6 @@ import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import {
   BackupOverviewSchema,
-  OverrideGuardResponseSchema,
   RequestWebsiteSyncResponseSchema,
   RunCanaryResponseSchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
@@ -17,7 +16,7 @@ import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { JobOverviewSchema } from '@ziyixi/proto/dashboard/ui/v1/job_overview_pb';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
-import type { AttentionItem, CanaryRun, GuardView, Registry } from '../src/api-types.ts';
+import type { AttentionItem, CanaryRun, Registry } from '../src/api-types.ts';
 import { runView, newRun } from '../src/canary.ts';
 import type { Env } from '../src/env.ts';
 import worker from '../src/index.ts';
@@ -25,7 +24,6 @@ import { handlers, REASONS } from '../src/api.ts';
 import { API_DOMAIN } from '../src/http.ts';
 import { jobOverview } from '../src/job-overview.ts';
 import { DECLARED_JOBS } from '../src/registry-jobs.ts';
-import { REGISTRY } from '../src/registry.ts';
 import { RESTORE_RUNNING } from '../src/restore.ts';
 import { callWebsiteRequest, callWebsiteSyncStatus, unconfirmedWebsiteRequest } from '../src/website-sync.ts';
 import { accessClaims, testIssuer, type TestIssuer } from '../../../tools/worker-test/jwt.mts';
@@ -38,6 +36,8 @@ const HOST = 'home.example.com';
 const ORIGIN = `https://${HOST}`;
 const REQUEST_ID = '0d8f7a9e-1c2b-4d3e-8f4a-5b6c7d8e9f0a';
 
+/** What a dismissal of the item `item-1` sends, and how HomeState receives it. */
+
 /** The owner API's paths (one place, so a route change touches only this table). */
 const PATHS = {
   registry: '/api/v1/registry',
@@ -47,7 +47,6 @@ const PATHS = {
   cloudflare: '/api/v1/cloudflareView',
   refreshCloudflare: '/api/v1/cloudflareView:refresh',
   ops: '/api/v1/opsView',
-  guard: '/api/v1/guard:override',
   canary: '/api/v1/canaries/mail-todofy:run',
   websiteSync: '/api/v1/websiteSync:request',
   dismissAttention: '/api/v1/attentionItems/item-1:dismiss',
@@ -110,6 +109,9 @@ const ATTENTION_ITEM: AttentionItem = {
   target: { view: 'ops', entry: 'newsletter' },
   loss: 'now',
 };
+/** The write that most tests below send, and what the object is then asked. */
+const DISMISSAL = { etag: 'a1-00000000-0000-4000-8000-000000000001', request_id: REQUEST_ID };
+const DISMISSED = `attentionItems/item-1:${DISMISSAL.etag}:${REQUEST_ID}`;
 
 /** A run of the website's sync workflow. */
 const RUN_42 = { run_id: '42', run_url: 'https://github.com/ziyixi/website/actions/runs/42' };
@@ -120,22 +122,6 @@ const incoming = (...args: ConstructorParameters<typeof Request>): Request<unkno
 
 /** A run as HomeState answers RunCanary (a valid dashboard.ui.v1 CanaryRun). */
 const RUN: CanaryRun = runView(newRun('canary-manual-20260929T160000Z', 'manual', Date.parse('2026-09-29T16:00:00Z')));
-/** A guard as HomeState answers OverrideGuard. */
-function guardOf(level: 'normal' | 'shed'): GuardView {
-  return {
-    desired: { level, reason: level === 'shed' ? 'owner_shed' : 'owner_clear', until: null, source: 'owner' },
-    override: null,
-    thresholds: { shed_percent: 80, clear_percent: 70 },
-    apps: {
-      'mail-hero': {
-        state: { level, reason: null, until: null, set_at: null, deferred: [] },
-        last_call_at: null,
-        last_error: null,
-      },
-    },
-  };
-}
-
 let issuer: TestIssuer;
 let certRequests: string[];
 
@@ -157,9 +143,9 @@ interface HomeCalls {
   views: string[];
   /** The request_id of every startCanary call. */
   startCanary: (string | null)[];
-  /** `<app>:<level>:<request_id>` of every setGuardOverride call. */
-  guard: string[];
-  /** The request time (`at`) of every view, startCanary and setGuardOverride call, in order. */
+  /** `<name>:<etag>:<request_id>` of every dismissAttention and restoreAttention call. */
+  attention: string[];
+  /** The request time (`at`) of every call, in order. */
   at: (number | null)[];
 }
 
@@ -167,19 +153,17 @@ function makeEnv(
   overrides: Partial<Env> = {},
   /** What the object answers instead, by method; an Error is its failure. */
   answers: Partial<
-    Record<
-      'startCanary' | 'guard' | 'websiteSync' | 'dismissAttention' | 'restoreAttention' | 'restoreBackup' | 'view',
-      unknown
-    >
+    Record<'startCanary' | 'websiteSync' | 'dismissAttention' | 'restoreAttention' | 'restoreBackup' | 'view', unknown>
   > = {},
 ) {
-  const calls: HomeCalls = { views: [], startCanary: [], guard: [], at: [] };
+  const calls: HomeCalls = { views: [], startCanary: [], attention: [], at: [] };
   const answer = (method: keyof typeof answers, usual: unknown): Promise<unknown> => {
     const given = answers[method];
     return given instanceof Error ? Promise.reject(given) : Promise.resolve(given ?? usual);
   };
   const attention = (method: 'dismissAttention' | 'restoreAttention', item: object) =>
-    vi.fn((_name: string, _etag: string, _requestId: string, at: number | null) => {
+    vi.fn((name: string, etag: string, requestId: string, at: number | null) => {
+      calls.attention.push(`${name}:${etag}:${requestId}`);
       calls.at.push(at);
       return answer(method, { ok: true, item: { ...ATTENTION_ITEM, ...item } });
     });
@@ -188,11 +172,6 @@ function makeEnv(
       calls.startCanary.push(requestId);
       calls.at.push(at);
       return answer('startCanary', { ok: true, run: RUN });
-    },
-    setGuardOverride(app: string, level: 'normal' | 'shed', at: number | null, requestId: string | null) {
-      calls.guard.push(`${app}:${level}:${String(requestId)}`);
-      calls.at.push(at);
-      return answer('guard', { ok: true, guard: guardOf(level) });
     },
     requestWebsiteSync: vi.fn((requestId: string, at: number | null) => {
       calls.at.push(at);
@@ -458,7 +437,7 @@ describe('Access', () => {
     const pinned = makeEnv({ DEV_AUTH_BYPASS: 'true', DEV_NOW: NOW });
     expect((await local(pinned.env, PATHS.refreshHome, {})).status).toBe(200);
     expect((await local(pinned.env, PATHS.canary, {})).status).toBe(200);
-    expect((await local(pinned.env, PATHS.guard, { level: 'shed', app: 'mail-hero' })).status).toBe(200);
+    expect((await local(pinned.env, PATHS.dismissAttention, DISMISSAL)).status).toBe(200);
     expect(pinned.calls.at).toEqual([Date.parse(NOW), Date.parse(NOW), Date.parse(NOW)]);
 
     // Unset or not an RFC 3339 UTC instant: the object's own clock.
@@ -472,7 +451,7 @@ describe('Access', () => {
     const verified = makeEnv({ DEV_NOW: NOW });
     expect((await call(verified.env, PATHS.home)).status).toBe(200);
     expect((await mutate(verified.env, PATHS.canary, {})).status).toBe(200);
-    expect((await mutate(verified.env, PATHS.guard, { level: 'normal', app: 'mail-hero' })).status).toBe(200);
+    expect((await mutate(verified.env, PATHS.dismissAttention, DISMISSAL)).status).toBe(200);
     expect(verified.calls.at).toEqual([null, null, null]);
     // And with the bypass switched on as well, the edge's requests are refused before the object is called.
     const both = makeEnv({ DEV_AUTH_BYPASS: 'true', DEV_NOW: NOW });
@@ -515,38 +494,15 @@ describe('CSRF and mutations', () => {
     const unauthenticated = await call(env, PATHS.canary, { method: 'POST', jwt: null, body: 'malformed json' });
     expect(unauthenticated.status).toBe(401);
     expect(calls.startCanary).toEqual([]);
-    expect(calls.guard).toEqual([]);
+    expect(calls.attention).toEqual([]);
     expect(calls.views).toEqual([]);
   });
 
   it('accepts a cached opaque header without signing configuration or cookies', async () => {
     const { env, calls } = makeEnv();
-    const response = await mutate(
-      env,
-      PATHS.guard,
-      { level: 'normal', app: 'mail-hero' },
-      { 'x-csrf-token': 'cached.opaque' },
-    );
+    const response = await mutate(env, PATHS.dismissAttention, DISMISSAL, { 'x-csrf-token': 'cached.opaque' });
     expect(response.status).toBe(200);
-    expect(calls.guard).toEqual(['mail-hero:normal:null']);
-  });
-
-  it('sets the guard override from {level, request_id}', async () => {
-    const { env, calls } = makeEnv();
-    const response = await mutate(env, PATHS.guard, { level: 'normal', app: 'mail-hero', request_id: REQUEST_ID });
-    expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body).toEqual({ guard: guardOf('normal') });
-    expectWire(OverrideGuardResponseSchema, body);
-    expect(calls.guard).toEqual([`mail-hero:normal:${REQUEST_ID}`]);
-  });
-
-  it('takes the override of every app the registry guards', async () => {
-    const { env, calls } = makeEnv();
-    const guarded = REGISTRY.entries.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard);
-    for (const { id: app } of guarded)
-      expect((await mutate(env, PATHS.guard, { level: 'shed', app })).status, app).toBe(200);
-    expect(calls.guard).toEqual(guarded.map(({ id }) => `${id}:shed:null`));
+    expect(calls.attention).toEqual([DISMISSED]);
   });
 
   it('refuses malformed bodies with BAD_REQUEST before calling the object', async () => {
@@ -555,20 +511,20 @@ describe('CSRF and mutations', () => {
       'not json',
       '[]',
       '{}',
-      JSON.stringify({ level: 'panic' }),
-      JSON.stringify({ level: null }),
-      JSON.stringify({ level: 'shed', extra: 1 }),
-      JSON.stringify({ level: 'shed', app: 'mail-hero', request_id: 'not-a-uuid' }),
-      JSON.stringify({ level: 'shed', pad: 'x'.repeat(2000) }),
+      JSON.stringify({ ...DISMISSAL, etag: '' }),
+      JSON.stringify({ ...DISMISSAL, etag: null }),
+      JSON.stringify({ ...DISMISSAL, extra: 1 }),
+      JSON.stringify({ ...DISMISSAL, request_id: 'not-a-uuid' }),
+      JSON.stringify({ ...DISMISSAL, pad: 'x'.repeat(2000) }),
     ]) {
-      await expectRefused(await mutate(env, PATHS.guard, body), 400, 'BAD_REQUEST', body);
+      await expectRefused(await mutate(env, PATHS.dismissAttention, body), 400, 'BAD_REQUEST', body);
     }
     for (const body of ['', '[]', { run_id: 'mine' }, { canary_id: 'mail-todofy' }, { request_id: 7 }]) {
       expect(await reasonOf(await mutate(env, PATHS.canary, body))).toBe('BAD_REQUEST');
     }
     // A refresh takes nothing but its name.
     expect(await reasonOf(await mutate(env, PATHS.refreshHome, { refresh: true }))).toBe('BAD_REQUEST');
-    expect(calls.guard).toEqual([]);
+    expect(calls.attention).toEqual([]);
     expect(calls.startCanary).toEqual([]);
     expect(calls.views).toEqual([]);
   });
@@ -583,9 +539,6 @@ describe('CSRF and mutations', () => {
       const { env } = makeEnv({}, { startCanary: answer });
       await expectRefused(await mutate(env, PATHS.canary, {}), status, reason);
     }
-    const { env: reused } = makeEnv({}, { guard: { ok: false, code: 'request_id_reused' } });
-    const shed = { level: 'shed', app: 'mail-hero' };
-    await expectRefused(await mutate(reused, PATHS.guard, shed), 400, 'BAD_REQUEST');
     // The switch names the variable that turns it back on.
     const disabled = await mutate(
       makeEnv({}, { startCanary: { ok: false, code: 'canary_disabled' } }).env,
@@ -599,9 +552,9 @@ describe('CSRF and mutations', () => {
     await expectRefused(await mutate(env, '/api/v1/canaries/other:run', {}), 404, 'NOT_FOUND');
     expect(calls.startCanary).toEqual([]);
     const reset = new Error('object reset');
-    const failing = makeEnv({}, { startCanary: reset, guard: reset }).env;
+    const failing = makeEnv({}, { startCanary: reset, dismissAttention: reset }).env;
     await expectRefused(await mutate(failing, PATHS.canary, {}), 503, 'UNAVAILABLE');
-    await expectRefused(await mutate(failing, PATHS.guard, shed), 503, 'UNAVAILABLE');
+    await expectRefused(await mutate(failing, PATHS.dismissAttention, DISMISSAL), 503, 'UNAVAILABLE');
   });
 
   it('answers INTERNAL, never the object’s answer, when HomeState answers what the IDL refuses', async () => {
@@ -634,30 +587,35 @@ describe('CSRF and mutations', () => {
       'content-type': 'application/json',
     };
     const chunked = (body: ReadableStream) =>
-      incoming(`https://${HOST}${PATHS.guard}`, { method: 'POST', headers, body, duplex: 'half' } as RequestInit);
+      incoming(`https://${HOST}${PATHS.dismissAttention}`, {
+        method: 'POST',
+        headers,
+        body,
+        duplex: 'half',
+      } as RequestInit);
     const request = chunked(endless);
     expect(request.headers.get('content-length')).toBeNull();
     await expectRefused(await worker.fetch(request, env), 400, 'BAD_REQUEST');
     expect(cancelled).toBe(true);
     expect(pulled).toBeLessThanOrEqual(3);
-    expect(calls.guard).toEqual([]);
+    expect(calls.attention).toEqual([]);
 
     // A small chunked body is read normally.
     const small = new ReadableStream<Uint8Array>({
       start(controller) {
-        for (const part of ['{"level":', '"shed","app":"mail-hero"}'])
-          controller.enqueue(new TextEncoder().encode(part));
+        const text = JSON.stringify(DISMISSAL);
+        for (const part of [text.slice(0, 9), text.slice(9)]) controller.enqueue(new TextEncoder().encode(part));
         controller.close();
       },
     });
     expect((await worker.fetch(chunked(small), env)).status).toBe(200);
-    expect(calls.guard).toEqual(['mail-hero:shed:null']);
+    expect(calls.attention).toEqual([DISMISSED]);
     // A declared length above the limit or a malformed one is refused before reading.
     for (const length of ['2049', 'abc', '-1']) {
-      const refused = await mutate(env, PATHS.guard, { level: 'shed', app: 'mail-hero' }, { 'content-length': length });
+      const refused = await mutate(env, PATHS.dismissAttention, DISMISSAL, { 'content-length': length });
       expect(refused.status, length).toBe(400);
     }
-    expect(calls.guard).toEqual(['mail-hero:shed:null']);
+    expect(calls.attention).toEqual([DISMISSED]);
   });
 });
 
@@ -733,7 +691,7 @@ describe('the retired paths', () => {
       expectPrivate(response);
     }
     expect((await call(env, '/api/v2/home', { jwt: null })).status).toBe(401);
-    expect(calls).toMatchObject({ views: [], startCanary: [], guard: [] });
+    expect(calls).toMatchObject({ views: [], startCanary: [], attention: [] });
     expect(assets).toEqual([]);
   });
 });

@@ -41,7 +41,6 @@ worker_sources(
     ],
     deps = [
         ":assistant-catalog",
-        "//contracts:ops-v1/runtime",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
         "//personal-mcp/worker:node_modules/croner",
         "//personal-mcp/worker:node_modules/standardwebhooks",

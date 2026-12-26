@@ -359,7 +359,6 @@ it('backs up every table and KV key in bounded steps, then restores them row for
         'second_copy',
         'second_copy_pull',
         'own_restore_drill',
-        'guard',
         'job:personal-mcp-backup',
       ],
     },

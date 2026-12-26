@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import limitsDoc from '../../docs/limits.md?raw';
 import { QUOTA_RESOURCES } from '../src/idl.ts';
-import { ALLOWANCES, FREE_QUOTA_RESOURCES, PAID_ALLOWANCES } from '../src/limits.ts';
+import { ALLOWANCES } from '../src/limits.ts';
 
 /** A §1 table of docs/limits.md: resource id → its cells. */
 function documentedRows(sectionHeading: string): Map<string, string[]> {
@@ -20,29 +20,15 @@ function documentedRows(sectionHeading: string): Map<string, string[]> {
 }
 
 describe('docs/limits.md and limits.ts', () => {
-  const freeRows = documentedRows('### 1.1 Workers Free');
-  const paidRows = documentedRows('### 1.2 Workers Paid');
+  const documented = documentedRows('## 1. Configured quota rows');
 
-  it('documents every quota resource and nothing else for both plans', () => {
-    expect([...freeRows.keys()].sort()).toEqual([...FREE_QUOTA_RESOURCES].sort());
-    expect([...paidRows.keys()].sort()).toEqual([...QUOTA_RESOURCES].sort());
+  it('documents every quota resource and nothing else', () => {
+    expect([...documented.keys()].sort()).toEqual([...QUOTA_RESOURCES].sort());
   });
 
-  it.each(Object.entries(ALLOWANCES))('free %s has the same value, guard flag and source', (id, allowance) => {
-    const cells = freeRows.get(id);
-    expect(cells).toBeDefined();
-    const [, , value, trigger, source] = cells ?? [];
+  it.each(Object.entries(ALLOWANCES))('%s has the same value and source', (id, allowance) => {
+    const [, , value, source] = documented.get(id) ?? [];
     expect(Number(value)).toBe(allowance.limit);
-    expect(trigger).toBe(allowance.guardTrigger ? 'yes' : 'no');
-    expect(source).toContain(`(${allowance.source})`);
-  });
-
-  it.each(Object.entries(PAID_ALLOWANCES))('paid %s has the same value, guard flag and source', (id, allowance) => {
-    const cells = paidRows.get(id);
-    expect(cells).toBeDefined();
-    const [, , value, trigger, source] = cells ?? [];
-    expect(Number(value)).toBe(allowance.limit);
-    expect(trigger).toBe(allowance.guardTrigger ? 'yes' : 'no');
     expect(source).toContain(`(${allowance.source})`);
   });
 });

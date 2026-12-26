@@ -147,8 +147,8 @@ export function isQuotaId(value: string): value is QuotaResource {
 }
 
 export const PERIODS: Readonly<Record<QuotaPeriod, { title: string; note: string }>> = {
-  daily: { title: '每日', note: '每天 00:00 UTC 重置' },
-  monthly: { title: '每月', note: 'UTC 自然月累计' },
+  daily: { title: '每日', note: '每天 00:00 UTC 重置；超出按量计费' },
+  monthly: { title: '每月', note: '按订阅账期累计，跨自然月不清零' },
   storage: { title: '存储', note: '当前占用，不随日期重置' },
 };
 
@@ -636,14 +636,6 @@ export function counterShort(name: string, value: number): string {
   return `${counterInfo(name).label} ${counterValue(name, value)}`;
 }
 
-/** Why the guard is as it is, when no signal says it. */
-export const GUARD_REASONS: Readonly<Record<string, string>> = {
-  owner_shed: '手动降载',
-  owner_clear: '手动解除',
-  quota_normal: '配额正常',
-  usage_unknown: '无最新用量，不会自动降载',
-};
-
 /** A second copy's state other than done (dashboard.ui.v1 SecondCopy's `status`, Home's own copy). */
 export const COPY_STATUS: Readonly<Record<string, string>> = {
   not_configured: '未配置',
@@ -674,33 +666,6 @@ const COPY_FAILURES: Readonly<Record<string, string>> = {
 
 export function copyFailureLabel(code: string): string {
   return Object.hasOwn(COPY_FAILURES, code) ? (COPY_FAILURES[code] as string) : code;
-}
-
-/** `quota_<resource id>` → "配额：<resource>"; unknown reasons stay raw. */
-export function guardReasonLabel(reason: string): string {
-  if (Object.hasOwn(GUARD_REASONS, reason)) return GUARD_REASONS[reason] as string;
-  const quota = /^quota_(.+)$/.exec(reason);
-  if (quota && isQuotaId(quota[1] as string)) return `配额：${QUOTA[quota[1] as QuotaResource]}`;
-  return reason;
-}
-
-export function deferredJobLabel(job: string): string {
-  return lookup(
-    {
-      raw_reconcile: '原件对账',
-      lifecycle_retention: '保留期清理',
-      canary_cleanup: '金丝雀清理',
-      weekly_backup: '每日备份',
-      retention: '过期数据清理',
-      metrics_rollup: '指标汇总',
-      scheduled_checks: '定时检查',
-      daily_sweep: '每日整理',
-      // Personal MCP's (personal-mcp/worker/src/guard.ts DEFERRED_JOBS)
-      source_checks: '事件来源检查',
-      work_watch_checks: '网页监视的动态检查',
-    },
-    job,
-  );
 }
 
 export const CANARY_OUTCOME: Readonly<Record<CanaryOutcome, { label: string; tone: Tone }>> = {
@@ -779,7 +744,6 @@ export const API_ERRORS: Readonly<Record<ApiErrorCode, string>> = {
   canary_disabled: CANARY_DISABLED_TEXT,
   canary_limit: '今天的手动运行次数已用完',
   attention_changed: '这项提醒已发生变化，请刷新后重新查看',
-  refresh_required: '请刷新页面后选择要操作的服务',
   restore_running: 'Home 正在取回并恢复自己的备份；要先把「存储」连接到 Dropbox，之后会自己做完',
   store_not_empty: '只能恢复到没有数据的 Home 存储',
   backup_not_found: '找不到这份完整备份',

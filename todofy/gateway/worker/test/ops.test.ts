@@ -1,12 +1,10 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
-import { CanaryResultSchema, GuardStateSchema, OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
-import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
+import { CanaryResultSchema, OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import type { DescMessage } from '@ziyixi/proto/protobuf';
 import degraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/todofy-degraded.json';
-import shed from '../../../../contracts/ops-v1/fixtures/GuardState/shed-todofy.json';
 import processing from '../../../../contracts/ops-v1/fixtures/CanaryResult/processing-paused.json';
 import * as entrypoints from '../src/index.ts';
 import { Mail } from '../src/mail.ts';
@@ -63,15 +61,6 @@ describe('the Ops entrypoint (contracts/ops-v1)', () => {
     expect(core.map((call) => [call.instance, call.method, call.args])).toEqual([['inbox-v1', 'ops_status', []]]);
   });
 
-  it('passes setGuard input on as JSON text and returns the GuardState', async () => {
-    const { ops, core } = entrypoint(() => ({ ok: shed }));
-    const input = { level: 'shed', reason: 'd1_reads_high', until: '2026-09-30T00:00:00Z' } as const;
-    const state: wire.GuardState = await ops.setGuard(input);
-    expect(valid(GuardStateSchema, state)).toBe(true);
-    expect(core[0]?.method).toBe('ops_set_guard');
-    expect(JSON.parse(core[0]?.args[0] as string)).toEqual(input);
-  });
-
   it('forwards canaryResult by event ID', async () => {
     const { ops, core } = entrypoint(() => ({ ok: processing }));
     expect(valid(CanaryResultSchema, await ops.canaryResult(EVENT_ID))).toBe(true);
@@ -93,7 +82,6 @@ describe('the Ops entrypoint (contracts/ops-v1)', () => {
     const { ops } = entrypoint(() => ({ error: code }));
     // The contract has one answer for a status that cannot be given.
     expect(await rejection(ops.status())).toBe('unavailable');
-    expect(await rejection(ops.setGuard({ level: 'normal', reason: 'ok', until: null }))).toBe(code);
     expect(await rejection(ops.canaryResult(EVENT_ID))).toBe(code);
     expect(await rejection(ops.runOp(RUN_INPUT))).toBe(code);
     expect(await rejection(ops.getOpRun(RUN_ID))).toBe(code);
@@ -114,14 +102,11 @@ describe('the Ops entrypoint (contracts/ops-v1)', () => {
   });
 
   it('refuses what it cannot pass on without waking the core', async () => {
-    const { ops, core } = entrypoint(() => ({ ok: shed }));
+    const { ops, core } = entrypoint(() => ({ ok: RUN }));
     expect(await rejection(ops.canaryResult(7 as unknown as string))).toBe('invalid_input');
-    expect(
-      await rejection(ops.setGuard(undefined as unknown as { level: 'normal'; reason: string; until: null })),
-    ).toBe('invalid_input');
     const cyclic: Record<string, unknown> = {};
     cyclic['self'] = cyclic;
-    expect(await rejection(ops.setGuard(cyclic as never))).toBe('invalid_input');
+    expect(await rejection(ops.runOp(cyclic as never))).toBe('invalid_input');
     expect(await rejection(ops.runOp(undefined as never))).toBe('invalid_input');
     expect(await rejection(ops.getOpRun(7 as unknown as string))).toBe('invalid_input');
     expect(core).toEqual([]);
@@ -136,7 +121,7 @@ describe('the entrypoints other Workers bind', () => {
       for (const name of Object.getOwnPropertyNames(level)) if (name !== 'constructor') methods.add(name);
       level = Object.getPrototypeOf(level);
     }
-    expect([...methods].sort()).toEqual(['canaryResult', 'getOpRun', 'runOp', 'setGuard', 'status']);
+    expect([...methods].sort()).toEqual(['canaryResult', 'getOpRun', 'runOp', 'status']);
     const named = Object.keys(entrypoints).filter((name) => name !== 'default');
     expect(named.sort()).toEqual(['Mail', 'Ops', 'TodofyUiApi']);
     expect(entrypoints.Mail).toBe(Mail);

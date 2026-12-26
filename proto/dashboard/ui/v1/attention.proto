@@ -60,7 +60,7 @@ message Attention {
   repeated AttentionItem items = 2 [(google.api.field_behavior) = REQUIRED];
   // Info items shown on the page only (canary_disabled).
   repeated AttentionItem info = 3 [(google.api.field_behavior) = REQUIRED];
-  // Switches that hold work (maintenance, a paused delivery, the owner's shed): shown, never alarmed.
+  // Switches that hold work (maintenance, a paused delivery): shown, never alarmed.
   repeated HeldItem held = 4 [(google.api.field_behavior) = REQUIRED];
   // Current conditions the owner dismissed. Facts and process health remain unchanged.
   repeated AttentionItem dismissed_items = 5 [(google.api.field_behavior) = OUTPUT_ONLY];

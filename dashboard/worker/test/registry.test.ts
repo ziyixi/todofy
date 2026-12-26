@@ -1,7 +1,6 @@
 import inventory from '../src/account-inventory.json';
 import { RESOURCE_IDENTITIES } from '../src/resource-identities.ts';
 import { describe, expect, it } from 'vitest';
-import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 import { MAX_OUTBOUND_PER_REFRESH, MAX_OUTBOUND_PER_TICK, MAX_WORKER_CALLS } from '../src/api-types.ts';
 import type { EntryDef, FlowDef, OperationDef, PublicProbe, RegistryDef, ResourceDef } from '../src/registry-types.ts';
 import { ICON_KEYS } from '../src/idl.ts';
@@ -14,7 +13,6 @@ import {
   outboundPerRefresh,
   outboundPerTick,
   resourceByMatch,
-  roomAfterGuard,
   viewBodyBudget,
   workerCallsPerRefresh,
   workerCallsPerTick,
@@ -136,7 +134,7 @@ describe('the registry', () => {
       name: '每日简报',
       group: 'apps',
       access: true,
-      status: { type: 'ops_v1', binding: 'NEWSLETTER_CONSOLE', guard: false },
+      status: { type: 'ops_v1', binding: 'NEWSLETTER_CONSOLE' },
     });
     const newsletter = REGISTRY.flows.find((f) => f.id === 'daily-newsletter');
     // Stage ids stay stable for reminders already targeted at them.
@@ -162,11 +160,8 @@ describe('the registry', () => {
       ...DECLARED_JOBS.map(({ id, title }) => `${id}: ${title}`),
       ...REGISTRY.operations.map(({ entry, id, title, description }) => `${entry} ${id}: ${title} ${description}`),
     ];
-    // Known: a job and an operation of the assistant's tools; a repaired one leaves this list.
-    expect(said.filter((text) => other.test(text)).map((text) => text.split(':')[0])).toEqual([
-      'personal-mcp-backup',
-      'personal-mcp shed',
-    ]);
+    // Known: a job of the assistant's tools; a repaired one leaves this list.
+    expect(said.filter((text) => other.test(text)).map((text) => text.split(':')[0])).toEqual(['personal-mcp-backup']);
   });
 
   it('gives no tile with a health level an accent that reads as a status colour', () => {
@@ -222,7 +217,7 @@ describe('the registry', () => {
     expect(REGISTRY.entries.find((e) => e.id === 'personal-mcp')).toMatchObject({
       group: 'services',
       access: true,
-      status: { type: 'ops_v1', binding: 'PERSONAL_MCP', guard: true },
+      status: { type: 'ops_v1', binding: 'PERSONAL_MCP' },
     });
     expect(resourceByMatch('r2', 'someone-elses-bucket')).toBeUndefined();
     // Not an app of the monorepo: the self-hosted servers' backups, named under a hidden entry.
@@ -284,7 +279,6 @@ describe('the registry', () => {
     });
     expect(REGISTRY.entries.find((entry) => entry.id === 'mailsort')?.status).toMatchObject({
       type: 'ops_v1',
-      guard: false,
     });
     expect(REGISTRY.resources.find((r) => r.id === 'fleet-state')).toMatchObject({
       kind: 'do',
@@ -303,55 +297,30 @@ describe('the registry', () => {
     });
   });
 
-  it("declares the guard as the operation shed of exactly the guarded entries, within ops-v1's bound", () => {
-    const guarded = REGISTRY.entries.filter((e) => e.status.type === 'ops_v1' && e.status.guard).map((e) => e.id);
-    expect(guarded).toEqual(['mail-hero', 'todofy', 'watch', 'personal-mcp']);
-    const shed = REGISTRY.operations.filter((op) => op.method === 'set_guard');
-    expect(shed.map((op) => op.entry)).toEqual(guarded);
-    for (const op of shed) {
-      expect(op).toMatchObject({
-        id: 'shed',
-        tier: 'T1',
-        undo: 'expires',
-        until_max_hours: OPS_LIMITS.guardMaxAheadSeconds / 3600,
-        target: null,
-        per_utc_day: null,
-        via: null,
-        cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
-        expected_signals: [{ source: op.entry, code: 'guard_shed' }],
-      });
-    }
-    expect(operationOf('mail-hero', 'shed')).toBe(shed[0]);
-    expect(operationOf('fleet', 'shed')).toBeUndefined();
+  it('finds an operation by its entry and ID', () => {
+    expect(operationOf('mail-hero', 'pause_sending')).toMatchObject({ tier: 'T2', undo: 'expires' });
+    expect(operationOf('fleet', 'pause_sending')).toBeUndefined();
     expect(operationOf('mail-hero', 'unknown')).toBeUndefined();
   });
 
   it('keeps the tick within its outbound and Worker call budgets', () => {
     const ops = REGISTRY.entries.filter((entry) => entry.status.type === 'ops_v1');
-    const guarded = ops.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard);
     const probes = REGISTRY.entries.filter((entry) => entryProbe(entry) !== null);
     // Each Ops entry, the relay's sync evidence and each probe (the website's, and the links app's beside its status).
     expect(outboundPerRefresh()).toBe(ops.length + 1 + probes.length);
     // A private catalog's probes join every refresh and tick: keep room for the most entries Home accepts, one probe each.
     expect(outboundPerRefresh() + PRIVATE_CATALOG_ENTRIES_MAX).toBeLessThanOrEqual(MAX_OUTBOUND_PER_REFRESH);
-    // Those, GraphQL, each guarded entry's setGuard, one canary's 2 calls, 12 drift calls, at most 8 GitHub Actions reads
+    // Those, GraphQL, one canary's 2 calls, 12 drift calls, at most 8 GitHub Actions reads
     // (the one in turn, the 5 failing workflows read least recently and 2 failed runs' jobs), 1 read of the CI and
     // infrastructure merges, 1 of the production ledger and 1 service's refused settings.
-    expect(outboundPerTick()).toBe(outboundPerRefresh() + 1 + guarded.length + 2 + 12 + 8 + 1 + 1 + 1);
+    expect(outboundPerTick()).toBe(outboundPerRefresh() + 1 + 2 + 12 + 8 + 1 + 1 + 1);
     expect(outboundPerTick() + PRIVATE_CATALOG_ENTRIES_MAX).toBeLessThanOrEqual(MAX_OUTBOUND_PER_TICK);
-    // Into other Workers: the status reads and setGuard always fit. Cloudflare runs at most 32 Workers for one request.
-    expect(workerCallsPerTick()).toBe(ops.length + 1 + guarded.length);
+    // Into other Workers: the status reads, the canary's 2 and one service's refused settings. Cloudflare runs at most
+    // 32 Workers for one request.
+    expect(workerCallsPerRefresh()).toBe(ops.length + 1);
+    expect(workerCallsPerTick()).toBe(ops.length + 1 + 2 + 1);
     expect(workerCallsPerTick()).toBeLessThanOrEqual(MAX_WORKER_CALLS);
     expect(MAX_WORKER_CALLS).toBeLessThan(32);
-  });
-
-  it('lets the canary and then the refused settings wait when a full tick changes every guard', () => {
-    expect(roomAfterGuard(0)).toEqual({ canary: true, settings: true });
-    const left = MAX_WORKER_CALLS - workerCallsPerRefresh();
-    expect(roomAfterGuard(left - 3)).toEqual({ canary: true, settings: true });
-    expect(roomAfterGuard(left - 2)).toEqual({ canary: true, settings: false });
-    expect(roomAfterGuard(left - 1)).toEqual({ canary: false, settings: false });
-    expect(roomAfterGuard(left)).toEqual({ canary: false, settings: false });
   });
 
   it('serves a public view without bindings or probe URLs, within its budget', () => {
@@ -690,7 +659,6 @@ describe('validateRegistry', () => {
       tier: 'T1',
       undo: 'idempotent',
       until_max_hours: null,
-      effect_mode: null,
       target: null,
       per_utc_day: null,
       via: null,
@@ -701,7 +669,7 @@ describe('validateRegistry', () => {
       ],
     };
     expect(problems({ ...r, operations: [...r.operations, base] })).toEqual([]);
-    const byHand = { ...base, tier: 'T2', undo: 'manual', effect_mode: 'synthetic_off' } as const;
+    const byHand = { ...base, tier: 'T2', undo: 'manual' } as const;
     expect(problems({ ...r, operations: [...r.operations, byHand] })).toEqual([]);
     // An entry whose Ops entrypoint a later release binds may already declare one (Home reaches none yet).
     expect(
@@ -715,19 +683,6 @@ describe('validateRegistry', () => {
       [{ undo: 'expires' }, 'operation mail-hero:synthetic_run: until_max_hours exactly when it expires'],
       [{ undo: 'expires', until_max_hours: 721 }, 'operation mail-hero:synthetic_run: until_max_hours'],
       [{ undo: 'manual' }, 'operation mail-hero:synthetic_run: a T1 operation undoes itself'],
-      // A mode names how Home sees a change put back: only one undone by hand has it, on an entry with an ops-v1 status.
-      [
-        { effect_mode: 'synthetic_off' },
-        "operation mail-hero:synthetic_run: effect_mode is a mode of the entry's ops-v1 status, for a change undone by hand",
-      ],
-      [
-        { tier: 'T2', undo: 'manual', effect_mode: 'Synthetic-Off' },
-        "operation mail-hero:synthetic_run: effect_mode is a mode of the entry's ops-v1 status, for a change undone by hand",
-      ],
-      [
-        { entry: 'home', method: 'home', tier: 'T2', undo: 'manual', effect_mode: 'synthetic_off' },
-        "operation home:synthetic_run: effect_mode is a mode of the entry's ops-v1 status, for a change undone by hand",
-      ],
       [{ target: 'none' }, 'operation mail-hero:synthetic_run: target kind'],
       [{ per_utc_day: 0 }, 'operation mail-hero:synthetic_run: per_utc_day'],
       [{ via: ['owner_home', 'owner_home'] }, 'operation mail-hero:synthetic_run: via'],
@@ -742,7 +697,7 @@ describe('validateRegistry', () => {
         'operation mail-hero:synthetic_run: a T1 operation declares its model spend cap',
       ],
       [
-        { expected_signals: [{ source: 'todofy', code: 'guard_shed' }] },
+        { expected_signals: [{ source: 'todofy', code: 'op_paused' }] },
         'operation mail-hero:synthetic_run: expected signal source todofy',
       ],
       [
@@ -768,15 +723,6 @@ describe('validateRegistry', () => {
         { entry: 'platform-runtime', expected_signals: [] },
         "operation platform-runtime:synthetic_run: run_op needs the entry's own Ops binding (or none yet)",
       ],
-      [{ method: 'set_guard' }, 'operation mail-hero:synthetic_run: the guard is the T1 operation shed'],
-      [
-        { method: 'set_guard', id: 'shed', undo: 'expires', until_max_hours: 37, expected_signals: [] },
-        "operation mail-hero:shed: the guard's bound is ops-v1's",
-      ],
-      [
-        { method: 'set_guard', id: 'shed', entry: 'fleet', undo: 'expires', until_max_hours: 36, expected_signals: [] },
-        'operation fleet:shed: set_guard needs a guarded ops_v1 entry',
-      ],
       // Home's own operations are its own entry's, and an app's run never is.
       [{ method: 'home', expected_signals: [] }, "operation mail-hero:synthetic_run: home needs Home's own entry"],
       [
@@ -798,27 +744,6 @@ describe('validateRegistry', () => {
     // Only a T2 operation, which waits for the owner's approval, may leave its model spend uncapped.
     const uncapped = { source_requests: null, storage_requests: null, model_microusd: null };
     expect(problems({ ...r, operations: [...r.operations, { ...base, tier: 'T2', cost: uncapped }] })).toEqual([]);
-    // The guard both ways: a guarded entry without shed, and shed on an entry the registry does not guard.
-    expect(problems({ ...r, operations: r.operations.filter((op) => op.entry !== 'watch') })).toContain(
-      'entry watch: a guarded entry declares the operation shed, and only a guarded one',
-    );
-    expect(
-      problems({
-        ...r,
-        operations: [
-          ...r.operations,
-          {
-            ...base,
-            entry: 'fleet',
-            id: 'shed',
-            method: 'set_guard',
-            undo: 'expires',
-            until_max_hours: 36,
-            expected_signals: [],
-          },
-        ],
-      }),
-    ).toContain('entry fleet: a guarded entry declares the operation shed, and only a guarded one');
   });
 
   it('enforces the per-tick outbound budget', () => {

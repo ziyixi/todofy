@@ -35,7 +35,6 @@ position = 36
 # The Ops entrypoint (worker/src/index.ts), which Home's binding reads: the app's own configuration only.
 type = "ops_v1"
 binding = "UI"
-guard = false
 
 # The owner's Access application for the whole host (infra/access.tf, generated). Its id and AUD exist only after
 # "Infra apply" creates it; the exporter then records them (config/resources.toml) and ACCESS_AUDIENCE.

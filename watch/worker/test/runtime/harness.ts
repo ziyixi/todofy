@@ -132,7 +132,6 @@ export interface Harness {
   named(name: string, call: boolean): Promise<{ status: number; alarm: number | null }>;
   /** ops-v1 over the Ops entrypoint, as the dashboard calls it (a rejection's message is its error code). */
   opsStatus(): Promise<unknown>;
-  opsSetGuard(input: unknown): Promise<unknown>;
   /** ops.catalog.v1 over the same entrypoint (a rejection's message is its error code). */
   opsRunOp(input: unknown): Promise<unknown>;
   opsGetOpRun(runId: unknown): Promise<unknown>;
@@ -327,7 +326,6 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
               if (op === 'kv') return Response.json({ ok: await stub.kvForTests(args[0]) })
               if (op === 'meter') return Response.json({ ok: await stub.takeRowMeter() })
               if (op === 'ops_status') return Response.json({ ok: await env.OPS.status() })
-              if (op === 'ops_guard') return Response.json({ ok: await env.OPS.setGuard(args[0]) })
               if (op === 'ops_run') return Response.json({ ok: await env.OPS.runOp(args[0]) })
               if (op === 'ops_get') return Response.json({ ok: await env.OPS.getOpRun(args[0]) })
               if (op === 'named') {
@@ -372,7 +370,6 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     fetch: fetchWatch,
     named: async (name, call) => (await probe('named', [name, call])) as { status: number; alarm: number | null },
     opsStatus: () => probe('ops_status', []),
-    opsSetGuard: (input) => probe('ops_guard', [input]),
     opsRunOp: (input) => probe('ops_run', [input]),
     opsGetOpRun: (runId) => probe('ops_get', [runId]),
     api: createHttpClient(WatchUiService, send),

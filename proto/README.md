@@ -172,13 +172,13 @@ const { message, unrecognized } = fromWire(CanaryResultSchema, JSON.parse(text))
 if (message.state === CanaryResult_State.OK) { /* ... */ }
 ```
 
-Across a Workers service binding (not gRPC), `WireService<typeof OpsService>` turns a generated service
-into the entrypoint's methods (`setGuard(input: WireObject): Promise<WireObject>`): the caller declares its
+Across a Workers service binding (not gRPC), `WireService<typeof CanaryProducerService>` turns a generated service
+into the entrypoint's methods (`startCanary(input: WireObject): Promise<WireObject>`): the caller declares its
 binding with it, the implementation `implements` it, and both sides keep plain JSON objects on the wire (a package
 in `WIRE_PACKAGES`, `tasks.inbox.v1` say, also gets a typed interface, `TaskInboxService`).
-`wireEnum(GuardLevelSchema, GuardLevel)` gives one enum's wire names and back for code that stores or shows them
-outside a message (a D1 column, an owner API), and `WireName<typeof GuardLevel>` is the union of those names as a type
-(`'normal' | 'shed'`): an app's internal records can derive from it, so a new enum value fails its typecheck
+`wireEnum(HealthSchema, Health)` gives one enum's wire names and back for code that stores or shows them
+outside a message (a D1 column, an owner API), and `WireName<typeof Health>` is the union of those names as a type
+(`'ok' | 'degraded' | 'down'`): an app's internal records can derive from it, so a new enum value fails its typecheck
 until it maps it. Python has `wire_name(member)` and `wire_member(cls, name)`.
 
 ### Python
@@ -194,7 +194,7 @@ package directly from Bazel providers for release images.
 from ziyixi_proto.ops.v1 import ops_pb as pb
 from ziyixi_proto.wire_json import from_wire, to_wire
 
-read = from_wire(pb.SetGuardInput, json.loads(text), strict=True)  # an input: strict
+read = from_wire(pb.StartCanaryInput, json.loads(text), strict=True)  # an input: strict
 ```
 
 ### Go and Swift
@@ -294,7 +294,7 @@ contracts send:
   `REQUIRED` field; **lenient** reads (outputs) skip unknown fields and read unknown enum names as 0, both
   listed by path in `unrecognized` (never with values); a wrong type or a missing `REQUIRED` field still
   fails. The one `null` a strict read takes is that of a `REQUIRED` field declared `optional`: "always present,
-  may be null" (ops-v1's `SetGuardInput.until` for a normal guard), exactly what `toWire` writes for it;
+  may be null" (ops.catalog.v1's `RunOpInput.until` for an operation without one), exactly what `toWire` writes for it;
 - a map with `(common.wire.v1.field).keep_order` is written in the order its entries were set, and a read keeps
   the wire's order (array-index keys first, as JavaScript orders an object): ops-v1's counters and metrics list
   their names in the order each producer chose;
@@ -347,11 +347,11 @@ is the one source of a contract's validation:
 - `tools/profile_breaking.py` keeps rules compatible across releases (rule 4);
 - `testdata/wire-profile-cases.json` runs every rule in all three on `prototest/v1/rules.proto`.
 
-What a rule cannot say stays with the contract's code: rules relative to a clock (ops-v1's guard `until` at most
-36 h ahead), sizes of a whole message (an 8 KiB report) or in UTF-8 bytes (a 4 KiB subject), allow-lists that depend on
-another service (a URL host) and relations between fields other than a union's, `present_when` and `any_match` (a
-recommendation's ranks unique and at most its `top_n`, a size before truncation larger than the text's).
-A consumer applies the value rules its control flow depends on even on a lenient read.
+What a rule cannot say stays with the contract's code: rules relative to a clock (ops.catalog.v1's run `until` at most
+the operation's hours ahead), sizes of a whole message (an 8 KiB report) or in UTF-8 bytes (a 4 KiB subject),
+allow-lists that depend on another service (a URL host) and relations between fields other than a union's,
+`present_when` and `any_match` (a recommendation's ranks unique and at most its `top_n`, a size before truncation larger
+than the text's). A consumer applies the value rules its control flow depends on even on a lenient read.
 
 Why not ProtoJSON: it renames fields to lowerCamelCase, writes enums as `"STATE_PENDING"`, omits
 `null`s, and its "ignore unknown" mode silently turns every v1 enum value into 0. Why not the official

@@ -1,6 +1,5 @@
 /** A HomeState on a node:sqlite store (backup-fixture.ts) with synthetic bindings. */
 import mailHeroDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
-import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
 import type { Env } from '../src/env.ts';
 import { HomeState } from '../src/state.ts';
 import type { MemoryBucket, SqliteStore } from './backup-fixture.ts';
@@ -42,7 +41,7 @@ export function home(
     BUILD_SHA: 'unittest',
     CANARY_ENABLED: 'false',
     HOME: { idFromName: () => ({}) },
-    MAIL_HERO: { status: () => Promise.resolve(mailHeroDegraded), setGuard: () => Promise.resolve(guardNormal) },
+    MAIL_HERO: { status: () => Promise.resolve(mailHeroDegraded) },
     ...(bucket === undefined ? {} : { BACKUPS: bucket.bucket }),
     ...(policy === undefined ? {} : { DB: policyDatabase(policy) }),
     ...bindings,

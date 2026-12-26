@@ -295,13 +295,13 @@ file watch/ui/v1/watch_ui_service.proto
 finds RPC_NO_DELETE AcknowledgeChange WatchUiService
 finds MESSAGE_NO_DELETE AcknowledgeChangeRequest
 
-case widen a format (older readers refuse a newer app's longer code)
+case widen a format (older readers refuse a newer app's longer id)
 file ops/v1/ops.proto
--  pattern: "[a-z][a-z0-9_]{0,47}"
-+  pattern: "[a-z][a-z0-9_]{0,63}"
-finds PROFILE_RULE_SAME ops.v1.Signal.code (1): changed (format)
-finds PROFILE_RULE_SAME ops.v1.* changed (*format)
-finds PROFILE_RULE_NOT_TIGHTER ops.v1.SetGuardInput.reason (2)
+-  pattern: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
++  pattern: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12,16}"
+finds PROFILE_RULE_SAME ops.v1.StartCanaryResult.event_id (1): changed (format)
+finds PROFILE_RULE_NOT_TIGHTER ops.v1.CanaryDeliveryRequest.event_id (1)
+finds PROFILE_RULE_NOT_TIGHTER ops.v1.CanaryResultRequest.event_id (1)
 
 case open a closed enum
 file ops/v1/ops.proto
@@ -310,8 +310,14 @@ finds PROFILE_ENUM_CLOSED ops.v1.Health: lost (common.wire.v1.closed)
 
 case remove an unlisted allowed value of an input
 file dashboard/ui/v1/dashboard_ui_service.proto
--      "watch",
-finds PROFILE_RULE_NOT_TIGHTER dashboard.ui.v1.OverrideGuardRequest.app
+   // The owner's label for the device.
+   string label = 5 [
+     (google.api.field_behavior) = REQUIRED,
+     (common.wire.v1.field) = {
+       allowed: [
+         "phone",
+-        "tablet",
+finds PROFILE_RULE_NOT_TIGHTER dashboard.ui.v1.FinishPasskeyRegistrationRequest.label
 
 case delete a package that retired.json does not list
 file links/ui/v1
@@ -380,18 +386,24 @@ file watch/ui/v1/watch_ui_service.proto
 retires methods {"service": "watch.ui.v1.WatchUiService", "name": "AcknowledgeChange"}
 retires messages {"message": "watch.ui.v1.AcknowledgeChangeRequest"}
 
-case narrow a format (a newer reader refuses an older app's code)
+case narrow a format (a newer reader refuses an older app's id)
 file ops/v1/ops.proto
--  pattern: "[a-z][a-z0-9_]{0,47}"
-+  pattern: "[a-z][a-z0-9_]{0,29}"
-finds PROFILE_RULE_SAME ops.v1.Signal.code (1): changed (format)
-finds PROFILE_RULE_SAME ops.v1.* changed (*format)
-finds PROFILE_RULE_NOT_TIGHTER ops.v1.SetGuardInput.reason (2)
+-  pattern: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
++  pattern: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{8}"
+finds PROFILE_RULE_SAME ops.v1.StartCanaryResult.event_id (1): changed (format)
+finds PROFILE_RULE_NOT_TIGHTER ops.v1.CanaryDeliveryRequest.event_id (1)
+finds PROFILE_RULE_NOT_TIGHTER ops.v1.CanaryResultRequest.event_id (1)
 
 case remove a listed allowed value of an input
 file dashboard/ui/v1/dashboard_ui_service.proto
--      "watch",
-retires allowed_values {"field": "dashboard.ui.v1.OverrideGuardRequest.app", "value": "watch"}
+   // The owner's label for the device.
+   string label = 5 [
+     (google.api.field_behavior) = REQUIRED,
+     (common.wire.v1.field) = {
+       allowed: [
+         "phone",
+-        "tablet",
+retires allowed_values {"field": "dashboard.ui.v1.FinishPasskeyRegistrationRequest.label", "value": "tablet"}
 
 case delete a package that retired.json lists
 file links/ui/v1

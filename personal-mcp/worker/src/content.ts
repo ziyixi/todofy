@@ -244,7 +244,7 @@ export function registerCloudReads(server: McpServer, env: Pick<ContentToolEnv, 
     'cloud_status',
     {
       title: 'Read current cloud status',
-      description: `Home's cached state of every service and what needs attention now. With app (an id from that answer) one app's counters, modes, signals, guard and last backup, null when Home reads none for it.${ofOwn} It refreshes nothing: look at the times.`,
+      description: `Home's cached state of every service and what needs attention now. With app (an id from that answer) one app's counters, modes, signals and last backup, null when Home reads none for it.${ofOwn} It refreshes nothing: look at the times.`,
       inputSchema: z.strictObject({ app: app.optional() }),
       annotations: readOnly,
     },

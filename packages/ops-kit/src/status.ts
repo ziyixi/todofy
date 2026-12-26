@@ -1,28 +1,15 @@
 /**
- * ops-v1's status() as every app writes it, and setGuard() for an app whose state lives in one SQLite
- * object (contracts/ops-v1 "status()" and "setGuard(input)"): the timestamps, the signals in the contract's order, the
- * owner UI's URL, the health, the down status when the store cannot answer, and the guard in three meta rows. A signal
- * is a code with its numbers; what it costs the owner is on its card (app.toml `[[signals]]`), never said here. Shed
- * support is the parameter: an app with deferrable background work passes its ShedRules, one without passes null, so
- * its guard reads normal and a shed is `invalid_input`. The app keeps its signals, counters and modes, and what a shed
- * defers.
+ * ops-v1's status() as every app writes it (contracts/ops-v1 "status()"): the timestamps, the signals in the contract's
+ * order, the owner UI's URL, the health, and the down status when the store cannot answer. A signal is a code with its
+ * numbers; what it costs the owner is on its card (app.toml `[[signals]]`), never said here. The app keeps its signals,
+ * counters and modes.
  */
 import { create } from '@ziyixi/proto/protobuf';
-import {
-  file_ops_v1_ops,
-  GuardLevel,
-  GuardStateSchema,
-  Health,
-  OpsService,
-  OpsStatusSchema,
-  SignalSchema,
-  type GuardState,
-} from '@ziyixi/proto/ops/v1/ops_pb';
+import { file_ops_v1_ops, GuardLevel, Health, OpsStatusSchema, SignalSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { JobSchema } from '@ziyixi/proto/common/jobs/v1/jobs_pb';
 import type { Job } from '@ziyixi/proto/common/jobs/v1/jobs_wire';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { fieldRules, formatMatches, fromWire, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
-import type { PauseMeta } from './operations.ts';
+import { fieldRules, formatMatches, fromWire, toWire } from '@ziyixi/proto/wire-json';
 
 /** An ops-v1 timestamp: RFC 3339 UTC without milliseconds, e.g. 2026-10-01T14:00:00Z. */
 export function statusTime(ms: number): string {
@@ -127,8 +114,6 @@ export interface StatusFrame<C extends Cards = Cards> {
 export interface StatusRead<Code extends string = string> {
   /** Its modes. `maintenance` is the one that says it refuses every request: its health is then down. */
   readonly modes: Readonly<Record<string, boolean>>;
-  /** The guard in force; normal without one. */
-  readonly guard?: GuardState;
   /** Its signals in any order: the status writes them in the contract's order, at most as many as it allows. */
   readonly signals: readonly SignalFacts<Code>[];
   /** Which of the signals that cost something say the app itself is not well; every one of them without this. */
@@ -168,7 +153,7 @@ function healthOf<Code extends string>(cards: Cards, { modes, down, degrades, si
 /**
  * status() in wire JSON: what `read` reads from the store, its health degraded when a signal's card says it costs the
  * owner something, down in maintenance or when the app says so. When `read` throws, or its answer breaks the contract,
- * the status is down with `status_unavailable`, the known modes and a normal guard.
+ * the status is down with `status_unavailable` and the known modes.
  */
 export function writeStatus<const C extends Cards>(
   frame: StatusFrame<C>,
@@ -180,6 +165,8 @@ export function writeStatus<const C extends Cards>(
     app: frame.app,
     generatedAt: frame.milliseconds === true ? new Date(frame.now).toISOString() : statusTime(frame.now),
     ...(url === undefined ? {} : { uiUrl: url }),
+    // Always normal (ops.proto OpsStatus.guard); it goes in the next release.
+    guard: { level: GuardLevel.NORMAL },
     capabilities: [...frame.capabilities],
   };
   try {
@@ -191,7 +178,6 @@ export function writeStatus<const C extends Cards>(
         ...base,
         health: healthOf(frame.cards, found),
         modes: { ...found.modes },
-        guard: found.guard ?? { level: GuardLevel.NORMAL },
         signals: signals.slice(0, fieldRules(OpsStatusSchema.field.signals).maxItems).map(({ code, metrics, since }) =>
           create(SignalSchema, {
             code,
@@ -211,102 +197,8 @@ export function writeStatus<const C extends Cards>(
         ...base,
         health: Health.DOWN,
         modes: { ...frame.knownModes },
-        guard: { level: GuardLevel.NORMAL },
         signals: [{ code: 'status_unavailable' }],
       }),
     );
   }
-}
-
-// ---- the guard --------------------------------------------------------------------------------------------------------
-
-/** The guard's rows in the app's `meta` table: a shed's reason, its end and when it was set (epoch ms). */
-export const GUARD_KEYS = { reason: 'guard_reason', until: 'guard_until', setAt: 'guard_set_at' } as const;
-
-/** A shed in force: its reason, end and start (epoch ms). */
-export interface Shed {
-  readonly reason: string;
-  readonly until: number;
-  readonly setAt: number;
-}
-
-/**
- * Shed support: the jobs a shed defers (GuardState.deferred) and how far ahead of the app's clock its until may lie
- * (contracts/ops-v1 OPS_LIMITS.guardMaxAheadSeconds). An app without deferrable work has none (null).
- */
-export interface ShedRules {
-  readonly deferred: readonly string[];
-  readonly maxAheadSeconds: number;
-}
-
-/** The shed in force at `now`, or null (a stored shed whose `until` passed reads as normal). */
-export function activeShed(meta: Pick<PauseMeta, 'getMeta'>, now: number): Shed | null {
-  const until = Number(meta.getMeta(GUARD_KEYS.until) ?? '');
-  const setAt = Number(meta.getMeta(GUARD_KEYS.setAt) ?? '');
-  const reason = meta.getMeta(GUARD_KEYS.reason);
-  if (reason === null || !Number.isFinite(until) || !Number.isFinite(setAt) || until <= now) return null;
-  return { reason, until, setAt };
-}
-
-/** The guard in force at `now`: the shed with the jobs it defers, else normal (always, without shed rules: no read). */
-export function guardInForce(meta: Pick<PauseMeta, 'getMeta'>, now: number, shed: ShedRules | null): GuardState {
-  const active = shed === null ? null : activeShed(meta, now);
-  if (shed === null || active === null) return create(GuardStateSchema, { level: GuardLevel.NORMAL });
-  return create(GuardStateSchema, {
-    level: GuardLevel.SHED,
-    reason: active.reason,
-    until: statusTime(active.until),
-    setAt: statusTime(active.setAt),
-    deferred: [...shed.deferred],
-  });
-}
-
-/** The normal guard in wire JSON: an app without shed support always answers it. */
-export function normalGuard(): wire.GuardState {
-  return toWire(GuardStateSchema, create(GuardStateSchema, { level: GuardLevel.NORMAL }));
-}
-
-/** The guard in force at `now` in wire JSON (setGuard's answer). */
-export function guardAnswer(meta: Pick<PauseMeta, 'getMeta'>, now: number, shed: ShedRules | null): wire.GuardState {
-  return toWire(GuardStateSchema, guardInForce(meta, now, shed));
-}
-
-/** setGuard's answer: the guard now in force, or the code Ops rejects with. */
-export type GuardOutcome = { readonly ok: wire.GuardState } | { readonly error: 'invalid_input' };
-
-/**
- * setGuard over the guard's meta rows, its input read with the contract's rules (`invalid_input` otherwise). Without
- * shed rules a shed is `invalid_input`. With them its until lies after `now` and at most `maxAheadSeconds` ahead, else
- * `invalid_input`, and the same reason and until as stored keep the stored shed, its set_at too. Normal deletes the
- * rows, unless `write` is false (a restore that loads the store holds them until it ends). Answers the guard in force.
- */
-export function setGuardRows(
-  meta: PauseMeta,
-  input: unknown,
-  now: number,
-  shed: ShedRules | null,
-  write = true,
-): GuardOutcome {
-  let value;
-  try {
-    value = fromWireArguments(OpsService.method.setGuard, [input]);
-  } catch (error) {
-    if (error instanceof WireJsonError) return { error: 'invalid_input' };
-    throw error;
-  }
-  if (value.level === GuardLevel.SHED) {
-    if (shed === null) return { error: 'invalid_input' };
-    const until = Date.parse(value.until ?? '');
-    if (!Number.isFinite(until) || until <= now || until - now > shed.maxAheadSeconds * 1000)
-      return { error: 'invalid_input' };
-    const stored = activeShed(meta, now);
-    if (!(stored !== null && stored.reason === value.reason && stored.until === until)) {
-      meta.setMeta(GUARD_KEYS.reason, value.reason);
-      meta.setMeta(GUARD_KEYS.until, String(until));
-      meta.setMeta(GUARD_KEYS.setAt, String(now));
-    }
-  } else if (write) {
-    meta.deleteMeta(GUARD_KEYS.reason, GUARD_KEYS.until, GUARD_KEYS.setAt);
-  }
-  return { ok: guardAnswer(meta, now, shed) };
 }

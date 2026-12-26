@@ -21,7 +21,6 @@ import "dashboard/ui/v1/registry.proto";
 import "dashboard/ui/v1/usage.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
-import "ops/v1/ops.proto";
 import "website/sync/v1/sync.proto";
 
 option java_multiple_files = true;
@@ -54,7 +53,7 @@ message HomeView {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Timestamp"
   ];
-  // Bumped by every tick, every refresh that fetched, every guard override and manual canary start.
+  // Bumped by every tick, every refresh that fetched and every manual canary start.
   int32 rev = 3 [(google.api.field_behavior) = REQUIRED];
   // The Worker's build (BUILD_SHA).
   string build = 4 [(google.api.field_behavior) = REQUIRED];
@@ -306,6 +305,9 @@ message Freshness {
 
 // The Cloudflare summary of the home view.
 message CloudflareSummary {
+  reserved 6, 7;
+  reserved "guard_level", "plan";
+
   // The usage read's status.
   Usage.State usage_status = 1 [
     (google.api.field_behavior) = REQUIRED,
@@ -325,13 +327,6 @@ message CloudflareSummary {
   int32 workers = 4 [(google.api.field_behavior) = REQUIRED];
   // Their errors today (UTC).
   double errors_today = 5 [(google.api.field_behavior) = REQUIRED];
-  // The desired guard level.
-  ops.v1.GuardLevel guard_level = 6 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
-  // Active Cloudflare billing plan applied to `quota`.
-  QuotaPlan plan = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
   // First UTC day (YYYY-MM-DD) of the Workers Paid subscription billing period.
   optional string billing_period_start = 8 [
     (google.api.field_behavior) = OUTPUT_ONLY,

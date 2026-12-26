@@ -31,7 +31,5 @@
   },
   "last_backup_at": null,
   "ui_url": "https://sort.example.com/",
-  "capabilities": [
-    "guard"
-  ]
+  "capabilities": []
 }

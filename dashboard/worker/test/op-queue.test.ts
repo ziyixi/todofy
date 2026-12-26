@@ -2,9 +2,8 @@
  * Home's operation queue (src/op-queue.ts, docs/design.md §15) on HomeState's real schema in node:sqlite: the ledger's
  * queued runs sent from the Alarm's step, read again with a growing interval until they end, a lost answer read and
  * sent again only when the app has no such run and within the hour, the app's refusals and Home's own before any call,
- * the bounds of one step, the agent's runs refused before they are sent once it may not act, Home's own operations and
- * the guard's runs handed to HomeState (a fake here, the real one in test/runtime/op-queue.test.ts), the results in the
- * audit and on the item, a restore's end, and the verdicts of src/guardrails/verify.ts. Apps are plain objects with the
+ * the bounds of one step, the agent's runs refused before they are sent once it may not act, Home's own operations
+ * handed to HomeState (a fake here, the real one in test/runtime/op-queue.test.ts), the results in the audit and on the item, a restore's end, and the verdicts of src/guardrails/verify.ts. Apps are plain objects with the
  * methods of ops.catalog.v1; all values are synthetic, the policy's the fixture's (test/fixtures/ops-policy.json).
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -16,7 +15,6 @@ import {
   CALLS_MAX,
   DISPATCH_MAX_AGE_MS,
   EXPECT_AFTER_MS,
-  HOME_OPERATIONS,
   HOME_OPS_PER_ALARM,
   MAX_OUTBOUND_PER_ALARM,
   POLL_MAX_MS,
@@ -55,11 +53,8 @@ afterEach(() => {
 });
 beforeAll(loadPolicy);
 
-/** A run of the owner's through `/ops-owner`, and their undo of the run `undo_of`. */
+/** A run of the owner's through `/ops-owner`. */
 const byOwner = (request_id: string) => ({ via: 'ops_owner', request_id }) as const satisfies Partial<NewLedgerRow>;
-const undoing = (request_id: string, undo_of: string, op = 'shed') =>
-  ({ ...byOwner(request_id), kind: 'undo', op, undo: 'expires', undo_of }) as const;
-const SHED = { op: 'shed', undo: 'expires', until: NOW + 5 * HOUR } as const;
 
 /** From now on Mail Hero answers every run it is sent with `state`. */
 function answering(t: Setup, state = 'queued', fields: Parameters<typeof opRun>[2] = {}): void {
@@ -325,8 +320,8 @@ describe("an app's run over ops.catalog.v1", () => {
     }
   });
 
-  it('refuses, before any call, an app without op_catalog, an operation no longer declared, a caller it refuses, a run too old to start or undone', async () => {
-    const t = setup(app(), home(), { capabilities: ['guard'] });
+  it('refuses, before any call, an app without op_catalog, an operation no longer declared, a caller it refuses, a run too old to start or an undo of an older release', async () => {
+    const t = setup(app(), home(), { capabilities: [] });
     const noCapability = queued(t);
     const gone = queued(t, { op: 'synthetic_gone' });
     const caller = queued(t, {
@@ -338,15 +333,19 @@ describe("an app's run over ops.catalog.v1", () => {
       ...byOwner('r-2'),
     });
     const stale = queued(t, { at: NOW - DISPATCH_MAX_AGE_MS - 1 });
-    const undone = queued(t);
-    t.ledger.markUndone(undone.run_id, NOW);
+    const undo = queued(t);
+    t.store.storage.sql.exec(
+      "UPDATE ops_runs SET kind = 'undo', undo_of = ? WHERE run_id = ?",
+      stale.run_id,
+      undo.run_id,
+    );
     await t.queue.step(NOW);
     for (const [entry, code] of [
       [noCapability, 'no_capability'],
       [gone, 'not_offered'],
       [caller, 'via_refused'],
       [stale, 'dispatch_expired'],
-      [undone, 'undone'],
+      [undo, 'not_offered'],
     ] as const)
       expect(row(t, entry.run_id)).toMatchObject({ state: 'refused', code });
     expect(t.mailHero.calls).toEqual([]);
@@ -392,23 +391,16 @@ describe("the agent's runs", () => {
     }
   });
 
-  it("refuses a send again too, and lets the owner's runs and undos go on", async () => {
-    const homeOps = home();
-    const t = setup(app([], [{ throw: 'not_found' }]), homeOps);
+  it("refuses a send again too, and lets the owner's runs go on", async () => {
+    const t = setup(app([], [{ throw: 'not_found' }]));
     answering(t);
     // The agent's first send's answer was lost; then the owner stopped the agent.
     const agent = queued(t);
     t.ledger.dispatch(agent.run_id, { ...agent, state: 'sent', calls: 1, sends: 1 });
     const owner = queued(t, byOwner('r-10'));
-    const shed = queued(t, {
-      ...SHED,
-      ...byOwner('r-11'),
-    });
-    t.ledger.dispatch(shed.run_id, { ...shed, state: 'succeeded', next_at: null, sends: 1 });
-    queued(t, undoing('r-12', shed.run_id));
     t.lowerAgent('off');
-    // Three calls: the read, the owner's send and the undo's setGuard; the refused send again makes none.
-    expect(await t.queue.step(NOW)).toEqual({ due: 3, ended: 2, waiting: 1, deferred: 0, calls: 3 });
+    // Two calls: the read and the owner's send; the refused send again makes none.
+    expect(await t.queue.step(NOW)).toEqual({ due: 2, ended: 1, waiting: 1, deferred: 0, calls: 2 });
     // The agent's run was read (the app has none), and not sent again.
     expect(
       t.mailHero.calls.map((call) => [call.method, (call.args[0] as { run_id?: string }).run_id ?? call.args[0]]),
@@ -418,7 +410,6 @@ describe("the agent's runs", () => {
     ]);
     expect(row(t, agent.run_id)).toMatchObject({ state: 'refused', code: 'agent_off', sends: 1 });
     expect(row(t, owner.run_id)).toMatchObject({ state: 'running', sends: 1 });
-    expect(homeOps.asked.map((entry) => entry.method)).toEqual(['unshed']);
   });
 
   it("take none of the step's calls when a send again is refused, so the owner's run behind them goes out in the same step", async () => {
@@ -484,7 +475,7 @@ describe('the bounds of one step', () => {
   });
 });
 
-describe("Home's own operations and the guard's runs", () => {
+describe("Home's own operations", () => {
   it('starts one once, and resumes a run found unfinished instead of starting it again', async () => {
     const homeOps = home({
       start: { state: 'running', started_at: NOW },
@@ -498,14 +489,7 @@ describe("Home's own operations and the guard's runs", () => {
     expect(homeOps.asked.map((entry) => entry.method)).toEqual(['start', 'resume']);
     expect(row(t, canary.run_id)).toMatchObject({ state: 'succeeded', finished_at: NOW + 9 * MINUTE });
     // A start interrupted before its answer was written (found `sent`) is resumed, never started twice.
-    const interrupted = queued(t, {
-      app: 'home',
-      op: 'switch_quota_plan',
-      tier: 'T2',
-      undo: 'manual',
-      via: 'home',
-      request_id: 'r-3',
-    });
+    const interrupted = queued(t, { app: 'home', op: 'website_sync' });
     t.ledger.dispatch(interrupted.run_id, {
       ...row(t, interrupted.run_id),
       state: 'sent',
@@ -514,84 +498,7 @@ describe("Home's own operations and the guard's runs", () => {
       next_at: NOW + 2 * MINUTE,
     });
     await t.queue.step(NOW + 2 * MINUTE);
-    expect(homeOps.asked.slice(-1)).toEqual([{ method: 'resume', op: 'switch_quota_plan', run: interrupted.run_id }]);
-  });
-
-  it("refuses Home's operation for a caller it refuses: switch_quota_plan is the owner's on Home", async () => {
-    const homeOps = home();
-    const t = setup(app(), homeOps);
-    const switched = queued(t, {
-      app: 'home',
-      op: 'switch_quota_plan',
-      tier: 'T2',
-      undo: 'manual',
-      ...byOwner('r-4'),
-    });
-    await t.queue.step(NOW);
-    expect(row(t, switched.run_id)).toMatchObject({ state: 'refused', code: 'via_refused' });
-    expect(homeOps.asked).toEqual([]);
-    expect(HOME_OPERATIONS.switch_quota_plan.via).toEqual(['owner_home']);
-  });
-
-  it('hands a shed and its undo to the guard, and refuses the undo of an operation that has none', async () => {
-    const homeOps = home();
-    const t = setup(app(), homeOps);
-    const shed = queued(t, SHED);
-    await t.queue.step(NOW);
-    expect(row(t, shed.run_id)).toMatchObject({ state: 'succeeded', effect_until: NOW + 5 * HOUR });
-    const undo = queued(t, {
-      ...undoing('r-5', shed.run_id),
-      at: NOW + MINUTE,
-    });
-    const pause = queued(t, {
-      ...undoing('r-6', 'op-x', 'synthetic_pause'),
-      at: NOW + MINUTE,
-    });
-    await t.queue.step(NOW + MINUTE);
-    expect(homeOps.asked).toEqual([
-      { method: 'shed', run: shed.run_id },
-      { method: 'unshed', run: undo.run_id, of: shed.run_id },
-    ]);
-    expect(row(t, pause.run_id)).toMatchObject({ state: 'refused', code: 'undo_not_offered' });
-    expect(t.mailHero.calls).toEqual([]);
-    // An undo refused leaves its change in effect.
-    const held = queued(t, {
-      op: 'synthetic_pause',
-      tier: 'T2',
-      undo: 'expires',
-      until: NOW + 9 * HOUR,
-      at: NOW + 2 * MINUTE,
-    });
-    t.ledger.dispatch(held.run_id, { ...held, state: 'succeeded', next_at: null, sends: 1 });
-    t.ledger.markUndone(held.run_id, NOW + 2 * MINUTE);
-    queued(t, {
-      ...undoing('r-7', held.run_id, 'synthetic_pause'),
-      at: NOW + 2 * MINUTE,
-    });
-    expect(inEffect(t, NOW + 3 * MINUTE)).not.toContain(held.run_id);
-    await t.queue.step(NOW + 3 * MINUTE);
-    expect(inEffect(t, NOW + 3 * MINUTE)).toContain(held.run_id);
-  });
-
-  it('never applies again an interrupted shed that was undone or replaced before it resumed', async () => {
-    const homeOps = home();
-    const t = setup(app(), homeOps);
-    // Its start was interrupted after the `sent` write; the owner's undo came before the Alarm resumed it.
-    const shed = queued(t, {
-      ...SHED,
-      ...byOwner('r-8'),
-    });
-    t.ledger.dispatch(shed.run_id, { ...shed, state: 'sent', calls: 1, sends: 1, next_at: NOW + MINUTE });
-    const undo = queued(t, {
-      ...undoing('r-9', shed.run_id),
-      at: NOW + 30_000,
-    });
-    t.ledger.markUndone(shed.run_id, NOW + 30_000);
-    await t.queue.step(NOW + MINUTE);
-    expect(homeOps.asked).toEqual([{ method: 'unshed', run: undo.run_id, of: shed.run_id }]);
-    expect(row(t, shed.run_id)).toMatchObject({ state: 'lost', code: 'undone', next_at: null });
-    expect(t.ledger.inEffect(NOW + MINUTE, 10)).toEqual([]);
-    expect(outcomes(t)).toEqual(['ok', 'undone']);
+    expect(homeOps.asked.slice(-1)).toEqual([{ method: 'resume', op: 'website_sync', run: interrupted.run_id }]);
   });
 
   it("keeps only a Code as a run's code", async () => {
@@ -630,49 +537,11 @@ describe("the ledger's runs", () => {
     expect(inEffect(t, NOW + 2 * HOUR)).toEqual([sent.run_id]);
   });
 
-  /** A run undone by hand, ended at NOW as `state`. */
-  const byHand = (t: Setup, app: string, op: string, state: 'succeeded' | 'lost' = 'succeeded') => {
-    const run = queued(t, { app, op, tier: 'T2', undo: 'manual', ...byOwner(`r-${app}-${op}-${state}`) });
-    t.ledger.dispatch(run.run_id, { ...run, state, next_at: null, sends: 1, finished_at: NOW });
-    return run.run_id;
-  };
-
-  it('undone by hand stay in effect until their app shows them put back, whoever did it', () => {
+  it('of an operation that does not end by itself are no change in effect', () => {
     const t = setup();
-    const off = byHand(t, 'mailsort', 'mode_off');
-    const lost = byHand(t, 'mailsort', 'mode_off', 'lost');
-    const listed = () => inEffect(t, NOW + 200 * 24 * HOUR).sort();
-    const holds = () => [off, lost].map((id) => t.ledger.holds(row(t, id), NOW + HOUR));
-    const read = (app: string, modes: Record<string, boolean>, takenAt: number) => {
-      t.ledger.restored(app, modes, takenAt, NOW + HOUR);
-    };
-    expect(listed()).toEqual([off, lost].sort());
-    // Still off; read before the runs ended; an app that could not read its switch; another app; an unreadable time.
-    read('mailsort', { maintenance: false, sorting_off: true }, NOW + MINUTE);
-    read('mailsort', { maintenance: false, sorting_off: false }, NOW);
-    read('mailsort', { maintenance: false }, NOW + MINUTE);
-    read('mail-hero', { maintenance: false, sorting_off: false }, NOW + MINUTE);
-    read('mailsort', { maintenance: false, sorting_off: false }, Number.NaN);
-    expect(listed()).toEqual([off, lost].sort());
-    expect(holds()).toEqual([true, true]);
-    read('mailsort', { maintenance: false, sorting_off: false }, NOW + MINUTE);
-    expect(listed()).toEqual([]);
-    expect(holds()).toEqual([false, false]);
-    expect(row(t, off).undone_at).toBe(NOW + HOUR);
-    // Switched off again in the app itself: the old run is not in effect again.
-    read('mailsort', { maintenance: false, sorting_off: true }, NOW + 2 * MINUTE);
-    expect(listed()).toEqual([]);
-  });
-
-  it('that leave nothing to put back are no change in effect', () => {
-    const t = setup();
-    const done = [
-      byHand(t, 'mailsort', 'mode_live'),
-      byHand(t, 'storage', 'restore_trash'),
-      byHand(t, 'home', 'switch_quota_plan'),
-    ];
+    const run = queued(t, { app: 'storage', op: 'restore_trash', tier: 'T2', undo: 'manual', ...byOwner('r-5') });
+    t.ledger.dispatch(run.run_id, { ...run, state: 'succeeded', next_at: null, sends: 1, finished_at: NOW });
     expect(inEffect(t, NOW + MINUTE)).toEqual([]);
-    expect(done.map((id) => t.ledger.holds(row(t, id), NOW + MINUTE))).toEqual([false, false, false]);
   });
 });
 

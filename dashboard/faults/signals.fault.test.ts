@@ -3,10 +3,7 @@
  * with every other app healthy. What the account uses is in cloudflare.fault.test.ts, the repository's in
  * repository.fault.test.ts.
  */
-import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { DashboardUiService } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
-import { GuardLevel } from '@ziyixi/proto/ops/v1/ops_pb';
 import {
   blackhole,
   expect,
@@ -93,17 +90,6 @@ serviceTest('says which declared backup nobody reports', async (context) => {
   await round(service);
   await service.advanceClock(27 * HOUR);
   await shows(service, ['mail-hero/capability_unreported']);
-});
-
-serviceTest('says that an app does not take the order to do less', async (context) => {
-  allHealthy(context);
-  onCall(context.binding('MAIL_HERO')).willByDefault(healthy('mail-hero', { capabilities: ['guard'] }));
-  const service = await context.start();
-  await ready(service);
-  await round(service);
-  const order = { name: 'guard', app: 'mail-hero', level: GuardLevel.SHED, requestId: randomUUID() };
-  await service.client(DashboardUiService).overrideGuard(order);
-  await shows(service, ['mail-hero/guard_apply_failed']);
 });
 
 type Answers = Readonly<Record<string, Action<BindingCall, unknown>>>;

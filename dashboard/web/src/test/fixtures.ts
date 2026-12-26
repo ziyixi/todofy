@@ -1,19 +1,16 @@
 /**
  * Synthetic owner-API responses (dashboard.ui.v1) for the UI tests. The registry is the Worker's own public view
  * (worker/src/registry.ts), so the page is tested against the entries, flows and Workers it really
- * serves; app statuses and guard states are the contracts/ops-v1 fixtures. No real account data:
+ * serves; app statuses are the contracts/ops-v1 fixtures. No real account data:
  * resource IDs, numbers and times are made up (magnitudes follow the mockup: ~700 requests a day).
  */
 import mailHeroDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
 import mailHeroOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-ok.json';
 import todofyDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/todofy-degraded.json';
 import todofyOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/todofy-ok.json';
-import shedMailHero from '../../../../contracts/ops-v1/fixtures/GuardState/shed-mail-hero.json';
-import shedTodofy from '../../../../contracts/ops-v1/fixtures/GuardState/shed-todofy.json';
-import guardNormal from '../../../../contracts/ops-v1/fixtures/GuardState/normal.json';
 import codexGatewayOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/codex-gateway-ok.json';
 import type { ReleasesView } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
-import type { CanaryRun, CanaryView, GuardState, OpsStatus, QuotaRow, Usage } from '../../../worker/src/api-types.ts';
+import type { CanaryRun, CanaryView, OpsStatus, QuotaRow, Usage } from '../../../worker/src/api-types.ts';
 import type {
   AttentionItem,
   CloudflareView,
@@ -22,7 +19,6 @@ import type {
   EntryState,
   FlowState,
   FlowsView,
-  GuardView,
   HomeView,
   OpsView,
   Registry,
@@ -61,11 +57,6 @@ export const status = {
   mailHeroDegraded: mailHeroDegraded as unknown as OpsStatus,
   todofyOk: { ...(todofyOk as unknown as OpsStatus), generated_at: SNAPSHOT_AT },
   todofyDegraded: todofyDegraded as unknown as OpsStatus,
-};
-export const guards = {
-  normal: guardNormal as unknown as GuardState,
-  shedMailHero: shedMailHero as unknown as GuardState,
-  shedTodofy: shedTodofy as unknown as GuardState,
 };
 
 export function registry(): Registry {
@@ -184,7 +175,6 @@ function row(partial: Partial<QuotaRow> & Pick<QuotaRow, 'id' | 'period' | 'unit
     percent: used === null ? null : Math.round((used / partial.limit) * 1000) / 10,
     projected: null,
     projected_percent: null,
-    guard_trigger: partial.period !== 'storage',
     truncated: false,
     breakdown: [],
     source: DOCS,
@@ -192,44 +182,45 @@ function row(partial: Partial<QuotaRow> & Pick<QuotaRow, 'id' | 'period' | 'unit
   };
 }
 
-const dailyRow = (
+const monthlyRow = (
   id: QuotaRow['id'],
   unit: QuotaRow['unit'],
   limit: number,
   used: number,
   patch: Partial<QuotaRow> = {},
-): QuotaRow => row({ id, period: 'daily', unit, limit, used, ...patch });
+): QuotaRow => row({ id, period: 'monthly', unit, limit, used, ...patch });
 
 const storageRow = (id: QuotaRow['id'], limit: number, used: number, breakdown: QuotaRow['breakdown'] = []): QuotaRow =>
   row({ id, period: 'storage', unit: 'bytes', limit, used, breakdown });
 
 export function quotaRows(overrides: Partial<Record<QuotaRow['id'], Partial<QuotaRow>>> = {}): QuotaRow[] {
   const rows: QuotaRow[] = [
-    dailyRow('workers_requests', 'requests', 100_000, 712, {
-      projected: 790,
-      projected_percent: 0.8,
+    monthlyRow('workers_requests', 'requests', 10_000_000, 71_200, {
+      projected: 390_000,
+      projected_percent: 3.9,
       breakdown: [
         { name: 'mail-hero', value: 268 },
         { name: 'todofy', value: 214 },
         { name: 'new-worker', value: 3 },
       ],
     }),
-    dailyRow('d1_rows_read', 'rows', 5_000_000, 7_142, {
+    monthlyRow('workers_cpu_ms', 'milliseconds', 30_000_000, 12_000, { projected: 600_000, projected_percent: 2 }),
+    monthlyRow('d1_rows_read', 'rows', 25_000_000_000, 7_142, {
       breakdown: [
         { name: IDS.mailHeroDb, value: 5_210, kind: 'd1', resource: 'mail-hero-db' },
         { name: IDS.unknownDb, value: 1_932, kind: 'd1' },
       ],
     }),
-    dailyRow('d1_rows_written', 'rows', 100_000, 486),
-    dailyRow('do_requests', 'requests', 100_000, 1_380, {
+    monthlyRow('d1_rows_written', 'rows', 50_000_000, 486),
+    monthlyRow('do_requests', 'requests', 1_000_000, 1_380, {
       breakdown: [
         { name: 'mail-hero', value: 1_020 },
         { name: 'todofy-core', value: 360 },
       ],
     }),
-    dailyRow('do_duration', 'gb_seconds', 13_000, 212),
-    dailyRow('do_rows_read', 'rows', 5_000_000, 21_400),
-    dailyRow('do_rows_written', 'rows', 100_000, 1_920, {
+    monthlyRow('do_duration', 'gb_seconds', 400_000, 212),
+    monthlyRow('do_rows_read', 'rows', 25_000_000_000, 21_400),
+    monthlyRow('do_rows_written', 'rows', 50_000_000, 1_920, {
       breakdown: [
         { name: IDS.mailCoordinator, value: 1_020, kind: 'do', resource: 'mail-coordinator' },
         { name: IDS.todofyCore, value: 610, kind: 'do', resource: 'todofy-core-do' },
@@ -237,21 +228,25 @@ export function quotaRows(overrides: Partial<Record<QuotaRow['id'], Partial<Quot
         { name: IDS.unknownNs, value: 50, kind: 'do' },
       ],
     }),
-    // Workers AI: daily but never a guard trigger; synthetic public model IDs.
-    dailyRow('ai_neurons', 'neurons', 10_000, 300, {
+    // Workers AI: the one line a day is counted by; synthetic public model IDs.
+    row({
+      id: 'ai_neurons',
+      period: 'daily',
+      unit: 'neurons',
+      limit: 10_000,
+      used: 300,
       projected: 423.5,
       projected_percent: 4.2,
-      guard_trigger: false,
       breakdown: [
         { name: '@cf/meta/llama-3.1-8b-instruct', value: 225 },
         { name: '@cf/baai/bge-m3', value: 75 },
       ],
       source: 'https://developers.cloudflare.com/workers-ai/platform/pricing/',
     }),
-    row({ id: 'r2_class_a', period: 'monthly', unit: 'operations', limit: 1_000_000, used: 18_450 }),
-    row({ id: 'r2_class_b', period: 'monthly', unit: 'operations', limit: 10_000_000, used: 61_200 }),
+    monthlyRow('r2_class_a', 'operations', 1_000_000, 18_450),
+    monthlyRow('r2_class_b', 'operations', 10_000_000, 61_200),
     storageRow('d1_storage', 5_000_000_000, 46_200_000),
-    storageRow('d1_database_max', 500_000_000, 38_900_000),
+    storageRow('d1_database_max', 10_000_000_000, 38_900_000),
     storageRow('do_storage', 5_000_000_000, 12_400_000),
     storageRow('r2_storage', 10_000_000_000, 837_000_000, [
       { name: 'mail-hero-store', value: 781_000_000, kind: 'r2', resource: 'mail-hero-store' },
@@ -269,41 +264,6 @@ export function quotaRows(overrides: Partial<Record<QuotaRow['id'], Partial<Quot
 }
 
 function usage(patch: Partial<Usage> = {}): Usage {
-  const paidRows = [
-    row({
-      id: 'workers_requests',
-      period: 'monthly',
-      unit: 'requests',
-      limit: 10_000_000,
-      used: 712,
-      percent: 0,
-      guard_trigger: false,
-      source: 'https://developers.cloudflare.com/workers/platform/pricing/',
-    }),
-    row({
-      id: 'workers_cpu_ms',
-      period: 'monthly',
-      unit: 'milliseconds',
-      limit: 30_000_000,
-      used: 12_000,
-      percent: 0,
-      projected: 600_000,
-      projected_percent: 2,
-      guard_trigger: false,
-      source: 'https://developers.cloudflare.com/workers/platform/pricing/',
-    }),
-    ...quotaRows({
-      d1_rows_read: { period: 'monthly', limit: 25_000_000_000, used: 7_142, percent: 0, guard_trigger: false },
-      d1_rows_written: { period: 'monthly', limit: 50_000_000, used: 486, percent: 0, guard_trigger: false },
-      do_requests: { period: 'monthly', limit: 1_000_000, used: 1_380, percent: 0.1, guard_trigger: false },
-      do_duration: { period: 'monthly', limit: 400_000, used: 212, percent: 0.1, guard_trigger: false },
-      do_rows_read: { period: 'monthly', limit: 25_000_000_000, used: 21_400, percent: 0, guard_trigger: false },
-      do_rows_written: { period: 'monthly', limit: 50_000_000, used: 1_920, percent: 0, guard_trigger: false },
-      r2_class_a: { guard_trigger: false },
-      r2_class_b: { guard_trigger: false },
-      d1_database_max: { limit: 10_000_000_000, used: 38_900_000, percent: 0.4 },
-    }).filter((r) => r.id !== 'workers_requests'),
-  ];
   return {
     status: 'ok',
     fetched_at: '2026-09-29T16:30:02.000Z',
@@ -314,8 +274,7 @@ function usage(patch: Partial<Usage> = {}): Usage {
     consecutive_failures: 0,
     rows: quotaRows(),
     unclassified_r2_operations: 0,
-    plan: 'free',
-    alternate_rows: paidRows,
+    plan: 'paid',
     billing_period_start: '2026-09-24',
     billing_period_end: '2026-10-23',
     ...patch,
@@ -681,29 +640,6 @@ export const DRIFT_FINDINGS: DriftFinding[] = [
   },
 ];
 
-function guardView(patch: Partial<GuardView> = {}): GuardView {
-  return {
-    desired: { level: 'normal', reason: 'quota_normal', until: null, source: 'auto' },
-    override: null,
-    thresholds: { shed_percent: 80, clear_percent: 70 },
-    apps: {
-      'mail-hero': { state: guards.normal, last_call_at: null, last_error: null },
-      todofy: { state: guards.normal, last_call_at: null, last_error: null },
-    },
-    ...patch,
-  };
-}
-
-export function guardActive(): GuardView {
-  return guardView({
-    desired: { level: 'shed', reason: 'quota_d1_rows_read', until: '2026-09-30T00:10:00.000Z', source: 'auto' },
-    apps: {
-      'mail-hero': { state: guards.shedMailHero, last_call_at: '2026-09-29T14:05:00.000Z', last_error: null },
-      todofy: { state: guards.shedTodofy, last_call_at: '2026-09-29T14:05:00.000Z', last_error: 'timeout' },
-    },
-  });
-}
-
 // ---- scenarios ------------------------------------------------------------------------------------
 
 export interface Scenario extends OverviewAnswers, RecordAnswers, RequestAnswers, JobAnswers {
@@ -736,7 +672,6 @@ function scenario(
     flows?: FlowState[];
     usage?: Usage;
     workers?: WorkerRow[];
-    guard?: GuardView;
     canary?: CanaryView;
     apps?: OpsView['apps'];
     drift?: Drift;
@@ -746,7 +681,6 @@ function scenario(
   const flows = parts.flows ?? flowStates();
   const use = parts.usage ?? usage();
   const workers = parts.workers ?? workerRows();
-  const guard = parts.guard ?? guardView();
   return {
     registry: registry(),
     home: {
@@ -767,8 +701,6 @@ function scenario(
         quota: use.rows.filter((item) => HOME_QUOTA_IDS.includes(item.id)),
         workers: workers.length,
         errors_today: workers.reduce((sum, item) => sum + item.errors, 0),
-        guard_level: guard.desired.level,
-        plan: use.plan ?? 'free',
         ...(use.billing_period_start === undefined ? {} : { billing_period_start: use.billing_period_start }),
         ...(use.billing_period_end === undefined ? {} : { billing_period_end: use.billing_period_end }),
       },
@@ -836,12 +768,10 @@ function scenario(
         },
       ],
       do_storage_bytes: 12_400_000,
-      guard,
     },
     ops: {
       name: 'opsView',
       ...base,
-      guard,
       canary: parts.canary ?? canaryView(),
       digest: {
         items: [],
@@ -958,30 +888,12 @@ export function withWorkers(count: number): Scenario {
   return scenario({}, { workers: count === 0 ? [] : manyWorkers(count) });
 }
 
-/** D1 rows read at 84 %: the auto guard shed both apps (Todofy's setGuard timed out). */
-export function guardShed(): Scenario {
-  const guard = guardActive();
-  return scenario(
-    {},
-    {
-      guard,
-      apps: [
-        appSnapshot('mail-hero', { ...status.mailHeroOk, guard: guards.shedMailHero }),
-        appSnapshot('todofy', { ...status.todofyOk, guard: guards.shedTodofy }),
-      ],
-    },
-  );
-}
-
 /** Both apps degraded with their contract signals (应用详情). */
 export function degradedApps(): Scenario {
   return scenario(
     {},
     {
-      apps: [
-        appSnapshot('mail-hero', { ...status.mailHeroDegraded, guard: guards.normal }),
-        appSnapshot('todofy', { ...status.todofyDegraded, guard: guards.normal }),
-      ],
+      apps: [appSnapshot('mail-hero', status.mailHeroDegraded), appSnapshot('todofy', status.todofyDegraded)],
     },
   );
 }

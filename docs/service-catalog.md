@@ -146,7 +146,7 @@ Each entry has one status kind:
 
 | Kind | Fields and meaning |
 | --- | --- |
-| `ops_v1` | `binding`, `guard`; Home's binding to the same Worker's `Ops` entrypoint is generated from it (`dashboard/wrangler.toml` region `ops-bindings`, and Home's `OpsApp` type, `dashboard/worker/src/api-types.ts` region `ops-apps`). A VPS app's status comes from Fleet (`provider = "fleet"`, no guard, the entry id is the app id): Home binds Fleet's one `VpsOps` entrypoint with `props = { app = "<id>" }`, and Fleet's list of such apps is generated too (the keys of `fleet/worker/src/signals.ts`, with each app's own errors), so a new VPS app needs no code in Fleet or Home. Optional `[entries.status.probe]` with `public_http`'s fields but `enabled`: a probe of the app's own Worker beside its Ops answer; the tile shows the worse of the two. |
+| `ops_v1` | `binding`; Home's binding to the same Worker's `Ops` entrypoint is generated from it (`dashboard/wrangler.toml` region `ops-bindings`, and Home's `OpsApp` type, `dashboard/worker/src/api-types.ts` region `ops-apps`). A VPS app's status comes from Fleet (`provider = "fleet"`, the entry id is the app id): Home binds Fleet's one `VpsOps` entrypoint with `props = { app = "<id>" }`, and Fleet's list of such apps is generated too (the keys of `fleet/worker/src/signals.ts`, with each app's own errors), so a new VPS app needs no code in Fleet or Home. Optional `[entries.status.probe]` with `public_http`'s fields but `enabled`: a probe of the app's own Worker beside its Ops answer; the tile shows the worse of the two. |
 | `public_http` | `path`, nonempty 2xx `expect`, boolean `enabled`; optional `content_type`, `outside_access`, `error_rate`; Home also reads `body = "ops_v1"` (the answer is the app's `OpsStatus`), which only the private catalogue uses today ([setup](../dashboard/docs/setup.md)) |
 | `self` | Home's own status |
 | `none` | No direct Home status method for this entry; it must not imply health. Always declared: `reason` and a Chinese one-line `note` of at most 40 characters. `binding_pending`: the app answers its own `Ops` entrypoint and a later Home release binds it (the only `none` that may declare operations; Home reaches them once bound); `via_fleet`: a VPS application whose state Fleet's status shows |
@@ -163,10 +163,10 @@ Optional `tile_metric` is `counter` plus a counter `name`, `latency`, or `last_a
 tile with the Worker's error rate and the probe's latency.
 
 Newsletter uses `target = "vps"`, its image repository and no `workers` or `access`. Its Home entry (「Newsletter 引擎」)
-uses `ops_v1` through the exact Fleet provider/binding above, with `guard = false`. This reports the latest
+uses `ops_v1` through the exact Fleet provider/binding above. This reports the latest
 bounded Newsletter business snapshot without Home reaching the VPS or storing a second business ledger. Its owner pages
 are a separate Cloudflare app, the Newsletter console (`newsletter-console`, an `apps` tile with `ops_v1` through
-`NEWSLETTER_CONSOLE`, `guard = false`: its `Ops` entrypoint reports the console's own availability), which reads the
+`NEWSLETTER_CONSOLE`: its `Ops` entrypoint reports the console's own availability), which reads the
 engine's own records; Home's engine row opens it.
 Platform is a separate VPS image application with a hidden `platform-runtime` entry and `status.type = "none"`
 (`via_fleet`); Fleet displays the shared runtime node/workload/release status. Both image fields identify repositories,
@@ -243,7 +243,7 @@ operations_test = "example/worker/test/ops.test.ts"   # the test that compares t
 id = "sync_now"                # ops.catalog.v1 `Code`, unique within the application
 title = "立即同步"              # Chinese, at most 16 characters
 description = "立即同步一次……"   # Chinese, one line, at most 160 characters
-method = "run_op"              # run_op: ops.catalog.v1 runOp; set_guard: ops-v1 setGuard (the guard's shed); home: Home's own
+method = "run_op"              # run_op: ops.catalog.v1 runOp; home: Home's own
 tier = "T1"                    # T1 or T2
 undo = "idempotent"            # idempotent, expires (with until_max_hours) or manual
 per_utc_day = 1                # optional: the application's own limit of runs per UTC day
@@ -255,10 +255,9 @@ expected_signals = [{ source = "example", code = "sync_active" }]
 | --- | --- |
 | `id` | The operation id Home sends (`RunOpInput.op`) |
 | `title`, `description` | The same text for people and agents, written with the code that implements it and never by an agent: what the operation does, what it pauses and what it refuses |
-| `method` | How Home reaches it: `run_op` over ops.catalog.v1 (`proto/ops/catalog/v1/op_catalog.proto`), `set_guard`, ops-v1's guard, or `home`, Home's own code. `set_guard` is only the operation `shed`: T1, `expires` within the contract's 36 hours, no target, caller restriction or daily limit, on an `ops_v1` entry with `guard = true`; every such entry declares it. `home` is only on Home's own entry (status `self`), which no binding reaches. A VPS app declares none: Home has no command path to the VPS |
+| `method` | How Home reaches it: `run_op` over ops.catalog.v1 (`proto/ops/catalog/v1/op_catalog.proto`) or `home`, Home's own code. `home` is only on Home's own entry (status `self`), which no binding reaches. A VPS app declares none: Home has no command path to the VPS |
 | `tier` | Home starts a `T1` operation itself, when an error's card names it: it must undo itself (`idempotent` or `expires`) and accept the caller `agent`. Only the owner starts a `T2` one, in the application or on Home, or through the assistant when it only tightens ([Home's design](../dashboard/docs/design.md#12-operation-catalog)). Security settings, permanent deletion, spending beyond a cap, outside messages and credentials (T3) never enter the catalog |
-| `undo` | `idempotent`: repeating it is harmless; `expires`: its effect ends by itself, at most `until_max_hours` (1 to 720, while the app still keeps the run) after the run; `manual`: undone by hand or by another operation |
-| `effect_mode` | Optional, only with `undo = "manual"` on an entry with an `ops_v1` status: the mode of that status which is true while the run's change holds (Mailsort's `sorting_off` for `mode_off`). Home lists the run as a change in effect until it reads that mode false, whoever put the change back. Without it a run leaves nothing to put back once it ended (a batch restored, a plan switched, an application set to how it normally runs) and is never listed |
+| `undo` | `idempotent`: repeating it is harmless; `expires`: its effect ends by itself, at most `until_max_hours` (1 to 720, while the app still keeps the run) after the run; `manual`: undone by hand or by another operation (a batch restored, an application set to how it normally runs), so it leaves nothing for Home to list as in effect |
 | `target` | Optional: the kind of the application's own object a run acts on, as a `Code` (Storage's `manifest`); the value Home sends is an ops.catalog.v1 `Target`. Absent: the operation takes none |
 | `per_utc_day` | Optional: the limit the application itself enforces (1 to 100); absent when it has none |
 | `via` | Optional: the callers the application accepts, from `RunOpInput.via` (`home`, `agent`, `owner_mcp`, `owner_home`), when it refuses the others. It mirrors the application's own refusal; absent: anyone |

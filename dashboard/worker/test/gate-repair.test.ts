@@ -16,7 +16,6 @@ import {
   audited,
   cameBack,
   code,
-  command,
   decide,
   EXPLAINED,
   FAILED,
@@ -145,10 +144,10 @@ describe("the operation of an error's card", () => {
   it("takes a timed operation's end from its declaration, and expects its signal until then", async () => {
     const h = await ready();
     const item = opened(h, 'synthetic_load');
-    const until = NOW + 36 * HOUR;
-    expect(runsOf(h, item)).toMatchObject([{ op: 'shed', until }]);
+    const until = NOW + 16 * HOUR;
+    expect(runsOf(h, item)).toMatchObject([{ op: 'synthetic_hold', until }]);
     expect(item.expects.map((entry) => [entry.app, entry.code, entry.until])).toEqual([
-      ['mail-hero', 'guard_shed', until],
+      ['mail-hero', 'synthetic_holding', until],
     ]);
   });
 
@@ -222,10 +221,10 @@ describe("the operation of an error's card", () => {
     expect([1, 2].map((n) => held(late(one, n))[0])).toEqual(['home', 'claude']);
   });
 
-  it("does not run again what the owner undid within the policy's hours", async () => {
+  it("does not run again what the owner ended early within the policy's hours", async () => {
     const h = await ready();
-    const [shed] = runsOf(h, opened(h, 'synthetic_load'));
-    expect(code(await command(h, 1, { kind: 'undo', change_id: shed?.run_id ?? '' }))).toBe('ok');
+    const [hold] = runsOf(h, opened(h, 'synthetic_load'));
+    h.guard.ledger.markUndone(hold?.run_id ?? '', NOW);
     // Another object's item, on the next UTC day, so the caps are new; the fixture blocks 30 hours.
     const item = newItem(h, 'synthetic_load', { object: 'batch-7' }, NOW + 20 * HOUR);
     const handler = (now: number) => {

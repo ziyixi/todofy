@@ -1,6 +1,6 @@
 /**
  * Assembly of the four views (docs/design-v2.md §5, proto/dashboard/ui/v1) from what HomeState read, and their
- * serialization with an ETag. Pure: HomeState passes the documents and the parts it already builds (usage, guard,
+ * serialization with an ETag. Pure: HomeState passes the documents and the parts it already builds (usage,
  * canary, digest); the fetch handler only forwards the string. Each view is the generated wire type of its message,
  * every object written in its field order, so JSON.stringify writes exactly what the wire profile would
  * (test/wire-conformance.test.ts reads every body strictly and writes it back byte for byte).
@@ -10,10 +10,9 @@
  * the same rows may differ; the hash makes a 304 mean "exactly the body you have". Time-derived fields
  * are minute-rounded, so an unchanged state keeps its ETag for at least a minute.
  */
-import type { CanaryState, Digest, GuardView, QuotaRow, Usage } from './api-types.ts';
+import type { CanaryState, Digest, QuotaRow, Usage } from './api-types.ts';
 import {
   HOME_QUOTA_IDS,
-  PAID_HOME_QUOTA_IDS,
   type AppDetail,
   type Attention,
   type Badges,
@@ -37,7 +36,6 @@ import {
 } from './discovery.ts';
 import type { StatusDoc, UsageDoc } from './docs.ts';
 import { entryState, flowStates, flowSummaries, type EvalInput } from './evaluate.ts';
-import type { DesiredGuard } from './guard.ts';
 import { REGISTRY } from './registry.ts';
 import { MINUTE_MS, iso, isoOrNull } from './time.ts';
 import { etagMatches, VIEW_NAMES, type ViewBody } from './view-body.ts';
@@ -94,13 +92,10 @@ export function homeResponse(
   base: ShellFields,
   input: EvalInput,
   usage: Usage,
-  desired: DesiredGuard,
   registry: RegistryDef = REGISTRY,
 ): HomeView {
   const workers = workerRows(input.scripts, input.now, registry);
-  const plan = usage.plan ?? 'free';
-  const ids = plan === 'paid' ? PAID_HOME_QUOTA_IDS : HOME_QUOTA_IDS;
-  const quota = ids.flatMap((id): QuotaRow[] => {
+  const quota = HOME_QUOTA_IDS.flatMap((id): QuotaRow[] => {
     const row = usage.rows.find((r) => r.id === id);
     // The mini bars show used / limit only: the contributors stay on the Cloudflare view.
     return row === undefined ? [] : [{ ...row, breakdown: [] }];
@@ -119,8 +114,6 @@ export function homeResponse(
       quota,
       workers: workers.length,
       errors_today: workers.reduce((sum, row) => sum + row.errors, 0),
-      guard_level: desired.level,
-      plan,
       ...(usage.billing_period_start === undefined ? {} : { billing_period_start: usage.billing_period_start }),
       ...(usage.billing_period_end === undefined ? {} : { billing_period_end: usage.billing_period_end }),
     },
@@ -171,19 +164,18 @@ export function capWorkers(
   return { rows: rows.filter((row) => keep.has(row.script)), omitted: rows.length - keep.size };
 }
 
-/** What the Cloudflare view shows besides the shell: usage, the stored usage and Worker list, the guard and drift. */
+/** What the Cloudflare view shows besides the shell: usage, the stored usage and Worker list, and drift. */
 export interface CloudflareInputs {
   readonly usage: Usage;
   readonly usageDoc: UsageDoc;
   readonly scripts: CfScriptsDoc | null;
-  readonly guard: GuardView;
   readonly drift: Drift;
 }
 
 export function cloudflareResponse(
   base: ShellFields,
   now: number,
-  { usage, usageDoc, scripts, guard, drift }: CloudflareInputs,
+  { usage, usageDoc, scripts, drift }: CloudflareInputs,
   registry: RegistryDef = REGISTRY,
 ): CloudflareView {
   const listed = capWorkers(workerRows(scripts, now, registry));
@@ -192,42 +184,33 @@ export function cloudflareResponse(
     name: VIEW_NAMES.cloudflare,
     ...base,
     drift,
-    usage: {
-      ...usage,
-      rows: withBreakdownResources(usage.rows, registry),
-      ...(usage.alternate_rows === undefined
-        ? {}
-        : { alternate_rows: withBreakdownResources(usage.alternate_rows, registry) }),
-    },
+    usage: { ...usage, rows: withBreakdownResources(usage.rows, registry) },
     workers: listed.rows,
     workers_omitted: listed.omitted,
     workers_truncated: scripts?.truncated ?? false,
     resources: resourceRows(usageDoc.resources, scripts, now, registry),
     do_storage_bytes: usage.rows.find((row) => row.id === 'do_storage')?.used ?? null,
-    guard,
     ...(historical.length ? { historical_workers: historical } : {}),
   };
 }
 
-/** What the ops view shows besides the shell: the guard, the canary, the digest and the apps' stored statuses. */
+/** What the ops view shows besides the shell: the canary, the digest and the apps' stored statuses. */
 export interface OpsInputs {
-  readonly guard: GuardView;
   readonly canary: CanaryState;
   readonly digest: Digest;
   readonly statuses: Readonly<Record<string, StatusDoc>>;
 }
 
-/** The ops view: the guard, the canary, the digest and one card per app whose status Home reads (appDetails). */
+/** The ops view: the canary, the digest and one card per app whose status Home reads (appDetails). */
 export function opsResponse(
   base: ShellFields,
-  { guard, canary, digest, statuses }: OpsInputs,
+  { canary, digest, statuses }: OpsInputs,
   registry: RegistryDef = REGISTRY,
 ): OpsView {
   const flow = registry.flows.find((f) => f.canary !== null);
   return {
     name: VIEW_NAMES.ops,
     ...base,
-    guard,
     canary: { ...canary, id: flow?.canary?.id ?? 'mail-todofy' },
     digest,
     apps: appDetails(statuses, registry),

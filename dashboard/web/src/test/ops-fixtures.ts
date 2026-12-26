@@ -199,7 +199,6 @@ export function usageHistory(patch: Partial<UsageHistory> = {}): UsageHistory {
     generated_at: NOW.toISOString(),
     quota: 'do_requests',
     first_day: '2026-08-30',
-    plan: 'paid',
     forecast_at: '2026-09-29T16:30:00.000Z',
     days: [
       ...days,

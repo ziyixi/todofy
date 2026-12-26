@@ -92,7 +92,7 @@ Frozen bytes prove compatibility with events persisted by older code, including 
 The September 2026 Todofy migration proposals are superseded. Their full text is available in Git history;
 current behavior is described by Todofy's developer notes, gateway contract and setup/recovery guide.
 
-[Home's original design](../dashboard/docs/design.md) still governs storage, tick, guard, canary and digest.
+[Home's original design](../dashboard/docs/design.md) still governs storage, tick, canary and digest.
 [Its current views](../dashboard/docs/design-v2.md) and `dashboard.ui.v1` replaced the old UI/routes. Keep the
 still-current invariants before archiving any section. The [original Ops implementation plan](../contracts/ops-v1/IMPLEMENTATION.md)
 labels its superseded handwritten types and its later IDL migration.

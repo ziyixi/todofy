@@ -256,7 +256,7 @@ describe('the expected signals of an operation', () => {
     opened(items, 'backup_stale', NOW);
     const signals = [
       { app: 'mail-hero', code: 'backup_active' },
-      { app: 'mail-hero', code: 'guard_shed' },
+      { app: 'mail-hero', code: 'op_paused' },
     ];
     expect(items.expect(1, signals, NOW + DAY, NOW, 'op-1')).toBe(true);
     expect(items.get(1)?.expects).toEqual(signals.map((signal) => ({ ...signal, until: NOW + DAY, run_id: 'op-1' })));

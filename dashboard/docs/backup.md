@@ -1,7 +1,7 @@
 # Backup and restore
 
-HomeState (object `home-v1`) holds Home's own state in SQLite: the cached observations, the guard's acknowledgements,
-the canary runs, the reminder occurrences and their sequence, the website sync receipts, and the inbox's items
+HomeState (object `home-v1`) holds Home's own state in SQLite: the cached observations, the canary runs,
+the reminder occurrences and their sequence, the website sync receipts, and the inbox's items
 and audit. It backs itself up every day into its own private R2 bucket `home-backups` (binding `BACKUPS`), copies
 the newest backup into Dropbox ([below](#second-copy)), and a restore loads a backup into a new, empty HomeState from
 inside the object. Format and rules are Personal MCP's ([its backup](../../personal-mcp/docs/backup.md)); the job
@@ -18,18 +18,18 @@ the owner's RestoreBackup call R2 (RestoreBackup reads `latest.json` and the man
 outbound calls are unchanged. There is no cron of its own and no secret; the backup's one binding to another app is
 Storage's `BackupObjects`, for the second copy. "Infra apply" creates the bucket (`infra/storage.tf`).
 
-- **Every table.** `state`, `guard_applied`, `canary_runs`, `website_sync_requests`, `item_since`,
+- **Every table.** `state`, `canary_runs`, `website_sync_requests`, `item_since`,
   `attention_occurrences`, `ops_items`, `ops_audit`, the guardrails' `ops_runs`, `ops_requests` and
   `ops_fix_locks`, the usage history's `usage_days` and `usage_windows` ([usage history](design.md#20-usage-history)) and
   the status history's `status_days` ([status history](design.md#21-status-history)), with each row's rowid (schema
-  version 9; a version-1 backup restores with the inbox empty, a version-2 one with the guardrails' tables empty, one
+  version 11; a version-1 backup restores with the inbox empty, a version-2 one with the guardrails' tables empty, one
   before version 6 with no usage history, which starts again from the next day, one before version 7 with no status
   history, and the open items of one before version 9 start anew, so that the next tick decides by their cards who has
   them). A table added later is backed up without a change to the backup;
   `EXCLUDED_TABLES` in `backup.ts` names the tables a backup leaves out: the owner's passkeys, `passkeys` and
   `passkey_challenges` ([passkeys](design.md#18-passkeys)), so that a restore of an older backup never brings back a
-  passkey the owner removed after it, and two tables that only an older backup still names (`ops_rounds`,
-  `ops_tokens`); none of them makes a store non-empty. Left out as well: SQLite's own tables and Cloudflare's
+  passkey the owner removed after it, and three tables that only an older backup still names (`ops_rounds`,
+  `ops_tokens`, `guard_applied`); none of them makes a store non-empty. Left out as well: SQLite's own tables and Cloudflare's
   `_cf_*` tables, among them the KV, which holds only the own state of this job, a verification, the second copy, a
   restore and the restore drill, and the [settings](design.md#13-ops-policy) Home accepted last, which it reads again
   from its D1. The Alarm is not data: a restored store sets its own.
@@ -214,7 +214,6 @@ and `BACKUP_UNSUPPORTED` (a format, schema version, table or column this release
    why (`part_missing`, `part_hash_mismatch`, `insert_failed`, ...); fix the cause and repeat step 2 to resume it. A
    failed `verification_failed` cannot resume: start again from step 1 with another new name.
 4. Reload every Home tab, then check that the next tick ran and the status shows a new backup of the restored store.
-   On 用量, check the quota plan and every guard override: they are as they were at the backup (below).
 5. The restored store has no passkeys: open a registration window (`DASHBOARD_PASSKEY_REGISTRATION_UNTIL`,
    [setup](setup.md#2-authentication-and-publication-inputs)), release Home, register on Home (应用 › 个人控制台, 通行密钥; the
    first needs no proof, a second is proved by the first), then close the window. Until then every Home-only action is
@@ -242,24 +241,15 @@ and `BACKUP_UNSUPPORTED` (a format, schema version, table or column this release
   page. A change lost before it was ever sent is no longer listed in effect. An item in progress starts anew, and its
   repair run's lock is gone, so the next tick decides again who has it.
 
-Everything else comes back as it was at the backup: cached statuses and probes (the next tick reads them again), the
-guard's last acknowledgements (the next tick sends a setGuard a producer needs), canary runs (one active at the backup
-goes on under its frozen run ID, and the backup day's scheduled run, when it came after the backup, runs again under
-the same `canary-YYYY-MM-DD`; Mail Hero is idempotent per run), the configuration check's progress, the owner API's
-request log and reminder dispositions (a reminder closed after the backup shows again), and the inbox's items with
-their states and its audit (a decision after the backup is gone; the next tick projects the current conditions). Two owner settings revert too:
-
-- **Guard overrides** (`guard_override:<app>` in `state`): each app's override is the one it had at the backup, and a
-  later change (a forced shed, or a clear that holds off the automatic shed) is gone. The next tick applies the
-  backup's override again until it expires: a forced shed 24 hours after it was set, a clear at the next 00:00 UTC.
-  Set the override again on 用量.
-- **The quota plan** (`meta.quota_plan` and the billing anchor day): a switch after the backup is undone, so the guard
-  and the digest judge usage by the older plan's allowances until the owner switches again.
+Everything else comes back as it was at the backup: cached statuses and probes (the next tick reads them again),
+canary runs (one active at the backup goes on under its frozen run ID, and the backup day's scheduled run, when it came
+after the backup, runs again under the same `canary-YYYY-MM-DD`; Mail Hero is idempotent per run), the configuration
+check's progress, the owner API's request log and reminder dispositions (a reminder closed after the backup shows again), and the inbox's items with
+their states and its audit (a decision after the backup is gone; the next tick projects the current conditions).
 
 ### What a restore does not cover
 
-- Anything after the backup: dispositions, receipts, guard overrides, the quota plan and observations written since
-  are gone.
+- Anything after the backup: dispositions, receipts and observations written since are gone.
 - The apps' own data, which stays in each app and its own backups.
 - Access, the Worker secrets and the private catalogue, which the normal release supplies.
 - The owner's passkeys, which the owner registers again (step 5).

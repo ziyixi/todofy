@@ -5,7 +5,6 @@
 import type {
   Domain,
   Flow as FlowDef,
-  GuardView,
   OpsView,
   RegistryEntry,
   Registry,
@@ -105,7 +104,7 @@ export function flowsOfEntry(reg: Reg, entry: string): FlowDef[] {
 /**
  * The hash an attention item links to: a flow's stage, a Worker's usage row, or the page of the app it is about; the tab
  * otherwise. An `ops` target without an entry is
- * Home's own item (its backup, its ticks, the guard): Home's page, which lists it under 信号.
+ * Home's own item (its backup, its ticks): Home's page, which lists it under 信号.
  */
 export function targetHash(reg: Reg, target: Target): string {
   switch (target.view) {
@@ -198,11 +197,4 @@ export function appGroups(reg: Reg): { domain: Domain; entries: RegistryEntry[] 
   return domainsOf(reg)
     .map((domain) => ({ domain, entries: entries.filter((entry) => entry.domain === domain.id) }))
     .filter((group) => group.entries.length > 0);
-}
-
-/** The guarded entries in registry order (the keys of guard.apps), then any the registry lacks. */
-export function guardedEntries(reg: Reg, guard: GuardView): string[] {
-  const ids = Object.keys(guard.apps);
-  const known = sortedByOrder(reg.entries.filter((entry) => ids.includes(entry.id))).map((entry) => entry.id);
-  return [...known, ...ids.filter((id) => !known.includes(id))];
 }

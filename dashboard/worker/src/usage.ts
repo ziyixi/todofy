@@ -1,5 +1,5 @@
 /**
- * Account-wide Workers Free usage from the Cloudflare GraphQL Analytics API (docs/design.md §5.2, §7).
+ * Account-wide Workers usage from the Cloudflare GraphQL Analytics API (docs/design.md §5.2, §7).
  *
  * CF_ANALYTICS_TOKEN is used here only as the bearer token of one POST to GRAPHQL_URL (a constant,
  * not configuration); its only other use is the drift check's read-only GETs (drift.ts). It is never
@@ -9,7 +9,7 @@
 import { BREAKDOWN_UNCLASSIFIED, type QuotaResource, type QuotaRow } from './api-types.ts';
 import { WORKERS_QUERY_LIMIT, type StorageKind } from './api-types.ts';
 import { QUOTA_BREAKDOWN_MAX } from './idl.ts';
-import { ALLOWANCES, DO_DURATION_GB, FREE_QUOTA_RESOURCES, PAID_ALLOWANCES, PAID_QUOTA_RESOURCES } from './limits.ts';
+import { ALLOWANCES, DAY_LINES, DO_DURATION_GB, QUOTA_ORDER, type Allowance } from './limits.ts';
 import {
   DAY_MS,
   HOUR_MS,
@@ -83,7 +83,7 @@ type Dataset = keyof typeof DATASET_LIMITS;
 /**
  * Datasets whose absence (not an array), or whose own GraphQL error (an `errors` entry whose path is
  * that dataset, see withoutFailedOptionalDatasets), leaves only their own rows without data instead of
- * refusing the whole answer: Workers AI and monthly Paid datasets never gate the Free rows.
+ * refusing the whole answer: Workers AI and the billing period's datasets never gate the others.
  */
 const OPTIONAL_DATASETS: ReadonlySet<Dataset> = new Set<Dataset>([
   'ai',
@@ -172,8 +172,13 @@ export interface ResourceUsage {
   }[];
 }
 
+/** What a line of the usage history measures by the clock (limits.ts DAY_LINES): the UTC day, or the calendar month so far. */
+export interface DayRow extends Pick<QuotaRow, 'used' | 'truncated' | 'breakdown'> {
+  readonly id: keyof typeof DAY_LINES;
+}
+
 export interface UsageData {
-  readonly rows: QuotaRow[];
+  readonly rows: DayRow[];
   readonly paid_rows: QuotaRow[];
   readonly billing_period_start: string;
   readonly billing_period_end: string;
@@ -186,7 +191,6 @@ export interface UsageData {
 }
 
 export interface ParseUsageOptions {
-  readonly anchorDay?: number;
   readonly ownedDoNamespaces?: ReadonlyMap<string, string>;
 }
 
@@ -196,15 +200,11 @@ export type UsageFetchResult =
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
-/** GraphQL variables for a query at `now`: the UTC day, calendar month (Free R2), and billing cycle (Paid). */
-export function usageVariables(
-  accountId: string,
-  now: number,
-  anchorDay: number = PAID_BILLING_ANCHOR_DAY,
-): Record<string, string> {
+/** GraphQL variables for a query at `now`: the UTC day, the calendar month (R2's history) and the billing period. */
+export function usageVariables(accountId: string, now: number): Record<string, string> {
   const day = utcDay(now);
   const month = utcMonthStart(now);
-  const period = billingPeriod(now, anchorDay);
+  const period = billingPeriod(now, PAID_BILLING_ANCHOR_DAY);
   return {
     a: accountId,
     day,
@@ -232,7 +232,7 @@ export async function fetchUsage(
       method: 'POST',
       redirect: 'manual',
       headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ query: USAGE_QUERY, variables: usageVariables(accountId, now, options.anchorDay) }),
+      body: JSON.stringify({ query: USAGE_QUERY, variables: usageVariables(accountId, now) }),
       signal: AbortSignal.timeout(GRAPHQL_TIMEOUT_MS),
     });
   } catch (error) {
@@ -279,7 +279,7 @@ type JsonObject = Record<string, unknown>;
 /**
  * A GraphQL answer with `errors` that all concern optional datasets of the account (each error's `path`
  * is `viewer.accounts.0.<optional dataset>...`): the same answer with those datasets removed, so only
- * their rows read "无数据" and every other row (and so the guard) still parses. When one dataset fails
+ * their rows read "无数据" and every other row still parses. When one dataset fails
  * (token scope, entitlement, a per-dataset outage), GraphQL answers it as null next to an `errors`
  * entry with its path. Any other error (no path, another dataset, the whole account) returns null:
  * the answer stays `graphql_error`, as before.
@@ -411,14 +411,21 @@ export function projection(
   return null;
 }
 
-function quotaRow(
-  id: QuotaResource,
-  measured: Measured,
-  now: number,
-  allowance = ALLOWANCES[id as keyof typeof ALLOWANCES],
-  window?: ProjectionWindow,
-): QuotaRow {
-  const used = measured.used === null ? null : round1(measured.used);
+/** `measured` as a row stores it: rounded, the largest consumers first. */
+function measuredRow(measured: Measured): Pick<QuotaRow, 'used' | 'truncated' | 'breakdown'> {
+  return {
+    used: measured.used === null ? null : round1(measured.used),
+    truncated: measured.truncated,
+    breakdown: [...measured.breakdown]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, QUOTA_BREAKDOWN_MAX)
+      .map(([name, value]) => ({ name, value: round1(value) })),
+  };
+}
+
+function quotaRow(id: QuotaResource, measured: Measured, now: number, window: ProjectionWindow): QuotaRow {
+  const allowance: Allowance = ALLOWANCES[id];
+  const { used, truncated, breakdown } = measuredRow(measured);
   const projected = projection(allowance.period, used, now, window, allowance.limit);
   const percentOf = (value: number | null): number | null =>
     value === null ? null : round1((value / allowance.limit) * 100);
@@ -431,12 +438,8 @@ function quotaRow(
     percent: percentOf(used),
     projected,
     projected_percent: percentOf(projected),
-    guard_trigger: allowance.guardTrigger,
-    truncated: measured.truncated,
-    breakdown: [...measured.breakdown]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .slice(0, QUOTA_BREAKDOWN_MAX)
-      .map(([name, value]) => ({ name, value: round1(value) })),
+    truncated,
+    breakdown,
     source: allowance.source,
   };
 }
@@ -521,8 +524,8 @@ const missingMeasured = (): Measured => ({ used: null, truncated: false, breakdo
 const storageEmpty = (m: Measured, rows: readonly unknown[]): Measured =>
   rows.length === 0 ? { ...m, used: null } : m;
 
-/** Free's measurements: the day's datasets and the month's R2 (`ownDoInv`: the day's invocations of Home's own DOs). */
-function freeMeasures(
+/** What the clock's datasets measure: the day, the calendar month's R2 (`ownDoInv`: the day's own invocations of the DOs). */
+function dayMeasures(
   { sets, missing }: Datasets,
   ownDoInv: readonly unknown[],
 ): { readonly measured: Map<QuotaResource, Measured>; readonly unclassified: number } {
@@ -576,9 +579,9 @@ function freeMeasures(
     breakdown: new Map(),
   });
 
-  const r2Free = classifyR2Ops(sets.r2ops, DATASET_LIMITS.r2ops);
-  measured.set('r2_class_a', r2Free.classA);
-  measured.set('r2_class_b', r2Free.classB);
+  const r2Month = classifyR2Ops(sets.r2ops, DATASET_LIMITS.r2ops);
+  measured.set('r2_class_a', r2Month.classA);
+  measured.set('r2_class_b', r2Month.classB);
   const r2Storage = sumBy(
     sets.r2sto,
     'r2sto',
@@ -586,44 +589,44 @@ function freeMeasures(
     bucket,
   );
   measured.set('r2_storage', storageEmpty(r2Storage, sets.r2sto));
-  return { measured, unclassified: r2Free.unclassified };
+  return { measured, unclassified: r2Month.unclassified };
 }
 
-/** Paid's measurements: Free's, with the billing period's datasets for its monthly lines (`owned`: Home's DOs). */
-function paidMeasures(
+/** The quota rows' measurements: the day's, with the billing period's datasets for its monthly lines (`owned`: Home's DOs). */
+function periodMeasures(
   measured: ReadonlyMap<QuotaResource, Measured>,
   { sets, missing }: Datasets,
   owned: ParseUsageOptions['ownedDoNamespaces'],
 ): Map<QuotaResource, Measured> {
-  const paidMeasured = new Map<QuotaResource, Measured>(measured);
+  const period = new Map<QuotaResource, Measured>(measured);
   if (missing.has('workersMonth')) {
-    paidMeasured.set('workers_requests', missingMeasured());
-    paidMeasured.set('workers_cpu_ms', missingMeasured());
+    period.set('workers_requests', missingMeasured());
+    period.set('workers_cpu_ms', missingMeasured());
   } else {
-    paidMeasured.set(
+    period.set(
       'workers_requests',
       sumBy(sets.workersMonth, 'workersMonth', (r) => field(r, 'sum', 'requests'), script),
     );
-    paidMeasured.set(
+    period.set(
       'workers_cpu_ms',
       sumBy(sets.workersMonth, 'workersMonth', (r) => field(r, 'sum', 'cpuTimeUs') / 1000, script),
     );
   }
   if (missing.has('d1Month')) {
-    paidMeasured.set('d1_rows_read', missingMeasured());
-    paidMeasured.set('d1_rows_written', missingMeasured());
+    period.set('d1_rows_read', missingMeasured());
+    period.set('d1_rows_written', missingMeasured());
   } else {
-    paidMeasured.set(
+    period.set(
       'd1_rows_read',
       sumBy(sets.d1Month, 'd1Month', (r) => field(r, 'sum', 'rowsRead'), database),
     );
-    paidMeasured.set(
+    period.set(
       'd1_rows_written',
       sumBy(sets.d1Month, 'd1Month', (r) => field(r, 'sum', 'rowsWritten'), database),
     );
   }
   const ownDoInvMonth = sets.doInvMonth.filter((r) => isOwnDoInvocation(r, owned));
-  paidMeasured.set(
+  period.set(
     'do_requests',
     missing.has('doInvMonth')
       ? missingMeasured()
@@ -633,32 +636,32 @@ function paidMeasures(
         },
   );
   if (missing.has('doPerMonth')) {
-    paidMeasured.set('do_duration', missingMeasured());
-    paidMeasured.set('do_rows_read', missingMeasured());
-    paidMeasured.set('do_rows_written', missingMeasured());
+    period.set('do_duration', missingMeasured());
+    period.set('do_rows_read', missingMeasured());
+    period.set('do_rows_written', missingMeasured());
   } else {
-    paidMeasured.set(
+    period.set(
       'do_duration',
       sumBy(sets.doPerMonth, 'doPerMonth', (r) => (field(r, 'sum', 'activeTime') / 1e6) * DO_DURATION_GB, namespace),
     );
-    paidMeasured.set(
+    period.set(
       'do_rows_read',
       sumBy(sets.doPerMonth, 'doPerMonth', (r) => field(r, 'sum', 'rowsRead'), namespace),
     );
-    paidMeasured.set(
+    period.set(
       'do_rows_written',
       sumBy(sets.doPerMonth, 'doPerMonth', (r) => field(r, 'sum', 'rowsWritten'), namespace),
     );
   }
   if (missing.has('r2opsPaid')) {
-    paidMeasured.set('r2_class_a', missingMeasured());
-    paidMeasured.set('r2_class_b', missingMeasured());
+    period.set('r2_class_a', missingMeasured());
+    period.set('r2_class_b', missingMeasured());
   } else {
     const r2Paid = classifyR2Ops(sets.r2opsPaid, DATASET_LIMITS.r2opsPaid);
-    paidMeasured.set('r2_class_a', r2Paid.classA);
-    paidMeasured.set('r2_class_b', r2Paid.classB);
+    period.set('r2_class_a', r2Paid.classA);
+    period.set('r2_class_b', r2Paid.classB);
   }
-  return paidMeasured;
+  return period;
 }
 
 /** The quota rows of a GraphQL response body (design.md §7.3); null when its shape is wrong. */
@@ -666,17 +669,16 @@ export function parseUsage(body: unknown, now: number, options: ParseUsageOption
   const datasets = datasetsOf(body);
   if (datasets === null) return null;
   const { sets } = datasets;
-  const period = billingPeriod(now, options.anchorDay ?? PAID_BILLING_ANCHOR_DAY);
+  const period = billingPeriod(now, PAID_BILLING_ANCHOR_DAY);
   const ownDoInv = sets.doInv.filter((r) => isOwnDoInvocation(r, options.ownedDoNamespaces));
-  const { measured, unclassified } = freeMeasures(datasets, ownDoInv);
-  const rows = FREE_QUOTA_RESOURCES.map((id) =>
-    quotaRow(id, measured.get(id) ?? missingMeasured(), now, ALLOWANCES[id]),
-  );
-  const paidMeasured = paidMeasures(measured, datasets, options.ownedDoNamespaces);
+  const { measured, unclassified } = dayMeasures(datasets, ownDoInv);
+  const rows = (Object.keys(DAY_LINES) as DayRow['id'][]).map((id) => ({
+    id,
+    ...measuredRow(measured.get(id) ?? missingMeasured()),
+  }));
+  const inPeriod = periodMeasures(measured, datasets, options.ownedDoNamespaces);
   const billingWindow: ProjectionWindow = { startMs: period.startMs, endExclusiveMs: period.endExclusiveMs };
-  const paid_rows = PAID_QUOTA_RESOURCES.map((id) =>
-    quotaRow(id, paidMeasured.get(id) ?? missingMeasured(), now, PAID_ALLOWANCES[id], billingWindow),
-  );
+  const paid_rows = QUOTA_ORDER.map((id) => quotaRow(id, inPeriod.get(id) ?? missingMeasured(), now, billingWindow));
   return {
     rows,
     paid_rows,

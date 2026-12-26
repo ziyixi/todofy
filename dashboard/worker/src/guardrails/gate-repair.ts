@@ -198,7 +198,7 @@ export abstract class GuardRepair extends GuardBase {
   }
 
   /**
-   * The card's operation when it may still run for `item` now: offered as a T1, not undone by the owner within the
+   * The card's operation when it may still run for `item` now: offered as a T1, not ended early by the owner within the
    * opposite-operation hours, within its tries and the day's caps. A card of Home's own sources, or whose `op_app` is
    * Home, names one of Home's operations.
    */
@@ -235,7 +235,6 @@ export abstract class GuardRepair extends GuardBase {
       lease_id: null,
       request_id: ref.request_id ?? null,
       item: item.number,
-      kind: 'run',
       app: op.policy.app,
       op: op.policy.op,
       tier: op.policy.tier,
@@ -243,7 +242,6 @@ export abstract class GuardRepair extends GuardBase {
       target,
       until,
       params: {},
-      undo_of: null,
       baseline: item.evidence.metrics,
     });
     this.audit({ ref, item: item.number, op: op.policy.op, now }, { app: item.app }, 'queued');

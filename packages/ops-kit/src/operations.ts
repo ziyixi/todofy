@@ -99,7 +99,7 @@ export function untilEffect(run: { readonly input: string; readonly startedAt: n
   return Number.isFinite(time) && time > run.startedAt ? time : null;
 }
 
-/** The key/value rows a pause or the guard (status.ts) lives in (the app's `meta` table). */
+/** The key/value rows a pause lives in (the app's `meta` table). */
 export interface PauseMeta {
   getMeta(key: string): string | null;
   setMeta(key: string, value: string): void;

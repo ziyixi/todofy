@@ -19,7 +19,8 @@
     {"path": "mailsort/ui/v2/flow.proto", "since": "2026-12-22", "reason": "SummarizeMail replaced the pipeline diagram's counters; no page reads them and Mailsort stopped counting"},
     {"path": "dashboard/ui/v1/requests_view.proto", "since": "2026-12-22", "reason": "dashboard/ui/v1/requests.proto (RequestCounts, ListRequests, RequestWork) replaced the one view of a day; Home serves both ends"},
     {"path": "newsletter/ui/v1/backup_status.proto", "since": "2026-12-22", "reason": "Newsletter's issues and materials are archived in the owner's notes; ArchiveStatus replaced it, and the engine and its console moved together"},
-    {"path": "mailsort/ui/v2/replay.proto", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"}
+    {"path": "mailsort/ui/v2/replay.proto", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"path": "dashboard/ui/v1/guard.proto", "since": "2026-12-26", "reason": "the brake for Workers Free is gone: the account is on Workers Paid, where nothing triggered it, and the owner never used its button"}
   ],
   "enum_values": [
     {"enum": "todofy.taskintent.v1.Source", "name": "SOURCE_LAB", "number": 1, "since": "2026-10-05", "reason": "the proposer was removed; Todofy refuses the source"},
@@ -61,7 +62,12 @@
     {"enum": "mailsort.ui.v2.Label.GmailState", "name": "GMAIL_STATE_ADOPTED", "number": 4, "since": "2026-12-25", "reason": "only the retired SyncLabels adopted a Gmail label; a stored one reads as linked"},
     {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_LIMIT_REACHED", "number": 5, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
     {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_ALREADY_RESOLVED", "number": 6, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
-    {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_CONSOLIDATION_NOT_BLOCKED", "number": 13, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"}
+    {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_CONSOLIDATION_NOT_BLOCKED", "number": 13, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"enum": "dashboard.ui.v1.PasskeyPurposeKind", "name": "PASSKEY_PURPOSE_KIND_QUOTA_PLAN", "number": 8, "since": "2026-12-26", "reason": "the account is on Workers Paid and Home judges by its allowances alone: there is no other plan to switch to"},
+    {"enum": "dashboard.ui.v1.PasskeyPurposeKind", "name": "PASSKEY_PURPOSE_KIND_GUARD_CLEAR", "number": 9, "since": "2026-12-26", "reason": "the brake for Workers Free is gone: the account is on Workers Paid, where nothing triggered it, and the owner never used its button"},
+    {"enum": "dashboard.ui.v1.PasskeyPurposeKind", "name": "PASSKEY_PURPOSE_KIND_UNDO", "number": 10, "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"},
+    {"enum": "dashboard.ui.v1.QuotaPlan", "name": "QUOTA_PLAN_FREE", "number": 1, "since": "2026-12-26", "reason": "the account is on Workers Paid and Home judges by its allowances alone: there is no other plan to switch to"},
+    {"enum": "dashboard.ui.v1.ErrorReason", "name": "ERROR_REASON_REFRESH_REQUIRED", "number": 5, "since": "2026-12-26", "reason": "only OverrideGuard answered it"}
   ],
   "fields": [
     {"field": "ops.v1.OpsStatus.credentials", "number": 14, "since": "2026-12-24", "reason": "the comparison of held credentials with the owner's offline copy never had the copy's side and is removed; every app and Home move together"},
@@ -181,7 +187,18 @@
     {"field": "mailsort.ui.v2.LabelCount.shown_count", "number": 6, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
     {"field": "mailsort.ui.v2.LabelReport.shown_count", "number": 7, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
     {"field": "mailsort.ui.v2.ServiceStatus.review_count", "number": 9, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
-    {"field": "mailsort.ui.v2.ServiceStatus.unembedded_example_count", "number": 19, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"}
+    {"field": "mailsort.ui.v2.ServiceStatus.unembedded_example_count", "number": 19, "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"field": "dashboard.ui.v1.CloudflareView.guard", "number": 15, "since": "2026-12-26", "reason": "the brake for Workers Free is gone: the account is on Workers Paid, where nothing triggered it, and the owner never used its button"},
+    {"field": "dashboard.ui.v1.OpsView.guard", "number": 8, "since": "2026-12-26", "reason": "the brake for Workers Free is gone: the account is on Workers Paid, where nothing triggered it, and the owner never used its button"},
+    {"field": "dashboard.ui.v1.CloudflareSummary.guard_level", "number": 6, "since": "2026-12-26", "reason": "the brake for Workers Free is gone: the account is on Workers Paid, where nothing triggered it, and the owner never used its button"},
+    {"field": "dashboard.ui.v1.CloudflareSummary.plan", "number": 7, "since": "2026-12-26", "reason": "the account is on Workers Paid and Home judges by its allowances alone: there is no other plan to switch to"},
+    {"field": "dashboard.ui.v1.Usage.alternate_rows", "number": 11, "since": "2026-12-26", "reason": "the account is on Workers Paid and Home judges by its allowances alone: there is no other plan to switch to"},
+    {"field": "dashboard.ui.v1.QuotaRow.guard_trigger", "number": 9, "since": "2026-12-26", "reason": "the brake for Workers Free is gone: the account is on Workers Paid, where nothing triggered it, and the owner never used its button"},
+    {"field": "dashboard.ui.v1.UsageHistory.plan", "number": 10, "since": "2026-12-26", "reason": "the account is on Workers Paid and Home judges by its allowances alone: there is no other plan to switch to"},
+    {"field": "dashboard.ui.v1.PasskeyPurpose.app", "number": 10, "since": "2026-12-26", "reason": "the brake for Workers Free is gone: the account is on Workers Paid, where nothing triggered it, and the owner never used its button"},
+    {"field": "dashboard.ui.v1.PasskeyPurpose.change", "number": 11, "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"},
+    {"field": "dashboard.ui.v1.OpsChange.undoable", "number": 6, "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"},
+    {"field": "dashboard.ops.v1.OwnerCommand.change_id", "number": 8, "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"}
   ],
   "allowed_values": [
     {"field": "dashboard.ui.v1.OverrideGuardRequest.app", "value": "lab", "since": "2026-10-05", "reason": "Home no longer binds that app"},
@@ -213,7 +230,8 @@
     {"field": "dashboard.ui.v1.OpsItem.decisions", "value": "approve", "since": "2026-12-24", "reason": "no plan waits for an approval any more: Home repairs by the error's card, wakes the repair run, or asks the owner one thing"},
     {"field": "dashboard.ui.v1.OpsItem.decisions", "value": "reject", "since": "2026-12-24", "reason": "no plan waits for an approval any more: Home repairs by the error's card, wakes the repair run, or asks the owner one thing"},
     {"field": "dashboard.ui.v1.DecideOpsItemRequest.kind", "value": "approve", "since": "2026-12-24", "reason": "no plan waits for an approval any more: Home repairs by the error's card, wakes the repair run, or asks the owner one thing"},
-    {"field": "dashboard.ui.v1.DecideOpsItemRequest.kind", "value": "reject", "since": "2026-12-24", "reason": "no plan waits for an approval any more: Home repairs by the error's card, wakes the repair run, or asks the owner one thing"}
+    {"field": "dashboard.ui.v1.DecideOpsItemRequest.kind", "value": "reject", "since": "2026-12-24", "reason": "no plan waits for an approval any more: Home repairs by the error's card, wakes the repair run, or asks the owner one thing"},
+    {"field": "dashboard.ops.v1.OwnerCommand.kind", "value": "undo", "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"}
   ],
   "methods": [
     {"service": "mailsort.ui.v2.MailsortUiService", "name": "GetLabelConsolidation", "since": "2026-12-22", "reason": "the label consolidation finished on 2026-10-11; since then the method only asked an old page to reload"},
@@ -287,7 +305,11 @@
     {"service": "mailsort.ui.v2.MailsortUiService", "name": "GetExample", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
     {"service": "mailsort.ui.v2.MailsortUiService", "name": "ListExamples", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
     {"service": "mailsort.ui.v2.MailsortUiService", "name": "DeleteExample", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
-    {"service": "mailsort.ui.v2.MailsortUiService", "name": "GetReplayEvaluation", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"}
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "GetReplayEvaluation", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"service": "dashboard.ui.v1.DashboardUiService", "name": "OverrideGuard", "since": "2026-12-26", "reason": "the brake for Workers Free is gone: the account is on Workers Paid, where nothing triggered it, and the owner never used its button"},
+    {"service": "dashboard.ui.v1.DashboardUiService", "name": "SwitchQuotaPlan", "since": "2026-12-26", "reason": "the account is on Workers Paid and Home judges by its allowances alone: there is no other plan to switch to"},
+    {"service": "dashboard.ui.v1.DashboardUiService", "name": "UndoOpsChange", "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"},
+    {"service": "ops.v1.OpsService", "name": "SetGuard", "since": "2026-12-26", "reason": "Home's shed is removed: built for the free plan's quotas, nothing triggered it and nobody used it; every app and Home move together"}
   ],
   "messages": [
     {"message": "ops.v1.CredentialFingerprint", "since": "2026-12-24", "reason": "used only by the retired OpsStatus.credentials"},
@@ -482,6 +504,12 @@
     {"message": "mailsort.ui.v2.GetReplayEvaluationRequest", "since": "2026-12-25", "reason": "the input of the retired MailsortUiService.GetReplayEvaluation"},
     {"message": "mailsort.ui.v2.ReviewItem", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
     {"message": "mailsort.ui.v2.Candidate", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
-    {"message": "mailsort.ui.v2.Example", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"}
+    {"message": "mailsort.ui.v2.Example", "since": "2026-12-25", "reason": "P1-P4 replaced Mailsort's topic labels, review queue, examples and replay on 2026-10-23; nothing fills them and no page reads them"},
+    {"message": "dashboard.ui.v1.OverrideGuardRequest", "since": "2026-12-26", "reason": "the input of the retired DashboardUiService.OverrideGuard"},
+    {"message": "dashboard.ui.v1.OverrideGuardResponse", "since": "2026-12-26", "reason": "the output of the retired DashboardUiService.OverrideGuard"},
+    {"message": "dashboard.ui.v1.SwitchQuotaPlanRequest", "since": "2026-12-26", "reason": "the input of the retired DashboardUiService.SwitchQuotaPlan"},
+    {"message": "dashboard.ui.v1.UndoOpsChangeRequest", "since": "2026-12-26", "reason": "the input of the retired DashboardUiService.UndoOpsChange"},
+    {"message": "dashboard.ui.v1.UndoOpsChangeResponse", "since": "2026-12-26", "reason": "the output of the retired DashboardUiService.UndoOpsChange"},
+    {"message": "ops.v1.SetGuardInput", "since": "2026-12-26", "reason": "the input of the retired SetGuard"}
   ]
 }

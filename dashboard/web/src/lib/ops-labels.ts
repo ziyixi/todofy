@@ -42,7 +42,6 @@ const EVENTS: Readonly<Record<string, { readonly who: Who; readonly label: strin
   note: { who: 'owner', label: '留了一句话' },
   shelve: { who: 'owner', label: '先放着' },
   close: { who: 'owner', label: '关掉' },
-  undo: { who: 'owner', label: '撤销改动' },
   passkey_proof: { who: 'owner', label: '用通行密钥验证' },
 };
 
@@ -179,8 +178,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
   target_missing: '这个操作找不到要作用的对象。',
   opposite_op: '同一对象最近做过相反的操作，暂时不能再做。',
   pause_in_force: '同一操作正在生效的暂停结束得更晚，不能提前结束；暂停会在原定时间自动恢复。',
-  change_not_found: '这个改动已经结束或已撤销。',
-  not_yet_available: '这个改动现在还不能撤销，到期会自动恢复。',
+  not_yet_available: '这个应用现在还没有提供这个操作。',
   request_conflict: '同一个请求编号被用于另一个操作，请重试。',
   invalid_input: '请求格式不正确。',
   connection_not_allowed: '这个连接不能做这个操作。',
@@ -207,16 +205,12 @@ export function refusalText(code: string): string {
 const RUN_CODES: Readonly<Record<string, string>> = {
   daily_cap: '今天的次数已用完',
   not_offered: '没有提供这个操作',
-  undone: '已撤销',
   dispatch_expired: '等待太久，没有发出',
   via_refused: '这个来源不能运行它',
-  undo_not_offered: '这个操作不能撤销',
   not_found: '应用找不到这次运行',
   no_answer: '应用没有回应',
   poll_exhausted: '多次查询仍没有结果',
   restored: '恢复备份时中断',
-  guard_unavailable: '降载不可用',
-  override_active: '已有你的手动设置',
   canary_active: '已有金丝雀在运行',
   canary_disabled: '金丝雀已关闭',
   no_capability: '应用不支持操作目录',
@@ -283,10 +277,7 @@ const PASSKEY_PURPOSES: Readonly<Record<string, string>> = {
   switch: '调高开关',
   remove_passkey: '移除通行密钥',
   register_passkey: '登记新的通行密钥',
-  quota_plan: '切换用量方案',
   restore_trash: '移回回收站里的文件',
-  guard_clear: '解除降载',
-  undo: '撤销改动',
   decide: '对一件事做决定',
 };
 

@@ -26,7 +26,6 @@
  * | GetOpsView            | GET  /api/v1/opsView                  | DO, 1 call     | ≤ 24 KiB; ≤ 44 rows read       |
  * | RefreshHomeView       | POST /api/v1/homeView:refresh         | DO             | CSRF + Origin; once a minute   |
  * | RefreshCloudflareView | POST /api/v1/cloudflareView:refresh   | DO             | CSRF + Origin; once a minute   |
- * | OverrideGuard         | POST /api/v1/guard:override           | DO             | CSRF + Origin; request_id      |
  * | RunCanary             | POST /api/v1/canaries/mail-todofy:run | DO             | CSRF + Origin; request_id      |
  * | RequestWebsiteSync    | POST /api/v1/websiteSync:request      | DO             | CSRF + Origin; request_id      |
  *
@@ -68,12 +67,10 @@ import type {
   WorkerRow,
 } from '@ziyixi/proto/dashboard/ui/v1/cloudflare_view_wire';
 import type {
-  OverrideGuardResponse,
   RequestWebsiteSyncResponse,
   RunCanaryResponse,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type { CanaryBadge, FlowState, FlowsView, StageState } from '@ziyixi/proto/dashboard/ui/v1/flows_view_wire';
-import type { GuardAppView, GuardSource, GuardView } from '@ziyixi/proto/dashboard/ui/v1/guard_wire';
 import type {
   EntryState,
   FlowSummary,
@@ -112,7 +109,7 @@ import type {
   UsageWindow,
 } from '@ziyixi/proto/dashboard/ui/v1/usage_wire';
 import type { UsageHistory } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
-import type { GuardLevel, GuardState, OpsReportItem, OpsStatus, Signal } from '@ziyixi/proto/ops/v1/ops_wire';
+import type { OpsReportItem, OpsStatus, Signal } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { WebsiteSyncRequestResult, WebsiteSyncStatus } from '@ziyixi/proto/website/sync/v1/sync_wire';
 
 // ---- the messages of dashboard.ui.v1 (generated) -------------------------------------------------------------
@@ -143,14 +140,10 @@ export type {
   FlowSummary,
   FlowsView,
   Freshness,
-  GuardAppView,
-  GuardSource,
-  GuardView,
   HeldItem,
   HomeView,
   Level,
   OpsView,
-  OverrideGuardResponse,
   QuotaBreakdownItem,
   QuotaPeriod,
   QuotaPlan,
@@ -181,7 +174,7 @@ export type {
   UsageWindow,
   WorkerRow,
 };
-export type { GuardLevel, GuardState, OpsReportItem, OpsStatus, WebsiteSyncRequestResult, WebsiteSyncStatus };
+export type { OpsReportItem, OpsStatus, WebsiteSyncRequestResult, WebsiteSyncStatus };
 
 /** The state of the usage read (Usage.State). */
 export type UsageState = Usage_State;
@@ -223,10 +216,9 @@ export type OpsBinding = 'MAIL_HERO' | 'TODOFY' | 'LINKS' | 'WATCH' | 'NOTION_PU
 
 // ---- constants shared by the Worker (evaluation) and the UI (explanations) ------------------------------------
 
-/** Guard thresholds (percent of a Free allowance, actual usage). */
-export const GUARD_SHED_PERCENT = 80;
-export const GUARD_CLEAR_PERCENT = 70;
-/** From this percent an allowance is almost used up (a quota item opens at GUARD_SHED_PERCENT). */
+/** From this percent of an allowance, by the measured use, its quota item opens. */
+export const QUOTA_WARN_PERCENT = 80;
+/** From this percent an allowance is almost used up. */
 export const QUOTA_CRITICAL_PERCENT = 95;
 /** Manual canary runs per UTC day. */
 export const CANARY_MANUAL_PER_DAY = 3;
@@ -239,9 +231,9 @@ export const CANARY_DISABLED_ITEM = { source: 'dashboard', code: 'canary_disable
 export const REFRESH_MIN_INTERVAL_SECONDS = 60;
 
 /**
- * Rows whose remaining allowance the UI states in words ("剩余 9,700"). Workers AI: on Workers Free calls above
- * 10,000 neurons a day fail until 00:00 UTC, and the guard does not act on it (it does not trigger shed,
- * docs/limits.md §1), so the headroom left today is the number that matters.
+ * Rows whose remaining allowance the UI states in words ("剩余 9,700"). Workers AI: the first
+ * 10,000 neurons of a UTC day are included and each one above costs (docs/limits.md §1), so the headroom left today is the
+ * number that matters.
  */
 export const QUOTA_SHOW_REMAINING: readonly QuotaResource[] = ['ai_neurons'];
 
@@ -275,7 +267,7 @@ export const VIEW_BODY_BUDGET = {
 
 /**
  * Durable Object rows one view may read (SqlStorageCursor.rowsRead per call; the workerd suite asserts it with a
- * full 14-run canary history and 20 Workers). Every view reads the shared shell (meta, digest, the guard docs, one
+ * full 14-run canary history and 20 Workers). Every view reads the shared shell (meta, digest, one
  * status per ops_v1 entry) and, for the strip's observed items, what the evaluation reads (one probe document per
  * probed entry, cf_scripts, the 14 recent canary runs); cloudflare adds the usage and drift documents. Each
  * document is read once per build (HomeState's read cache). The reminder ledger and episode index bring the
@@ -314,7 +306,7 @@ export const MAX_OUTBOUND_PER_TICK = 80;
 export const MAX_OUTBOUND_PER_REFRESH = 48;
 /**
  * Calls into other Workers through service bindings that one tick, refresh or Alarm makes at most (registry.ts
- * workerCallsPerTick and roomAfterGuard, op-queue.ts queueWorkerCallsPerAlarm). Cloudflare allows one request 32 Worker invocations on
+ * workerCallsPerTick, op-queue.ts queueWorkerCallsPerAlarm). Cloudflare allows one request 32 Worker invocations on
  * any plan, each service binding call counting as one (Service bindings docs); two stay for Home's own Worker and
  * HomeState. A private catalog adds none: its entries are probes and links. Every new Ops app adds one: with no room
  * left, the status reads need a second invocation.
@@ -326,9 +318,6 @@ export const ERROR_RATE_MIN_REQUESTS = 20;
 /** errors / requests × 100 at or above: warning / critical. */
 export const ERROR_RATE_WARN_PERCENT = 5;
 export const ERROR_RATE_CRITICAL_PERCENT = 20;
-/** Workers Free CPU per plain invocation, and the hint threshold (information only, never an alarm). */
-export const CPU_LIMIT_US = 10_000;
-export const CPU_HINT_US = 8_000;
 
 /** workersInvocationsAdaptive `limit` (was 20 in v1, 50 before status split); a dataset returning this many rows is truncated. */
 export const WORKERS_QUERY_LIMIT = 200;
@@ -398,20 +387,8 @@ export const LEVEL_RANK: Readonly<Record<RollupLevel, number>> = {
   critical: 4,
 };
 
-/**
- * The home view's four quota rows (Q3 keeps four, next to the four flow lines). `ai_neurons` replaced `do_requests` on
- * 2026-09-30 as the least informative of the four: the same 100,000-a-day allowance as `workers_requests` and driven
- * by the same app traffic, while the Workers AI headroom (a hard daily cap the guard does not act on) was otherwise
- * only on the Cloudflare view, where DO requests stay.
- */
+/** The home view's four quota rows (Q3 keeps four, next to the four flow lines). */
 export const HOME_QUOTA_IDS: readonly QuotaResource[] = [
-  'workers_requests',
-  'd1_rows_read',
-  'ai_neurons',
-  'r2_storage',
-];
-/** The home view's four quota rows under Workers Paid (bounded by HOME_QUOTA_MAX = 4). */
-export const PAID_HOME_QUOTA_IDS: readonly QuotaResource[] = [
   'workers_requests',
   'workers_cpu_ms',
   'do_duration',

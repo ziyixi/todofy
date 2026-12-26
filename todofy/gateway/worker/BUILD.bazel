@@ -11,7 +11,6 @@ worker_code(
     # What the tests hold the answers to.
     deps = [
         "//contracts:ops-v1/fixtures/CanaryResult/processing-paused.json_data",
-        "//contracts:ops-v1/fixtures/GuardState/shed-todofy.json_data",
         "//contracts:ops-v1/fixtures/OpsStatus/todofy-degraded.json_data",
         "//todofy/worker/src:gateway_error_contract",
     ],
