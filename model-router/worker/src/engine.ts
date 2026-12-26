@@ -24,7 +24,7 @@ import {
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import {
   ConsoleService,
-  MonthlyBudgetSchema,
+  CycleBudgetSchema,
   RequestRecordSchema,
   type GetUsageRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
@@ -710,12 +710,12 @@ export class RouterEngine extends DurableObject<Env> {
     const budget = await this.store.budget();
     const cycle = budgetCycle(budget, now);
     const account = this.spendHooks('console');
-    // The cycle as an ISO 8601 interval, until the summary has fields for its two ends.
-    summary.budgetMonth = `${new Date(cycle.startMs).toISOString()}/${new Date(cycle.endMs).toISOString()}`;
+    summary.cycleStartTime = timestamp(cycle.startMs);
+    summary.cycleEndTime = timestamp(cycle.endMs);
     summary.totalCapMicrousd = cycleTotal(budget, now);
     summary.providerBudgets = await Promise.all(
       SPEND_PROVIDERS.map(async (provider) =>
-        create(MonthlyBudgetSchema, {
+        create(CycleBudgetSchema, {
           key: provider,
           capMicrousd: providerStop(budget, provider, now),
           estimatedCostMicrousd: await account.readCycleCost(provider, cycle).catch(() => undefined),
@@ -724,7 +724,7 @@ export class RouterEngine extends DurableObject<Env> {
     );
     summary.callerBudgets = await Promise.all(
       budgetCallers(budget).map(async (app) =>
-        create(MonthlyBudgetSchema, {
+        create(CycleBudgetSchema, {
           key: app,
           capMicrousd: callerBudget(budget, app, now).capMicrousd,
           estimatedCostMicrousd: await this.spendHooks(app)

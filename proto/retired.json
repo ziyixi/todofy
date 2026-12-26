@@ -70,6 +70,10 @@
     {"enum": "dashboard.ui.v1.ErrorReason", "name": "ERROR_REASON_REFRESH_REQUIRED", "number": 5, "since": "2026-12-26", "reason": "only OverrideGuard answered it"}
   ],
   "fields": [
+    {"field": "flows.ui.v1.Flow.month_cost_usd", "number": 13, "since": "2026-12-26", "reason": "the price is a rolling thirty-day total"},
+    {"field": "flows.ui.v1.FlowLimits.model_usd_per_month", "number": 2, "since": "2026-12-26", "reason": "the model limit is over a rolling thirty days"},
+    {"field": "mailsort.ui.v2.ClaudeBudget.month", "number": 3, "since": "2026-12-26", "reason": "the usage window is the previous thirty days"},
+    {"field": "mailsort.ui.v2.ClaudeBudget.limit_usd", "number": 4, "since": "2026-12-26", "reason": "the caller has no separate monthly allowance"},
     {"field": "newsletter.ui.v1.ServiceState.queued_run_count", "number": 3, "since": "2026-12-26", "reason": "the console never read this projection and the engine no longer writes it"},
     {"field": "newsletter.ui.v1.ServiceState.running_run_count", "number": 4, "since": "2026-12-26", "reason": "the console never read this projection and the engine no longer writes it"},
     {"field": "newsletter.ui.v1.Run.config_digest", "number": 12, "since": "2026-12-26", "reason": "the console never read this projection and the engine no longer writes it"},

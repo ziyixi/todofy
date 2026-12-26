@@ -330,7 +330,7 @@ describe('priority batch classification', () => {
     const server = liveServer();
     server.status = {
       writeScope: true,
-      claudeBudget: create(ClaudeBudgetSchema, { limitUsd: 20, nextBatchTime: timestampFromMs(NOW - 60_000) }),
+      claudeBudget: create(ClaudeBudgetSchema, { nextBatchTime: timestampFromMs(NOW - 60_000) }),
     };
     server.unreadClassification = batch();
     const card = await open(server);
@@ -347,7 +347,7 @@ describe('priority batch classification', () => {
     server.status = {
       writeScope: true,
       gmailWriteResumeTime: timestampFromMs(NOW + 16 * 3_600_000),
-      claudeBudget: create(ClaudeBudgetSchema, { limitUsd: 20, lastErrorCode: code }),
+      claudeBudget: create(ClaudeBudgetSchema, { lastErrorCode: code }),
     };
     server.unreadClassification = batch();
     const card = await open(server);
