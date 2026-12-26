@@ -695,11 +695,10 @@ def _fixture_context(*, full: bool) -> dict[str, Any]:
                 {
                     "lead": "",
                     "title": "",
-                    "chips": [{"text": "VALIDATE_CHIP", "open": False}],
+                    "chips": [{"text": "VALIDATE_CHIP"}],
                     "detail": "",
                 },
             ],
-            "legend": "",
         }
         if full
         else None,

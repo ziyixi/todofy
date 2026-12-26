@@ -416,7 +416,7 @@ def test_the_full_edition_numbers_references_as_the_email_does(world):
     assert rendering.render_hash == edition.render_hash
 
 
-def test_unknown_counts_agree_with_monitoring(world, tmp_path):
+def test_only_the_v1_overview_keeps_the_old_projection(world, tmp_path):
     overview = world.reader.overview(healthy=True)
     # The monitoring snapshot records what it saw; take it on a copy.
     copy = tmp_path / "copy.sqlite3"
@@ -429,11 +429,11 @@ def test_unknown_counts_agree_with_monitoring(world, tmp_path):
         drain = store.deployment.status()
     finally:
         store.close()
-    assert (
-        overview.service.unknown_category_counts
-        == (observed["unknown_by_kind"])
-    )
-    assert overview.service.unknown_count == sum(drain["unknown"].values())
+    counts = observed["unknown_by_kind"]
+    assert "packets" not in counts
+    assert drain["unknown"] == counts
+    assert overview.service.unknown_category_counts == counts | {"packets": 1}
+    assert overview.service.unknown_count == sum(counts.values()) + 1
     assert overview.service.drain_state == (
         overview_pb.ServiceState_DrainState.ACTIVE
     )
