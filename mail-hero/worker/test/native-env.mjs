@@ -64,7 +64,7 @@ export class TestR2 {
   entries = new Map();
   async put(key, data, options = {}) {
     const bytes = new Uint8Array(await new Response(data).arrayBuffer());
-    this.entries.set(key, { bytes, customMetadata: options.customMetadata || {} });
+    this.entries.set(key, { bytes, customMetadata: options.customMetadata || {}, uploaded: new Date() });
     return this.get(key);
   }
   async get(key) {
@@ -94,7 +94,7 @@ export class TestR2 {
       objects: [...this.entries.keys()]
         .filter((key) => key.startsWith(prefix))
         .slice(0, limit)
-        .map((key) => ({ key })),
+        .map((key) => ({ key, uploaded: this.entries.get(key).uploaded })),
       truncated: false,
     };
   }
@@ -126,6 +126,7 @@ export function environment() {
             // The coordinator creates the deliveries a request asks for (requestDelivery), with the same env here.
             if (new URL(url).pathname === '/deliveries/create')
               return handleDeliveryRequest(env, new Request(url, init));
+            if (new URL(url).pathname === '/capacity/reconcile') return Response.json({ checked: 0, released: 0 });
             if (new URL(url).pathname === '/wake') wakes.push(Date.now());
             if (new URL(url).pathname === '/enqueue')
               jobs.push({ url: String(url), body: init?.body ? JSON.parse(init.body) : null });

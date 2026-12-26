@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { detailOf, idOf, query, quote, reasonOf, sendMessage } from './owner-api.mjs';
+import { downloadMessage } from '../src/api-messages.ts';
 import { endpoint, environment, message, session } from './native-env.mjs';
 
 test('the overview counts stopped letters once, only until another delivery takes over', async (t) => {
@@ -325,4 +326,56 @@ test('a lost action acknowledgement still resolves the original event after endp
   assert.equal(retry.status, 200);
   assert.equal(retry.data.delivery.name, first.data.delivery.name);
   assert.equal((await api('GET', '/deliveries')).data.deliveries.length, 1);
+});
+
+test('a cleared message with objects still pending removal serves neither parsed text nor raw bytes', async () => {
+  const env = environment(),
+    api = await session(env),
+    id = await message(env);
+  const raw = await downloadMessage(env, id);
+  assert.equal(raw.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(raw.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+  await raw.body.cancel();
+  await env.DB.prepare('UPDATE messages SET content_deleted_at=? WHERE id=?').bind(new Date().toISOString(), id).run();
+  assert.deepEqual((await api('GET', `/messages/${id}/content`)).data, { name: `messages/${id}/content` });
+  await assert.rejects(downloadMessage(env, id), { code: 'content_deleted' });
+});
+
+test('only reparses an eligible, live source whose previous parse has ended', async () => {
+  const env = environment(),
+    api = await session(env);
+  for (const state of ["raw_expired_at='2026-01-01T00:00:00Z'", "parse_state='parsing'", "origin='synthetic_test'"]) {
+    const id = await message(env);
+    await env.DB.prepare(`UPDATE messages SET ${state} WHERE id=?`).bind(id).run();
+    const reply = await api('POST', `/messages/${id}:reparse`, { request_id: crypto.randomUUID() });
+    assert.equal(reply.status, state.startsWith('origin') ? 404 : 400);
+  }
+  assert.equal(env.jobs.length, 0);
+});
+
+test('the same reparse action cannot overwrite a result committed before its batch', async (t) => {
+  const env = environment(),
+    api = await session(env),
+    id = await message(env);
+  const batch = env.DB.batch.bind(env.DB);
+  t.mock.method(env.DB, 'batch', async (statements) => {
+    await env.DB.prepare('UPDATE ui_actions SET result_ref=?,http_status=202 WHERE result_ref IS NULL').bind(id).run();
+    return batch(statements);
+  });
+  const reply = await api('POST', `/messages/${id}:reparse`, { request_id: crypto.randomUUID() });
+  assert.equal(reply.status, 200);
+  assert.equal(reply.data.parse_state, 'ready');
+});
+
+test('refuses an archived endpoint before requesting a delivery', async () => {
+  const env = environment(),
+    api = await session(env),
+    target = await endpoint(api),
+    id = await message(env);
+  await env.DB.prepare('UPDATE webhook_endpoints SET archived_at=? WHERE id=?')
+    .bind(new Date().toISOString(), target.id)
+    .run();
+  const result = await sendMessage(api, id, target.id);
+  assert.equal(result.status, 404);
+  assert.equal(env.DB.sqlite.prepare('SELECT count(*) AS n FROM deliveries').get().n, 0);
 });

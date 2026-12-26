@@ -116,6 +116,7 @@ test('ingest durably schedules before R2, freezes policy, and preserves fallback
     assert.equal(e.events[0][0], 'schedule');
     assert.equal(e.events[1][0], 'put');
     const object = [...e.objects.values()][0];
+    assert.deepEqual(object.onlyIf, { etagDoesNotMatch: '*' });
     assert.equal(object.customMetadata.mode, dbFail ? 'archive' : 'forward');
     assert.equal(object.customMetadata.policy_error, dbFail ? 'policy_unavailable' : '');
     assert.deepEqual(object.body, bytes);

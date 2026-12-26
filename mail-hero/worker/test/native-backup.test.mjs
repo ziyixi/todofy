@@ -620,3 +620,79 @@ test('native backup request IDs are deduplicated for 30 days, so the request cap
     f.close();
   }
 });
+
+test('a busy coordinator arms another wake and has a watchdog before maintenance', async (t) => {
+  const f = fixture();
+  t.after(() => f.close());
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  f.db.exec('UPDATE capacity_control SET initialized=1');
+  const entered = Promise.withResolvers(),
+    resume = Promise.withResolvers();
+  let calls = 0;
+  t.mock.method(f.coordinator, 'maintenanceStep', async () => {
+    calls++;
+    entered.resolve(await f.coordinator.ctx.storage.getAlarm());
+    if (calls === 1) await resume.promise;
+    return true;
+  });
+  const first = f.coordinator.alarm();
+  const watchdog = await entered.promise;
+  await f.coordinator.alarm();
+  resume.resolve();
+  await first;
+  assert.equal(watchdog, Date.now() + 60_000);
+  assert.equal(calls, 1);
+  assert.equal(await f.coordinator.ctx.storage.getAlarm(), Date.now() + 30_000);
+});
+
+test('the end of a pause starts a repair and an unavailable database schedules a short retry', async (t) => {
+  const f = fixture();
+  t.after(() => f.close());
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  f.db.exec('UPDATE capacity_control SET initialized=1');
+  f.db.prepare('UPDATE control SET value=? WHERE id=1').run(Date.now() + 86_400_000);
+  f.db
+    .prepare("INSERT INTO ops_pause(op,run_id,until,since) VALUES('pause_sending','fixture',?,?)")
+    .run(Date.now() - 1, Date.now() - 60_000);
+  f.dbDown = true;
+  await f.coordinator.alarm();
+  assert.equal(f.db.prepare('SELECT count(*) AS n FROM ops_pause').get().n, 0);
+  assert.equal(f.db.prepare('SELECT value FROM control WHERE id=1').get().value, Date.now() + 300_000);
+});
+
+test('a delivery can recover past the parse crash limit and settling never erases a newer enqueue', async (t) => {
+  const f = fixture();
+  t.after(() => f.close());
+  const delivery = { type: 'deliver', eventID: crypto.randomUUID() };
+  f.coordinator.insert(delivery);
+  const prior = f.db.prepare('SELECT * FROM jobs').get();
+  prior.crashes = 2;
+  assert.equal(await f.coordinator.crashLimited(prior, delivery), false);
+  f.coordinator.insert(delivery);
+  await f.coordinator.settleJob(prior, delivery, null);
+  assert.equal(f.db.prepare('SELECT version FROM jobs').get().version, prior.version + 1);
+});
+
+test('a second copy that cannot persist its first step still leaves a wake', async (t) => {
+  const f = fixture({ env: { BACKUP_STORE: {}, BACKUP_COPIES: {} } });
+  t.after(() => f.close());
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  f.db.prepare('UPDATE control SET value=? WHERE id=1').run(Date.now() + 86_400_000);
+  const { kv } = f.coordinator;
+  kv.put('second_copy_newest', {
+    prefix: 'snapshots-v2/2026-12-21/' + crypto.randomUUID() + '/',
+    backup_at: Date.now(),
+  });
+  const save = kv.put.bind(kv);
+  let refused = false;
+  t.mock.method(kv, 'put', (key, value) => {
+    if (key === 'second_copy') {
+      refused = true;
+      throw new Error('synthetic write failure');
+    }
+    return save(key, value);
+  });
+  assert.equal(await f.coordinator.copyStep(Date.now()), true);
+  assert.equal(refused, true);
+  assert.equal(await f.coordinator.ctx.storage.getAlarm(), Date.now() + 1000);
+});
