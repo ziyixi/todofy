@@ -8,7 +8,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -99,12 +103,15 @@ func TestMuxRefusesBeforeTheHandler(t *testing.T) {
 	})
 	stranger := ask(t, "POST", server.URL+"/echo", "application/json", `{"keys":["a"]}`)
 	stranger.Header.Del("Authorization")
+	raw := ask(t, "PUT", server.URL+"/raw", "application/octet-stream", "12345")
+	raw.Header.Del("Authorization")
 	cases := []struct {
 		reason  string
 		request *http.Request
 		status  int
 	}{
 		{"ECHO_UNAUTHENTICATED", stranger, 401},
+		{"ECHO_UNAUTHENTICATED", raw, 401},
 		{"ECHO_INVALID_CONTENT_TYPE", ask(t, "POST", server.URL+"/echo", "text/plain", "{}"), 400},
 		{"ECHO_INVALID_REQUEST", ask(t, "POST", server.URL+"/echo", "application/json", "{"), 400},
 		{"ECHO_INVALID_REQUEST", ask(t, "POST", server.URL+"/echo?keys=a", "application/json", "{}"), 400},
@@ -168,5 +175,70 @@ func TestServeEndsWithTheListenerThatFailed(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Error("a service without one of its ports goes on")
+	}
+}
+
+func TestServeDrainsAnActiveRequestOnTermination(t *testing.T) {
+	// Signal just the child. A missing signal handler must not stop the rest of the tests.
+	if os.Getenv("SERVICE_DRAIN_CHILD") == "" {
+		ctx, cancel := context.WithTimeout(t.Context(), shutdownGrace)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestServeDrainsAnActiveRequestOnTermination$")
+		cmd.Env = append(os.Environ(), "SERVICE_DRAIN_CHILD=1")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("drain: %v\n%s", err, output)
+		}
+		return
+	}
+
+	probe, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := probe.Addr().(*net.TCPAddr).Port
+	if err := probe.Close(); err != nil {
+		t.Fatal(err)
+	}
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	ended := make(chan error, 1)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if err := syscall.Kill(syscall.Getpid(), syscall.SIGTERM); err != nil {
+			t.Error(err)
+			return
+		}
+		// Shutdown first closes the listening socket, keeping this request open until we answer.
+		for {
+			conn, err := net.Dial("tcp", addr)
+			if err != nil {
+				break
+			}
+			_ = conn.Close()
+			time.Sleep(time.Millisecond)
+		}
+		_, _ = io.WriteString(w, "finished")
+	})
+	go func() { ended <- Serve(Listener{Port: port, Handler: handler}) }()
+	for {
+		response, err := http.Get("http://" + addr + "/")
+		if errors.Is(err, syscall.ECONNREFUSED) {
+			select {
+			case err := <-ended:
+				t.Fatalf("listener failed: %v", err)
+			case <-time.After(time.Millisecond):
+				continue
+			}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		if err != nil || string(body) != "finished" {
+			t.Fatalf("unfinished request: %q, %v", body, err)
+		}
+		break
+	}
+	if err := <-ended; err != nil {
+		t.Fatal(err)
 	}
 }
