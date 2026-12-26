@@ -65,10 +65,10 @@ OpenAI API 共享一枚 Router secret。
 
 ### 模型预算
 
-控制台的只读 `GetUsage` 返回 `budget_month`、`provider_budgets`、`caller_budgets` 和本期总额 `total_cap_microusd`。Router
+控制台的只读 `GetUsage` 返回 `cycle_start_time`、`cycle_end_time`、`provider_budgets`、`caller_budgets` 和本期总额 `total_cap_microusd`。Router
 按同一时刻取预算周期与生效额度（总额也在运行时读，改 `budget.json` 后页面随之变），复用准入时的本期读数，包含已登记的批次
 预留和控制对象内记录的未结算金额。跨隔离实例尚未写回的用量可能稍后才可见。额度单位为微美元。读取失败的项页面写
-“没读到”，已知零值显示为零。调用方跨供应商汇总，都从本期开始时算起；`budget_month` 写本期的起止时刻（ISO 8601 区间）；请求里的
+“没读到”，已知零值显示为零。调用方跨供应商汇总，计入本期起点至下一期起点之前的用量。起止时刻分别用两个时间戳表示。请求里的
 来源和模型筛选只作用于用量桶。用量桶默认按 UTC 日；`time_zone` 写明 IANA 时区时按那里的一天切（`local-days.ts`，夏令时换钟的那天可能分成两个桶），供请求页与
 列表里的时间对齐。`ListRequests` 的 `state=unsuccessful` 一次列出失败、已取消和已中断。
 

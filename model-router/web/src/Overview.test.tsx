@@ -19,6 +19,12 @@ const show = (api = mockApi()) => ({ api, ...renderApp(<Overview api={api} model
 const answering = (changes: Partial<UsageSummary>) =>
   mockApi({ getUsage: vi.fn().mockResolvedValue({ ...usage, ...changes }) });
 
+test('asks for a refresh if an earlier release did not return the budget window', async () => {
+  show(answering({ cycle_end_time: '' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('未收到预算周期');
+  expect(screen.queryByText('本期预算')).toBeNull();
+});
+
 test('the first screen adds up the cycle and keeps subscription calls out of the money', async () => {
   const { api } = show();
   const spend = within(await screen.findByRole('region', { name: '本期费用花在哪' }));

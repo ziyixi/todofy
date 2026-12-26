@@ -113,7 +113,8 @@ export const usage: UsageSummary = {
       cost_available_count: 4,
     },
   ],
-  budget_month: '2026-10-24T00:00:00.000Z/2026-11-24T00:00:00.000Z',
+  cycle_start_time: '2026-10-24T00:00:00.000Z',
+  cycle_end_time: '2026-11-24T00:00:00.000Z',
   total_cap_microusd: 62_000_000,
   caller_budgets: [
     { key: 'todofy', cap_microusd: 10_000_000, estimated_cost_microusd: 5_000_000 },
