@@ -2,7 +2,7 @@
  * The numbers the 模型 page draws, from the Router's buckets. Amounts are millionths of a US dollar and days are UTC,
  * because the budget counts in whole ones. Only API estimates are money: subscription calls are counted beside them.
  */
-import type { MonthlyBudget, UsageBucket, UsageSummary } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
+import type { CycleBudget, UsageBucket, UsageSummary } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
 
 export const DAY = 86_400_000;
 /** The UTC days the page asks for and the daily chart shows: the longest cycle, so a new one does not start empty. */
@@ -153,12 +153,12 @@ function pace(buckets: readonly UsageBucket[], today: number): number {
 export function cycleFrom(usage: UsageSummary, now: number): Cycle {
   const buckets = usage.buckets ?? [];
   const today = Math.floor(now / DAY) * DAY;
-  // The Router names the cycle by its two ends, an ISO 8601 interval.
-  const [start = 0, end = 0] = (usage.budget_month ?? '').split('/').map((at) => Date.parse(at));
+  const start = Date.parse(usage.cycle_start_time ?? '');
+  const end = Date.parse(usage.cycle_end_time ?? '');
   const days = Array.from({ length: DAYS_READ }, (_, index) => today - (DAYS_READ - 1 - index) * DAY);
   const left = (end - now) / DAY;
   const total = addUp(cycleBuckets(buckets, { start }));
-  const budgets = (rows: readonly MonthlyBudget[] | undefined, own: (key: string) => readonly UsageBucket[]) =>
+  const budgets = (rows: readonly CycleBudget[] | undefined, own: (key: string) => readonly UsageBucket[]) =>
     (rows ?? []).map(({ key = '', cap_microusd: cap = 0, estimated_cost_microusd: used }) => ({
       key,
       cap,
