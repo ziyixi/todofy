@@ -260,13 +260,19 @@ describe('labels', () => {
   it('labels Mailsort Claude usage in dollars and tokens', () => {
     expect(counterValue('claude_spent_usd', 3.514105)).toBe('US$ 3.51');
     expect(counterInfo('claude_spent_usd').label).toBe('Claude 近 30 天估算费用');
-    expect(counterInfo('claude_output_tokens')).toEqual({ label: 'Claude 近 30 天输出 token（含思考）', kind: 'tokens' });
+    expect(counterInfo('claude_output_tokens')).toEqual({
+      label: 'Claude 近 30 天输出 token（含思考）',
+      kind: 'tokens',
+    });
     expect(counterInfo('claude_input_tokens')).toEqual({
       label: 'Claude 近 30 天输入总计 token（含缓存）',
       kind: 'tokens',
     });
     expect(counterInfo('claude_cache_read_tokens')).toEqual({ label: 'Claude 近 30 天缓存读取 token', kind: 'tokens' });
-    expect(counterInfo('claude_cache_write_tokens')).toEqual({ label: 'Claude 近 30 天缓存写入 token', kind: 'tokens' });
+    expect(counterInfo('claude_cache_write_tokens')).toEqual({
+      label: 'Claude 近 30 天缓存写入 token',
+      kind: 'tokens',
+    });
     for (const name of ['claude_input_tokens', 'claude_thinking_tokens'])
       expect(counterInfo(name).label).not.toBe(name);
   });

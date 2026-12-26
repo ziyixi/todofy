@@ -47,7 +47,11 @@ export function budgetCard(status: ServiceStatus, now: number): HTMLElement {
   return card(
     title,
     '最近 30 天',
-    el('p', { class: 'hint' }, '最近 30 天（UTC 日）Claude API 合计，包含用过的所有 Claude 模型。提示词可在设置中编辑。'),
+    el(
+      'p',
+      { class: 'hint' },
+      '最近 30 天（UTC 日）Claude API 合计，包含用过的所有 Claude 模型。提示词可在设置中编辑。',
+    ),
     el('p', {}, `费用 ${dollars(usage.spentUsd)}。上限和它从哪天算起由模型路由统一管，见它的用量页。`),
     el(
       'p',

@@ -222,13 +222,7 @@ describe('the owner API', () => {
       capabilities: ['op_catalog'],
     });
     expect(Object.keys(status['counters'] as object)).toEqual(
-      expect.arrayContaining([
-        'decided_today',
-        'applied_today',
-        'unsure_today',
-        'pending',
-        'claude_spent_usd',
-      ]),
+      expect.arrayContaining(['decided_today', 'applied_today', 'unsure_today', 'pending', 'claude_spent_usd']),
     );
     expect(status['counters']).not.toHaveProperty('review_pending');
     const text = JSON.stringify(status);

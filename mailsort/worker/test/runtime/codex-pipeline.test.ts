@@ -120,9 +120,7 @@ describe('Codex priority pipeline', () => {
       await h.step(T0 + 2 * MINUTE);
       const frozen = await decision(h, first.id);
       await h.sql(`INSERT INTO claude_usage(day,requests,cost_micros) VALUES('2026-10-01',1,20000000)`);
-      await h.sql(
-        `INSERT OR REPLACE INTO meta(key,value) VALUES('claude_error','claude_spend_limit')`,
-      );
+      await h.sql(`INSERT OR REPLACE INTO meta(key,value) VALUES('claude_error','claude_spend_limit')`);
       const current = await h.api.getSettings({ name: 'settings' });
       await h.api.updateSettings({
         settings: create(SettingsSchema, {
@@ -290,6 +288,7 @@ describe('Codex priority pipeline', () => {
       `INSERT INTO claude_usage (day, requests, input_tokens, output_tokens, cost_micros) VALUES ('2026-10-01', 1, 500, 100, 20000000)`,
     );
     h.up.claude.spendLimit = true;
+    await h.sql(`DELETE FROM meta WHERE key = 'next_model_at'`);
     deliver(h, mail(21), T0 + MINUTE);
     expect(await h.step(T0 + 2 * MINUTE)).toMatchObject({ code: 'claude_spend_limit', decided: 0, deferred: 0 });
     const usage = await h.sql(`SELECT * FROM claude_usage`);
