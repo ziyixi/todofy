@@ -169,11 +169,8 @@ func label(row *telemetry.WorkloadObservation, meta kube.Meta, pods []kube.Pod) 
 
 // waitsForImage reports whether the registry refused or failed a container's image; the kubelet keeps trying.
 func waitsForImage(pod kube.Pod) bool {
-	return slices.ContainsFunc(append(slices.Clone(pod.Status.InitContainerStatuses), pod.Status.ContainerStatuses...),
-		func(status kube.ContainerStatus) bool {
-			waiting := status.State.Waiting
-			return waiting != nil && (waiting.Reason == "ErrImagePull" || waiting.Reason == "ImagePullBackOff")
-		})
+	return slices.ContainsFunc(pod.Status.InitContainerStatuses, kube.ContainerStatus.WaitingForImage) ||
+		slices.ContainsFunc(pod.Status.ContainerStatuses, kube.ContainerStatus.WaitingForImage)
 }
 
 // counted is a whole number a report may carry; without one it is fallback.

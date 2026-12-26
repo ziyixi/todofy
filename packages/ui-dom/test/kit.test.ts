@@ -101,6 +101,12 @@ describe('select', () => {
     expect(document.activeElement?.textContent).toBe('模板');
     key(listbox(), '追');
     expect(document.activeElement?.textContent).toBe('追加');
+    const panel = listbox();
+    for (const composing of [{ isComposing: true }, { keyCode: 229 }]) {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...composing });
+      expect(panel.dispatchEvent(event)).toBe(true);
+      expect(listbox()).toBe(panel);
+    }
     key(listbox(), 'Escape');
     expect(document.querySelector('.pc-pop')).toBeNull();
     expect(document.activeElement).toBe(trigger);

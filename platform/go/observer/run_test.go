@@ -45,7 +45,7 @@ func engine() fakes.Object {
 		"version": 2, "worker_healthy": true, "drain_state": "active", "queued_count": 4, "inflight_count": 0, "unknown_count": 2,
 		"build_source_sha": nil, "release_request_id": nil, "unknown_revision": 7,
 		"unknown_by_kind": fakes.Object{
-			"delivery": 1, "interrupted_activities": 0, "packets": 0, "page_writes": 1, "workflow_attempts": 0,
+			"delivery": 1, "interrupted_activities": 0, "page_writes": 1, "workflow_attempts": 0,
 		},
 		"latest_delivery": fakes.Object{"state": "provider_accepted", "time": "2026-10-03T00:00:00.123456Z"},
 	}

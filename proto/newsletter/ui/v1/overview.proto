@@ -87,6 +87,9 @@ message DayStatus {
 
 // The engine process and its work, as Fleet's monitoring reads them.
 message ServiceState {
+  reserved 3, 4;
+  reserved "queued_run_count", "running_run_count";
+
   // The deployment gate: whether new work is admitted.
   enum DrainState {
     // Never written.
@@ -103,14 +106,10 @@ message ServiceState {
   bool worker_healthy = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The deployment gate.
   DrainState drain_state = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Collection runs admitted and not started. Not Fleet's 排队 (`queued_count`).
-  int32 queued_run_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Collection runs in progress. Not Fleet's 进行中 (`inflight_count`).
-  int32 running_run_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Records whose outcome is unknown (待核对), the sum of `unknown_category_counts`.
   int32 unknown_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Unknown records by category, with the monitoring snapshot's categories (`interrupted_activities`, `packets`,
-  // `workflow_attempts`, `delivery`), every one present.
+  // Unknown records by category, including all three monitoring categories even when zero
+  // (`interrupted_activities`, `workflow_attempts`, `delivery`).
   map<string, int32> unknown_category_counts = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Work the deployment gate holds as queued, Fleet's 排队: queued editions and collection runs not yet finished, with
   // the gate's own predicates, so the number is the one Fleet and Home show.
