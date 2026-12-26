@@ -101,6 +101,10 @@ describe('destination', () => {
     });
   });
 
+  it('refuses a stored template that would change the origin', () => {
+    expect(destination('https://example.test{path}/', 'template', 'suffix')).toEqual({ problem: 'BAD_PATH' });
+  });
+
   it('never leaves the target origin, whatever the request path holds', () => {
     const attacks = [
       '@evil.example',

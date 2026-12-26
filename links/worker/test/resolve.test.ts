@@ -68,6 +68,7 @@ describe('resolve', () => {
     const expected = { kind: 'redirect', location: '/_/k/gh+/a%20b' };
     for (const row of [
       link(),
+      link({ visibility: 'unknown' as Resolvable['visibility'] }),
       null,
       link({ delete_time: NOW - 1 }),
       link({ visibility: 'public', expire_time: NOW }),
