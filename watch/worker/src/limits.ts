@@ -180,7 +180,7 @@ export const ACTIVITY_KEPT_MS = 36 * DAY;
 export const BROWSER_DAILY_MS = 480 * SECOND;
 /** What one render is assumed to cost before it reports its time (a render is not started without it left). */
 export const BROWSER_RESERVE_MS = 15 * SECOND;
-/** Workers Free Browser Sessions allow one new browser every 20 seconds. */
+/** Minimum spacing between browser starts to limit bursts. */
 export const BROWSER_SPACING_MS = 20 * SECOND;
 /** A render that finds one block, or that lists a page's blocks, may take this much longer than a plain one. */
 export const BLOCK_EXTRA_MS = 10 * SECOND;

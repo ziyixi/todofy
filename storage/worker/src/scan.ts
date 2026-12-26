@@ -46,10 +46,10 @@ export interface Scan {
 
 /** Dropbox's approximate page size; a page of 1,000 file entries is about half a MiB of JSON. */
 export const SCAN_PAGE_LIMIT = 1000;
-/** With one token refresh, 41 of the 50 subrequests one Durable Object invocation may make. */
+/** At most 41 subrequests including a token refresh. */
 export const SCAN_PAGES_PER_RUN = 40;
 export const SCAN_RUN_MS = 60_000;
-/** About a million objects in 25 runs; a longer listing stops instead of spending the account's free quota. */
+/** About a million objects in 25 runs; a longer listing stops instead of using more of the shared request budget. */
 export const SCAN_MAX_PAGES = 1000;
 /** A running scan that has not moved for this long has stopped and can be started again. */
 export const SCAN_STALE_MS = 10 * 60_000;

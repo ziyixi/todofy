@@ -6,7 +6,7 @@
  * - /api/v1/*: WatchUiService (proto/watch/ui/v1). Every method but GET, HEAD and OPTIONS needs the same-origin Origin
  *   and the custom CSRF header and JSON media type, checked before the body is read; the request then goes to WatchState
  *   (state.ts), whose transcoder answers it, without the private API header (only the service entrypoint sets it). This
- *   handler stays thin (Workers Free: 10 ms of CPU): the JWT, the CSRF token and one call to the object;
+ *   handler makes one call to the object after these checks.
  * - GET /health: the build, without data;
  * - POST /__dev/clock?now=<ms> and /__dev/step?now=<ms>: local development only (`wrangler dev` with DEV_AUTH_BYPASS and
  *   DEV_MANUAL_ALARMS, a loopback request) move WatchState's clock and run a scheduler pass, so the UI can be tried

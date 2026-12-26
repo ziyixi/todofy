@@ -73,7 +73,7 @@ export function useEventHours(span: Span | null) {
  * Poll an event only while the Worker is about to move it: a summary in flight, or a next step
  * due within a minute or overdue by at most EVENT_POLL_GRACE_MS (a healthy Worker takes a due row
  * within seconds). A row that stays overdue is held by a switch, a Gemini outage or a backlog,
- * and polling it every 3 s would only spend the Free plan's shared request quota; the same goes
+ * and polling it every 3 s would waste requests. The same goes
  * for any row that has not changed for EVENT_POLL_MAX_MS. Focus or a manual refresh picks it up.
  */
 export const EVENT_POLL_MS = 3000;

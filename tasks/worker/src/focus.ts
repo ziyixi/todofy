@@ -28,7 +28,7 @@ import { commit, fingerprint, replay } from './receipts.ts';
 
 /**
  * A day's caps. An isolate's first read of a full week of them, with 500-character titles under 500-character parent
- * titles, took 8.5-8.9 reference ms of Free's 10 (test/runtime/cpu.test.ts, 2026-10-19); 30 steps and 40 records
+ * titles, took 8.5-8.9 reference ms (test/runtime/cpu.test.ts, 2026-10-19); 30 steps and 40 records
  * took 9.7-10.7.
  */
 export const DAY_STEPS = 20;
