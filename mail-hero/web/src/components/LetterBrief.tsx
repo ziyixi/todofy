@@ -16,7 +16,7 @@ export function LetterBrief({ note }: { note: MessageNote | undefined }) {
       {note.brief}
       {note.taskId && (
         <a className="letter-task" href={taskUrl(note.taskId)} target="_blank" rel="noopener noreferrer">
-          已经在 Tasks 里
+          在「任务」中打开
         </a>
       )}
     </p>
