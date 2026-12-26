@@ -18,6 +18,40 @@ async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, tim
 }
 
 describe('the alarm', () => {
+  it('serializes alarm writes and still retries after a failed pass and a rejected write', async () => {
+    const h = await startHarness({ browser: true, bindings: { DEV_MANUAL_ALARMS: 'false' } });
+    try {
+      const now = Date.parse('2090-01-01T00:00:00Z');
+      expect(await h.failingPasses(now)).toEqual({
+        order: ['begin', 'reject', 'retry'],
+        states: ['rejected', 'fulfilled'],
+        at: now + 1000 + 5 * MINUTE,
+      });
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('brings a late alarm forward for a newly bound backup bucket', async () => {
+    const h = await startHarness({
+      browser: true,
+      backups: true,
+      unsettled: true,
+      bindings: { DEV_MANUAL_ALARMS: 'false' },
+    });
+    try {
+      const later = Date.now() + DAY;
+      await h.lateAlarm(later);
+      expect(await h.alarmAt()).toBe(later);
+      await h.opsStatus();
+      const next = await h.alarmAt();
+      expect(next).not.toBeNull();
+      expect(next).toBeLessThan(later);
+    } finally {
+      await h.dispose();
+    }
+  });
+
   it('an API call arms it; it runs, checks the new watch and arms the next one', async () => {
     const h = await startHarness({ bindings: { DEV_MANUAL_ALARMS: 'false' } });
     try {
