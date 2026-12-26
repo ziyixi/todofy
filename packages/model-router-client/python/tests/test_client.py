@@ -49,6 +49,8 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls[0].path, "/api/model/v1/generations:generate")
         self.assertEqual(calls[0].timeout_seconds, 855)
         self.assertEqual(json.loads(calls[0].body)["model"], "gpt-6.1-sol")
+        await models.ModelClient(transport).generate(models.GenerateRequest(input="synthetic", model="gpt-6.1-sol"))
+        self.assertEqual(calls[1].timeout_seconds, 125)
 
     async def test_conversation_flat_body_and_empty_cleanup_acknowledgement(self):
         calls = []
@@ -88,6 +90,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(second.pending)
         self.assertEqual(second.output, "{}")
         self.assertEqual(calls[0].path, "/api/model/v1/conversations/fixture:awaitTurn")
+        self.assertEqual([call.timeout_seconds for call in calls], [150, 150])
         self.assertEqual(json.loads(calls[0].body), {})
 
     async def test_cleanup_rejects_a_nonempty_success_response(self):
