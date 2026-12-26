@@ -7,6 +7,20 @@ const year = { from: monthOf('2026-01-01'), to: monthOf('2026-12-01') };
 const quiet = { ...book, rows: [] };
 
 describe('worthMonths', () => {
+  it('subtracts changing debts and sums only months with a measured change', () => {
+    const days = [
+      { day: '2025-12-31', assetsCents: 9000, debtsCents: 1500 },
+      { day: '2026-01-31', assetsCents: 9000, debtsCents: 1000 },
+    ];
+    const months = worthMonths(quiet, days, { from: year.from, to: year.from });
+    expect(months[0]?.change).toBe(500);
+    expect(worthSum([...months, { month: year.from + 1, change: null, saved: 720, rest: null }])).toMatchObject({
+      change: 500,
+      saved: 0,
+      rest: 500,
+    });
+  });
+
   it('splits each change into what was saved and the rest', () => {
     const months = worthMonths(book, SAMPLE_WORTH, year);
     expect(months).toHaveLength(12);
