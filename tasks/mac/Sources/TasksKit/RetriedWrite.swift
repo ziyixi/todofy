@@ -58,7 +58,13 @@ public final class RetriedWrite<Form: Equatable & Sendable, Saved: Equatable & S
     /// The write whose answer was lost, if there is one.
     public private(set) var lost: WriteAttempt<Form, Saved>?
     /// What a lost write turned out to have saved, while the form's own changes are not written over it yet.
-    private var landed: Saved?
+    private(set) var landed: Saved?
+
+    /// An explicit refusal after replay may leave a confirmed intermediate version. The caller has now read a newer one.
+    func replacedBase() {
+        precondition(lost == nil)
+        landed = nil
+    }
 
     /// `lost` is what was lost when the same form was closed.
     public init(lost: WriteAttempt<Form, Saved>? = nil) { self.lost = lost }

@@ -34,7 +34,9 @@ extension AppModel {
     private func editing(_ task: TaskItem?, form: TaskForm? = nil, goalTitle: String = "",
                          lost: WriteAttempt<TaskForm, TaskItem>? = nil) -> TaskEditing
     {
-        TaskEditing(task: task, form: form, goalTitle: goalTitle, lost: lost, timeZone: timeZone) { [weak self] form, original, requestId in
+        TaskEditing(task: task, form: form, goalTitle: goalTitle, lost: lost, timeZone: timeZone, read: { [api] original in
+            try await api.getTask(.with { $0.name = original.name })
+        }) { [weak self] form, original, requestId in
             guard let self else { throw CancellationError() }
             let changes = form.planning.changes(from: PlanningDraft(original))
             return try await saveTask(try await form.resolved(self), original: original, requestId: requestId,

@@ -9,6 +9,10 @@ What each client has is listed in [../parity/features.toml](../parity/features.t
 The completion notice can withdraw the occurrence it just recorded, including a repeating task's. Reopening from
 the list keeps the history. A bulk action skips deleted selections, and Complete skips tasks already done.
 
+When a task save meets an outdated version, the editor reads the task again and applies only the parts the owner
+changed. Independent edits retry once. If both devices changed the same part, the form stays open and names it.
+Only another explicit save accepts the local value. A lost reply still replays the original request ID.
+
 ## The Focus timer
 
 One session shows on Focus, in the bar at the bottom of the other pages, and in the menu bar: the item's ring and
