@@ -134,7 +134,8 @@ final class TaskCaptureTests: XCTestCase {
         }
 
         func editing(_ task: TaskItem?, form: TaskForm? = nil, lost: WriteAttempt<TaskForm, TaskItem>? = nil) -> TaskEditing {
-            TaskEditing(task: task, form: form, lost: lost, timeZone: "UTC", write: { try await self.write($0, $1, $2) },
+            TaskEditing(task: task, form: form, lost: lost, timeZone: "UTC", read: { _ in throw Refused() },
+                        write: { try await self.write($0, $1, $2) },
                         writeChild: { try await self.writeChild($0, $1, $2, $3) }, keep: { self.kept.append($0) })
         }
     }
