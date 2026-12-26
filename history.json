@@ -526,7 +526,6 @@
 {"checked_at": null, "merged_at": "2026-12-11T13:34:22Z", "source": "4fd203d25b5a5ac67f3c5c94dedf69f5dcb0e37f", "units": {"codex-gateway": "2026-12-11T13:42:03Z", "tasks": "2026-12-11T13:44:01Z"}},
 {"checked_at": null, "merged_at": "2026-12-11T13:06:03Z", "source": "76bd798a81103c2f393d0748bcc29f041a54794b", "units": {"dashboard": "2026-12-11T13:33:11Z", "mailsort": "2026-12-11T13:22:29Z", "model-router": "2026-12-11T13:21:42Z", "newsletter-console": "2026-12-11T13:22:29Z", "private": "2026-12-11T13:29:52Z", "tasks": "2026-12-11T13:22:33Z"}},
 {"checked_at": null, "merged_at": "2026-12-11T12:33:24Z", "source": "69f0b397a9cc39edb786cca5f9786c478a790ceb", "units": {"personal-mcp": "2026-12-11T12:54:58Z", "tasks": "2026-12-11T12:54:09Z"}},
-{"checked_at": null, "merged_at": "2026-12-11T12:26:52Z", "source": "89523cdcdc39dbc6ce319fbfad00f8d599af9690", "units": {"personal-mcp": "2026-12-11T12:39:47Z"}},
-{"checked_at": null, "merged_at": "2026-12-11T12:12:54Z", "source": "d1a56132bee11f46bbb6e578ce962c2e9f909ed6", "units": {"personal-mcp": "2026-12-11T12:31:23Z"}}
+{"checked_at": null, "merged_at": "2026-12-11T12:26:52Z", "source": "89523cdcdc39dbc6ce319fbfad00f8d599af9690", "units": {"personal-mcp": "2026-12-11T12:39:47Z"}}
 ]
 }
