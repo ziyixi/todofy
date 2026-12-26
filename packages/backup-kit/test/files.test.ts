@@ -5,6 +5,7 @@
  */
 import { FakeBackupObjects } from '@ziyixi/backup-copy/testing';
 import { expect, it, vi } from 'vitest';
+import { copyFiles, filesRestore, restoreFiles } from '../src/files.ts';
 import { backupHost } from '../src/host.ts';
 import {
   BACKUP_CONTINUE_MS,
@@ -124,6 +125,52 @@ it('lists a lost file as missing, and copies the same one again after a failure'
   const unbound = new Bucket();
   await runJob(sqlBackup(config(undefined)), app(2).storage, unbound);
   expect(manifestOf(unbound).evidence).toEqual({ root: EVIDENCE_ROOT, objects: [], missing: [name(0), name(1)] });
+});
+
+it('does not record a copy before the bucket accepts it, even with an older backup present', async () => {
+  const { files, storage, bucket } = app(1);
+  const plan = config(files).files;
+  if (!plan) throw new Error('missing file config');
+  await bucket.put('latest.json', JSON.stringify({ key: PREFIX }));
+  const cursor = { after: '', missing: [], done: false };
+  bucket.failPuts = 1;
+  await expect(copyFiles(plan, cursor, storage, bucket.bucket)).rejects.toThrow('synthetic R2 failure');
+  expect(cursor.after).toBe('');
+  await copyFiles(plan, cursor, storage, bucket.bucket);
+  expect(copies(bucket)).toEqual([EVIDENCE_ROOT + name(0)]);
+});
+
+it('scans beyond a full page of known files and includes the new trailing file in the manifest', async () => {
+  const { storage, bucket, files, backup, db } = app(1000);
+  await runJob(backup, storage, bucket);
+  db.prepare('INSERT INTO pages (file) VALUES (?)').run(name(1000));
+  await files.put(name(1000), 'extra');
+  files.gets.length = 0;
+  await runJob(backup, storage, bucket, NOW + DAY);
+  expect(files.gets).toEqual([name(1000)]);
+  const newest = [...bucket.objects.keys()]
+    .filter((key) => key.endsWith('/' + MANIFEST))
+    .sort()
+    .at(-1);
+  expect(newest).toBeDefined();
+  const { evidence } = manifestOf(bucket, newest?.slice(0, -MANIFEST.length));
+  expect(evidence.objects.map((item) => item.key)).toEqual(Array.from({ length: 1001 }, (_, i) => name(i)));
+});
+
+it('checking present files does not spend the copy allowance', async () => {
+  const { files, bucket, storage, backup } = app(FILES_PER_STEP + 1);
+  await runJob(backup, storage, bucket);
+  files.objects.delete(name(FILES_PER_STEP));
+  const state = filesRestore();
+  const plan = config(files).files;
+  if (!plan) throw new Error('missing file config');
+  await restoreFiles(plan, state, {
+    sql: objectStorage(SCHEMA).storage.sql,
+    bucket: bucket.bucket,
+    drill: false,
+    section: manifestOf(bucket).evidence,
+  });
+  expect(state).toMatchObject({ next: null, present: FILES_PER_STEP, restored: 1 });
 });
 
 it('names every file of several pages, and none it did not look at in silence', async () => {

@@ -5,7 +5,11 @@
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { expect, it } from 'vitest';
+import { objectStorage, NOW } from './helpers.ts';
+import { startCheck, runCheck, lastCheck, checkDue } from '../src/check.ts';
 import {
+  BACKUP_KEY,
+  VERIFY_ERRORS,
   checkedParts,
   checkPart,
   MANIFEST,
@@ -218,5 +222,34 @@ it('reports the last verification to Ops', () => {
     signals: [],
   });
   const failed = { ...passed, code: 'rows_mismatch', failures: { rows_mismatch: 2 } };
+  expect(verifyOps(failed).counters.backup_verify_ok).toBe(0);
   expect(verifyOps(failed).signals).toEqual([{ code: 'backup_verify_failed', metrics: { rows_mismatch: 2 } }]);
+});
+
+it('resets consecutive failures after a successful page of verification', async () => {
+  const { storage } = objectStorage('');
+  storage.kv.put(BACKUP_KEY, { last_key: PREFIX, last_backup_at: NOW });
+  const bucket = new Bucket();
+  const parts = Array.from({ length: PARTS_PER_STEP + 1 }, (_, i) => part(PREFIX + 'parts/' + String(i), 1));
+  for (const value of parts) bucket.put(value.entry.key, value.data);
+  const key = PREFIX + MANIFEST;
+  bucket.put(key, JSON.stringify({ format: FORMAT, tables: [family(...parts)], kv: family() }));
+  startCheck(storage, 'verify', NOW);
+  const step = async (fails: boolean) => {
+    if (fails) bucket.failing.add(key);
+    await runCheck(
+      storage,
+      bucket.bucket,
+      { format: FORMAT, families },
+      checkDue(storage, bucket.bucket),
+      () => undefined,
+    );
+  };
+  for (let i = 1; i < VERIFY_ERRORS; i++) await step(true);
+  await step(false);
+  expect(lastCheck(storage)).toBeNull();
+  await step(true);
+  expect(lastCheck(storage)).toBeNull();
+  await step(false);
+  expect(lastCheck(storage)).toMatchObject({ code: null, counters: { parts: parts.length } });
 });
