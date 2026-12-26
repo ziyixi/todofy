@@ -39,18 +39,18 @@ const source = oneOf({
     keep_landmarks: z.boolean().optional(),
   }),
   feed: z.strictObject({ include_summaries: z.boolean().optional() }),
-  json: z.strictObject({ path: z.string().max(300) }),
+  json: z.strictObject({ path: z.string().max(300).optional() }),
   embedded: z.strictObject({ kind: z.enum(['json_ld', 'next_data']), path: z.string().max(300).optional() }),
 });
 const text = z.strictObject({ text: z.string().min(1).max(200) });
 const trigger = oneOf({
   any_change: z.strictObject({
-    min_changed_lines: z.number().int().min(1).max(1000).default(1),
+    min_changed_lines: z.number().int().min(0).max(1000).optional(),
     min_changed_percent: z.number().min(0).max(100).default(0),
   }),
   text_appears: text,
   text_disappears: text,
-  new_item: z.strictObject({ min_new_items: z.number().int().min(1).max(100).default(1) }),
+  new_item: z.strictObject({ min_new_items: z.number().int().min(0).max(100).optional() }),
   number: z.strictObject({
     label: z.string().max(100).optional(),
     direction: z.enum(['up', 'down']).optional(),
@@ -58,7 +58,7 @@ const trigger = oneOf({
     lower_threshold: z.number().optional(),
     change_percent: z.number().min(0).max(10000).optional(),
   }),
-  availability: z.strictObject({ only_when_available: z.boolean().default(true) }),
+  availability: z.strictObject({ only_when_available: z.boolean().optional() }),
 });
 const settings = {
   display_name: z.string().trim().min(1).max(80),
@@ -67,7 +67,10 @@ const settings = {
   source: source.describe('One of these, as in watch_preview.').optional(),
   trigger: trigger.describe('One of these, as in watch_preview.').optional(),
   fetcher: z.enum(['http', 'browser']).describe('As in watch_preview.').optional(),
-  check_interval_minutes: z.number().int().min(60).max(10080).describe('For browser at least 360.').optional(),
+  check_interval_minutes: z
+    .union([z.literal(0), z.number().int().min(60).max(10080)])
+    .describe('0 for the default. For browser at least 360 otherwise.')
+    .optional(),
 };
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 const write = { ...readOnly, readOnlyHint: false };
