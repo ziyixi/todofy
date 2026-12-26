@@ -62,6 +62,12 @@ it.each([
   expect(await alarmLate({ getAlarm: () => Promise.resolve(set) }, due)).toBe(late);
 });
 
+it('keeps independent clocks for the same schedule in different time zones', () => {
+  const start = at('2026-12-22T00:00:00Z');
+  expect(nextSlot(DAILY, start)).toBe(at('2026-12-22T11:35:00Z'));
+  expect(nextSlot({ ...DAILY, timeZone: 'America/Los_Angeles' }, start)).toBe(at('2026-12-22T19:35:00Z'));
+});
+
 describe('the Alarm of work done in steps', () => {
   /** An object whose next step is due at `due`, and what its Alarm is set to. */
   function object(due: number, step: () => Promise<void> = () => Promise.resolve()) {
@@ -152,6 +158,30 @@ describe('a look', () => {
     expect(slots().map(({ state }) => state)).toEqual(['done', 'owed']);
   });
 
+  it('persists the attempt before the work and keeps a request made while it runs', async () => {
+    const { job, slots } = world();
+    const now = at('2026-12-22T11:35:00Z');
+    let during: Slot[] = [];
+    await job.look(now, () => {
+      during = slots();
+      job.owe(now + MINUTE);
+      return done();
+    });
+    expect(during).toMatchObject([{ state: 'running', tries: 1, started: now, tried: now }]);
+    expect(slots().map(({ at, state }) => [at, state])).toEqual([
+      [now, 'done'],
+      [now + MINUTE, 'owed'],
+    ]);
+  });
+
+  it('replaces an expired running slot when a newer one is due', async () => {
+    const { job, slots } = world({ ...DAILY, schedule: '35 * * * *' });
+    const now = at('2026-12-22T11:35:00Z');
+    await job.look(now, () => Promise.resolve({ next: now + MINUTE }));
+    await job.look(now + 60 * MINUTE, () => done());
+    expect(slots()).toMatchObject([{ state: 'missed', code: 'job_superseded' }, { state: 'done' }]);
+  });
+
   it('lets one bad slot hold up no other when each is its own work', async () => {
     const { job, slots } = world({ ...DAILY, catchUp: 'each', giveUpHours: 100 });
     await job.look(at('2026-12-20T11:36:00Z'), () => done());
@@ -180,6 +210,34 @@ it('runs once more on demand, once a minute at most', async () => {
   expect(job.owe(now + 1000)).toMatchObject({ at: now - 30_000, state: 'owed' });
   await job.look(now + 1000, () => done());
   expect(slots().map(({ state }) => state)).toEqual(['done', 'done']);
+});
+
+it('retains the newest 40 slots and reports the newest eight in reverse order', () => {
+  const { job, slots } = world();
+  const now = at('2026-12-22T11:35:00Z');
+  const times = Array.from({ length: 43 }, (_, index) => now + index * MINUTE);
+  for (const time of times) job.owe(time);
+  expect(slots().map((slot) => slot.at)).toEqual(times.slice(-40));
+  expect(job.report(now + 42 * MINUTE).recent_runs?.map((run) => run.create_time)).toEqual(
+    times
+      .slice(-8)
+      .reverse()
+      .map((time) => new Date(time).toISOString()),
+  );
+});
+
+it('reports a failed try as running until it gives up, even with an earlier success', async () => {
+  const { job } = world();
+  const start = at('2026-12-22T11:35:00Z');
+  const tomorrow = start + 24 * 60 * MINUTE;
+  await job.look(start, () => done());
+  await job.look(tomorrow, refused);
+  expect(job.report(tomorrow).recent_runs?.[0]).toMatchObject({ state: 'running', error: { retryable: true } });
+  const limit = tomorrow + 12 * 60 * MINUTE;
+  await job.look(limit, unwanted);
+  const report = job.report(limit);
+  expect(report.late).toBe(true);
+  expect(report.recent_runs?.[0]).toMatchObject({ state: 'failed', error: { retryable: false } });
 });
 
 it('reports the job as common.jobs.v1 tells it', async () => {

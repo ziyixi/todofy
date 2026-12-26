@@ -26,6 +26,17 @@ describe('strip', () => {
     spent: [{ name: '吃', cents: 300_000, colour: 4 as const }],
   }));
 
+  it('calls a negative difference overspending', () => {
+    const host = paint(
+      strip({
+        months: months.map((each) => ({ ...each, income: 200_000 })),
+        chosen: { from: january, to: january },
+        pick: vi.fn(),
+      }),
+    );
+    expect(names(host)[0]).toContain('多花 $1,000');
+  });
+
   it('takes one month at a click and dims the ones outside the choice', () => {
     const pick = vi.fn();
     const host = paint(strip({ months, chosen: { from: january, to: january + 1 }, pick }));

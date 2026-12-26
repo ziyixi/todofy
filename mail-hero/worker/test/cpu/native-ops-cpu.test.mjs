@@ -135,7 +135,7 @@ async function session({ ops, meter }) {
 }
 
 test(
-  "workerd Ops: every call stays well below the Free CPU limit, the isolate's first one too",
+  "workerd Ops: every call stays within its CPU budget, the isolate's first one too",
   { timeout: CPU_TEST_TIMEOUT_MS },
   async () => {
     const script = await bundle();

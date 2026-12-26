@@ -1,9 +1,9 @@
 /-!
 # mail-events: what the owner may do to a mail event
 
-Todofy keeps every mail event in a ledger (`todofy/worker/todofy/runtime/ledger.py`) and moves it through states as it
+Todofy keeps every mail event in a ledger (`todofy/worker/src/runtime/ledger.ts`) and moves it through states as it
 summarizes it. Some events stop and need the owner: a summary that failed, or a legacy task call whose outcome was
-lost. The owner then has two actions (`core/vocab.py`'s `allowed_actions`): retry the summary, or dismiss the event.
+lost. The owner then has two actions (`core/vocab.ts`'s `allowedActions`): retry the summary, or dismiss the event.
 This file states, once, which actions each event offers and what each does, and proves what that buys:
 
 1. **The interface** (`allowed`): the actions an event offers, in display order, by state, error code and whether it

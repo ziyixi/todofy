@@ -686,7 +686,8 @@ def test_a_reference_event_takes_its_furthest_strong_match():
         stories=[{"candidate_ids": ["cited"], "disposition": "brief"}],
     ).events
     assert (event.stage, event.match) == (STAGE.PUBLISHED, "合成：诺兰公投")
-    assert event.source_urls == ("https://news.example.org/referendum",)
+    # Match by evidence without publishing the URLs.
+    assert not event.source_urls
     (event,) = check(REFERENDUM, pool=[words]).events
     assert (event.stage, event.match) == (STAGE.POOLED, words["title"])
 

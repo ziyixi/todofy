@@ -212,3 +212,19 @@ describe('placeName', () => {
     expect(placeName('Transfer to Reserve', accounts)).toBe('Reserve');
   });
 });
+
+it('subtracts a paired withdrawal from the savings account', () => {
+  const out = row('2026-01-12', 4000, 'transfer', 'Transfer', 'Reserve');
+  const into = row('2026-01-12', -4000, 'transfer', 'Transfer', 'Checking');
+  expect(
+    placed(
+      moves(
+        [...EVERYDAY, out, into],
+        new Map([
+          ['Reserve', 'savings'],
+          ['Checking', 'checking'],
+        ]),
+      ),
+    ),
+  ).toEqual([['Reserve', -4000]]);
+});

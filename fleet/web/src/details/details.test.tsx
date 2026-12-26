@@ -43,6 +43,16 @@ describe('versions on the server', () => {
 
 describe('the Newsletter engine', () => {
   const engine = fixture.newsletter as unknown as Newsletter;
+  it.each([
+    ['active', '可接收'],
+    ['draining', '排空中'],
+    ['frozen', '已冻结'],
+    ['unknown', '未知'],
+  ] as const)('describes intake independently of running work (%s)', (drain_state, expected) => {
+    render(<NewsletterView newsletter={{ ...engine, inflight_count: 0, drain_state }} now={NOW} />);
+    expect(row('接收新任务')).toHaveTextContent(expected);
+    expect(row('接收新任务')).not.toHaveTextContent('运行中');
+  });
   it('keeps an unread count unknown, never zero, and an unread process never healthy', () => {
     render(<NewsletterView newsletter={{ state: 'unavailable', drain_state: 'unknown' }} now={NOW} />);
     expect(stateOf('后台进程')).toBe('unknown');
