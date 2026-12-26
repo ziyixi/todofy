@@ -1,6 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
+{"checked_at": "2026-12-26T21:03:07Z", "merged_at": "2026-12-26T20:42:19Z", "source": "a4e28a2ea487690f1b60ad2004baf491f083d134", "units": {"mailsort": "2026-12-26T21:05:17Z", "model-router": "2026-12-26T21:04:24Z", "newsletter-console": "2026-12-26T21:05:14Z"}},
 {"checked_at": "2026-12-26T20:16:02Z", "merged_at": "2026-12-26T20:12:49Z", "source": "af471e1f48c1754ba2de8a26e2a2c4f915994f9d", "units": {"api": "2026-12-26T20:19:31Z", "money": "2026-12-26T20:18:34Z"}},
 {"checked_at": "2026-12-26T19:54:07Z", "merged_at": "2026-12-26T19:51:11Z", "source": "1b1f9ac042f14b374e571b7330ff6fba4d28830f", "units": {"api": "2026-12-26T19:55:40Z", "b1d258fae267e79d": "2026-12-26T20:00:25Z", "c034e5e1c379cbd6": "2026-12-26T20:00:25Z", "c27a5a9b5d99f1e1": "2026-12-26T20:00:25Z", "dashboard": "2026-12-26T20:15:40Z"}},
 {"checked_at": "2026-12-26T20:09:55Z", "merged_at": "2026-12-26T20:00:54Z", "source": "b091ba89373cfd8802e1f1df8d90ffaaa1cd1ebd", "units": {"newsletter-console": "2026-12-26T20:11:20Z"}},
