@@ -32,6 +32,7 @@ afterEach(cleanUp);
 type Service = (request: Request) => Response | Promise<Response>;
 interface RuntimeOptions {
   validChallenge?: boolean;
+  callbackSecret?: string;
   tasks?: Service;
   mail?: Service;
   watch?: Service;
@@ -66,7 +67,10 @@ function start(persist: string, received: unknown[], options: RuntimeOptions = {
     outbound: async (request) => {
       expect(request.url).toBe(callback.url);
       const body = await request.text();
-      const verified = new Webhook(secret).verify(body, Object.fromEntries(request.headers)) as Record<string, unknown>;
+      const verified = new Webhook(options.callbackSecret ?? secret).verify(
+        body,
+        Object.fromEntries(request.headers),
+      ) as Record<string, unknown>;
       expect(request.headers.get('x-mcp-subscription-id')).toMatch(/^sub_/);
       if (verified.type === 'verification')
         return Response.json({ challenge: options.validChallenge === false ? 'wrong' : verified.challenge });
@@ -727,6 +731,34 @@ it('lists no events and refuses subscriptions while the push path is frozen, wit
     },
   });
   expect(received).toHaveLength(0);
+});
+
+it('requires the local origin check for a forwarded request', async () => {
+  const mf = await start(await temporary(), []);
+  const reply = await mcp(
+    mf,
+    'tools/list',
+    {},
+    {
+      headers: { origin: 'https://page.example.org', 'cf-ray': 'test' },
+    },
+  );
+  expect(reply.status).toBe(403);
+  await reply.arrayBuffer();
+});
+
+it('verifies a new callback secret even when the subscription was just checked', async () => {
+  const options: RuntimeOptions = {};
+  const mf = await start(await temporary(), [], options);
+  const params = { name: 'personal_cloud.test', arguments: {}, delivery: callback, ttlMs: null };
+  const current = await call<{ id: string }>(mf, 'events/subscribe', params);
+  options.callbackSecret = `whsec_${btoa('t'.repeat(32))}`;
+  options.validChallenge = false;
+  const changed = { ...params, delivery: { ...callback, secret: options.callbackSecret } };
+  const refused = await mcp(mf, 'events/subscribe', changed);
+  expect(await refused.json()).toMatchObject({ error: { code: -32015 } });
+  options.validChallenge = true;
+  expect((await call<{ id: string }>(mf, 'events/subscribe', changed)).id).toBe(current.id);
 });
 
 it('reports only safe subscription fields for host, signed challenge and pre-schema failures', async () => {
