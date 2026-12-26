@@ -1,5 +1,5 @@
 /** Synthetic unit tests for the three-part summary (挣到的钱 / 转来转去的钱 / 账面涨跌). */
-import { balancesOf, entry, holding } from '../test/ledger.ts';
+import { balancesOf, entry } from '../test/ledger.ts';
 import { makeBook } from './book.ts';
 import { buildThreePartSummary } from './income-summary.ts';
 import { monthOf } from './months.ts';
@@ -54,6 +54,17 @@ describe('buildThreePartSummary', () => {
         accountEnding: '0001',
         excluded: false,
       },
+      {
+        day: '2026-01-03',
+        merchant: 'Employee Contribution',
+        amountCents: -150_000,
+        kind: TRANSFER,
+        category: '',
+        parentCategory: '',
+        account: 'Example 401k',
+        accountEnding: '',
+        excluded: false,
+      },
     ];
     const balances: BalancePoint[] = [
       {
@@ -92,7 +103,7 @@ describe('buildThreePartSummary', () => {
         kind: 'stock_plan',
         balanceCents: 3_600_000,
       },
-      // 401(k) payroll deposit (+$1,500, exact from its holdings)
+      // 401(k) payroll deposit (+$1,500, which the account's own row says)
       {
         day: '2026-01-02',
         account: 'Example 401k',
@@ -123,11 +134,7 @@ describe('buildThreePartSummary', () => {
         balanceCents: 8_032_000,
       },
     ];
-    const holdings = [
-      holding('2026-01-02', 'Example 401k', 'EXIDX', 400, 100),
-      holding('2026-01-03', 'Example 401k', 'EXIDX', 415, 100),
-    ];
-    const book = makeBook(raw, { start: '2026-01-01', end: '2026-01-31', missing: [], balances, holdings });
+    const book = makeBook(raw, { start: '2026-01-01', end: '2026-01-31', missing: [], balances });
     const jan = { from: monthOf('2026-01-01'), to: monthOf('2026-01-01') };
     const bookMoves = moves(book.rows, book.accountKinds);
     // Net worth grows by +$15,000 while saved = $12,820 income - $1,000 spend = $11,820 -> market paper gain = +$3,180
@@ -307,7 +314,7 @@ describe('buildThreePartSummary', () => {
     expect(earned.retirement.transferCents).toBe(70_000);
   });
 
-  it('counts what a bank sent to a Roth IRA as put aside, not what moved there from another retirement account', () => {
+  it('counts what a bank or a brokerage sent to a Roth IRA, not what moved there from another retirement account', () => {
     const sent = (account: string, amountCents: number) =>
       entry({
         day: '2026-03-02',
@@ -318,15 +325,22 @@ describe('buildThreePartSummary', () => {
         accountEnding: '',
       });
     const { earned } = summaryOf(
-      [sent('Example Checking', 50_000), sent('Managed Roth', 400_000), sent('Old 401k', 900_000)],
+      [
+        sent('Example Checking', 50_000),
+        sent('Example Brokerage', 20_000),
+        { ...sent('Example Brokerage', -20_000), account: 'Example Roth', merchant: 'Deposit from brokerage' },
+        sent('Managed Roth', 400_000),
+        sent('Old 401k', 900_000),
+      ],
       [
         ...level('Example Checking', 'checking', 1_000_000),
         ...level('Example Roth', 'roth_ira', 2_000_000),
+        ...level('Example Brokerage', 'investment', 1_000_000),
         ...level('Managed Roth', 'roth_ira', 1_000_000),
         ...level('Old 401k', 'retirement_401k', 1_000_000),
       ],
     );
-    expect(earned.retirement).toMatchObject({ payrollCents: 0, transferCents: 50_000 });
+    expect(earned.retirement).toMatchObject({ payrollCents: 0, transferCents: 70_000 });
   });
 
   it('tells "no data" from 0 for the stock and the 401(k) that only balances could show', () => {

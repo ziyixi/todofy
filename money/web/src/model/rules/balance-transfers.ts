@@ -9,8 +9,8 @@
  *   goes there too.
  * - Accounts without rows may send each other money: a drop and a rise of one amount become a transfer.
  */
-import { BILL_PAYMENT, pairSides, transferName } from '../sides.ts';
-import { explainsStep, flowsByAccount } from './row-match.ts';
+import { BILL_PAYMENT, namesSomeone, pairSides, transferName } from '../sides.ts';
+import { explainsStep, flowsByAccount, recurringIncomeMerchants } from './row-match.ts';
 import {
   accountKey,
   daysBetween,
@@ -56,6 +56,8 @@ const LASTING_DAYS = 7;
 const MAX_BATCH = 3;
 /** A change this many times what stays of it was shown twice at first. */
 const TWICE_LEAST = 1.5;
+/** An account that has at most this share left was moved whole. */
+const MOST_LEFT = 0.05;
 /** A name stands for one account when this many of its transfers, and this share of them, went there. */
 const DOMINANT_ROWS = 3;
 const DOMINANT_SHARE = 0.8;
@@ -178,24 +180,32 @@ function stepsOf(series: Series): Step[] {
   });
 }
 
+/** How far two amounts that are the same money may be apart. */
+function roundingOf(cents: number): number {
+  return Math.max(AMOUNT_TOLERANCE_FLOOR, Math.abs(cents) * AMOUNT_TOLERANCE_RATIO);
+}
+
 /** How far a change may be from the amount that caused it. */
 function toleranceOf(step: Step, cents: number, named = false): number {
   const amount = Math.abs(cents);
-  const rounding = Math.max(AMOUNT_TOLERANCE_FLOOR, amount * AMOUNT_TOLERANCE_RATIO);
+  const rounding = roundingOf(cents);
   if (!MARKET_PRICED_KINDS.has(step.kind)) return rounding;
   const market = Math.max(step.noiseCents * NOISE_IN_AMOUNT, named ? step.prevCents * NAMED_MOVE : 0);
   return Math.max(rounding, Math.min(market, amount * MAX_AMOUNT_SHARE));
 }
 
-/** The transfers both sides of which the ledger has. */
-function twoSided(entries: readonly ClassifiedEntry[]): [ClassifiedEntry, ClassifiedEntry][] {
-  const transfers = entries.filter((entry) => !entry.excluded && entry.kind === TRANSFER);
-  return pairSides(transfers, ({ day, merchant, amountCents, account, accountEnding }) => ({
+function pairEntries(entries: readonly ClassifiedEntry[]): [ClassifiedEntry, ClassifiedEntry][] {
+  return pairSides(entries, ({ day, merchant, amountCents, account, accountEnding }) => ({
     day,
     merchant,
     cents: amountCents,
     account: accountKey(account, accountEnding),
   }));
+}
+
+/** The transfers both sides of which the ledger has. */
+function twoSided(entries: readonly ClassifiedEntry[]): [ClassifiedEntry, ClassifiedEntry][] {
+  return pairEntries(entries.filter((entry) => !entry.excluded && entry.skipMove !== true && entry.kind === TRANSFER));
 }
 
 /** Whether a row may be one side of a transfer between the owner's accounts. */
@@ -208,6 +218,26 @@ function mayBeSide(entry: ClassifiedEntry, kinds: ReadonlyMap<string, BalanceKin
   if (entry.category !== '' || Math.abs(entry.amountCents) < MIN_UNNAMED_CENTS) return false;
   if (entry.kind === SPENDING) return entry.amountCents > 0;
   return entry.kind === INCOME && entry.amountCents < 0 && !KNOWN_INCOME_WORDS.test(entry.merchant);
+}
+
+/** Calls both sides of an own transfer one, where the source calls a side income or spending without a category. */
+function relabelSides(
+  entries: readonly ClassifiedEntry[],
+  kinds: ReadonlyMap<string, BalanceKind>,
+  recurring: ReadonlySet<string>,
+): ClassifiedEntry[] {
+  const paired = new Set(twoSided(entries).flat());
+  const open = entries.filter(
+    (entry) =>
+      !paired.has(entry) &&
+      mayBeSide(entry, kinds) &&
+      Math.abs(entry.amountCents) >= MIN_UNNAMED_CENTS &&
+      !(entry.kind === INCOME && recurring.has(normalizeMerchant(entry.merchant))),
+  );
+  const sides = new Set(pairEntries(open).flat());
+  return entries.map((entry) =>
+    sides.has(entry) && entry.kind !== TRANSFER ? { ...entry, kind: TRANSFER, rule: 'balance-transfers' } : entry,
+  );
 }
 
 function namesInstitution(merchant: string, account: string): boolean {
@@ -232,6 +262,8 @@ interface Batch {
   readonly firstDay: string;
   readonly lastDay: string;
   readonly cents: number;
+  /** Whether the source calls it a transfer. */
+  readonly named: boolean;
 }
 
 interface Fit {
@@ -254,10 +286,12 @@ function batchesOf(rows: Rows): Batch[] {
       firstDay: entry.day,
       lastDay: entry.day,
       cents: entry.amountCents,
+      named: entry.kind === TRANSFER,
     };
     open = open.filter(({ lastDay }) => daysBetween(lastDay, entry.day) <= 1);
     const joined = open
       .filter((batch) => batch.indexes.length < MAX_BATCH && batch.from === single.from && batch.name === single.name)
+      .filter((batch) => batch.named === single.named)
       .filter((batch) => Math.sign(batch.cents) === Math.sign(single.cents))
       .map((batch) => ({
         ...batch,
@@ -279,7 +313,9 @@ function scoreOf(batch: Batch, step: Step): number | null {
     return null;
   const offset = daysBetween(batch.firstDay, step.toDay);
   if (offset > MAX_MATCH_DAYS || step.lastingCents / batch.cents < 0.5) return null;
-  const tolerance = toleranceOf(step, batch.cents, namesInstitution(batch.merchant, step.account));
+  const named = namesInstitution(batch.merchant, step.account);
+  // The market makes any amount some day: only a transfer, or the name of the place, speaks for one that is not exact.
+  const tolerance = batch.named || named ? toleranceOf(step, batch.cents, named) : roundingOf(batch.cents);
   const score = Math.abs(offset) / 20 + batch.indexes.length / 4;
   const diff = Math.abs(step.deltaCents - batch.cents);
   if (diff <= tolerance) return score + diff / tolerance;
@@ -313,11 +349,15 @@ function fitsOf(rows: Rows, steps: readonly Step[], pairedVotes: Votes): Fit[] {
     lonely.set(transferName(merchant), (lonely.get(transferName(merchant)) ?? 0) + 1);
   const fits = batchesOf(rows).flatMap((batch) => {
     const known = dominantKey(pairedVotes, batch.name, lonely.get(batch.name));
-    return steps.flatMap((step): Fit[] => {
-      if (known !== undefined && known !== step.key) return [];
+    const own = steps.flatMap((step): Fit[] => {
       const score = scoreOf(batch, step);
       return score === null ? [] : [{ batch, step, score }];
     });
+    const usual = own.filter(({ step }) => step.key === known);
+    if (known === undefined) return own;
+    if (usual.length > 0 || namesSomeone(batch.merchant)) return usual;
+    // A name like "Online Transfer" stands for no account for good: an exact amount says where this one went.
+    return own.filter(({ step }) => Math.abs(step.deltaCents - batch.cents) <= roundingOf(batch.cents));
   });
   // A transfer that names an institution goes to an account there.
   const accounts = [...new Set(steps.map(({ account }) => account))];
@@ -363,16 +403,26 @@ function votesOf(pairs: readonly (readonly [ClassifiedEntry, ClassifiedEntry])[]
   return votes;
 }
 
+interface OneSided {
+  readonly steps: readonly Step[];
+  readonly kinds: ReadonlyMap<string, BalanceKind>;
+  readonly recurring: ReadonlySet<string>;
+}
+
 /** Gives every one-sided row the account it can be matched with, and marks that account's change as explained. */
 function placeOneSided(
   entries: readonly ClassifiedEntry[],
-  steps: readonly Step[],
-  kinds: ReadonlyMap<string, BalanceKind>,
+  { steps, kinds, recurring }: OneSided,
   explained: Set<string>,
 ): ClassifiedEntry[] {
   const pairs = twoSided(entries);
   const paired = new Set(pairs.flat());
-  const rows = new Map([...entries.entries()].filter(([, entry]) => !paired.has(entry) && mayBeSide(entry, kinds)));
+  // What comes in month after month under one name is pay, whatever an account did on the same day.
+  const isPay = ({ kind, merchant }: ClassifiedEntry): boolean =>
+    kind === INCOME && recurring.has(normalizeMerchant(merchant));
+  const rows = new Map(
+    [...entries.entries()].filter(([, entry]) => !paired.has(entry) && !isPay(entry) && mayBeSide(entry, kinds)),
+  );
   const placed = new Map<number, Series>();
   const votes: Votes = new Map();
   const open = steps.filter((step) => !explained.has(deltaId(step)));
@@ -383,9 +433,13 @@ function placeOneSided(
     for (const index of batch.indexes) placed.set(index, step.series);
   }
   const byKey = new Map(steps.map(({ key, series }) => [key, series]));
+  const accounts = [...new Set([...byKey.values()].map(({ account }) => account))];
+  const namesOther = (merchant: string, own: string): boolean =>
+    !namesInstitution(merchant, own) && accounts.some((account) => namesInstitution(merchant, account));
   for (const [index, entry] of rows) {
     const series = byKey.get(dominantKey(votes, transferName(entry.merchant)) ?? '');
     if (placed.has(index) || series === undefined || entry.kind !== TRANSFER || !isOpenOn(series, entry.day)) continue;
+    if (namesOther(entry.merchant, series.account)) continue;
     placed.set(index, series);
   }
   return entries.map((entry, index) => {
@@ -395,11 +449,16 @@ function placeOneSided(
   });
 }
 
+function wasEmptied({ prevCents, currCents }: Step): boolean {
+  return currCents <= prevCents * MOST_LEFT;
+}
+
 /** Whether a drop and a rise may be one transfer between accounts without rows. */
 function mayPair(drop: Step, rise: Step): boolean {
   if (drop.key === rise.key || rise.kind === 'stock_plan') return false;
-  // A 401(k) moves only to and from other retirement money: a change of employers, or a rollover.
-  if (rise.kind === 'retirement_401k') return RETIREMENT_KINDS.has(drop.kind) || drop.kind === 'investment';
+  // A 401(k) moves only to and from other retirement money, and whole: a change of employers, or a rollover.
+  if (rise.kind === 'retirement_401k')
+    return wasEmptied(drop) && (RETIREMENT_KINDS.has(drop.kind) || drop.kind === 'investment');
   if (drop.kind === 'retirement_401k') return RETIREMENT_KINDS.has(rise.kind) || rise.kind === 'investment';
   return true;
 }
@@ -411,7 +470,9 @@ function pairSteps(drops: readonly Step[], rises: readonly Step[]): [Step, Step]
       if (!mayPair(drop, rise) || offset < MIN_MATCH_DAYS || offset > MAX_MATCH_DAYS) return [];
       const [out, into] = [-drop.deltaCents, rise.deltaCents];
       const diff = Math.abs(out - into);
-      if (diff > Math.max(AMOUNT_TOLERANCE_FLOOR, Math.max(out, into) * AMOUNT_TOLERANCE_RATIO)) return [];
+      // Between two accounts that the market moves, one falls and the other rises every day.
+      const byMarket = MARKET_PRICED_KINDS.has(drop.kind) && MARKET_PRICED_KINDS.has(rise.kind);
+      if (diff > (byMarket && !wasEmptied(drop) ? AMOUNT_TOLERANCE_FLOOR : roundingOf(Math.max(out, into)))) return [];
       return [{ drop, rise, score: diff * 10 + Math.abs(offset) }];
     }),
   );
@@ -472,13 +533,15 @@ export interface BalanceTransferResult {
 
 /** Finds the other account of transfers that the ledger has one side of, or none. */
 export function inferBalanceTransfers(
-  entries: readonly ClassifiedEntry[],
+  source: readonly ClassifiedEntry[],
   balances: readonly BalancePoint[],
   displayName: (account: string, ending: string) => string,
   alreadyExplained: ReadonlySet<string> = new Set(),
 ): BalanceTransferResult {
   const all = seriesOf(balances, displayName);
   const kinds = new Map(balances.map((point) => [accountKey(point.account, point.accountEnding), point.kind]));
+  const recurring = recurringIncomeMerchants(source);
+  const entries = relabelSides(source, kinds, recurring);
   const explained = new Set<string>(alreadyExplained);
   const flows = flowsByAccount(entries);
   const steps = all.flatMap(stepsOf).filter((step) => !explained.has(deltaId(step)));
@@ -488,7 +551,7 @@ export function inferBalanceTransfers(
       explained.add(deltaId(step));
   }
 
-  const placed = placeOneSided(entries, steps, kinds, explained);
+  const placed = placeOneSided(entries, { steps, kinds, recurring }, explained);
   const open = steps.filter((step) => !explained.has(deltaId(step)));
   const added: ClassifiedEntry[] = [];
   for (const [drop, rise] of pairSteps(

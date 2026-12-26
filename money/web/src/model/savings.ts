@@ -5,7 +5,7 @@
  * none either, and a savings account counts by its net change, its interest and its fees included.
  */
 import type { BalanceKind, Row } from './book.ts';
-import { BILL_PAYMENT, pairSides } from './sides.ts';
+import { BILL_PAYMENT, pairSides, TRANSFER_WORDS } from './sides.ts';
 
 /** A row that changed what an account keeps: positive into `place`, negative back out of it. */
 export interface Move {
@@ -22,9 +22,7 @@ const EVERYDAY_PAYMENTS = 3;
 const EVERYDAY_SHARE = 0.25;
 const CARD_NAME = /\bcard\b|信用卡/i;
 
-/** The words around the name of the other account: how it moved, its reference, the account's last digits. */
-const TRANSFER_WORDS =
-  /\b(?:online|internet|mobile|web|ach|wire|instant|scheduled|recurring|automatic|auto|transfers?|xfer|trnsfr|tfr|deposits?|withdrawals?|contributions?|buy|purchases?|sent|to|from|id|ref|ppd|ccd|des|indn|co|llc|inc|svc|moneyline)\b|转账|转到|转入|转出|转回|存入|存到|取回|取出|从/gi;
+/** The references around the name of the other account, and its last digits. */
 const REFERENCE = /[#*:]|\b[a-z]*\d[\w-]*\b|\bexpress internet transfer\b|\b(?:dda|sav|cd|chk) account\b|\bx{3,}\b/gi;
 
 export const UNNAMED = '其他账户';
@@ -134,11 +132,11 @@ export function accountUses(
   );
 }
 
-/** The arriving side of each transfer that has one in the ledger, by the leaving side. */
+/** The arriving side of each transfer that has one in the ledger, by the leaving side. A row that moves nothing has none. */
 export function otherSides(rows: readonly Row[]): Map<Row, Row> {
   return new Map(
     pairSides(
-      rows.filter((row) => row.kind === 'transfer'),
+      rows.filter((row) => row.kind === 'transfer' && row.skipMove !== true),
       ({ day, merchant, cents, account, place }) => ({ day, merchant, cents, account, place }),
     ),
   );
@@ -158,10 +156,14 @@ function move(row: Row, place: string, cents: number): Move[] {
 
 /** A transfer only one side of which the ledger has. */
 function lonely(row: Row, use: Use | undefined, accounts: readonly Account[]): Move[] {
-  // The side of the savings account itself: it says where the money is.
-  if (use === 'savings') return move(row, row.place ?? row.account, -row.cents);
-  if (use === 'card' || use === 'loan' || BILL_PAYMENT.test(row.merchant)) return [];
-  return move(row, row.place ?? placeName(row.merchant, accounts), row.cents);
+  // The side of the savings account itself: it says where the money is, and a rule may know the other account.
+  if (use === 'savings') {
+    const own = move(row, row.account, -row.cents);
+    return row.place === undefined || row.place === row.account ? own : [...own, ...move(row, row.place, row.cents)];
+  }
+  if (use === 'card' || use === 'loan') return [];
+  if (row.place !== undefined) return move(row, row.place, row.cents);
+  return BILL_PAYMENT.test(row.merchant) ? [] : move(row, placeName(row.merchant, accounts), row.cents);
 }
 
 /** Every row that put savings somewhere or took them back, in the ledger's order. */

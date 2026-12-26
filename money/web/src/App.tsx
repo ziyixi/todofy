@@ -56,6 +56,7 @@ import { hasWorth, MarketPanel, WorthPanel, WorthWaits } from './Worth.tsx';
 const YEAR = 12;
 const REFRESH_MS = 300_000;
 const PLAY_MS = 1500;
+const NO_NAMES: readonly string[] = [];
 
 const windowAt = (newest: number, back: number): MonthRange => {
   const to = newest - back * YEAR;
@@ -95,23 +96,36 @@ function worthQuery(window: MonthRange) {
   return queryOptions({ queryKey: ['worth', days.start, days.end], queryFn: () => netWorth(days) });
 }
 
+/**
+ * The pages of a window. After a new hand-over the last ones read stay until the new ones are there, also when those
+ * cannot be read; the pages of another window are never shown in their place.
+ */
+function usePages(ledger: Ledger, window: MonthRange): { pages: Pages | undefined; error: Error | null } {
+  const { data, error } = useQuery(pagesQuery(ledger, window));
+  const [last, setLast] = useState<{ from: number; pages: Pages }>();
+  if (data !== undefined && last?.pages !== data) setLast({ from: window.from, pages: data });
+  return { pages: data ?? (last?.from === window.from ? last.pages : undefined), error };
+}
+
 function useBook(ledger: Ledger, window: MonthRange): { book: Book | undefined; error: Error | null } {
   const { startDay: start, endDay: end, missingRanges } = ledger;
-  const keep = <T,>(before: T | undefined) => before;
-  const newest = useQuery({ ...pagesQuery(ledger, windowAt(monthOf(end), 0)), placeholderData: keep });
-  const shown = useQuery({ ...pagesQuery(ledger, window), placeholderData: keep });
+  const latest = windowAt(monthOf(end), 0);
+  const { pages: newest } = usePages(ledger, latest);
+  const { pages: shown, error } = usePages(ledger, window);
+  const isLatest = sameRange(window, latest);
   const first = useMemo(() => {
-    if (newest.data === undefined) return [];
-    const { rows, balances, holdings } = newest.data;
+    // The newest year is in its own order already.
+    if (newest === undefined || isLatest) return NO_NAMES;
+    const { rows, balances, holdings } = newest;
     return makeBook(rows, { start, end, missing: [], balances, holdings }).groups.map((group) => group.name);
-  }, [newest.data, start, end]);
+  }, [newest, isLatest, start, end]);
   const book = useMemo(() => {
-    if (shown.data === undefined) return undefined;
-    const { rows, balances, holdings } = shown.data;
+    if (shown === undefined) return undefined;
+    const { rows, balances, holdings } = shown;
     const missing = missingRanges.map((days) => ({ start: days.startDay, end: days.endDay }));
     return makeBook(rows, { start, end, missing, first, balances, holdings });
-  }, [shown.data, start, end, missingRanges, first]);
-  return { book, error: shown.error };
+  }, [shown, start, end, missingRanges, first]);
+  return { book, error };
 }
 
 const NO_DAYS: readonly WorthDay[] = [];
@@ -336,6 +350,7 @@ function Overview({ ledger }: { ledger: Ledger }) {
         <Totals page={page} />
         <Intake ledger={ledger} book={page.book} backups={backups.data} now={new Date()} />
       </div>
+      {error === null ? null : <p className="problem">刚交来的账没读到：{errorMessage(error)}。下面还是原来的账</p>}
       <StaleAccountsBar accounts={ledger.staleAccounts} />
       <ReviewBar page={page} open={open} />
       <Board>

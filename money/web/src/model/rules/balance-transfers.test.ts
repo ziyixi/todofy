@@ -121,6 +121,51 @@ describe('Rule 5: a transfer with one row', () => {
     expect(infer([sent('2026-06-14', 700_000, 'Transfer')], balances).entries[0]?.place).toBeUndefined();
   });
 
+  it('takes no pay for one because a brokerage account fell on the same day', () => {
+    const fell = brokerage('Example Brokerage', { '2026-06-15': -240_000 });
+    const pay = (day: string) => entry({ day, merchant: 'Example Studios LLC', amountCents: -250_000, kind: INCOME });
+    const once = pay('2026-06-15');
+    expect(infer([once], fell).entries).toEqual([once]);
+    // The exact amount, but it comes every month.
+    const often = ['2026-04-15', '2026-05-15', '2026-06-15'].map(pay);
+    expect(infer(often, brokerage('Example Brokerage', { '2026-06-15': -250_000 })).entries).toEqual(often);
+    const bill = entry({ day: '2026-06-14', merchant: 'Example Contractor', amountCents: 250_000, kind: SPENDING });
+    expect(infer([bill], brokerage('Example Brokerage', { '2026-06-15': 240_000 })).entries).toEqual([bill]);
+  });
+
+  it('calls both sides one when the source calls a side income or spending without a category', () => {
+    const out = (kind: typeof SPENDING | typeof TRANSFER) =>
+      entry({ day: '2026-06-10', merchant: 'Transfer to Savings', amountCents: 200_000, kind });
+    const into = entry({
+      ...{ day: '2026-06-10', merchant: 'Deposit from Checking', amountCents: -200_000, kind: INCOME },
+      account: 'Example Savings',
+    });
+    for (const kind of [SPENDING, TRANSFER] as const)
+      expect(infer([out(kind), into], []).entries.map((row) => row.kind)).toEqual([TRANSFER, TRANSFER]);
+    const bought = { ...into, category: '工资' };
+    expect(infer([out(TRANSFER), bought], []).entries.map((row) => row.kind)).toEqual([TRANSFER, INCOME]);
+  });
+
+  it('sends a transfer that names another account nowhere else, and an unnamed one to where the amount shows', () => {
+    const roth = ['2026-06-03', '2026-06-08', '2026-06-13', '2026-06-18'];
+    const put = Object.fromEntries(roth.map((day, index) => [day, 600_000 + index * 10_000]));
+    const rows = roth.map((day, index) => sent(day, 600_000 + index * 10_000, 'Online Transfer to Alpha Roth'));
+    const other = sent('2026-06-22', 500_000, 'Online Transfer to Birch Savings');
+    const { entries } = infer([...rows, other], flat('Alpha Roth', 'roth_ira', put, 1_000_000));
+    expect(entries.map(({ place }) => place)).toEqual([...Array<string>(4).fill('Alpha Roth'), undefined]);
+
+    const usual = ['2026-06-01', '2026-06-05', '2026-06-09', '2026-06-13'].flatMap((day, index) => [
+      sent(day, 50_000 + index * 1_000, 'Online Transfer'),
+      sent(day, -50_000 - index * 1_000, 'Online Transfer', { account: 'Example Savings' }),
+    ]);
+    const large = sent('2026-06-20', 600_000, 'Online Transfer');
+    const placed = infer(
+      [...usual, large],
+      flat('Example Brokerage', 'investment', { '2026-06-20': 600_000 }, 1_000_000),
+    );
+    expect(placed.entries.at(-1)?.place).toBe('Example Brokerage');
+  });
+
   it('says that nothing was saved when it stays among everyday accounts', () => {
     const balances = [
       ...flat('Example Checking', 'checking', { '2026-06-02': -400_000 }, 1_500_000),
@@ -183,5 +228,20 @@ describe('Rule 5: a transfer without a row', () => {
     );
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ day: '2026-06-15', amountCents: 600_000, place: 'Example Brokerage' });
+  });
+
+  it('takes no ordinary fall and rise of two market accounts for one, but a whole account that moved', () => {
+    const days = { '2026-06-01': 10_000_000, '2026-06-02': 10_000_000, '2026-06-03': 10_000_000 };
+    const pair = (left: number, arrives: number) =>
+      infer(
+        [],
+        [
+          ...balancesOf('Example Brokerage', 'investment', { ...days, '2026-06-04': left }),
+          ...balancesOf('Example Fund', 'investment', { ...days, '2026-06-04': 10_000_000 + arrives }),
+        ],
+      ).entries.length;
+    expect(pair(9_500_000, 505_000)).toBe(0);
+    expect(pair(9_500_000, 500_000)).toBe(2);
+    expect(pair(0, 9_900_000)).toBe(2);
   });
 });
