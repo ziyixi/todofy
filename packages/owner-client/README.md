@@ -9,6 +9,7 @@ service.
 - `sameOriginSend(onResponse?)`: the `HttpSend` of `createHttpClient`. Same-origin with the Access cookie,
   `cache: 'no-store'`, `redirect: 'error'` (an expired Access session is an error, not the login page's HTML), JSON
   mutations with `X-CSRF-Token: 1` (`CSRF_HEADER`); a failed fetch is `NETWORK_ERROR` with `NETWORK_MESSAGE`.
+  Each request has a two-minute timeout that includes reading the response body.
   `onResponse` sees every answer first (a build check).
 - `ApiError`: the HTTP status, the ErrorInfo reason (or `NETWORK_ERROR`, `BAD_REQUEST`, `BAD_RESPONSE`), the message
   to show, an optional `detail`, and `transient` (worth repeating with the same request ID).
@@ -18,8 +19,8 @@ service.
 - `errorMessage`, `newRequestId` (AIP-155 UUID4), `listAll` (page tokens, at most `maxPages` pages), `withRetry` (one
   repeat of a transient failure after a pause).
 - `sendParts` (`@ziyixi/owner-client/parts`): a large file sent to the app's Worker in parts, each with its SHA-256
-  ([worker-kit](../worker-kit/README.md) `file-parts` takes them). A part that failed in passing is sent again, at most
-  three times, and the parts the server has are not; Books and Piano use it.
+  ([worker-kit](../worker-kit/README.md) `file-parts` takes them). Each part gets up to three attempts of six minutes
+  each, including time for the server's five-minute write. Books and Piano skip parts already received.
 
 ## What stays in the app
 
