@@ -97,14 +97,12 @@ const configured = {
 
 it('requires executor configuration and maps network failures to MODEL_EXECUTOR_UNAVAILABLE', async () => {
   expect(() => executorClient({} as ExecutorEnv)).toThrow(expect.objectContaining({ reason: 'MODEL_NOT_CONFIGURED' }));
-  const client = executorClient(
-    configured,
-    undefined,
-    vi.fn<typeof fetch>().mockRejectedValue(new Error('network down')),
-  );
+  const fetcher = vi.fn<typeof fetch>().mockRejectedValue(new Error('network down'));
+  const client = executorClient(configured, undefined, fetcher);
   await expect(client.generate({ model: 'gpt-6.1-sol', input: 'synthetic' })).rejects.toMatchObject({
     reason: 'MODEL_EXECUTOR_UNAVAILABLE',
   });
+  expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe('manual');
 });
 
 it("reads an edge's error page as an executor that is away, and the executor's own Status as it is", async () => {

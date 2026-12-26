@@ -505,6 +505,17 @@ describe('a drill', () => {
         },
       ],
       [
+        'size_mismatch',
+        (backup) => {
+          // The digest matches, but the manifest expects one byte more than the source returned.
+          const tables = backup.manifest.tables as { parts: Part[] }[];
+          const first = tables[1]?.parts[0];
+          if (!first) throw new Error('missing fixture part');
+          first.bytes++;
+          setManifest(backup, backup.manifest);
+        },
+      ],
+      [
         'gzip_invalid',
         (backup) => {
           const key = PREFIX + 'tags/00001.ndjson.gz';
@@ -543,6 +554,29 @@ describe('a drill', () => {
     setManifest(backup, { ...backup.manifest, note: 'changed' });
     await run(drill.value, NOW + CONTINUE_MS);
     expect(result(drill.state())?.reason).toBe('manifest_changed');
+  });
+
+  it('rejects a scratch whose stored count differs from the input rows', async () => {
+    const drill = deps(fixture());
+    const load = drill.scratch.drillLoad.bind(drill.scratch);
+    vi.spyOn(drill.scratch, 'drillLoad').mockImplementation((table, width, rows) =>
+      rows.length === 0 ? Promise.resolve(0) : load(table, width, rows),
+    );
+    await run(drill.value);
+    expect(result(drill.state())).toMatchObject({ ok: false, reason: 'count_mismatch' });
+  });
+
+  it('keeps the verified timestamp when finding the next backup fails at the provider', async () => {
+    const drill = deps(fixture());
+    const passed = await run(drill.value);
+    vi.spyOn(drill.from, 'newest').mockRejectedValueOnce(new Error('unavailable'));
+    await run(drill.value, passed + DRILL_INTERVAL_MS);
+    expect(result(drill.state())).toMatchObject({
+      ok: false,
+      reason: 'provider_error',
+      ok_at: passed,
+      ok_backup: PREFIX,
+    });
   });
 
   it('fails without a backup, and tries a failed app again a day later', async () => {
@@ -593,7 +627,12 @@ describe('a drill', () => {
 
   it('drops the rows of a part the provider broke mid-read, and loads it again', async () => {
     const drill = deps(fixture(), { breakKey: PREFIX + 'notes/00002.ndjson.gz' });
-    await run(drill.value);
+    const trim = vi.spyOn(drill.scratch, 'drillTrim');
+    await drillStep(drill.value, NOW);
+    await drillStep(drill.value, NOW + CONTINUE_MS);
+    // Discard a partial write before sleeping, preserving the two confirmed rows of the first part.
+    expect(trim).toHaveBeenCalledWith(0, 2);
+    await run(drill.value, drill.state()?.job?.due ?? NOW);
     expect(result(drill.state())).toMatchObject({ ok: true, rows: 4 });
   });
 

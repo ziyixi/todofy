@@ -103,6 +103,21 @@ describe('while a change of the settings is being stored', () => {
     expect(shownValue(kitTrigger(root, WINDOW))).toBe('90 天');
   });
 
+  it('does not turn an extension into an unconfirmed shortening after a conflicting list write', async () => {
+    const { fake, root, field, stored } = await slow();
+    type(field(), 'one.example');
+    buttonNamed(root, '添加').click();
+    chooseOption(root, WINDOW, '90 天');
+    await settle();
+    // Another tab changed the original seven days while both local actions were outstanding.
+    fake.settings = Object.assign(fake.settings, { textRetentionDays: 365, etag: 's9' });
+    await stored();
+    await stored();
+    expect(fake.settings.textRetentionDays).toBe(365);
+    expect(shownValue(kitTrigger(root, WINDOW))).toBe('1 年');
+    expect(fake.calls.filter((call) => call.method === 'PATCH')).toHaveLength(1);
+  });
+
   it('keeps what another tab added while the lists wait for a refused choice of the window', async () => {
     const { fake, root, field, stored } = await slow();
     fake.settings = Object.assign(fake.settings, { denylistPatterns: ['bank.example', 'other.example'], etag: 's9' });

@@ -11,7 +11,12 @@ describe('the programs', () => {
       const first = await entry.api.createProgram(request);
       expect(first).toMatchObject({ title: 'An invented program', stopped: false });
       expect(await entry.api.createProgram(request)).toMatchObject({ name: first.name, key: '' });
-      expect((await entry.api.listPrograms({})).programs).toHaveLength(1);
+      const wider = { ...request, program: { ...request.program, grant: { changeApps: ['watch'] } } };
+      await entry.api.createProgram(wider);
+      const { programs } = await entry.api.listPrograms({});
+      expect(programs).toHaveLength(1);
+      expect(programs[0]?.grant?.changeApps ?? []).toEqual([]);
+      expect((await entry.call(first.key, WATCHES)).status).toBe(403);
       expect(await entry.refusal(entry.api.createProgram({ ...request, requestId: 'one' }))).toBe('BAD_REQUEST');
       for (const title of ['', ' ', 'x'.repeat(81)])
         expect(await entry.refusal(entry.program({}, title))).toBe('BAD_REQUEST');
@@ -31,6 +36,15 @@ describe('the programs', () => {
       });
     }));
 
+  it('keeps a stopped program stopped through key rotation', () =>
+    withEntry(async (entry) => {
+      const { name } = await entry.program({ readApps: ['watch'] });
+      await entry.api.updateProgram({ program: { name, stopped: true }, updateMask: { paths: ['stopped'] } });
+      const rotated = await entry.api.rotateProgramKey({ name });
+      expect(rotated.stopped).toBe(true);
+      expect((await entry.call(rotated.key, WATCHES)).status).toBe(401);
+    }));
+
   it('are 50 at most', () =>
     withEntry(async (entry) => {
       await Promise.all(Array.from({ length: 50 }, () => entry.program({})));
@@ -39,6 +53,21 @@ describe('the programs', () => {
 });
 
 describe('the calls', () => {
+  it('keeps numbered answers separate and removes only the deleted program’s answers', () =>
+    withEntry(async (entry) => {
+      const first = await entry.program({ changeApps: ['watch'] });
+      const second = await entry.program({ changeApps: ['watch'] });
+      const change = { verb: 'POST', number: 'number-1', body: { title: 'one' } };
+      expect((await entry.call(first.key, WATCHES, change)).status).toBe(200);
+      const other = await entry.call(second.key, WATCHES, change);
+      expect(other.status).toBe(200);
+      expect(other.headers.get('idempotency-replayed')).toBeNull();
+      expect((await entry.rows()).answers).toBe(2);
+      await entry.api.deleteProgram({ name: first.name });
+      expect((await entry.rows()).answers).toBe(1);
+      expect((await entry.call(second.key, WATCHES, change)).headers.get('idempotency-replayed')).toBe('true');
+    }));
+
   it('are listed without what was sent, the newest first, and forgotten after 30 days', () =>
     withEntry(async (entry) => {
       const one = await entry.program({ readApps: ['watch'] });
@@ -73,6 +102,13 @@ describe('the calls', () => {
 });
 
 describe('the backup', () => {
+  it('records no call during a restore or after a failed answer reservation', () =>
+    withEntry(async (entry) => {
+      await entry.program({ changeApps: ['watch'] });
+      expect(await entry.probeAdmission()).toEqual({ duringRestore: { refused: 'RESTORE_RUNNING' }, failed: true });
+      expect(await entry.rows()).toMatchObject({ calls: 0, answers: 0 });
+    }));
+
   it('brings the programs back stopped, and no call', () =>
     withEntry(async (entry) => {
       const { key, name } = await entry.program({ readApps: ['watch'] });

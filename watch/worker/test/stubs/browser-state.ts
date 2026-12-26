@@ -101,6 +101,39 @@ const launch: BrowserLauncher = (metered) => {
 };
 
 export class WatchState extends ProductionState {
+  /** Two simultaneous passes in a fresh test object. The first alarm write fails before the second one starts. */
+  async failingPasses(now: number) {
+    const { storage } = this.ctx;
+    storage.sql.exec('DROP TABLE ledger');
+    const order: string[] = [];
+    const arm = storage.setAlarm.bind(storage);
+    let first = true;
+    Object.defineProperty(storage, 'setAlarm', {
+      configurable: true,
+      async value(at: number) {
+        if (first) {
+          first = false;
+          order.push('begin');
+          await Promise.resolve();
+          order.push('reject');
+          throw new Error('synthetic alarm failure');
+        }
+        order.push('retry');
+        await arm(at);
+      },
+    });
+    try {
+      const results = await Promise.allSettled([this.step(now), this.step(now + 1000)]);
+      return { order, states: results.map((result) => result.status), at: await this.alarmAt() };
+    } finally {
+      Reflect.deleteProperty(storage, 'setAlarm');
+    }
+  }
+
+  async lateAlarm(at: number): Promise<void> {
+    await this.ctx.storage.setAlarm(at);
+  }
+
   protected override browser(): BrowserRenderer | null {
     return this.env.BROWSER === undefined
       ? null

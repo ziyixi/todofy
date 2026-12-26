@@ -1,7 +1,7 @@
 /**
- * The Worker as it ships, its object with three more calls for the tests: `startBackup` owes one more daily job now,
+ * The Worker as it ships, its object with additional calls for the tests: `startBackup` owes one more daily job now,
  * `loseEverything` leaves the object as a new account's would be, empty and without a job's state, and `shift` makes
- * what the shelf remembers that many milliseconds older.
+ * what the shelf remembers that many milliseconds older. The failure probe measures the next alarm after a rejected step.
  */
 import { ScheduledJob } from '@ziyixi/worker-jobs';
 import { JOBS } from '../../src/jobs.ts';
@@ -25,6 +25,24 @@ const TABLES = [
 ];
 
 export class BooksState extends ShippedState {
+  async failedStepDelay(): Promise<number | null> {
+    const backup = this['backup'];
+    const original = backup.step;
+    let attemptedAt = 0;
+    await this.ctx.storage.deleteAlarm();
+    try {
+      backup.step = (now) => {
+        attemptedAt = now;
+        return Promise.reject(new Error('synthetic unavailable bucket'));
+      };
+      await this.alarm();
+      const next = await this.ctx.storage.getAlarm();
+      return next === null ? null : next - attemptedAt;
+    } finally {
+      backup.step = original;
+    }
+  }
+
   async startBackup(): Promise<void> {
     // The first look may have completed this minute's 07:29 UTC slot on the empty shelf. A job can
     // be owed only once a minute. Advance the fixture one minute, with its alarms, before asking.

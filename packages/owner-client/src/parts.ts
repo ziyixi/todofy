@@ -5,6 +5,8 @@
  */
 import { ApiError, CSRF_HEADER, NETWORK_MESSAGE } from './index.ts';
 
+// Allow the Worker's five-minute part write plus time for the request and acknowledgement.
+const PART_MS = 360_000;
 const TRIES = 3;
 const PAUSE_MS = 1500;
 const MESSAGE = '这一段没有传上去，再传一次会接着传。';
@@ -36,6 +38,7 @@ async function sendPart(address: string, bytes: Blob): Promise<void> {
       headers,
       credentials: 'same-origin',
       redirect: 'error',
+      signal: AbortSignal.timeout(PART_MS),
       body: bytes,
     });
   } catch {

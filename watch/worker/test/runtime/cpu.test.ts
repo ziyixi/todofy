@@ -19,8 +19,8 @@
  * No dev bypass: Access is verified as in production.
  *
  * The fetch handler's very first request, the one number measured on a fresh isolate, is measured in COLD_ISOLATES
- * fresh isolates (a new harness each, measureInIsolates) and bounded by the median; everything else once, in the
- * third (the alarm passes over 2 MiB pages take seconds each). Every number is divided by the speed of its isolates'
+ * fresh isolates (a new harness each, measureInIsolates) and bounded by the median. Full sessions start with the
+ * third isolate, including any replacements. Every number is divided by the speed of its isolates'
  * calibration (the fetch handler's isolate calibrates; WatchState's runs on the same machine at the same time), and a
  * median speed above MAX_SPEED fails the test.
  */
@@ -192,8 +192,8 @@ function setPages(h: Harness, variant: number): void {
 type Pass = Awaited<ReturnType<Harness['step']>>;
 
 /**
- * One isolate's session: the fetch handler's very first request; in the third isolate also the alarm passes, every
- * API call and the previews, each in both isolates at once.
+ * Every session measures the fetch handler's first request. From the third isolate on, measure the alarm passes,
+ * API calls and previews in both isolates at once.
  */
 async function session({ h, meter: worker, object }: WatchIsolate, index: number): Promise<Measurement[]> {
   const headers = { 'cf-access-jwt-assertion': token };
@@ -207,7 +207,8 @@ async function session({ h, meter: worker, object }: WatchIsolate, index: number
     },
     1,
   );
-  if (index !== COLD_ISOLATES - 1) return [cold];
+  // A replacement for a timed-out isolate has a higher index and must run the full session too.
+  if (index < COLD_ISOLATES - 1) return [cold];
 
   const mutationHeaders = {
     ...headers,

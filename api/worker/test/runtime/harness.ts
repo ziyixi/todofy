@@ -37,6 +37,7 @@ export class App extends WorkerEntrypoint {
     calls += 1
     const { pathname, searchParams } = new URL(request.url)
     const wanted = searchParams.get('filter') ?? ''
+    if (wanted === 'large') return Response.json({ value: 'x'.repeat(256 * 1024) })
     if (wanted === 'broken') return new Response('oh no', { status: 500 })
     if (wanted === 'busy') return Response.json({ code: 8 }, { status: 429, headers: { 'retry-after': '7' } })
     if (wanted === 'breaks') return new Response(new ReadableStream({ pull: () => { throw new Error('an invented end') } }))
@@ -164,6 +165,7 @@ export class Entry {
   program = (grant: Granted, title = 'An invented program'): Promise<Program> =>
     this.api.createProgram({ program: { title, grant }, requestId: crypto.randomUUID() });
 
+  probeAdmission = () => this.tell('probeAdmission', []);
   startBackup = () => this.tell('startBackup', []);
   loseEverything = () => this.tell('loseEverything', []);
   busy = (calls: number) => this.tell('busy', [calls]);

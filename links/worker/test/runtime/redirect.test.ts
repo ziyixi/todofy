@@ -103,6 +103,13 @@ describe('visibility and enumeration', () => {
     );
   });
 
+  it('treats assets as a short key inside the owner continuation', async () => {
+    const response = await owner('/_/k/assets/guide');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/html');
+    await response.text();
+  });
+
   it('send the owner to the continuation for keys that do not resolve', async () => {
     for (const key of ['nope', 'gone', 'old'])
       expect((await owner(`/${key}`)).headers.get('location')).toBe(`/_/k/${key}`);
@@ -224,6 +231,19 @@ describe('the cost of a redirect', () => {
     }
     expect(await h.snapshot()).toBe(before);
     expect(h.logs.slice(lines)).toEqual([]);
+  });
+
+  it('logs no part of the path when the read fails', async () => {
+    const lines = h.logs.length;
+    await h.sql('ALTER TABLE links RENAME TO unavailable_links');
+    try {
+      const response = await anonymous('/synthetic-key');
+      expect(response.status).toBe(503);
+      await response.text();
+      expect(h.logs.slice(lines).join('\n')).not.toContain('synthetic-key');
+    } finally {
+      await h.sql('ALTER TABLE unavailable_links RENAME TO links');
+    }
   });
 
   it('reads exactly one row', async () => {

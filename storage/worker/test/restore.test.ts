@@ -13,6 +13,7 @@ import { OpRunStore } from '../src/op-runs.ts';
 import {
   RESTORE_MAX_ERRORS,
   RESTORE_RETRY_MS,
+  ownDrillDue,
   restoreProgress,
   restoreState,
   restoreStep,
@@ -62,6 +63,11 @@ function data(store: StateStore): Record<string, unknown[][]> {
 }
 
 describe('a restore', () => {
+  it('does not start an own drill before the first complete backup', () => {
+    const target = stateStore();
+    expect(ownDrillDue(target.storage, new MemoryBucket().bucket, SLOT)).toBe(Infinity);
+  });
+
   it('cannot replace an existing client authorization with an older backup', async () => {
     const { bucket } = await backedUp(8);
     const target = stateStore();
@@ -272,6 +278,11 @@ describe('a restore', () => {
       },
       (target) => {
         target.quota.add('sample', 1);
+      },
+      (target) => {
+        // Only an empty tier-A namespace left by a refused upload may be discarded.
+        target.quota.startTier('home-copies', 'a');
+        target.quota.add('home-copies', 1);
       },
     ];
     for (const write of writes) {

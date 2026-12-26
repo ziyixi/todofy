@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { nextCheck } from '../src/daily.ts';
+import { lookDaily, nextCheck } from '../src/daily.ts';
 import type { Env } from '../src/env.ts';
 import { getSyncRequest, requestSync } from '../src/request.ts';
 import { getSyncStatus, opsStatus } from '../src/status.ts';
@@ -173,6 +173,11 @@ describe('actual sync evidence', () => {
       { code: 'website_sync_unobserved', metrics: { reason_website_identity_mismatch: 1 } },
     ]);
   });
+  it('warns when the repository has no recorded check', async () => {
+    observe({ runs: [], checks: [], releases: [] });
+    const summary = await opsStatus(env, now);
+    expect(summary.signals.map(({ code }) => code)).toContain('website_sync_stale');
+  });
   it('warns after 26 hours and uses a stable incident time', async () => {
     observe({ checks: [check(12, { checked_at: '2026-10-02T10:18:00Z' })] });
     const status = await opsStatus(env, now);
@@ -188,6 +193,11 @@ describe('subrequest budget', () => {
     const send = observe();
     expect((await getSyncStatus(env, now)).latest_attempt?.state).toBe('unchanged');
     expect(send).toHaveBeenCalledTimes(6);
+    for (const [address, init] of send.mock.calls) {
+      expect(init.redirect).toBe('manual');
+      const github = new URL(address).hostname === 'api.github.com';
+      expect(new Headers(init.headers).has('authorization')).toBe(github);
+    }
     expect(statusReads(send).sort()).toEqual(['12', '2']);
     const runs = urls(send).find((url) => url.includes('/runs?'));
     expect(runs).toContain('per_page=10');
@@ -270,6 +280,25 @@ describe('subrequest budget', () => {
     expect(only(send).url).toContain('per_page=50');
   });
 });
+describe('the daily decision', () => {
+  it('sends nothing when the receipt listing fails', async () => {
+    const send = answering((url) =>
+      url.includes('/runs?') ? Response.json({ workflow_runs: [] }) : new Response(null, { status: 503 }),
+    );
+    expect(await lookDaily(env, now.getTime())).toMatchObject({
+      state: 'unreadable',
+      error_code: 'github_unavailable',
+    });
+    expect(urls(send).some((url) => url.endsWith('/dispatches'))).toBe(false);
+  });
+
+  it('makes no fourth attempt after three failed runs', async () => {
+    const send = observe({ runs: [1, 2, 3].map((id) => run(id, { conclusion: 'failure' })), checks: [] });
+    expect(await lookDaily(env, now.getTime())).toMatchObject({ state: 'given_up', run_id: null });
+    expect(urls(send).some((url) => url.endsWith('/dispatches'))).toBe(false);
+  });
+});
+
 describe('manual sync dispatch', () => {
   it('binds acceptance to the actual GitHub run and always creates a fresh request', async () => {
     const send = answering(() => Response.json({ workflow_run_id: 123 }));
@@ -385,8 +414,16 @@ describe('manual sync dispatch', () => {
     expect(urls(send).filter((url) => url.includes('/dispatches'))).toEqual([]);
   });
   it("does not associate another request's task with this request", async () => {
-    observe({ runs: [run(12, { display_title: 'Website release (cron)' })] });
+    const other = '22222222-2222-4222-8222-222222222222';
+    const send = observe({
+      runs: [
+        run(14, { head_branch: 'preview' }),
+        run(13, { display_title: `Website release (manual) [${other}]` }),
+        run(12, { display_title: 'Website release (cron)' }),
+      ],
+    });
     expect((await getSyncRequest(env, { request_id: requestId })).state).toBe('unconfirmed');
+    expect(only(send).url).toContain('/runs?');
   });
   it('refuses invalid request input before any external call', async () => {
     const send = answering(() => new Response());
