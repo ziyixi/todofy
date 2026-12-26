@@ -12,6 +12,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FAKE_BACKUP_OBJECTS_SCRIPT } from '@ziyixi/backup-copy/testing';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import {
@@ -98,6 +99,7 @@ export interface HarnessOptions {
   readonly inspectorPort?: number;
   /** Binds the daily backup's bucket (BACKUPS); unbound, so no backup runs, by default. */
   readonly backups?: boolean;
+  readonly copies?: boolean;
 }
 
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
@@ -132,10 +134,20 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           ...(options.backups ? { r2Buckets: { BACKUPS: 'links-backups' } } : {}),
           serviceBindings: {
             ASSETS: (request: Request) => assets(request),
+            ...(options.copies
+              ? {
+                  BACKUP_COPIES: {
+                    name: 'storage',
+                    entrypoint: 'BackupObjects',
+                    props: { app: 'links', namespace: 'links-copies' },
+                  },
+                }
+              : {}),
           },
           bindings: { ...SYNTHETIC_BINDINGS, ...options.bindings },
           outboundService: (request: Request) => outbound(request),
         },
+        { name: 'storage', modules: true, compatibilityDate: COMPATIBILITY_DATE, script: FAKE_BACKUP_OBJECTS_SCRIPT },
         // A program with write access uses the same typed API without a browser's CSRF check.
         {
           name: 'links-program',
