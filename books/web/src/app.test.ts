@@ -176,6 +176,18 @@ describe('a folder', () => {
     await vi.waitFor(() => expect(tiles()).toHaveLength(2));
   });
 
+  it('keeps the folder name focused while Enter chooses an input method candidate', async () => {
+    await open('#folder/f-water', '全部的书', withFolder);
+    const name = document.querySelector<HTMLInputElement>('[aria-label="文件夹的名字"]')!;
+    name.focus();
+    for (const field of [{ keyCode: 229 }, { isComposing: true }]) {
+      name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...field }));
+      expect(document.activeElement).toBe(name);
+    }
+    name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(document.activeElement).not.toBe(name);
+  });
+
   it('is what a book that does not open leads back to', async () => {
     await open('#folder/f-water', '全部的书', withFolder);
     location.hash = 'book/b-9';
