@@ -1,5 +1,5 @@
 import { fireEvent, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BLOCKED_RUN, fixture, serve, show, world } from './test/world.tsx';
 
 const RUNS = '/api/v1/runs';
@@ -19,29 +19,36 @@ describe('运行记录', () => {
     expect(requested.filter((url) => url.startsWith(RUNS))).toEqual([RUNS]);
   });
 
-  it('reads another stretch from the bar, in the address', async () => {
-    serve(world());
-    show('#/runs');
-    const ranges = within(await screen.findByRole('group', { name: '时间范围' }));
-    expect(ranges.getByRole('button', { name: '30 天' })).toHaveAttribute('aria-pressed', 'true');
-    window.location.hash = '#/runs?time=2026-10-24_2026-10-25';
-    expect(await ranges.findByRole('button', { name: '10/24 – 10/25' })).toHaveAttribute('aria-pressed', 'true');
-    expect((await records('每一次运行')).getAllByRole('button')).toHaveLength(2);
-    window.location.hash = '#/runs?time=2026-10-01_2026-10-02';
-    expect(await screen.findByText('这段时间没有运行。')).toBeVisible();
-  });
+  describe.each([
+    { year: 2026, range: '10/24 – 10/25', column: /^10\/23 – 10\/29/ },
+    { year: 2027, range: '2026/10/24 – 2026/10/25', column: /^2026\/10\/23 – 2026\/10\/29/ },
+  ])('reading the October 2026 archive in $year', ({ year, range, column }) => {
+    it('reads the selected range from the address', async () => {
+      vi.setSystemTime(new Date(year, 9, 29, 12));
+      serve(world());
+      show('#/runs');
+      const ranges = within(await screen.findByRole('group', { name: '时间范围' }));
+      expect(ranges.getByRole('button', { name: '30 天' })).toHaveAttribute('aria-pressed', 'true');
+      window.location.hash = '#/runs?time=2026-10-24_2026-10-25';
+      expect(await ranges.findByRole('button', { name: range })).toHaveAttribute('aria-pressed', 'true');
+      expect((await records('每一次运行')).getAllByRole('button')).toHaveLength(2);
+      window.location.hash = '#/runs?time=2026-10-01_2026-10-02';
+      expect(await screen.findByText('这段时间没有运行。')).toBeVisible();
+    });
 
-  it('names what a column is as the time gets longer: a day, or the days put together in it', async () => {
-    const { runs } = fixture<{ runs: Record<string, unknown>[] }>('runs');
-    serve(world({ [RUNS]: { runs: [...runs, { ...runs[1], name: 'runs/first', issue_date: '2026-01-05' }] } }));
-    show('#/runs');
-    expect(await screen.findByRole('region', { name: '每天的运行用了多久' })).toBeVisible();
-    window.location.hash = '#/runs?time=all';
-    const all = within(await screen.findByRole('region', { name: '每 7 天的运行一共用了多久' }));
-    expect(all.getByText('点一根柱子看那几天；拖下面的窄带换时间')).toBeVisible();
-    fireEvent.click(all.getByRole('button', { name: /^10\/23 – 10\/29/ }));
-    expect(window.location.hash).toBe('#/runs?time=2026-10-23_2026-10-29');
-    expect(await screen.findByRole('region', { name: '每天的运行用了多久' })).toBeVisible();
+    it('names the days in a column and opens the selected week', async () => {
+      vi.setSystemTime(new Date(year, 9, 29, 12));
+      const { runs } = fixture<{ runs: Record<string, unknown>[] }>('runs');
+      serve(world({ [RUNS]: { runs: [...runs, { ...runs[1], name: 'runs/first', issue_date: '2026-01-05' }] } }));
+      show('#/runs');
+      expect(await screen.findByRole('region', { name: '每天的运行用了多久' })).toBeVisible();
+      window.location.hash = '#/runs?time=all';
+      const all = within(await screen.findByRole('region', { name: '每 7 天的运行一共用了多久' }));
+      expect(all.getByText('点一根柱子看那几天；拖下面的窄带换时间')).toBeVisible();
+      fireEvent.click(all.getByRole('button', { name: column }));
+      expect(window.location.hash).toBe('#/runs?time=2026-10-23_2026-10-29');
+      expect(await screen.findByRole('region', { name: '每天的运行用了多久' })).toBeVisible();
+    });
   });
 
   it("opens a run in one window with its steps, and links to the run's page", async () => {
