@@ -17,11 +17,11 @@
     "source": "602b8eb5b6f03cf1012a8c4f88389ec4943991c7"
   },
   "infra_auto_apply": {
-    "conclusion": "success",
+    "conclusion": "skipped",
     "event": null,
-    "finished_at": "2026-12-24T22:41:20Z",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51679878260/job/159753064470",
-    "source": "b02724707d8d87a5ff07a75aaf6bd517ff4391cf"
+    "finished_at": "2026-12-26T22:22:15Z",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/52017268639/job/160833628441",
+    "source": "8b653ef0e451e6056e4767133eaec8f054ec3486"
   },
   "reconcile": null
 }
