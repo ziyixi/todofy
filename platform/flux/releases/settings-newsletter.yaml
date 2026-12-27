@@ -1,0 +1,37 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: settings-newsletter
+  namespace: flux-system
+spec:
+  interval: 1m
+  url: oci://ghcr.io/ziyixi/todofy-platform
+  ref:
+    tag: settings-newsletter
+  verify:
+    provider: cosign
+    matchOIDCIdentity:
+      - issuer: "^https://token\\.actions\\.githubusercontent\\.com$"
+        subject: "^https://github\\.com/ziyixi/todofy/\\.github/workflows/settings\\.yml@refs/heads/main$"
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: settings-newsletter
+  namespace: flux-system
+  labels:
+    fleet.ziyixi.science/workload: settings-newsletter-delivery
+    app.kubernetes.io/part-of: newsletter
+spec:
+  serviceAccountName: settings-newsletter
+  sourceRef:
+    kind: OCIRepository
+    name: settings-newsletter
+  path: ./
+  targetNamespace: personal-cloud
+  interval: 10m
+  retryInterval: 1m
+  timeout: 2m
+  wait: false
+  prune: false
+  deletionPolicy: Orphan

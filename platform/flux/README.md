@@ -24,9 +24,9 @@ an artifact; their objects and grants are in that repository (`private/k3s/flux`
 source files stay outside this directory. Two releases render to the same ConfigMap name, so a mounted volume can
 follow the current contents without a rollout.
 
-The controller manifests bootstrap the empty target and a dedicated account. The role covers only that ConfigMap.
-Activation requires a signed publication and its own verified source and applier. Until then the existing publisher
-and reader stay in use.
+The controllers bootstrap the empty target. The settings applier can read and patch only that named ConfigMap.
+This source accepts the settings workflow on main alone. It cannot replace a service release or delete the ConfigMap.
+The engine still reads its existing configuration until the next rollout.
 
 ## Access
 
@@ -36,7 +36,7 @@ grant: both watch `flux-system` alone, and kustomize-controller applies a releas
 list the sources and `Kustomization`s (`flux-observer`). Adding a service in
 another namespace adds its ServiceAccount, Role and binding to `access.yaml`.
 
-An artifact counts only with a Sigstore attestation of `.github/workflows/deploy.yml` on `main`, the one
+A service artifact counts only with a Sigstore attestation of `.github/workflows/deploy.yml` on `main`, the one
 `actions/attest-build-provenance` pushes beside it. Another workflow's attestation, another branch's or none leaves the
 running release as it is.
 
