@@ -360,8 +360,10 @@ says why in `signals_none` instead of cards; so does a plugin.
 
 A private app writes its cards in its own `app.toml`, the same way. They are no part of the public registry: `signals.py
 --private` checks them beside the public ones and writes them as Home's setting `private_signals`
-([Settings](ci-cd.md#settings)), under the entry that reads the app's status (`<app>-ops`). A public card cannot name a
-private one as its cause, so the private card says it: `explains` lists the public errors that follow from it.
+([Settings](ci-cd.md#settings)), under the entry that reads the app's status (`<app>-ops`). For an error another of its
+entries reports (the `x-probe-reason` of a plain probe) the card names that entry: `source = "<app>-<name>"`. A public
+card cannot name a private one as its cause, so the private card says it: `explains` lists the public errors that follow
+from it.
 
 `catalog.py` refuses a card that lacks or contradicts something and writes them all to
 `dashboard/worker/src/registry-signals.ts`. `completeness.py` then finds what no card can show: a dependency whose
