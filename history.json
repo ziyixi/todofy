@@ -1,7 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
-{"checked_at": "2026-12-27T22:17:24Z", "merged_at": "2026-12-27T22:11:02Z", "source": "d2ee79a82af1fed5b7acf686af56c269b3320044", "units": {"api": "2026-12-27T22:20:06Z", "fleet": "2026-12-27T22:19:11Z", "newsletter": "2026-12-27T22:20:37Z", "platform": "2026-12-27T22:21:07Z"}},
+{"checked_at": "2026-12-27T22:17:24Z", "merged_at": "2026-12-27T22:11:02Z", "source": "d2ee79a82af1fed5b7acf686af56c269b3320044", "units": {"api": "2026-12-27T22:20:06Z", "c034e5e1c379cbd6": "2026-12-27T22:24:21Z", "fleet": "2026-12-27T22:19:11Z", "newsletter": "2026-12-27T22:20:37Z", "platform": "2026-12-27T22:21:07Z"}},
 {"checked_at": "2026-12-27T18:43:51Z", "merged_at": "2026-12-27T18:42:57Z", "source": "5183cfcef22fe9a342511ca16af373cb0e3eaa9d", "units": {"b1d258fae267e79d": "2026-12-27T19:58:48Z"}},
 {"checked_at": "2026-12-27T17:39:25Z", "merged_at": "2026-12-27T17:35:30Z", "source": "480f7846e031c1be7bc223df9abf885e0d7eb474", "units": {"c034e5e1c379cbd6": "2026-12-27T17:45:55Z", "platform": "2026-12-27T17:42:54Z"}},
 {"checked_at": "2026-12-27T14:37:32Z", "merged_at": "2026-12-27T14:36:29Z", "source": "5da33eca4746574b91ab2fbf46a4640ebfc97069", "units": {"c034e5e1c379cbd6": "2026-12-27T16:19:59Z"}},
