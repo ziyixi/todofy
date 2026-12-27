@@ -29,6 +29,11 @@
       "type": "string",
       "pattern": "^(?:workloads/[a-z][a-z0-9-]{0,31})$(?!\\n)"
     },
+    "DeliveryName": {
+      "description": "A named reconciliation stage.",
+      "type": "string",
+      "pattern": "^(?:deliveries/[a-z][a-z0-9-]{0,31})$(?!\\n)"
+    },
     "WorkloadResourceName": {
       "description": "A configured workload resource name.",
       "type": "string",
@@ -39,6 +44,11 @@
       "type": "string",
       "maxLength": 128,
       "pattern": "^(?:[A-Za-z0-9_-]*)$(?!\\n)"
+    },
+    "DeliveryResourceName": {
+      "description": "A named reconciliation stage.",
+      "type": "string",
+      "pattern": "^(?:deliveries/[a-z][a-z0-9-]{0,31})$(?!\\n)"
     },
     "ReleaseTarget": {
       "type": "object",
@@ -222,6 +232,29 @@
       },
       "additionalProperties": false
     },
+    "Delivery": {
+      "type": "object",
+      "required": [
+        "name",
+        "state"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/DeliveryName"
+        },
+        "state": {
+          "enum": [
+            "pending",
+            "ready",
+            "locked"
+          ]
+        },
+        "manifest_digest": {
+          "$ref": "#/$defs/ImageDigest"
+        }
+      },
+      "additionalProperties": false
+    },
     "ErrorReason": {
       "enum": [
         "workload_not_found"
@@ -281,6 +314,18 @@
       "properties": {
         "name": {
           "$ref": "#/$defs/WorkloadResourceName"
+        }
+      },
+      "additionalProperties": false
+    },
+    "GetDeliveryRequest": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/DeliveryResourceName"
         }
       },
       "additionalProperties": false

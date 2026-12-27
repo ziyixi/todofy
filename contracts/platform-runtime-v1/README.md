@@ -13,19 +13,26 @@ dictionaries or DTOs.
 | `GetNodeStatus` | `GET /api/v1/nodeStatus` | `NodeStatus` singleton |
 | `ListWorkloads` | `GET /api/v1/workloads?page_size=16` | `ListWorkloadsResponse` |
 | `GetWorkload` | `GET /api/v1/workloads/{workload_key}` | `WorkloadStatus` |
+| `GetDelivery` | `GET /api/v1/deliveries/{delivery}` | `Delivery` |
 
 [Flux](../../platform/flux/README.md) releases the workloads; this API only reports what runs.
 
 Read-only node/workload observations are served over the private in-cluster transport and, for Deploy and the
 reconcile, behind Cloudflare Access on the runtime host. The API never accepts shell commands, YAML, paths, URLs,
-namespaces, provider object names, mutable tags or image repositories. Configuration maps public aliases to reviewed
+namespaces, arbitrary provider selectors, mutable tags or image repositories. Configuration maps public aliases to reviewed
 private adapters.
 Unknown resources return standard `google.rpc.Status`/`NOT_FOUND`; malformed names/body values are
 `INVALID_ARGUMENT`. Requests and replies are generated snake_case wire JSON. They exclude owner names,
 hostname/IP, raw provider objects, credentials, logs and exception messages. Node snapshots contain at most
 sixteen unique workloads sorted by key. List pagination never enumerates beyond configuration.
 
-Fleet is a read-only consumer, not an alternative deployment surface.
+A delivery key selects a single stage. Kubernetes restricts the daemon to named reads of stages and their
+registry sources in one fixed namespace. A verified, current source and a Ready stage at the same revision
+yield `ready` with `manifest_digest`. A write hold on that exact attempted revision yields `locked` with
+the verified digest. Other incomplete states are `pending` without a digest. This method neither lists stages
+nor exposes a provider message. Application health remains a separate check.
+
+Fleet is a read-only consumer.
 
 `ReleaseTarget` carries source SHA, immutable physical image digest, UUID4 release request identity and an
 optional positive Kubernetes generation. `ReleaseStatus.desired` is the trusted configured target;

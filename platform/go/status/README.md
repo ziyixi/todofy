@@ -16,7 +16,10 @@ errors use the shared Google RPC Status. Unknown workload aliases and invalid qu
   establish Codex login, subscription quota or successful inference.
 - `evidence.go`: combines the running container's digest, the generation and what the process was built from. Desired
   specs and annotations cannot supply the actual identity. A missing generation stays absent.
-- `service.go`: the API. One observation answers every reader for thirty seconds.
+- `service.go` caches the node snapshot for thirty seconds.
+- `delivery.go` reads one named stage and its registry source on demand. The status account needs only named
+  get permissions in the controller namespace. It compares observed generations, signature and revision, and
+  returns a digest only for a verified application or a matching write hold. No list or credential read is used.
 
 The server listens on container port 8080. Status reads require the private ClusterIP transport or Cloudflare Access on
 the runtime host: Deploy and the reconcile read it there without a kubeconfig, SSH key or Kubernetes token.
