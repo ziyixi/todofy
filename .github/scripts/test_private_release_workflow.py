@@ -309,7 +309,6 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "unit-02-release",
             "unit-01-infra-plan",
             "unit-01-infra-apply",
-            "unit-01-release",
             "data-check",
             "k3s-future",
         ):
@@ -543,7 +542,6 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "unit-02-release",
             "unit-01-infra-plan",
             "unit-01-infra-apply",
-            "unit-01-release",
         }
         entry = ROOT / "private/ci/release.py"
         if entry.is_file():
@@ -565,7 +563,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "OPERATIONS"
             )
             self.assertEqual(
-                {op for op, uses in needs.items() if uses and not op.startswith("qua" + "nt-")},
+                {op for op, uses in needs.items() if uses and op != aliases["unit-01-release"]},
                 {aliases.get(op, op) for op in infra if not op.startswith("sync-")},
             )
         ops = workflow_data(ROOT / ".github/workflows/private-ops.yml")
@@ -753,7 +751,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 plan,
                 "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::error::PRIVATE_OPERATION_FAILED\n",
             ),
-            ("unit-01-release", 0, plan, "::notice::PRIVATE_OPERATION_COMPLETE\n"),
+            ("sync-01", 0, plan, "::notice::PRIVATE_OPERATION_COMPLETE\n"),
         ]
         with tempfile.TemporaryDirectory() as directory:
             for operation, status, output, expected in cases:

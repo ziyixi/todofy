@@ -3449,7 +3449,8 @@ exec "$SYNTHETIC_GIT" "$@"
         choices = operations["on"]["workflow_dispatch"]["inputs"]["operation"]["options"]
         self.assertTrue({"k3s-check", "k3s-plan", "k3s-apply", "k3s-cutover"} <= set(choices))
         self.assertTrue({"unit-02-infra-plan", "unit-02-infra-apply", "unit-02-release"} <= set(choices))
-        self.assertTrue({"unit-01-infra-plan", "unit-01-infra-apply", "unit-01-release"} <= set(choices))
+        self.assertTrue({"unit-01-infra-plan", "unit-01-infra-apply", "sync-01"} <= set(choices))
+        self.assertNotIn("unit-01-release", choices)
         self.assertEqual(operations["jobs"]["operate"]["permissions"]["id-token"], "write")
 
     def test_artifact_producers_have_no_production_permissions(self):

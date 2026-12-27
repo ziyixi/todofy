@@ -281,6 +281,69 @@ func TestExtraRunIsOneMoreSlot(t *testing.T) {
 	}
 }
 
+func TestChangedInputOwesOneRunWhileBusyAndRetriesItNormally(t *testing.T) {
+	w := newWorld(t, "2026-12-22T11:35:00Z")
+	w.look(daily, w.steps("ordinary"))
+	unlock, err := lockScope(t.Context(), filepath.Join(w.dir, "locks"), daily.scope(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	opts := w.options(&out)
+	opts.Owe = true
+	opts.LockWait = time.Millisecond
+	for range 2 {
+		w.now = w.now.Add(time.Hour)
+		if code, err := Execute(daily, w.steps("blocked"), opts); code != 0 || err != nil {
+			t.Fatalf("busy returned %d: %v", code, err)
+		}
+	}
+	unlock()
+	expect(t, "busy", w.states(daily), "12-22 done, 12-22 owed")
+	if code, _ := Execute(daily, func(*Run) (map[string]any, error) { return nil, gojobkit.NewJobError("internal") }, opts); code != 0 {
+		t.Fatal("a retryable failure raised an alarm")
+	}
+	w.now = w.now.Add(time.Hour)
+	for range 2 { // concurrent or repeated looks in the same minute
+		if code, err := Execute(daily, w.steps("changed"), opts); code != 0 || err != nil {
+			t.Fatalf("changed returned %d: %v", code, err)
+		}
+		opts.Owe = false // the successful handler wrote the new content version
+	}
+	w.want("12-22 ordinary", "12-22 changed")
+	expect(t, "one retry", w.states(daily), "12-22 done, 12-22 done")
+}
+
+func TestChangedInputDoesNotReplaceAStoppedOrScheduledSlot(t *testing.T) {
+	log := testLog(t)
+	start := at("2026-12-22T11:35:00Z")
+	due, err := log.owed(daily, start)
+	if err != nil || len(due) != 1 {
+		t.Fatalf("start: %v %v", due, err)
+	}
+	if err := log.start(&due[0], start); err != nil {
+		t.Fatal(err)
+	}
+	if err := log.ask(daily, start.Add(time.Hour), true); err != nil {
+		t.Fatal(err)
+	}
+	open, err := log.owed(daily, start.Add(time.Hour))
+	if err != nil || len(open) != 1 || open[0].Slot != due[0].Slot || open[0].State != StateRunning {
+		t.Fatalf("stopped work replaced: %v %v", open, err)
+	}
+	if err := log.finish(due[0], StateDone, "", nil, start.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	next := start.Add(25 * time.Hour)
+	if err := log.ask(daily, next, true); err != nil {
+		t.Fatal(err)
+	}
+	open, err = log.owed(daily, next)
+	if err != nil || len(open) != 1 || open[0].Slot != slotKey(start.Add(24*time.Hour)) {
+		t.Fatalf("scheduled work replaced: %v %v", open, err)
+	}
+}
+
 func TestAskedRunThatFoundAnotherAtWorkIsMadeUpByTheNextLook(t *testing.T) {
 	w := newWorld(t, "2026-12-22T11:35:00Z")
 	w.look(daily, w.steps("a"))

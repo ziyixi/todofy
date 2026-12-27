@@ -99,7 +99,7 @@ func (l *jobLog) owe(job Job, at time.Time) error {
 
 // ask owes a run on demand. The scheduled slots before it come first: the newest known slot is where the next look
 // starts to list them. A job seen for the first time owes no past.
-func (l *jobLog) ask(job Job, now time.Time) error {
+func (l *jobLog) ask(job Job, now time.Time, ifIdle bool) error {
 	fresh, firstSeen, err := l.fresh(job, now)
 	if err != nil {
 		return err
@@ -107,12 +107,19 @@ func (l *jobLog) ask(job Job, now time.Time) error {
 	if firstSeen {
 		fresh = nil
 	}
-	for _, at := range append(fresh, now) {
+	for _, at := range fresh {
 		if err := l.owe(job, at); err != nil {
 			return err
 		}
 	}
-	return nil
+	if !ifIdle {
+		return l.owe(job, now)
+	}
+	// One statement: concurrent looks cannot both see an empty queue and add different minutes.
+	_, err = l.db.Exec(`INSERT OR IGNORE INTO job_slots(job, slot, state)
+        SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM job_slots WHERE job = ? AND state NOT IN (?, ?))`,
+		job.ID, slotKey(now), StateOwed, job.ID, StateDone, StateMissed)
+	return logError(err)
 }
 
 // fresh lists the scheduled slots up to now that the log does not have yet; of a job seen for the first time only the

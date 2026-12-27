@@ -520,6 +520,7 @@ metadata:
                 {
                     "kind": "PersistentVolumeClaim",
                     "name": "demo-data",
+                    "namespace": "personal-cloud",
                     "schedule": "",
                     "deadline": 0,
                     "suspended": False,
@@ -866,6 +867,32 @@ metadata:
         self.assertEqual(findings(), [("PLATFORM_SIGNAL_TEST", "alpha-ops")])
         fixture.write(f"private/{test}", "engine_silent")
         self.assertEqual(findings(), [])
+
+    def test_administrator_claims_need_matching_label_namespace_and_resource(self):
+        fixture = Fixture(self)
+        root = fixture.root / "private"
+        admin = "private/k3s/release-identity/"
+        platforms = {"alpha": {"vps": {"namespace": "alpha-ns"}}}
+        fixture.write(admin + "kustomization.yaml", "resources:\n  - storage.yaml\n")
+        claim = (
+            "kind: PersistentVolumeClaim\nmetadata:\n  namespace: alpha-ns\n  labels:\n"
+            "    app.kubernetes.io/part-of: alpha\n  name: primary-data\n"
+        )
+        for source, valid in (
+            (claim, True),
+            (claim.replace("alpha-ns", "wrong"), False),
+            (claim.replace("part-of: alpha", "part-of: wrong"), False),
+            (claim.replace("PersistentVolumeClaim", "Deployment"), False),
+        ):
+            with self.subTest(source=source):
+                fixture.write(admin + "storage.yaml", source)
+                objects, every, findings = completeness.private_objects(root, {}, platforms)
+                self.assertEqual([obj["name"] for obj in every], ["primary-data"])
+                self.assertEqual(len(objects["alpha"]), int(valid))
+                self.assertEqual([f.code for f in findings], [] if valid else ["PLATFORM_UNOWNED"])
+        fixture.write(admin + "storage.yaml", claim)
+        fixture.write(admin + "kustomization.yaml", "resources: []\n")
+        self.assertEqual(len(completeness.private_objects(root, {}, platforms)[2]), 1)
 
     def test_private_checkout_under_the_same_rules(self):
         """A synthetic private checkout: each directory with an app.toml is an application; its files are the evidence,
