@@ -23,7 +23,14 @@ option (common.wire.v1.formats) = {
   max_length: 128
   description: "Bounded opaque collection cursor, empty when complete."
 };
+option (common.wire.v1.formats) = {
+  name: "DeliveryResourceName"
+  pattern: "deliveries/[a-z][a-z0-9-]{0,31}"
+  description: "A named reconciliation stage."
+};
 // Observes configured workloads, read-only. No shell or provider proxy method.
+// (-- api-linter: core::0121::resource-must-support-list=disabled
+//     aip.dev/not-precedent: Delivery access is limited to exact names by cluster RBAC. Listing would require discovery rights. --)
 service RuntimeService {
   option (google.api.default_host) = "platform.ziyixi.science";
   // Gets the singleton bounded node snapshot.
@@ -43,6 +50,12 @@ service RuntimeService {
   //     aip.dev/not-precedent: WorkloadStatus is an observation of the configured workload, not the deployable workload object. --)
   rpc GetWorkload(GetWorkloadRequest) returns (WorkloadStatus) {
     option (google.api.http) = {get: "/api/v1/{name=workloads/*}"};
+    option (google.api.method_signature) = "name";
+  }
+  // Looks up the signed and applied registry revision for one stage.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc GetDelivery(GetDeliveryRequest) returns (Delivery) {
+    option (google.api.http) = {get: "/api/v1/{name=deliveries/*}"};
     option (google.api.method_signature) = "name";
   }
 }
@@ -94,5 +107,15 @@ message GetWorkloadRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "platform.ziyixi.science/WorkloadStatus",
     (common.wire.v1.field).format = "WorkloadResourceName"
+  ];
+}
+
+// A single delivery. There is no list method or caller-selected namespace.
+message GetDeliveryRequest {
+  // Resource name of a stage readable by the runtime identity.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "platform.ziyixi.science/Delivery",
+    (common.wire.v1.field).format = "DeliveryResourceName"
   ];
 }

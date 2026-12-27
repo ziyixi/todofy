@@ -3,15 +3,11 @@ package observer
 import (
 	"context"
 	"errors"
-	"regexp"
 	"slices"
 
 	"github.com/ziyixi/todofy/platform/go/kube"
 	telemetry "github.com/ziyixi/todofy/proto/fleet/telemetry/v1"
 )
-
-// A workload may hold a release during a scheduled job. Match only the admission code, never report its text.
-var releaseLock = regexp.MustCompile(`\b[A-Z][A-Z0-9_]*_RELEASE_LOCKED\b`)
 
 // succeeded is how a Kustomization records an applied attempt.
 const succeeded = "ReconciliationSucceeded"
@@ -130,11 +126,15 @@ func (d *deliveries) row(item kube.Kustomization, key string, refusedBefore bool
 // Kustomization ready, on the version from before), it cannot be applied, or what it applied did not get ready. While Flux
 // tries again Ready is Unknown, for as long as the timeout, so then the last attempt that ended counts.
 func (d *deliveries) refused(item kube.Kustomization) bool {
-	if source, found := d.sources[item.Spec.SourceRef]; found && readiness(source.Status.Conditions) == "False" {
+	ref := item.Spec.SourceRef
+	if ref.Namespace == "flux-system" {
+		ref.Namespace = ""
+	}
+	if source, found := d.sources[ref]; found && readiness(source.Status.Conditions) == "False" {
 		return true
 	}
 	for _, condition := range item.Status.Conditions {
-		if condition.Type == "Ready" && condition.Status != "True" && releaseLock.MatchString(condition.Message) {
+		if condition.Type == "Ready" && condition.Status != "True" && condition.ReleaseLocked() {
 			return false
 		}
 	}

@@ -59,12 +59,17 @@ class RuntimeWire(unittest.TestCase):
 class HttpMetadata(unittest.TestCase):
     def test_bindings_use_generated_request_and_response_classes(self):
         routes = {binding.rpc: binding for binding in service.HTTP_BINDINGS}
-        self.assertEqual(set(routes), {"GetNodeStatus", "ListWorkloads", "GetWorkload"})
+        self.assertEqual(set(routes), {"GetNodeStatus", "ListWorkloads", "GetWorkload", "GetDelivery"})
         for binding in routes.values():
             self.assertEqual(binding.method, "GET")
             self.assertEqual(binding.body, "")
         self.assertEqual(routes["GetNodeStatus"].response, pb.NodeStatus)
         self.assertEqual(routes["GetWorkload"].response, pb.WorkloadStatus)
+        self.assertEqual(routes["GetDelivery"].response, pb.Delivery)
+        query = decode_request(routes["GetDelivery"], "/api/v1/deliveries/stage-a", [])
+        self.assertEqual(query.name, "deliveries/stage-a")
+        with self.assertRaises(WireJsonError):
+            decode_request(routes["GetDelivery"], "/api/v1/deliveries/stage-a", [("namespace", "foreign")])
         request = decode_request(routes["GetWorkload"], "/api/v1/workloads/newsletter", [])
         self.assertIsInstance(request, service.GetWorkloadRequest)
         self.assertEqual(request.name, "workloads/newsletter")

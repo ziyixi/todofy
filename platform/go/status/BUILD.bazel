@@ -7,6 +7,7 @@ go_library(
     name = "status",
     srcs = [
         "business.go",
+        "delivery.go",
         "config.go",
         "evidence.go",
         "reader.go",
@@ -30,7 +31,7 @@ go_library(
 
 go_test(
     name = "status_test",
-    srcs = ["status_test.go"],
+    srcs = ["delivery_test.go", "status_test.go"],
     embed = [":status"],
     pure = "on",
     deps = ["//platform/go/fakes"],

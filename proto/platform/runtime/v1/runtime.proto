@@ -36,6 +36,11 @@ option (common.wire.v1.formats) = {
   pattern: "workloads/[a-z][a-z0-9-]{0,31}"
   description: "A configured workload resource name."
 };
+option (common.wire.v1.formats) = {
+  name: "DeliveryName"
+  pattern: "deliveries/[a-z][a-z0-9-]{0,31}"
+  description: "A named reconciliation stage."
+};
 
 // Source and physical image identity of a desired or independently verified actual release.
 message ReleaseTarget {
@@ -245,4 +250,36 @@ message NodeStatus {
   // and the state of the retired signed operations channel.
   reserved 6, 7, 8, 9;
   reserved "current_release", "reconcile_plan", "ops_channel", "host";
+}
+
+// The signature and reconciliation outcome of one named stage. No provider message is returned.
+message Delivery {
+  option (google.api.resource) = {
+    type: "platform.ziyixi.science/Delivery"
+    pattern: "deliveries/{delivery}"
+    singular: "delivery"
+    plural: "deliveries"
+  };
+
+  // Resource name of the requested stage.
+  string name = 1 [
+    (google.api.field_behavior) = IDENTIFIER,
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "DeliveryName"
+  ];
+
+  // Only a verified and fully applied revision is ready.
+  string state = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "pending",
+        "ready",
+        "locked"
+      ]
+    }
+  ];
+
+  // Verified registry manifest digest. Absent until applied or explicitly held at admission.
+  optional string manifest_digest = 3 [(common.wire.v1.field).format = "ImageDigest"];
 }

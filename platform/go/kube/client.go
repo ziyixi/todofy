@@ -190,3 +190,24 @@ func (c *Client) Kustomizations(ctx context.Context) (*List[Kustomization], erro
 func (c *Client) Sources(ctx context.Context, collection string) (*List[Source], error) {
 	return get[List[Source]](ctx, c, sources+collection, url.Values{"limit": {"64"}})
 }
+
+// Kustomization reads exactly one stage, under the runtime's named grants.
+func (c *Client) Kustomization(ctx context.Context, name string) (*Kustomization, error) {
+	if !ValidNamespace(name) {
+		return nil, ErrMissing
+	}
+	return get[Kustomization](ctx, c, kustomizations+"/"+name, nil)
+}
+
+// OCIRepository reads one registry source in the controller namespace.
+func (c *Client) OCIRepository(ctx context.Context, name string) (*Source, error) {
+	if !ValidNamespace(name) {
+		return nil, ErrMissing
+	}
+	return get[Source](ctx, c, sources+"ocirepositories/"+name, nil)
+}
+
+var releaseLock = regexp.MustCompile(`\b[A-Z][A-Z0-9_]*_RELEASE_LOCKED\b`)
+
+// ReleaseLocked reports an explicit admission hold without forwarding a provider message.
+func (c FluxCondition) ReleaseLocked() bool { return releaseLock.MatchString(c.Message) }
