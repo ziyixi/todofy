@@ -427,7 +427,9 @@ note = "副本格式特殊，Storage 月度演练还读不了"
 
 An app whose data lives on the VPS, whatever its profile, names its k3s volume claims in `[[platform.data]]`; that also
 makes it one of the server's apps, as `[deployment]` does. One with workloads there and neither writes an empty
-`[platform.vps]`.
+`[platform.vps]`. A private application's claim may be in the administrator's release scope. The
+Kustomization must include the claim file, its `app.kubernetes.io/part-of` label must identify the owner,
+and its namespace must match that owner's `platform.vps.namespace`. The same volume registration checks apply.
 
 What every public app declares today (generated from the `[platform]` blocks by `catalog.py`; "—" is a capability its
 profile or state does not need):

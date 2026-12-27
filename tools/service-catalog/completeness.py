@@ -176,8 +176,9 @@ def manifest_objects(paths: list[Path]) -> list[dict]:
         added = kustomize_labels(path)
         for document in re.split(r"(?m)^---\s*$", path.read_text(encoding="utf-8")):
             kind = re.search(r"(?m)^kind:\s*(\S+)", document)
-            name = re.search(r"(?m)^metadata:\s*\n(?:[ ]{2}\S.*\n)*?[ ]{2}name:\s*(\S+)", document)
-            if kind is None or name is None:
+            metadata = block_mapping(document, ("metadata",))
+            name = metadata.get("name")
+            if kind is None or not name:
                 continue
             schedule = re.search(r"(?m)^  schedule:\s*(.+?)\s*$", document)
             deadline = re.search(r"(?m)^\s+activeDeadlineSeconds:\s*(\d+)", document)
@@ -186,7 +187,8 @@ def manifest_objects(paths: list[Path]) -> list[dict]:
             objects.append(
                 {
                     "kind": kind.group(1),
-                    "name": name.group(1).strip("'\""),
+                    "name": name,
+                    **({"namespace": metadata["namespace"]} if "namespace" in metadata else {}),
                     "schedule": schedule.group(1).strip("'\"") if schedule else "",
                     "deadline": int(deadline.group(1)) if deadline else 0,
                     "suspended": re.search(r"(?m)^  suspend:\s*true\b", document) is not None,
@@ -1065,11 +1067,29 @@ def private_configs(
     return configs, findings
 
 
+def administered_claims(root: Path, path: Path, units: list[dict], platforms: dict[str, dict | None]) -> bool:
+    """A central manifest may own claims only for the exact app and namespace it names."""
+    if path.parent != root / "k3s/release-identity":
+        return False
+    config = path.with_name("kustomization.yaml")
+    if not config.is_file() or not re.search(rf"(?m)^\s*-\s+{re.escape(path.name)}\s*$", config.read_text()):
+        return False
+    for unit in units:
+        owner = platforms.get(unit["labels"].get(PART_OF_LABEL))
+        vps = (owner or {}).get("vps") or {}
+        if (
+            unit["kind"] != "PersistentVolumeClaim"
+            or not unit.get("namespace")
+            or unit["namespace"] != vps.get("namespace")
+        ):
+            return False
+    return True
+
+
 def private_objects(
-    root: Path, homes: dict[Path, str], apps: Iterable[str]
+    root: Path, homes: dict[Path, str], apps: dict[str, dict | None]
 ) -> tuple[dict[str, list[dict]], list[dict], list[Finding]]:
-    """Each private app's k3s objects (from its manifests that hold a workload or a volume claim), every object in the
-    checkout, and a finding for each such manifest outside every app's directory."""
+    """Group workload files by application and administrator-owned claims by their declared owners."""
     objects: dict[str, list[dict]] = {app: [] for app in apps}
     every: list[dict] = []
     findings = []
@@ -1080,7 +1100,10 @@ def private_objects(
         if not units:
             continue
         home = private_owner(homes, path)
-        if home is None:
+        if home is None and administered_claims(root, path, units, apps):
+            for claim in units:
+                objects[claim["labels"][PART_OF_LABEL]].append(claim)
+        elif home is None:
             findings.append(
                 Finding(
                     "PLATFORM_UNOWNED", "", "", f"{path.relative_to(root)}：k3s 工作负载不在任何有 app.toml 的目录下"
