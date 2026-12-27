@@ -150,14 +150,15 @@ class Flux(unittest.TestCase):
         for item in self.of("Kustomization"):
             labels, name = item["metadata"]["labels"], item["metadata"]["name"]
             self.assertEqual(labels["fleet.ziyixi.science/workload"], f"{name}-delivery")
-            self.assertEqual(labels["app.kubernetes.io/part-of"], "platform" if name == "k3s" else name)
+            owner = {"k3s": "platform", "settings-newsletter": "newsletter"}.get(name, name)
+            self.assertEqual(labels["app.kubernetes.io/part-of"], owner)
         (binding,) = (item for item in self.of("RoleBinding") if item["metadata"]["name"] == "flux-observer")
         observer = {"kind": "ServiceAccount", "name": "platform-observer", "namespace": "personal-cloud"}
         self.assertEqual((binding["metadata"]["namespace"], binding["subjects"]), (SYSTEM, [observer]))
         (role,) = (item for item in self.of("Role") if item["metadata"]["name"] == binding["roleRef"]["name"])
         self.assertEqual({verb for rule in role["rules"] for verb in rule["verbs"]}, {"list"})
 
-    def test_every_release_takes_only_what_deploy_on_main_attested(self):
+    def test_every_release_requires_its_own_main_workflow_identity(self):
         sources = {item["metadata"]["name"]: item["spec"] for item in self.of("OCIRepository")}
         kustomizations = {item["metadata"]["name"]: item["spec"] for item in self.of("Kustomization")}
         # K3s's version travels with the platform's release, applied by the one identity that may write its Job.
@@ -168,21 +169,47 @@ class Flux(unittest.TestCase):
         self.assertEqual(
             {name for name, spec in kustomizations.items() if spec["serviceAccountName"] == "host-upgrade"}, {"k3s"}
         )
+        self.assertIn("settings-newsletter", sources)
         for name, source in sources.items():
             with self.subTest(release=name):
                 self.assertNotIn("insecure", source)
-                self.assertEqual(source["ref"], {"tag": "release-" + name})
+                settings = name == "settings-newsletter"
+                self.assertEqual(source["ref"], {"tag": name if settings else "release-" + name})
                 self.assertEqual(source["verify"]["provider"], "cosign")
                 (identity,) = source["verify"]["matchOIDCIdentity"]
                 self.assertTrue(re.search(identity["issuer"], "https://token.actions.githubusercontent.com"))
                 workflow = "https://github.com/ziyixi/todofy/.github/workflows/"
-                self.assertTrue(re.search(identity["subject"], workflow + "deploy.yml@refs/heads/main"))
-                for other in ("ci.yml@refs/heads/main", "deploy.yml@refs/heads/main2", "deploy.yml@refs/pull/1/merge"):
-                    self.assertIsNone(re.search(identity["subject"], workflow + other))
-                self.assertIsNone(re.search(identity["subject"], "https://evil.example/" + workflow + "deploy.yml"))
+                expected = "settings.yml" if settings else "deploy.yml"
+                self.assertTrue(re.search(identity["subject"], workflow + expected + "@refs/heads/main"))
+                for other in {"ci.yml", "deploy.yml", "settings.yml"} - {expected}:
+                    self.assertIsNone(re.search(identity["subject"], workflow + other + "@refs/heads/main"))
+                for ref in ("refs/heads/main2", "refs/pull/1/merge"):
+                    self.assertIsNone(re.search(identity["subject"], workflow + expected + "@" + ref))
+                self.assertIsNone(
+                    re.search(identity["subject"], "https://evil.example/" + workflow + expected + "@refs/heads/main")
+                )
                 spec = kustomizations[name]
                 self.assertEqual(spec["sourceRef"], {"kind": "OCIRepository", "name": name})
-                self.assertEqual((spec["prune"], spec["deletionPolicy"], spec["wait"]), (True, "Orphan", True))
+                self.assertEqual(
+                    (spec["prune"], spec["deletionPolicy"], spec["wait"]), (not settings, "Orphan", not settings)
+                )
+                if settings:
+                    self.assertEqual(source["url"], "oci://" + PLATFORM_IMAGE)
+                    self.assertEqual(spec["serviceAccountName"], name)
+                    self.assertEqual((spec["targetNamespace"], spec["path"]), ("personal-cloud", "./"))
+
+    def test_only_the_settings_applier_gets_the_named_role(self):
+        name = "settings-newsletter"
+        bindings = [
+            b
+            for b in self.of("RoleBinding")
+            if b["roleRef"]["name"] == "flux-newsletter-settings"
+            or any(subject["name"] == name for subject in b["subjects"])
+        ]
+        (binding,) = bindings
+        self.assertEqual(binding["metadata"]["namespace"], "personal-cloud")
+        self.assertEqual(binding["roleRef"]["name"], "flux-newsletter-settings")
+        self.assertEqual(binding["subjects"], [{"kind": "ServiceAccount", "name": name, "namespace": SYSTEM}])
 
     def test_the_manifests_name_the_profile_s_repository_and_hosts(self):
         # tools/cloud-config/generate.py does not write them, so a move (docs/rebuild.md) is told each file it left.

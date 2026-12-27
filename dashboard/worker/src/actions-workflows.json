@@ -234,6 +234,12 @@
         ],
         "Model Router": [
           5
+        ],
+        "Newsletter settings (publish)": [
+          10
+        ],
+        "Newsletter settings (validate)": [
+          10
         ]
       }
     },

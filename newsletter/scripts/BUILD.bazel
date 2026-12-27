@@ -9,6 +9,11 @@ py_binary(
     srcs = ["publish_content_config.py"],
 )
 
+py_binary(
+    name = "push_settings",
+    srcs = ["push_settings.py"],
+)
+
 # The scripts as `scripts.<name>`, for the tests and for each other.
 py_library(
     name = "library",

@@ -5,9 +5,10 @@ name: Settings
 # on it, and the writer refuses what the app itself would refuse. A new format waits: the release that production runs
 # has to read the value too, so the writer also asks that release's own reader, and Deploy state starts the
 # workflow again when the next release is live. Every hour it compares again, so a failed write, a restored database or
-# a new account catches up. Today: Model Router's monthly budget into its D1, and into Home's the ops policy of the
-# private commit that main pins and what that commit's apps let a code change name. The Home job first moves the private
-# main forward to that commit when it is not there yet; the hourly run catches up a move that failed.
+# a new account catches up. Today: Model Router's monthly budget into its D1, Newsletter's validated editorial bundle as
+# a signed Flux OCI artifact (settings-newsletter), and into Home's D1 the ops policy of the private commit that main
+# pins and what that commit's apps let a code change name. The Home job first moves the private main forward to that
+# commit when it is not there yet; the hourly run catches up a move that failed.
 #
 # The same job looks at Home from outside: every finished round of Home writes a row beside those settings, and when the
 # last one is two hours old the job starts Claude's repair run. Home's own cron trigger does the same every half hour;
@@ -16,7 +17,7 @@ name: Settings
 on:
   push:
     branches: [main]
-    paths: ['model-router/settings/**', 'private']
+    paths: ['model-router/settings/**', 'newsletter/content-config/**', 'private']
   schedule:
     - cron: '27 * * * *'
   workflow_dispatch:
@@ -146,3 +147,152 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
           REPAIR_WAKE_TOKEN: ${{ secrets.DASHBOARD_REPAIR_WAKE_TOKEN }}
         run: node dashboard/deploy/watch-home.ts
+
+  # Validates newsletter/content-config inside the tested service image (and the server's running image from
+  # deploy-state) with no write permissions or secrets; newsletter-publish pushes and signs the Flux artifact.
+  newsletter-validate:
+    name: Newsletter settings (validate)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # checks out main's settings and validation helper
+      actions: read # reads main's CI runs to select a tested engine image
+    outputs:
+      validated: ${{ steps.validate.outputs.validated }}
+      revision: ${{ steps.plan.outputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: tools
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /newsletter/scripts/push_settings.py
+      - name: Select an already-tested compatible engine
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/newsletter/scripts/push_settings.py plan
+      - name: Defer mixed engine/config changes until Service CI finishes
+        if: steps.plan.outputs.ready != 'true'
+        run: |
+          echo '::notice::Newsletter engine changed since its last tested commit; waiting for main CI before publishing the Flux settings artifact.'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.plan.outputs.ready == 'true'
+        with:
+          ref: ${{ steps.plan.outputs.revision }}
+          path: candidate
+          persist-credentials: false
+          sparse-checkout: newsletter/content-config
+      - name: Build and validate inside the tested image and the running one
+        if: steps.plan.outputs.ready == 'true'
+        id: validate
+        env:
+          ENGINE_SHA: ${{ steps.plan.outputs.engine_sha }}
+          REVISION: ${{ steps.plan.outputs.revision }}
+          RUNNING: ${{ steps.plan.outputs.running }}
+        run: |
+          python3 tools/newsletter/scripts/push_settings.py validate \
+            --image "ghcr.io/ziyixi/todofy-newsletter:service-${ENGINE_SHA}" \
+            --engine-sha "$ENGINE_SHA" --revision "$REVISION" --running "$RUNNING" \
+            --source "$GITHUB_WORKSPACE/candidate/newsletter/content-config" \
+            --output "$RUNNER_TEMP/validated-newsletter-settings" --pull
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.validate.outputs.validated == 'true'
+        with:
+          name: settings-newsletter-${{ github.run_id }}
+          path: ${{ runner.temp }}/validated-newsletter-settings/
+          retention-days: 1
+          if-no-files-found: error
+
+  newsletter-publish:
+    name: Newsletter settings (publish)
+    needs: newsletter-validate
+    if: github.ref == 'refs/heads/main' && needs.newsletter-validate.outputs.validated == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # checks out the staging template and verifier
+      packages: write # pushes the signed settings-newsletter artifact beside the platform image
+      id-token: write # signs the artifact's provenance, which Flux checks
+      attestations: write # records that provenance on GitHub
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /newsletter/scripts/push_settings.py
+            /platform/flux/settings-newsletter/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: settings-newsletter-${{ github.run_id }}
+          path: ${{ runner.temp }}/validated-newsletter-settings
+      # Moves with the install (platform/flux/README.md).
+      - name: Install the pinned Flux CLI
+        run: |
+          set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/flux"
+          partial="$RUNNER_TEMP/flux/flux.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --retry-max-time 90 --connect-timeout 10 --max-time 60 https://github.com/fluxcd/flux2/releases/download/v2.10.2/flux_2.10.2_linux_amd64.tar.gz -o "$partial"
+          printf 'bb8d4e122bbd22224ecbbd519e0ef65d74e2468410f4293ad56926d1db769544  %s\n' "$partial" | sha256sum --check --status
+          tar -xzf "$partial" -C "$RUNNER_TEMP/flux" flux
+      - name: Log in for publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Pull the current settings artifact if it exists
+        run: |
+          set -uo pipefail
+          name="ghcr.io/${GITHUB_REPOSITORY,,}-platform"
+          tags=$("$RUNNER_TEMP/flux/flux" list artifacts "oci://$name" --filter-regex '^settings-newsletter$')
+          if grep -qE ':settings-newsletter([[:space:]]|$)' <<< "$tags"; then
+            mkdir -p "$RUNNER_TEMP/current-newsletter-settings"
+            "$RUNNER_TEMP/flux/flux" pull artifact "oci://$name:settings-newsletter" \
+              --output "$RUNNER_TEMP/current-newsletter-settings"
+          fi
+      - name: Verify receipt and stage clean Flux artifact directory
+        id: stage
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.newsletter-validate.outputs.revision }}
+        run: |
+          python3 newsletter/scripts/push_settings.py stage \
+            --revision "$REVISION" \
+            --validated-dir "$RUNNER_TEMP/validated-newsletter-settings" \
+            --template-dir platform/flux/settings-newsletter \
+            --output "$RUNNER_TEMP/staged-newsletter-settings" \
+            --current "$RUNNER_TEMP/current-newsletter-settings"
+      - name: Push the immutable settings artifact
+        id: push
+        if: steps.stage.outputs.publish == 'true'
+        env:
+          REVISION: ${{ needs.newsletter-validate.outputs.revision }}
+        run: |
+          set -uo pipefail
+          name="ghcr.io/${GITHUB_REPOSITORY,,}-platform"
+          "$RUNNER_TEMP/flux/flux" push artifact "oci://$name:settings-newsletter-$REVISION" \
+            --path "$RUNNER_TEMP/staged-newsletter-settings" \
+            --source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --revision "main@sha1:$REVISION" --reproducible \
+            --output json > "$RUNNER_TEMP/flux/pushed.json"
+          digest=$(jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$"))' "$RUNNER_TEMP/flux/pushed.json")
+          { echo "name=$name"; echo "digest=$digest"; } >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: steps.stage.outputs.publish == 'true'
+        with:
+          subject-name: ${{ steps.push.outputs.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Hand the signed settings artifact to Flux
+        if: steps.stage.outputs.publish == 'true'
+        env:
+          NAME: ${{ steps.push.outputs.name }}
+          REVISION: ${{ needs.newsletter-validate.outputs.revision }}
+        run: '"$RUNNER_TEMP/flux/flux" tag artifact "oci://$NAME:settings-newsletter-$REVISION" --tag settings-newsletter'
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io

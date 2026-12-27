@@ -9,3 +9,4 @@ resources:
   - newsletter.yaml
   # END service-catalog flux-releases
   - releases.yaml
+  - settings-newsletter.yaml

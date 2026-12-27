@@ -42,7 +42,7 @@ filegroup(
         "//platform/tests/flux:__pkg__",
         "//tools/flux-release/tests:__pkg__",
         "//tools/new-app:__pkg__",
-        "//tools/vps-bootstrap:__pkg__",
+        "//tools/vps-bootstrap:__subpackages__",
     ],
 )
 
