@@ -490,9 +490,6 @@
 {"checked_at": null, "merged_at": "2026-12-12T17:24:27Z", "source": "6969425fc8a6356e57c3b576b09f8dca99266a21", "units": {"model-router": "2026-12-12T17:33:02Z", "ui": "2026-12-12T17:32:59Z"}},
 {"checked_at": null, "merged_at": "2026-12-12T16:49:44Z", "source": "8b8cfd4d65b29b3fd019a51c726ce29c03171126", "units": {"model-router": "2026-12-12T17:03:23Z", "newsletter-console": "2026-12-12T17:24:39Z", "ui": "2026-12-12T17:03:20Z"}},
 {"checked_at": null, "merged_at": "2026-12-12T16:45:31Z", "source": "17290cb1bb6726e5ef7623b669675a8aa9cb532f", "units": {"ui": "2026-12-12T16:54:14Z"}},
-{"checked_at": null, "merged_at": "2026-12-12T16:37:08Z", "source": "820e7e9b91f14de19ef3f73fbabc219c90132386", "units": {"ui": "2026-12-12T16:44:19Z"}},
-{"checked_at": null, "merged_at": "2026-12-12T11:24:31Z", "source": "d1df0c9c9b079e8a7dd246abd9b09e1903ec0a1e", "units": {"personal-mcp": "2026-12-12T11:35:57Z", "platform": "2026-12-12T11:37:55Z", "private": "2026-12-12T11:45:44Z", "ui": "2026-12-12T11:35:50Z"}},
-{"checked_at": null, "merged_at": "2026-12-12T11:02:57Z", "source": "a0384379669ef46be3668cfbcf6a3dd763382906", "units": {"codex-gateway": "2026-12-12T11:10:05Z", "mailsort": "2026-12-12T11:11:41Z", "model-router": "2026-12-12T11:10:56Z", "platform": "2026-12-12T11:12:25Z", "private": "2026-12-12T11:19:41Z", "ui": "2026-12-12T11:08:37Z"}},
-{"checked_at": null, "merged_at": "2026-12-12T11:12:58Z", "source": "aa0f1f54c6d1fb8c27806106e2de14f69f750f2b", "units": {"ui": "2026-12-12T11:17:42Z"}}
+{"checked_at": null, "merged_at": "2026-12-12T16:37:08Z", "source": "820e7e9b91f14de19ef3f73fbabc219c90132386", "units": {"ui": "2026-12-12T16:44:19Z"}}
 ]
 }
