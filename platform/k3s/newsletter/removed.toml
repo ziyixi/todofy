@@ -1,0 +1,2 @@
+# What this release deletes from the cluster (tools/flux-release/README.md). Drop once gone.
+"Deployment/newsletter-config-sync" = "Flux delivers ConfigMap/settings-newsletter directly; the config-sync poller Deployment is retired"

@@ -73,7 +73,7 @@ spec:
             - name: NEWSLETTER_DATA_DIR
               value: /var/lib/newsletter
             - name: NEWSLETTER_CONTENT_CONFIG_DIR
-              value: /var/lib/newsletter-config
+              value: /etc/newsletter-settings
             - name: TMPDIR
               value: /tmp
             - name: NEWSLETTER_BATCH
@@ -110,8 +110,8 @@ spec:
           volumeMounts:
             - name: newsletter-data
               mountPath: /var/lib/newsletter
-            - name: newsletter-config
-              mountPath: /var/lib/newsletter-config
+            - name: settings-newsletter
+              mountPath: /etc/newsletter-settings
               readOnly: true
             - name: tmp
               mountPath: /tmp
@@ -154,9 +154,10 @@ spec:
         - name: newsletter-data
           persistentVolumeClaim:
             claimName: newsletter-data
-        - name: newsletter-config
-          persistentVolumeClaim:
-            claimName: newsletter-config
+        - name: settings-newsletter
+          configMap:
+            name: settings-newsletter
+            optional: true
         - name: tmp
           emptyDir:
             sizeLimit: "128Mi"
@@ -179,117 +180,6 @@ spec:
     - name: console
       port: 8081
       targetPort: 8081
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: newsletter-config-sync
-  labels:
-    fleet.ziyixi.science/workload: newsletter-config-sync
-    app.kubernetes.io/part-of: newsletter
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: newsletter-config-sync
-  template:
-    metadata:
-      labels:
-        app: newsletter-config-sync
-        fleet.ziyixi.science/workload: newsletter-config-sync
-    spec:
-      automountServiceAccountToken: false
-      enableServiceLinks: false
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 10001
-        runAsGroup: 10001
-        supplementalGroupsPolicy: Strict
-        seccompProfile:
-          type: RuntimeDefault
-      initContainers:
-        - name: initialize
-          image: newsletter-release
-          imagePullPolicy: IfNotPresent
-          command:
-            - python
-            - "-m"
-            - newsletter.config_sync
-          args:
-            - initialize
-          env:
-            - name: NEWSLETTER_CONTENT_CONFIG_DIR
-              value: /var/lib/newsletter-config
-            - name: TMPDIR
-              value: /tmp
-            - name: NEWSLETTER_CONFIG_REPOSITORY
-              value: ziyixi/todofy
-            - name: NEWSLETTER_CONFIG_POLL_SECONDS
-              value: "120"
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
-            readOnlyRootFilesystem: true
-          resources:
-            requests:
-              cpu: "20m"
-              memory: "64Mi"
-            limits:
-              cpu: "250m"
-              memory: "256Mi"
-          volumeMounts:
-            - name: newsletter-config
-              mountPath: /var/lib/newsletter-config
-            - name: tmp
-              mountPath: /tmp
-      containers:
-        - name: config-sync
-          image: newsletter-release
-          imagePullPolicy: IfNotPresent
-          command:
-            - python
-            - "-m"
-            - newsletter.config_sync
-          args:
-            - run
-          env:
-            - name: NEWSLETTER_CONTENT_CONFIG_DIR
-              value: /var/lib/newsletter-config
-            - name: TMPDIR
-              value: /tmp
-            - name: NEWSLETTER_CONFIG_REPOSITORY
-              value: ziyixi/todofy
-            - name: NEWSLETTER_CONFIG_POLL_SECONDS
-              value: "120"
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
-            readOnlyRootFilesystem: true
-          resources:
-            requests:
-              cpu: "20m"
-              memory: "64Mi"
-            limits:
-              cpu: "250m"
-              memory: "256Mi"
-          volumeMounts:
-            - name: newsletter-config
-              mountPath: /var/lib/newsletter-config
-            - name: tmp
-              mountPath: /tmp
-      volumes:
-        - name: newsletter-config
-          persistentVolumeClaim:
-            claimName: newsletter-config
-        - name: tmp
-          emptyDir:
-            sizeLimit: "128Mi"
 ---
 apiVersion: batch/v1
 kind: CronJob

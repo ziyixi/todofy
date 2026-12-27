@@ -589,19 +589,9 @@ def bundle() -> Payload:
 
 
 def install_config(root: pathlib.Path) -> Payload:
-    """The active bundle and a sync that last checked ten minutes ago."""
+    """The active bundle in ConfigMap layout (bundle.json)."""
     snapshot = bundle()
     content_config.install_snapshot(root, snapshot)
-    status = {
-        "last_attempt": epoch("2026-10-29T16:20:00"),
-        "last_success": epoch("2026-10-29T16:20:00"),
-        "error": None,
-        "wanted_commit": NEW_REVISION,
-        "wanted_revision": NEW_REVISION,
-        "wanted_digest": snapshot["digest"],
-        "repository": "ziyixi/newsletter",
-    }
-    (root / "sync-status.json").write_text(json.dumps(status))
     return snapshot
 
 

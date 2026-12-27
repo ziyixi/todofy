@@ -1,45 +1,54 @@
-"""Newsletter's settings for the clean-host drill: this commit's, in place of the published ones.
+"""Newsletter's settings for the clean-host drill: this commit's bundle in ConfigMap/settings-newsletter.
 
-A new host's settings volume is empty, and newsletter-config-sync fills it from the repository's `published` branch
-(newsletter/src/newsletter/config_sync.py). It reads GitHub's public API without a credential, within an hourly limit
-its address shares: a hosted runner's address is often over it, and without settings Newsletter does not start.
-
-So the drill's copy of the bundle gives that pod one more init container, before its own: the same image and security
-settings, whose program installs newsletter/content-config of the checkout and pins it. Newsletter's own two commands
-then run as they are; with a pin the poller asks GitHub nothing.
+On a real VPS, Flux populates ConfigMap/settings-newsletter from the signed settings-newsletter OCI artifact.
+In the offline clean-host drill Flux releases are suspended, so the drill populates ConfigMap/settings-newsletter
+directly in foundation.json with this commit's newsletter/content-config bundle before Deployment/newsletter starts.
+Standard library only.
 """
 
-import copy
+import hashlib
 import json
+import re
 from pathlib import Path
 
-DEPLOYMENT = "newsletter-config-sync"
-CONTAINER = "drill-settings"
-CONFIG_MAP = "clean-host-drill-settings"
-MOUNT = "/etc/clean-host-drill-settings"
-FILE = "settings.json"
+CONFIG_MAP = "settings-newsletter"
+FILE = "bundle.json"
 SOURCE = Path(__file__).resolve().parents[3] / "newsletter/content-config"
-# Runs in Newsletter's image with that file's path; newsletter/tests/test_drill_settings.py runs it on the engine.
-INSTALL = """\
-import json, pathlib, sys
-from newsletter import config_sync, content_config
-given = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-sync = config_sync.ConfigSync(config_sync.SyncSettings.from_env())
-content_config.install_snapshot(sync.root, content_config.build_snapshot(given["files"], given["revision"]))
-print(json.dumps(sync.pin()))
-"""
+EDITORIAL_KEYS = ("max_public_items", "max_research_items", "max_deep", "max_research_candidates")
+_EDITORIAL_LINE = re.compile(r"^\s*([a-z_]+)\s*:\s*([0-9]+)\s*$")
 
 
-def settings(source: Path, revision: str) -> str:
-    """The commit and the text of every settings file by its path, as INSTALL reads them."""
+def _canonical_json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _editorial(text: str) -> dict[str, int]:
+    parsed: dict[str, int] = {}
+    for line in text.splitlines():
+        stripped = line.split("#", 1)[0].strip()
+        if not stripped:
+            continue
+        match = _EDITORIAL_LINE.fullmatch(stripped)
+        if match is None or match[1] in parsed:
+            raise ValueError("newsletter_editorial_invalid")
+        parsed[match[1]] = int(match[2])
+    if set(parsed) != set(EDITORIAL_KEYS):
+        raise ValueError("newsletter_editorial_invalid")
+    return parsed
+
+
+def bundle(source: Path, revision: str) -> str:
+    """Build the canonical bundle.json bytes for this commit's content-config directory."""
     files = {
         path.relative_to(source).as_posix(): path.read_text(encoding="utf-8")
         for path in sorted(source.rglob("*"))
         if path.is_file()
     }
-    if not files:
+    if not files or "editorial.yaml" not in files:
         raise ValueError("newsletter_settings_missing")
-    return json.dumps({"revision": revision, "files": files})
+    header = {"schema_version": 1, "revision": revision, "files": files}
+    digest = hashlib.sha256(_canonical_json(header).encode("utf-8")).hexdigest()
+    return _canonical_json({**header, "digest": digest, "editorial": _editorial(files["editorial.yaml"])})
 
 
 def config_map(namespace: str, text: str) -> dict:
@@ -49,20 +58,3 @@ def config_map(namespace: str, text: str) -> dict:
         "metadata": {"name": CONFIG_MAP, "namespace": namespace},
         "data": {FILE: text},
     }
-
-
-def install_first(runtime: dict) -> None:
-    """Puts INSTALL before the init container that would fill the volume from GitHub."""
-    (pod,) = (
-        item["spec"]["template"]["spec"]
-        for item in runtime["items"]
-        if item["kind"] == "Deployment" and item["metadata"]["name"] == DEPLOYMENT
-    )
-    (initialize,) = pod["initContainers"]
-    if initialize["args"] != ["initialize"]:
-        raise ValueError("newsletter_settings_pod_changed")
-    container = copy.deepcopy(initialize)
-    container.update(name=CONTAINER, command=["python", "-c", INSTALL], args=[f"{MOUNT}/{FILE}"])
-    container["volumeMounts"].append({"name": CONFIG_MAP, "mountPath": MOUNT, "readOnly": True})
-    pod["initContainers"].insert(0, container)
-    pod["volumes"].append({"name": CONFIG_MAP, "configMap": {"name": CONFIG_MAP}})

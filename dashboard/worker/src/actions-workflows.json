@@ -208,21 +208,6 @@
       }
     },
     {
-      "file": "content-config.yml",
-      "code": "actions_content_config_failed",
-      "name": "content_config",
-      "overdue_hours": 0,
-      "event": "",
-      "limit_minutes": {
-        "publish": [
-          10
-        ],
-        "validate": [
-          10
-        ]
-      }
-    },
-    {
       "file": "settings.yml",
       "code": "actions_settings_failed",
       "name": "settings",
@@ -356,7 +341,6 @@
     "personal-cloud-reconcile.yml",
     "private-deploy.yml",
     "private-ops.yml",
-    "content-config.yml",
     "settings.yml",
     "secrets-sync.yml",
     "code-backup.yml",

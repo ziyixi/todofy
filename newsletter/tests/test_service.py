@@ -446,6 +446,7 @@ def test_http_surface_matches_shared_proto(settings):
         ("GET", "/v1/editions/{edition_id}/preview"),
         ("POST", "/internal/deployment/drain"),
         ("GET", "/internal/monitoring/status"),
+        ("GET", "/internal/monitoring/config"),
         ("GET", "/internal/monitoring/daily-run"),
     }
     service = editorial_pb2.DESCRIPTOR.services_by_name["NewsletterService"]

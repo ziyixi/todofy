@@ -5,8 +5,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import importlib.util as util
+import io
 import json
 import pathlib
+import re
+import tarfile
+import tomllib
 import types
 import unittest.mock as mock
 
@@ -327,3 +331,64 @@ def test_settings_workflow_grants_only_scoped_flux_artifact_permissions():
     assert set(validate_step["env"]) == {"ENGINE_SHA", "REVISION", "RUNNING"}
     assert "secrets." not in json.dumps(jobs["newsletter-validate"])
     assert "secrets." not in json.dumps(jobs["newsletter-publish"])
+
+
+def test_extract_bundle_from_layer_reads_regular_bundle_only(helper):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as archive:
+        raw = json.dumps(BUNDLE).encode()
+        info = tarfile.TarInfo("bundle.json")
+        info.size = len(raw)
+        archive.addfile(info, io.BytesIO(raw))
+    assert (
+        json.loads(helper._extract_bundle_from_layer(buf.getvalue())) == BUNDLE
+    )
+
+    empty = io.BytesIO()
+    with tarfile.open(fileobj=empty, mode="w:gz"):
+        pass
+    with pytest.raises(helper.SettingsError, match=r"lacks bundle\.json"):
+        helper._extract_bundle_from_layer(empty.getvalue())
+
+
+def test_every_published_image_passed_the_gate_on_main(helper):
+    # compatible_engine finds a published image by this job's name and takes
+    # it as tested.
+    flow = yaml.load(
+        (ROOT.parent / ".github/workflows/ci.yml").read_text(encoding="utf-8"),
+        Loader=yaml.BaseLoader,
+    )
+    jobs = flow["jobs"]
+    assert jobs["newsletter-image"]["name"] == helper.PUBLISH_JOB
+    publishers = {
+        name: job
+        for name, job in jobs.items()
+        if any(
+            step.get("uses") == "./.github/actions/publish-image"
+            for step in job.get("steps", [])
+        )
+    }
+    assert "newsletter-image" in publishers
+    for name, job in publishers.items():
+        assert "gate" in job["needs"], name
+        assert "||" not in job["if"], name
+        assert "needs.gate.result == 'success'" in job["if"], name
+        assert "github.ref == 'refs/heads/main'" in job["if"], name
+
+
+def test_every_locked_python_file_has_a_checksum():
+    # uv writes the checksums, but Bazel installs a file whose checksum was
+    # lost from the lock without a word.
+    lock = tomllib.loads((ROOT.parent / "uv.lock").read_text())
+    files = [
+        (package["name"], item.get("hash", ""))
+        for package in lock["package"]
+        for item in [*package.get("wheels", []), package.get("sdist", {})]
+        if item
+    ]
+    assert files
+    assert [
+        name
+        for name, digest in files
+        if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest)
+    ] == []

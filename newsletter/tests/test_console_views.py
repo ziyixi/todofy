@@ -241,18 +241,11 @@ CONFIG = {
             {"active_revision": "packaged", "wanted_revision": "packaged"},
             STATE.CURRENT,
         ),
-        ({"active_revision": "3" * 40}, STATE.PENDING),
-        ({"active_digest": "b" * 64}, STATE.PENDING),
-        ({"error": "CONFIG_GITHUB_NETWORK_ERROR"}, STATE.FAILED),
-        # 30 minutes and one second ago, then exactly 30 minutes ago.
-        ({"last_attempt": NOW.timestamp() - 1801}, STATE.STALE),
-        ({"last_attempt": NOW.timestamp() - 1800}, STATE.CURRENT),
+        ({"error": "CONFIG_FALLBACK_ACTIVE"}, STATE.FAILED),
         ({"last_attempt": NOW.timestamp() + 121}, STATE.UNOBSERVED),
-        ({"pinned_digest": "a" * 64, "wanted_digest": "b" * 64}, STATE.PINNED),
-        ({"pinned_digest": "b" * 64}, STATE.PENDING),
-        ({"wanted_digest": None}, STATE.UNOBSERVED),
-        ({"last_attempt": None}, STATE.UNOBSERVED),
+        ({"last_attempt": None}, STATE.CURRENT),
         ({"active_digest": None}, STATE.UNOBSERVED),
+        ({"active_revision": None}, STATE.UNOBSERVED),
     ],
 )
 def test_the_configuration_state_is_fleets(change, state):

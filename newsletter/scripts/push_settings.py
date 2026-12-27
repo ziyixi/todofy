@@ -13,15 +13,19 @@ import base64
 from collections.abc import Callable
 import hashlib
 import http.client as http_client
+import io
 import json
 import os
 import pathlib
 import re
 import subprocess
 import sys
+import tarfile
+import tempfile
 import time
 from typing import Any, IO
 import urllib.error as urllib_error
+import urllib.parse as urllib_parse
 import urllib.request as urllib_request
 import uuid
 
@@ -444,6 +448,148 @@ def check_bundle(image_id: str, output: pathlib.Path) -> None:
     )
 
 
+def _read_https_bytes(
+    opener: urllib_request.OpenerDirector,
+    url: str,
+    headers: dict[str, str],
+    *,
+    limit: int,
+    missing: bool = False,
+    allow_blob_redirect: bool = False,
+) -> bytes | None:
+    request = urllib_request.Request(url, method="GET", headers=headers)
+    try:
+        with opener.open(request, timeout=30) as response:
+            raw = response.read(limit + 1)
+    except urllib_error.HTTPError as exc:
+        if missing and exc.code == 404:
+            return None
+        if allow_blob_redirect and exc.code in {301, 302, 303, 307, 308}:
+            location = exc.headers.get("Location", "")
+            parsed = urllib_parse.urlsplit(location)
+            if parsed.scheme != "https" or not parsed.netloc:
+                raise SettingsError(
+                    "Unsupported settings blob redirect"
+                ) from None
+            return _read_https_bytes(
+                opener,
+                location,
+                {"User-Agent": "newsletter-settings-flux-ci"},
+                limit=limit,
+            )
+        raise SettingsError(
+            f"Registry settings request failed (HTTP {exc.code})"
+        ) from None
+    except (
+        urllib_error.URLError,
+        TimeoutError,
+        ConnectionError,
+        http_client.HTTPException,
+    ):
+        raise SettingsError("Registry settings request failed") from None
+    if len(raw) > limit:
+        raise ResponseTooLargeError(
+            "Registry settings response exceeds size limit"
+        )
+    return bytes(raw)
+
+
+def _extract_bundle_from_layer(raw: bytes) -> bytes:
+    try:
+        with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as archive:
+            for member in archive.getmembers():
+                name = member.name.lstrip("./")
+                if name != "bundle.json":
+                    continue
+                if not member.isfile() or member.size > MAX_BUNDLE:
+                    raise SettingsError("Published settings bundle is invalid")
+                stream = archive.extractfile(member)
+                if stream is None:
+                    raise SettingsError("Published settings bundle is invalid")
+                data = stream.read(MAX_BUNDLE + 1)
+                if len(data) > MAX_BUNDLE:
+                    raise SettingsError("Published settings bundle is invalid")
+                return data
+    except (tarfile.TarError, OSError, EOFError):
+        raise SettingsError("Published settings layer is unreadable") from None
+    raise SettingsError("Published settings artifact lacks bundle.json")
+
+
+def fetch_published_bundle(repository: str) -> bytes | None:
+    """Fetch bundle.json from the live GHCR settings-newsletter artifact."""
+    if not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}",
+        repository,
+    ):
+        raise SettingsError("Settings repository is invalid")
+    package = f"{repository.lower()}-platform"
+    opener = urllib_request.build_opener(
+        urllib_request.ProxyHandler({}), NoRedirect()
+    )
+    token_raw = _read_https_bytes(
+        opener,
+        f"https://ghcr.io/token?scope=repository:{package}:pull",
+        {"User-Agent": "newsletter-settings-flux-ci"},
+        limit=65_536,
+    )
+    assert token_raw is not None
+    token = json.loads(token_raw).get("token")
+    if not isinstance(token, str) or not token:
+        raise SettingsError("Registry pull token unavailable")
+    manifest_raw = _read_https_bytes(
+        opener,
+        f"https://ghcr.io/v2/{package}/manifests/settings-newsletter",
+        {
+            "Authorization": "Bearer " + token,
+            "Accept": (
+                "application/vnd.oci.image.manifest.v1+json, "
+                "application/vnd.docker.distribution.manifest.v2+json"
+            ),
+            "User-Agent": "newsletter-settings-flux-ci",
+        },
+        limit=65_536,
+        missing=True,
+    )
+    if manifest_raw is None:
+        return None
+    layers = json.loads(manifest_raw).get("layers")
+    if not isinstance(layers, list) or not layers:
+        raise SettingsError("Published settings manifest has no layers")
+    digest = layers[0].get("digest") if isinstance(layers[0], dict) else None
+    if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+        raise SettingsError("Published settings layer digest is invalid")
+    layer_raw = _read_https_bytes(
+        opener,
+        f"https://ghcr.io/v2/{package}/blobs/{digest}",
+        {
+            "Authorization": "Bearer " + token,
+            "User-Agent": "newsletter-settings-flux-ci",
+        },
+        limit=MAX_RESPONSE,
+        allow_blob_redirect=True,
+    )
+    assert layer_raw is not None
+    return _extract_bundle_from_layer(layer_raw)
+
+
+def check_in_force(repository: str, image: str) -> None:
+    """A candidate image must read the live settings-newsletter artifact."""
+    bundle = fetch_published_bundle(repository)
+    if bundle is None:
+        print("::notice::No published settings artifact yet.")
+        return
+    with tempfile.TemporaryDirectory() as temp:
+        directory = pathlib.Path(temp)
+        (directory / "bundle.json").write_bytes(bundle)
+        try:
+            check_bundle(immutable(image), directory)
+        except RefusedError:
+            raise SettingsError(
+                "This engine cannot read the settings artifact in force. "
+                "Release a reader for both formats first."
+            ) from None
+
+
 def readable(running: str, output: pathlib.Path) -> bool:
     """Return whether the running server image can read bundle.json."""
     if not DIGEST.fullmatch(running):
@@ -638,10 +784,15 @@ def _parser() -> argparse.ArgumentParser:
     stg.add_argument("--template-dir", required=True, type=pathlib.Path)
     stg.add_argument("--output", required=True, type=pathlib.Path)
     stg.add_argument("--current", type=pathlib.Path, default=None)
+    inf = sub.add_parser("in-force")
+    inf.add_argument("--image", required=True)
     return parser
 
 
 def _run_phase(args: argparse.Namespace) -> None:
+    if args.phase == "in-force":
+        check_in_force(os.environ.get("GITHUB_REPOSITORY", ""), args.image)
+        return
     if args.phase == "validate":
         validate(
             args.image,

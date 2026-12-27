@@ -67,8 +67,8 @@ path-scoped Access application. Gateway process health is separate from login, q
 The owner separately authorizes the one-time bootstrap. See [rebuild](../docs/rebuild.md) for configuration, secrets and
 recovery limits.
 Synthetic tests do not prove Codex login, external providers or a live new server.
-Newsletter's config-sync process downloads validated content bundles; it does not reconcile
-infrastructure or choose executable releases.
+Flux delivers Newsletter's validated content configuration as a signed OCI artifact into `ConfigMap/settings-newsletter`
+under a narrow role (`platform/flux/README.md`); it cannot modify other resources or executable releases.
 
 The owner-authorized native Actions connection manages cluster-scoped Kubernetes resources and new application
 resources, Flux's own install among them. Its short-lived CI identity is separate from Flux's and the business Pods'.

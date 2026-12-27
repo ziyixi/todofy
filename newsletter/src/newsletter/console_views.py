@@ -29,8 +29,7 @@ import newsletter.workflow.researcher as researcher
 
 Row = Mapping[str, Any]
 INT32_MAX = 2**31 - 1
-# Fleet's thresholds (fleet/worker/src/limits.ts).
-CONFIG_STALE = datetime.timedelta(minutes=30)
+# Fleet's future-clock tolerance (fleet/worker/src/limits.ts).
 CONFIG_FUTURE = datetime.timedelta(seconds=120)
 RUN_STATES = {
     "queued": run_pb.Run_State.QUEUED,
@@ -1379,20 +1378,14 @@ def config_state(
     state = catalog_pb.ConfigState_State
     if error:
         current = state.FAILED
-    elif attempt is None or attempt > now + CONFIG_FUTURE:
+    elif (
+        not active
+        or not digest
+        or (attempt is not None and attempt > now + CONFIG_FUTURE)
+    ):
         current = state.UNOBSERVED
-    elif now - attempt > CONFIG_STALE:
-        current = state.STALE
-    elif not active or not digest:
-        current = state.UNOBSERVED
-    elif pinned:
-        current = state.PINNED if digest == pinned else state.PENDING
-    elif not wanted or not wanted_digest:
-        current = state.UNOBSERVED
-    elif active == wanted and digest == wanted_digest:
-        current = state.CURRENT
     else:
-        current = state.PENDING
+        current = state.CURRENT
     return catalog_pb.ConfigState(
         active_revision=active,
         active_digest=digest,

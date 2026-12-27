@@ -244,26 +244,17 @@ Linux Docker 主机运行 `bazel test //newsletter:container_test`：它只挂�
 
 ## 部署、故障与回退
 
-使用本仓库的 [VPS bootstrap bundle](../../tools/vps-bootstrap/README.md)。配置宿主目录由 uid10001拥有，挂给同步器可写，
-挂给 newsletter 只读。同步器不挂数据库、业务 `.env` 或 Codex 登录，不暴露端口。
-只运行配置同步循环，不创建第二个内容 cron；既有每日洛杉矶调度保持不变。
+使用本仓库的 [VPS bootstrap bundle](../../tools/vps-bootstrap/README.md) 与 [Flux](../../platform/flux/README.md)。
+`settings.yml` 在已测试镜像与线上运行镜像里校验 `newsletter/content-config/`，把校验后的 `bundle.json` 与
+`platform/flux/settings-newsletter/kustomization.yaml` 打包成带签名的 OCI 产物 `settings-newsletter`，
+由集群里的 Flux 写进 `ConfigMap/settings-newsletter`（受限于仅能读取并 patch 该 ConfigMap 的窄角色）。
 
-K3s 的配置同步 Deployment 在启动前，用同一固定 digest 的 Newsletter 镜像
-执行 `python -m newsletter.config_sync initialize`。它只在配置卷完全为空时从公开仓库下载、校验并安装已发布的配置包，
-下载失败就保持空卷并退出，容器重启后再试；已有活动配置只校验且不改写，也不联网。
-非空目录缺少活动配置或活动配置损坏时失败，不自动重置配置。没有活动配置时服务拒绝启动。
-
-之后网络、限流、下载损坏、模板错误或引擎不兼容只更新同步错误状态，保留最后可用版本。
-服务启动和每次新运行仍重新检查活动配置。
-
-配置维护使用已安装镜像中的 `python -m newsletter.config_sync`：`status` 只读，
-`once` 拉取并校验一次，`pin <digest>` / `unpin` 是显式配置回退操作。生产执行仍需相应授权，
-日常验收优先使用下文的 Fleet/Home 只读入口。
-
-pin 会持久化并切换到已保存的版本，后续自动同步不会覆盖人工回退；unpin 后恢复自动追踪。
-`status` 区分远端期望 commit、活动源 revision/digest、固定状态、最后成功时间和错误码。
-`releases/<digest>/bundle.json` 保存历史不可变版本，`active.json` 只在完整落盘后原子替换。
-配置目录不进备份，丢了由同步器从 `published` 重新下载；回退内容配置不需要也不允许回滚 SQLite 或发送台账。
+`Deployment/newsletter` 以只读且 `optional: true` 方式把 `ConfigMap/settings-newsletter` 挂在
+`NEWSLETTER_CONTENT_CONFIG_DIR`（`/etc/newsletter-settings`）。引擎在启动与每次新运行时校验挂载的
+`bundle.json`（允许 Kubernetes `..data` 指向挂载目录内部的符号链接，拒绝逃出目录的链接）。
+如果 ConfigMap 为空或内容损坏，引擎回退到 SQLite `collection_workflow_snapshots` 中最新一次运行冻结的
+`inputs.content_config`，并输出不含内容的结构化日志与 `CONFIG_FALLBACK_ACTIVE` 错误码；若两者均不可用，
+报 `CONFIG_UNAVAILABLE`。
 
 ## 只读监视合同
 
@@ -271,25 +262,16 @@ pin 会持久化并切换到已保存的版本，后续自动同步不会覆盖�
 `NEWSLETTER_MONITOR_TOKEN` Bearer 身份，响应为 `Cache-Control: no-store`。
 editor、send 身份不能读取此接口，monitor 身份不能启动采编、发送或排空操作。
 
-配置观察使用服务已挂载的只读 `NEWSLETTER_CONTENT_CONFIG_DIR`，调用与 CLI 相同的
-`ConfigSync.status()`。响应的可选 `config_sync` 子对象只含以下九个字段，各字段允许 null：
+配置观察读取挂载的只读 `NEWSLETTER_CONTENT_CONFIG_DIR`（并在必要时回退到 SQLite 最新冻结运行）。
+响应的 `config_sync` 子对象保持兼容字段，成功从 ConfigMap 读取时 `error` 为 null，回退到上次冻结运行时
+`error` 为 `CONFIG_FALLBACK_ACTIVE`，两者均不可用时 `error` 为 `CONFIG_UNAVAILABLE`。
 
-| 字段 | 含义 |
-| --- | --- |
-| `active_revision`、`active_digest` | 当前通过引擎校验的活动配置身份 |
-| `wanted_revision`、`wanted_digest`、`wanted_commit` | 同步器上次观察到的目标身份 |
-| `pinned_digest` | 本地固定的配置 digest |
-| `last_attempt`、`last_success` | 同步器最后尝试、成功的 Unix 秒，可含小数 |
-| `error` | 有界的 `CONFIG_` 错误码，成功时为 null |
+`GET /internal/monitoring/config` 使用同一 monitor 身份与 `Cache-Control: no-store`，
+直接返回内容无关的设置来源与版本：`version`、`source`（`configmap` / `fallback` / `unavailable` /
+`unconfigured`）、`revision`、`digest`、`error`。
 
-revision 为 40 位小写十六进制，commit 为 40 位小写十六进制，
-digest 为 64 位小写十六进制。目标是上次观察结果，不能据此证明它就是远端最新发布；
-检查时间也不等于同步成功时间。没有配置目录时 `config_sync` 为 null。
-本地配置状态无法读取或字段不合法时，子对象的身份和时间为 null，
-`error` 为 `CONFIG_STATUS_UNAVAILABLE`，原有 `worker_healthy` 和业务计数照常返回。
-
-监视读取不会拉取远端、切换版本、写配置、执行回退或重试。响应不含仓库、目录、配置包、
-提示词、私有内容或异常原文；观察到配置失败也不表示业务 Worker 已不可用。
+监视读取不会拉取远端、切换版本或写配置。响应不含目录路径、配置正文、提示词、私有内容或异常原文；
+观察到配置回退或不可用也不表示业务 Worker 已不可用。
 
 `GET /internal/monitoring/daily-run` 用同一身份回答定时启动的最新一次运行：`issue_date`、`state`，受阻或失败时的
 `reason`，以及失败步骤里最多的错误码 `step_error` 和失败步骤数 `failed_steps`；没有运行时 `run` 为 null。都是引擎的固定代码，
@@ -299,15 +281,13 @@ Fleet 把它带在 `newsletter_delivery_overdue` 和每日任务的 `workload_jo
 ## 从 Fleet 与 Home 验收激活
 
 Fleet 复用现有 owner 接口 `GET /api/v1/fleetStatus`，配置观察位于
-`report.newsletter.config_sync`，界面的 Newsletter「内容配置」展示相同数据。
-observer 将两项 Unix 秒转换为 `last_attempt_time`、`last_success_time`；
-共享 wire profile 省略没有值的字段。身份来自配置卷，独立于镜像发布身份。
+`report.newsletter.config_sync`，界面的 Newsletter「内容配置」展示相同数据，并单列 Flux 投递任务
+`settings-newsletter-delivery`。
 
-验收一次配置发布时，先确认主机报告为 fresh，再把活动 revision/digest 与公开
-`published` 分支的 `bundle.json` 元数据比较，检查源检查时间是否晚于发布、是否有错误或 pin。
-活动身份与 wanted 相同，只说明已是上次检查到的版本，不能证明之后没有新发布。
-配置轮询为 2 分钟、observer 沿用 5 分钟；Home 沿用现有状态缓存，读取页面不会触发配置激活。
+验收一次配置发布时，先确认主机报告为 fresh 且 `settings-newsletter-delivery` 正常，再核对
+`report.newsletter.config_sync` 的 `active_revision` / `active_digest` 与主线一致且 `error` 为空
+（若回退到 SQLite 会显式报 `CONFIG_FALLBACK_ACTIVE`）。
 
-Home 的 Newsletter 应用详情通过现有 Ops 响应显示配置状态、最近检查和成功时间，并链接到 Fleet。
-配置检查失败或超过 30 分钟未检查会产生可关闭的应用提醒，保持进程健康与每日投递状态各自独立。
+Home 的 Newsletter 应用详情通过现有 Ops 响应显示配置状态与链接到 Fleet。
+配置读取失败（含回退）会产生可关闭的应用提醒，保持进程健康与每日投递状态各自独立。
 这些只读状态足以验收配置接管，无需进入容器读取状态文件。

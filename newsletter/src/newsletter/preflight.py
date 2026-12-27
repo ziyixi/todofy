@@ -136,14 +136,16 @@ def check_proto_dependency() -> None:
 
 def _chosen_models(
     settings: newsletter_settings.Settings,
+    store: newsletter_store.Store | None = None,
 ) -> content_config.RunModels:
-    """The models the active bundle names; config-sync installs it first."""
+    """The models the mounted ConfigMap (or last frozen run) names."""
     try:
         if settings.content_config_dir is None:
             raise content_config.ContentConfigError()
-        return content_config.run_models(
-            content_config.load_active(settings.content_config_dir)
+        loaded = content_config.load_with_fallback(
+            settings.content_config_dir, store=store
         )
+        return content_config.run_models(loaded.snapshot)
     except content_config.ContentConfigError:
         raise PreflightError("CONTENT_CONFIG_UNAVAILABLE") from None
 
@@ -151,8 +153,9 @@ def _chosen_models(
 async def _check_model_router(
     settings: newsletter_settings.Settings,
     client: models.ModelClient | None,
+    store: newsletter_store.Store | None = None,
 ) -> None:
-    chosen = _chosen_models(settings)
+    chosen = _chosen_models(settings, store)
     client = client or model_client.configured_client(settings)
     async with asyncio.timeout(MODEL_TIMEOUT):
         catalog = await client.list_models()
@@ -170,9 +173,10 @@ async def _check_model_router_availability(
     client: models.ModelClient | None,
     checks: list[str],
     limitations: list[str],
+    store: newsletter_store.Store | None = None,
 ) -> None:
     try:
-        await _check_model_router(settings, client)
+        await _check_model_router(settings, client, store)
     except (models.ModelRouterError, TimeoutError) as exc:
         if (
             isinstance(exc, models.ModelRouterError)
@@ -321,7 +325,7 @@ async def preflight(
         if settings.editor_backend == "codex":
             stage = "MODEL"
             await _check_model_router_availability(
-                settings, model_router, checks, limitations
+                settings, model_router, checks, limitations, store
             )
         if settings.todofy_backend == "todofy":
             stage = "TODOFY"

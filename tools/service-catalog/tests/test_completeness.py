@@ -257,7 +257,7 @@ class RepositoryTests(unittest.TestCase):
         self.assertIn("| one copy by design | by self | 6 |", rows["recall"])
         self.assertTrue(rows["website"].endswith("| site | stateless | — | — | — | 5 (更多) | — |"))
         self.assertTrue(rows["website-relay"].endswith("| service | stateless | — | — | — | — | — |"))
-        self.assertIn("`newsletter-config`, `newsletter-data`", rows["newsletter"])
+        self.assertIn("`newsletter-data`", rows["newsletter"])
 
     def test_the_document_tables_name_every_app_and_release_unit(self):
         import ci_jobs

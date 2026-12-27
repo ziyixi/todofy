@@ -23,12 +23,6 @@ replacements:
           - "spec.template.spec.initContainers.*.image"
           - "spec.template.spec.containers.*.image"
       - select:
-          kind: Deployment
-          name: newsletter-config-sync
-        fieldPaths:
-          - "spec.template.spec.initContainers.*.image"
-          - "spec.template.spec.containers.*.image"
-      - select:
           kind: CronJob
         fieldPaths:
           - "spec.jobTemplate.spec.template.spec.containers.*.image"

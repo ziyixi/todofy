@@ -34,7 +34,6 @@ import ziyixi_proto.newsletter.ui.v1.overview_pb as overview_pb
 import ziyixi_proto.newsletter.ui.v1.run_pb as run_pb
 import ziyixi_proto.newsletter.ui.v1.source_catalog_pb as catalog_pb
 
-import newsletter.config_sync as config_sync
 import newsletter.console_archive as console_archive
 import newsletter.console_history as console_history
 import newsletter.console_views as views
@@ -1188,22 +1187,17 @@ class ConsoleReader:
             ),
         )
 
-    def config(self, now: datetime.datetime) -> catalog_pb.ConfigState:
+    def config(
+        self, now: datetime.datetime, *, snap: Snapshot | None = None
+    ) -> catalog_pb.ConfigState:
         """The configuration in effect, as Fleet and Home read it."""
         root = self.settings.content_config_dir
-        observed = monitoring_api.config_status(root)
-        repository = ""
-        if root is not None:
-            try:
-                value = config_sync.ConfigSync(
-                    config_sync.SyncSettings(root)
-                ).status()
-            except (OSError, ValueError, TypeError, KeyError):
-                value = {}
-            name = value.get("repository")
-            if isinstance(name, str) and config_sync.REPOSITORY.fullmatch(name):
-                repository = name
-        return views.config_state(observed, repository, now)
+        observed = monitoring_api.config_status(
+            root,
+            db=snap.db if snap is not None else None,
+            now=now.timestamp(),
+        )
+        return views.config_state(observed, "ziyixi/todofy", now)
 
     def _recent_days(
         self, snap: Snapshot, now: datetime.datetime
@@ -1279,7 +1273,7 @@ class ConsoleReader:
                 latest_edition=latest_edition,
                 days=tuple(days),
                 service=self._service(snap, healthy),
-                config=self.config(now),
+                config=self.config(now, snap=snap),
                 dependencies=tuple(
                     views.dependencies(
                         run=self._dependency_run(latest) if latest else None,
@@ -1302,12 +1296,14 @@ class ConsoleReader:
 
     # Sources.
 
-    def _bundle(self) -> dict[str, Any] | None:
+    def _bundle(self, snap: Snapshot) -> dict[str, Any] | None:
         root = self.settings.content_config_dir
         if root is None:
             return None
         try:
-            return content_config.load_active(root)
+            return content_config.load_with_fallback(
+                root, db=snap.db, log=False
+            ).snapshot
         except (content_config.ContentConfigError, OSError, ValueError):
             return None
 
@@ -1325,9 +1321,9 @@ class ConsoleReader:
     ) -> catalog_pb.SourceCatalog:
         """The inputs of the next run and how they fared recently."""
         now = self.clock()
-        bundle = self._bundle()
-        files = bundle["files"] if bundle else {}
         with self.snapshot() as snap:
+            bundle = self._bundle(snap)
+            config_state = self.config(now, snap=snap)
             recent = self._scheduled(snap)
             history = self._history(snap)
             discovered = self._discovered(recent[0] if recent else None)
@@ -1337,6 +1333,7 @@ class ConsoleReader:
                 else None
             )
             fetch = self._latest_fetch(snap)
+        files = bundle["files"] if bundle else {}
         directions = _directions(files)
         registry = _registry(files, [d[0] for d in directions])
         outcomes = {
@@ -1369,7 +1366,7 @@ class ConsoleReader:
         return catalog_pb.SourceCatalog(
             name=request.name,
             generate_time=views.timestamp(now.isoformat()),
-            config=self.config(now),
+            config=config_state,
             config_history=tuple(history),
             directions=tuple(
                 catalog_pb.Direction(
