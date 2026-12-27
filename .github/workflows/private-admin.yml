@@ -92,6 +92,7 @@ jobs:
           # What Flux in the cluster reads the private repository's settings with: the read-only checkout key, which an
           # apply of private/k3s/flux writes there (the entry point drops it for every other operation).
           PRIVATE_SETTINGS_KEY: ${{ inputs.manifests == 'private/k3s/flux' && secrets.TODOFY_PRIVATE_SSH_KEY || '' }}
+          PRIVATE_IMAGE_PULL_TOKEN: ${{ inputs.operation == 'k3s-apply' && inputs.manifests == 'private/k3s/flux' && secrets.PRIVATE_IMAGE_PULL_TOKEN || '' }}
           K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
           PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}

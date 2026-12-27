@@ -1426,6 +1426,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             {
                 "TODOFY_PRIVATE_SSH_KEY",
                 "K3S_CLUSTER_CA",
+                "PRIVATE_IMAGE_PULL_TOKEN",
                 "PLATFORM_ACCESS_CLIENT_ID",
                 "PLATFORM_ACCESS_CLIENT_SECRET",
                 "K3S_ACCESS_CLIENT_ID",
@@ -1437,6 +1438,11 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(entry["env"]["PRIVATE_K3S_MANIFESTS"], "${{ inputs.manifests }}")
         self.assertEqual(entry["env"]["PRIVATE_RELEASE_OPERATION"], "${{ inputs.operation }}")
         self.assertEqual(entry["env"]["PRIVATE_K3S_WORKLOAD"], "${{ inputs.workload }}")
+        self.assertEqual(
+            entry["env"]["PRIVATE_IMAGE_PULL_TOKEN"],
+            "${{ inputs.operation == 'k3s-apply' && inputs.manifests == 'private/k3s/flux'"
+            " && secrets.PRIVATE_IMAGE_PULL_TOKEN || '' }}",
+        )
         self.assertEqual(
             entry["env"]["PRIVATE_SETTINGS_KEY"],
             "${{ inputs.manifests == 'private/k3s/flux' && secrets.TODOFY_PRIVATE_SSH_KEY || '' }}",
