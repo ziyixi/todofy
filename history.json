@@ -502,8 +502,6 @@
 {"checked_at": null, "merged_at": "2026-12-12T06:41:42Z", "source": "a5583711e5dd529f00bb4893780d0af6252eaf82", "units": {"ui": "2026-12-12T06:51:33Z"}},
 {"checked_at": null, "merged_at": "2026-12-12T05:48:39Z", "source": "3671d2c279ef64c82144bf341ede3570a7f94842", "units": {"personal-mcp": "2026-12-12T05:53:49Z", "private": "2026-12-12T06:00:51Z", "ui": "2026-12-12T05:53:46Z"}},
 {"checked_at": null, "merged_at": "2026-12-12T05:30:34Z", "source": "3a1f26bb58a72164f70efac507fda91a3604d980", "units": {"dashboard": "2026-12-12T05:49:52Z", "fleet": "2026-12-12T05:45:17Z", "links": "2026-12-12T05:45:20Z", "mail-hero": "2026-12-12T05:45:20Z", "mailsort": "2026-12-12T05:46:54Z", "model-router": "2026-12-12T05:46:05Z", "recall": "2026-12-12T05:45:17Z", "tasks": "2026-12-12T05:48:05Z", "todofy": "2026-12-12T05:47:10Z", "ui": "2026-12-12T05:45:17Z", "watch": "2026-12-12T05:48:57Z"}},
-{"checked_at": null, "merged_at": "2026-12-12T05:03:38Z", "source": "4874df21d92cc81362b3b07e0592f9e100425df5", "units": {"ui": "2026-12-12T05:11:12Z"}},
-{"checked_at": null, "merged_at": "2026-12-12T04:51:12Z", "source": "9552a222068dbc19b2affc3601f1b9c133096571", "units": {"dashboard": "2026-12-12T04:58:23Z", "fleet": "2026-12-12T04:54:51Z", "mail-hero": "2026-12-12T04:55:04Z", "model-router": "2026-12-12T04:55:42Z", "tasks": "2026-12-12T04:57:31Z", "todofy": "2026-12-12T04:56:40Z", "ui": "2026-12-12T04:54:53Z"}},
-{"checked_at": null, "merged_at": "2026-12-12T04:36:07Z", "source": "5171498c29e844077172e11403f79d28da55bc1f", "units": {"dashboard": "2026-12-12T04:43:48Z", "fleet": "2026-12-12T04:39:57Z", "mail-hero": "2026-12-12T04:40:01Z", "model-router": "2026-12-12T04:41:01Z", "tasks": "2026-12-12T04:42:52Z", "todofy": "2026-12-12T04:41:57Z", "ui": "2026-12-12T04:39:57Z"}}
+{"checked_at": null, "merged_at": "2026-12-12T05:03:38Z", "source": "4874df21d92cc81362b3b07e0592f9e100425df5", "units": {"ui": "2026-12-12T05:11:12Z"}}
 ]
 }
