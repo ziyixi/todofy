@@ -1,6 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
+{"checked_at": "2026-12-27T14:37:32Z", "merged_at": "2026-12-27T14:36:29Z", "source": "5da33eca4746574b91ab2fbf46a4640ebfc97069", "units": {"c034e5e1c379cbd6": "2026-12-27T16:19:59Z"}},
 {"checked_at": "2026-12-27T13:52:28Z", "merged_at": "2026-12-27T13:51:35Z", "source": "5f2273af743f9300fbcafd22c434e3580d245d34", "units": {"c034e5e1c379cbd6": "2026-12-27T14:03:25Z"}},
 {"checked_at": "2026-12-27T12:02:00Z", "merged_at": "2026-12-27T12:01:09Z", "source": "487320f4fc09615763a97c9cbb255f8fbff44d99", "units": {"c034e5e1c379cbd6": "2026-12-27T12:16:58Z"}},
 {"checked_at": "2026-12-27T08:39:08Z", "merged_at": "2026-12-27T08:38:11Z", "source": "184f79501f55e40b88ace935067c28ab6589cf36", "units": {"b1d258fae267e79d": "2026-12-27T08:43:35Z", "c27a5a9b5d99f1e1": "2026-12-27T08:43:35Z", "website": "2026-12-27T10:20:48Z"}},
@@ -488,10 +489,6 @@
 {"checked_at": null, "merged_at": "2026-12-12T18:27:19Z", "source": "f4f29ed8163df4a3618d67d3c392a419239ea443", "units": {"ui": "2026-12-12T18:45:26Z"}},
 {"checked_at": null, "merged_at": "2026-12-12T17:53:27Z", "source": "c48522174ce61c912ec28ac0d58f91377fdfd89a", "units": {"model-router": "2026-12-12T18:05:39Z", "platform": "2026-12-12T18:07:20Z", "private": "2026-12-12T18:15:42Z", "ui": "2026-12-12T18:05:33Z"}},
 {"checked_at": null, "merged_at": "2026-12-12T18:09:49Z", "source": "9c845293d380bd5c5c7647b673c14300fed1917a", "units": {"ui": "2026-12-12T18:13:43Z"}},
-{"checked_at": null, "merged_at": "2026-12-12T15:07:13Z", "source": "6e12b7a4b2c7a60d1f65bb48541e69a45dba53c5", "units": {"platform": "2026-12-12T17:57:00Z", "ui": "2026-12-12T15:11:58Z"}},
-{"checked_at": null, "merged_at": "2026-12-12T17:24:27Z", "source": "6969425fc8a6356e57c3b576b09f8dca99266a21", "units": {"model-router": "2026-12-12T17:33:02Z", "ui": "2026-12-12T17:32:59Z"}},
-{"checked_at": null, "merged_at": "2026-12-12T16:49:44Z", "source": "8b8cfd4d65b29b3fd019a51c726ce29c03171126", "units": {"model-router": "2026-12-12T17:03:23Z", "newsletter-console": "2026-12-12T17:24:39Z", "ui": "2026-12-12T17:03:20Z"}},
-{"checked_at": null, "merged_at": "2026-12-12T16:45:31Z", "source": "17290cb1bb6726e5ef7623b669675a8aa9cb532f", "units": {"ui": "2026-12-12T16:54:14Z"}},
-{"checked_at": null, "merged_at": "2026-12-12T16:37:08Z", "source": "820e7e9b91f14de19ef3f73fbabc219c90132386", "units": {"ui": "2026-12-12T16:44:19Z"}}
+{"checked_at": null, "merged_at": "2026-12-12T15:07:13Z", "source": "6e12b7a4b2c7a60d1f65bb48541e69a45dba53c5", "units": {"platform": "2026-12-12T17:57:00Z", "ui": "2026-12-12T15:11:58Z"}}
 ]
 }
