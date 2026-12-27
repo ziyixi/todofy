@@ -2,5 +2,3 @@
 # the next change after its apply.
 "Kustomization/kv-store" = "the shared storage service is gone: its one user keeps its data in its own database"
 "OCIRepository/kv-store" = "it held that service's releases"
-"PersistentVolumeClaim/newsletter-config" = "Flux delivers ConfigMap/settings-newsletter directly and production reads it; old settings copy volume is retired"
-"PersistentVolume/personal-cloud-newsletter-config" = "static hostPath volume for retired newsletter-config claim"
