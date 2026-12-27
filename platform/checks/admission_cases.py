@@ -41,7 +41,7 @@ DRILL = (
 # once main no longer uses it, removes it from both. By allowlist.
 RETIRING: dict[str, frozenset[Any]] = {
     "service_accounts": frozenset(),
-    "claims": frozenset({"kv-store-data", "newsletter-config"}),
+    "claims": frozenset({"kv-store-data"}),
     "host_ports": frozenset(),
     "apparmor_profiles": frozenset(),
     "seccomp_profiles": frozenset(),
@@ -225,7 +225,6 @@ READ_ONLY_HOST = (
 PLATFORM_CLAIMS = (
     "kv-store-data",
     "newsletter-auth",
-    "newsletter-config",
     "newsletter-data",
     "observer-state",
     "platform-state",

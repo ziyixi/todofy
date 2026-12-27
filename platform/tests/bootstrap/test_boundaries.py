@@ -144,12 +144,11 @@ class BootstrapBoundaries(unittest.TestCase):
             "observer-state": "observer",
             "newsletter-data": "newsletter/data",
             "newsletter-auth": "newsletter/auth",
-            "newsletter-config": "newsletter/config",
         }
         # The claim of a service that is gone stays until its data is proven elsewhere; an apply of the releases then
         # deletes it (../../flux/README.md).
         self.assertEqual(set(claims), set(expected) | {"kv-store-data"})
-        self.assertEqual(len(volumes), 5)
+        self.assertEqual(len(volumes), 4)
         for name, directory in expected.items():
             claim = claims[name]
             volume = volumes[claim["spec"]["volumeName"]]

@@ -452,7 +452,7 @@ profile or state does not need):
 | `newsletter-console` | owner-app | stateless | — | — | — | 1 | — |
 | `personal-mcp` | service | stateful | binding `BACKUPS` | `personal-mcp-copies` | by self | — | — |
 | `piano` | owner-app | stateful | binding `BACKUPS` | `piano-copies` | by storage | 9 (更多) | — |
-| `platform` | vps-service | stateless | — | — | — | — | `kv-store-data`, `newsletter-config`, `observer-state`, `platform-state` |
+| `platform` | vps-service | stateless | — | — | — | — | `kv-store-data`, `observer-state`, `platform-state` |
 | `recall` | owner-app | stateful | archive `recall-archive-v1` | one copy by design | by self | 6 | — |
 | `storage` | owner-app | stateful | binding `STORAGE_BACKUPS` | `storage-copies` | by self | 4 | — |
 | `tasks` | owner-app | stateful | binding `BACKUPS` | `tasks-copies` | by storage | 1 | — |
@@ -532,7 +532,6 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `platform` | VPS 备份任务进度 | volume `platform-state` | rebuildable | 21 GB |
 | `platform` | VPS 观测上报状态 | volume `observer-state` | rebuildable | 0.0625 GB |
 | `platform` | 已撤下的存储服务的旧数据 | volume `kv-store-data` | rebuildable | 20 GB |
-| `platform` | 已撤下的 Newsletter 旧配置卷 | volume `newsletter-config` | rebuildable | 1 GB |
 | `recall` | recall 浏览记录与索引 | Durable Object `RecallState` | irreplaceable | 1 GB |
 | `recall` | recall 正文存储 | R2 `recall-store` | irreplaceable | 1.5 GB |
 | `storage` | Storage 文件目录 | Durable Object `StorageState` | irreplaceable | 0.5 GB |
@@ -549,7 +548,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `watch` | Watch 页面证据与截图 | R2 `watch-evidence` | irreplaceable | 0.5 GB |
 | `watch` | Watch 备份 | R2 `watch-backups` | rebuildable | 0.3 GB |
 
-Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 10.7 GB in 19; R2 66 GB in 22; volume 63.0625 GB in 6.
+Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 10.7 GB in 19; R2 66 GB in 22; volume 62.0625 GB in 5.
 <!-- END service-catalog data-table -->
 
 ### Features only Cloudflare has
