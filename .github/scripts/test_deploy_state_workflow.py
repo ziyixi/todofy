@@ -2,9 +2,9 @@
 
 The declared variables are every variable a workflow or action reads, no more; the workflow passes each one by name to
 the record step and to no other step; only the record job on main writes, and only its own branch through the API; the
-settings job only starts the workflows that publish settings; a
-fresh account's bootstrap writes each variable it creates in the scope the file declares. Standard library and the
-locked PyYAML (workflow_sources.workflow_data) only.
+settings job only starts the workflows that publish settings, and settings.yml reads there which release's reader has to
+accept a budget; a fresh account's bootstrap writes each variable it creates in the scope the file declares. Standard
+library and the locked PyYAML (workflow_sources.workflow_data) only.
 """
 
 import json
@@ -214,6 +214,61 @@ class DeployStateWorkflow(unittest.TestCase):
         for module in re.findall(r"^from (\w+) import", source, re.MULTILINE):
             if (REPO / "tools/cloud-release" / (module + ".py")).exists():
                 self.assertIn("tools/cloud-release/" + module + ".py", paths)
+
+
+class SettingsReadTheRunningRelease(unittest.TestCase):
+    """settings.yml's Router job has the reader of the release in production read a budget before it writes it."""
+
+    jobs: dict
+
+    @classmethod
+    def setUpClass(cls):
+        cls.jobs = workflow_data(REPO / ".github/workflows/settings.yml")["jobs"]
+
+    def test_github_is_read_only_through_actions_that_ask_again(self):
+        """A bare `git fetch` asks once, without signing in: a passing 403 failed a run. In the partial clone that the
+        checkout leaves, `git show` asks GitHub as well, and a pipe hid that it failed."""
+        for name, job in self.jobs.items():
+            for step in job["steps"]:
+                with self.subTest(job=name, step=step.get("name", step.get("uses"))):
+                    self.assertNotRegex(step.get("run", ""), r"\bgit\s+(?:clone|fetch|pull|show|cat-file|ls-remote)\b")
+
+    def test_the_budget_is_read_by_the_reader_of_the_recorded_release(self):
+        records, find, reader, write = self.jobs["model-router"]["steps"][-4:]
+        for step in (records, reader):
+            self.assertTrue(step["uses"].startswith("actions/checkout@"))
+            self.assertEqual(step["with"]["persist-credentials"], "false")
+        self.assertEqual(records["with"]["ref"], "deploy-state")
+        module = reader["with"]["sparse-checkout"]
+        self.assertTrue((REPO / module.removeprefix("/")).is_file())
+        self.assertIn('--reader "$READER"', write["run"])
+        output = f"steps.{find['id']}.outputs.source"
+        for source, path in (("a" * 40, reader["with"]["path"] + module), ("", "")):
+            with self.subTest(source=source):
+                context = {output: source}
+                self.assertEqual(evaluate(reader["with"]["ref"], context, strict=True), source)
+                self.assertIs(evaluate(reader["if"], context, strict=True), bool(source))
+                self.assertEqual(evaluate(write["env"]["READER"], context, strict=True), path)
+
+    @unittest.skipUnless(shutil.which("jq"), "no jq")
+    def test_a_record_that_cannot_be_read_stops_the_job(self):
+        records, find = self.jobs["model-router"]["steps"][-4:-2]
+        self.assertEqual(records["with"]["sparse-checkout"], "/releases.json")
+        released = {"units": {"model-router": {"source": "a" * 40}}}
+        cases = ((json.dumps(released), "source=" + "a" * 40), ('{"units": {}}', "source="), ("{", None), (None, None))
+        for record, expected in cases:
+            with self.subTest(record=record), tempfile.TemporaryDirectory() as folder:
+                output, checkout = Path(folder) / "output", Path(folder) / records["with"]["path"]
+                output.touch()
+                checkout.mkdir()
+                if record is not None:
+                    (checkout / "releases.json").write_text(record)
+                env = {"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(output)}
+                done = subprocess.run(
+                    ["bash", "-e", "-c", find["run"]], cwd=folder, env=env, check=False, capture_output=True
+                )
+                self.assertEqual(done.returncode == 0, expected is not None)
+                self.assertEqual(output.read_text(), "" if expected is None else expected + "\n")
 
 
 class DeployWorkflow(unittest.TestCase):
