@@ -36,7 +36,11 @@ def bare_restarts(source: str, suffix: str) -> int:
         source = re.sub(r"""(?m)^[ \t-]*run:[ \t]*(["'])(.*)\1[ \t]*$""", r"\2", source)
     commands = _python_commands(source) if suffix == ".py" else _shell_commands(source)
     return sum(
-        1 for args in commands if MANAGER not in args for pair in pairwise(args) if pair == ("rollout", "restart")
+        1
+        for args in commands
+        if MANAGER not in args
+        for first, second in pairwise(args)
+        if first == "rollout" and second == "restart"
     )
 
 
