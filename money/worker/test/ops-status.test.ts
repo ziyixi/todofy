@@ -40,7 +40,6 @@ describe('the ops-v1 status', () => {
       generated_at: '2026-11-28T12:00:00Z',
       health: 'ok',
       modes: { maintenance: false },
-      guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
       signals: [],
       counters: {},
       last_backup_at: null,

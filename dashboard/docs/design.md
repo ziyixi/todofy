@@ -780,8 +780,7 @@ repository holds it, and the hourly run writes it again. A Home release carries 
 `status`, `version`), at most 256 KiB (`OPS_POLICY_MAX_BYTES`), exactly as the generator serializes it: any other spacing,
 key order, escape, duplicate key or number form is refused, and `sha256` must be the hash of the rest. Every object is
 closed and every value has its format and a generic bound; a default above read-only is refused. The design's own limits
-are the generator's to enforce, not Home's. The generator still writes some fields Home has no use for, its rules and
-windows among them; Home takes and ignores exactly those (`RETIRED_FIELDS`).
+are the generator's to enforce, not Home's.
 
 **What it sets.** The day its caps count in and its time zone; the repair run's lock time, merges a day and the task Home
 wakes; the operations Home, the assistant and the owner may start and the caps of each (§14); the bound of a shelving;

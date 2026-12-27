@@ -9,7 +9,6 @@ const status = (changes: Partial<OpsStatus> = {}): OpsStatus => ({
   generated_at: NOW.toISOString(),
   health: 'ok',
   modes: { maintenance: false },
-  guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
   signals: [],
   counters: { active_subscriptions: 0, pending_deliveries: 0, accepted_deliveries: 0, failed_deliveries: 0 },
   last_backup_at: null,

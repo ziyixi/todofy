@@ -105,16 +105,16 @@ file prototest/v1/prototest.proto
 # The wire profile's REQUIRED and presence, order and argument form: buf passes most, though the bytes or calls change.
 case drop REQUIRED from an optional field (null would be omitted)
 file ops/v1/ops.proto
-   optional string until = 3 [
+   optional string last_backup_at = 9 [
 -    (google.api.field_behavior) = REQUIRED,
-finds PROFILE_FIELD_SAME_REQUIRED ops.v1.GuardState.until (3): lost
+finds PROFILE_FIELD_SAME_REQUIRED ops.v1.OpsStatus.last_backup_at (9): lost
 
 case drop optional (empty instead of null)
 file ops/v1/ops.proto
--  optional string set_at = 4 [
-+  string set_at = 4 [
-finds FIELD_SAME_CARDINALITY 4 set_at GuardState
-finds PROFILE_FIELD_SAME_PRESENCE ops.v1.GuardState.set_at (4): lost explicit presence
+-  optional string ui_url = 10 [
++  string ui_url = 10 [
+finds FIELD_SAME_CARDINALITY 10 ui_url OpsStatus
+finds PROFILE_FIELD_SAME_PRESENCE ops.v1.OpsStatus.ui_url (10): lost explicit presence
 
 case drop a map's keep_order (every producer's bytes would be reordered)
 file ops/v1/ops.proto

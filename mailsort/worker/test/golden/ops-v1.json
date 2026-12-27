@@ -11,13 +11,6 @@
       "mode_limited": false,
       "breaker": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [],
     "counters": {
       "decided_today": 34,
@@ -46,13 +39,6 @@
       "mode_limited": true,
       "breaker": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [],
     "counters": {
       "decided_today": 34,
@@ -80,13 +66,6 @@
       "sorting_off": false,
       "mode_limited": false,
       "breaker": true
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [
       {
@@ -135,13 +114,6 @@
       "mode_limited": true,
       "breaker": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [
       {
         "code": "gmail_not_configured",
@@ -174,13 +146,6 @@
       "mode_limited": true,
       "breaker": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [],
     "counters": {
       "decided_today": 0,
@@ -207,13 +172,6 @@
       "sorting_off": false,
       "mode_limited": false,
       "breaker": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [
       {
@@ -247,13 +205,6 @@
     "modes": {
       "maintenance": false,
       "mode_limited": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [
       {

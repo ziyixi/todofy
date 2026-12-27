@@ -111,7 +111,7 @@ describe('the compiled form', () => {
       { source: 'mail-hero', code: 'op_paused' },
       { source: 'mail-hero', code: 'pending_stale' },
     ]);
-    // Python wrote 72.5 and 5e-05; Home writes both again the same way.
+    // The fixture is already canonical JSON.
     expect(canonicalJson(JSON.parse(POLICY_RAW))).toBe(POLICY_RAW);
   });
 
@@ -159,7 +159,6 @@ describe('the compiled form', () => {
       JSON.stringify({ version: value.version, ...value }),
       POLICY_RAW.replace('"backup_now"', '"\\u0062ackup_now"'),
       POLICY_RAW.replace('{"ops":', '{"ops":[],"ops":'),
-      POLICY_RAW.replace('"value":72.5', '"value":72.50'),
       POLICY_RAW.replace('"shelve_max_days":6', '"shelve_max_days":6.0'),
       '',
       'null',
@@ -237,58 +236,31 @@ describe('closed shapes and generic bounds', () => {
   });
 });
 
-describe("a policy made before the errors' cards", () => {
-  /** What the generator writes today and Home reads no more, where the fixture lacks it. */
-  const TODAY: Put[] = [
-    [['policy', 'debounce'], { checks: 3, codes: [], window_hours: 5 }],
-    [['policy', 'fix_run', 'auto_approve'], true],
-    [['policy', 'fix_run', 'wake_task'], 'trig_0Synthetic0Task'],
-    [['policy', 'health', 'grant_days'], 365],
-    [['policy', 'health', 'connections_granted'], { main: '2026-11-10', ops: '2026-11-10', ops_owner: '2026-12-03' }],
-    [['prompts'], { ops_round: '合成：巡检。', duet_full: '合成：早报。', duet_light: '合成：午报。' }],
-  ];
-  /** Every field of the rounds, the rules and the approvals: gone once the generator writes them no more. */
-  const RETIRED: Path[] = [
-    ['rules'],
-    ['policy', 'windows'],
-    ['policy', 'lease'],
-    ['policy', 'decision_token_minutes'],
-    ['policy', 'attempts'],
-    ['policy', 'harmless_validity_days'],
-    ['policy', 'debounce'],
-    ['policy', 'speak'],
-    ['policy', 'fix_run', 'ci_failures_max'],
-    ['policy', 'fix_run', 'auto_approve'],
-    ['policy', 'health', 'agent_missing_after_missed_rounds'],
-    ['policy', 'health', 'brief_unread_after_hours'],
-    ['policy', 'health', 'home_tick_stale_after_minutes'],
-    ['policy', 'owner_caps', 'approve_t2'],
-    ['policy', 'owner_caps', 'approve_code_fix'],
-    ['policy', 'agent_caps', 'ops_per_round'],
-    ['prompts'],
-  ];
-
-  it('still parses, and reads the same as one without its rules, windows, lease and round caps', async () => {
-    const today = await parsedWith(...TODAY);
-    const cards = await parsedWith(...TODAY, ...RETIRED.map((path): Put => [path]));
-    expect(cards).toEqual({ ...today, sha256: cards.sha256 });
-    expect(cards.sha256).not.toBe(today.sha256);
-    // Nothing of the old fields reaches Home: only these are read.
-    expect(Object.keys(today).sort()).toEqual([
-      'ops',
-      'policy',
-      'prompts',
-      'reserved_apps',
-      'sha256',
-      'status',
-      'version',
+describe("retired fields from before the errors' cards", () => {
+  it('refuses every retired field of the rounds, rules and approvals', async () => {
+    await eachRefused([
+      [['rules'], []],
+      [['policy', 'windows'], {}],
+      [['policy', 'lease'], {}],
+      [['policy', 'decision_token_minutes'], 15],
+      [['policy', 'attempts'], {}],
+      [['policy', 'harmless_validity_days'], 7],
+      [['policy', 'debounce'], { checks: 3, codes: [], window_hours: 5 }],
+      [['policy', 'speak'], {}],
+      [['policy', 'fix_run', 'ci_failures_max'], 3],
+      [['policy', 'fix_run', 'auto_approve'], true],
+      [['policy', 'health', 'agent_missing_after_missed_rounds'], 3],
+      [['policy', 'health', 'brief_unread_after_hours'], 24],
+      [['policy', 'health', 'home_tick_stale_after_minutes'], 60],
+      [['policy', 'home_only', 'changes'], []],
+      [['policy', 'home_only', 'effects'], []],
+      [['policy', 'owner_caps', 'approve_t2'], 2],
+      [['policy', 'owner_caps', 'approve_code_fix'], 2],
+      [['policy', 'agent_caps', 'ops_per_round'], 1],
+      [['prompts'], { ops_round: '合成：巡检。' }],
+      [['prompts'], { duet_full: '合成：早报。' }],
+      [['prompts'], { duet_light: '合成：午报。' }],
     ]);
-    expect(today.policy.owner_caps).toEqual({ total: 7, close_or_shelve: 4 });
-    expect(today.policy.agent_caps).toEqual({ ops_per_app_per_day: 2, t1_per_day: 9 });
-    expect(
-      Object.keys(today.policy).filter((key) => RETIRED.some((path) => path.length === 2 && path[1] === key)),
-    ).toEqual([]);
-    expect(today.prompts).toBeNull();
   });
 });
 

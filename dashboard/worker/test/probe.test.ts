@@ -182,7 +182,6 @@ describe('a probe that reads an OpsStatus (body ops_v1)', () => {
     generated_at: '2026-09-29T14:29:00Z',
     health: 'degraded',
     modes: { maintenance: false },
-    guard: { level: 'normal', deferred: [] },
     signals: [{ code: 'backup_stale', metrics: {} }],
     counters: { backup_age_hours: 30 },
   } as unknown as OpsStatus;

@@ -194,8 +194,6 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
   `map<string, bool>` whose only required key is `maintenance` (`required_keys` in the IDL). A deployment variable
   stays the hard bound: an app acts on the stricter of it and the runtime state an operation of its catalog sets
   (IMPLEMENTATION.md §1), and that state is reported as the signal `op_paused`, never as a mode.
-- `guard`: always `{level: "normal", reason: null, until: null, set_at: null, deferred: []}`. Nothing reads it; a
-  dashboard deployed before 2026-12-26 refuses a status without it, so it stays one more release (`ops.proto`).
 - `signals`: active conditions only, at most 16, sorted by what they cost the owner (their cards' `loss`, `now` first), then code. `metrics`
   are numbers only; `since` when the app tracks the start of the episode.
 - `counters`: numbers only, at most 32 keys; a counter the app could not read is left out.
@@ -341,7 +339,7 @@ Each app's rules and bounds are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
   ([proto/README.md](../../proto/README.md) rule 6), as `setGuard` and the field `severity` did.
 - Anything else (a removed field still read, a retyped one, a changed meaning, a new required input) is `ops-v2`: a new
   entrypoint class `OpsV2` and a new directory, served next to `Ops` until the dashboard moved. That includes
-  a new value of any enum ops-v1 writes (`Health`, `GuardLevel`, each `State`): they are closed
+  a new value of any enum ops-v1 writes (`Health`, each `State`): they are closed
   (`(common.wire.v1.closed)`), because the dashboard branches on every value, so every reader refuses an
   unknown one and `profile_breaking.py` refuses the change (`PROFILE_ENUM_CLOSED`). A changed value rule of an
   output (a format, a bound, a closed list) is refused too (`PROFILE_RULE_SAME`): older dashboards read newer

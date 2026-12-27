@@ -42,7 +42,6 @@ export const healthy = (
           generated_at: new Date().toISOString(),
           health: 'ok',
           modes: { maintenance: false },
-          guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
           signals: [],
           counters: {},
           last_backup_at: null,

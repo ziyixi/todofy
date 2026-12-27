@@ -5,7 +5,7 @@
  * counters and modes.
  */
 import { create } from '@ziyixi/proto/protobuf';
-import { file_ops_v1_ops, GuardLevel, Health, OpsStatusSchema, SignalSchema } from '@ziyixi/proto/ops/v1/ops_pb';
+import { file_ops_v1_ops, Health, OpsStatusSchema, SignalSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { JobSchema } from '@ziyixi/proto/common/jobs/v1/jobs_pb';
 import type { Job } from '@ziyixi/proto/common/jobs/v1/jobs_wire';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
@@ -165,8 +165,6 @@ export function writeStatus<const C extends Cards>(
     app: frame.app,
     generatedAt: frame.milliseconds === true ? new Date(frame.now).toISOString() : statusTime(frame.now),
     ...(url === undefined ? {} : { uiUrl: url }),
-    // Always normal (ops.proto OpsStatus.guard); it goes in the next release.
-    guard: { level: GuardLevel.NORMAL },
     capabilities: [...frame.capabilities],
   };
   try {

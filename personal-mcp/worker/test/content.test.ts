@@ -609,7 +609,6 @@ function appStatus(entry: string): ReadAppStatusResponse {
             generated_at: AT,
             health: 'degraded',
             modes: { maintenance: false },
-            guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
             signals: [{ code: 'mac_app_behind', metrics: { hours: 7 }, since: AT }],
             counters: { mac_app_build: 2929, mac_feed_build: 2931, mac_report_age_hours: 0.5 },
             last_backup_at: AT,

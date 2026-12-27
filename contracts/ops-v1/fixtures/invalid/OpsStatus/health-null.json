@@ -10,13 +10,6 @@
     "reminder_enabled": true,
     "backup_active": false
   },
-  "guard": {
-    "level": "normal",
-    "reason": null,
-    "until": null,
-    "set_at": null,
-    "deferred": []
-  },
   "signals": [],
   "counters": {
     "active_events": 2,

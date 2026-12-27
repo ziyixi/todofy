@@ -111,7 +111,6 @@ const coordinator = {
   backup_active: false,
   capacity: { used_bytes: 1000, limit_bytes: 5 * 1024 ** 3 },
   ingest_today: { messages: 4, bytes: 4096 },
-  guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
 };
 const snapshot = {
   logical_bytes: 900,

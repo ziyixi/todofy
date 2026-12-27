@@ -18,7 +18,6 @@ OPS = REPO / "contracts" / "ops-v1" / "fixtures"
 MESSAGES = {
     "CanaryDelivery": pb.CanaryDelivery,
     "CanaryResult": pb.CanaryResult,
-    "GuardState": pb.GuardState,
     "OpsReportReceipt": pb.OpsReportReceipt,
     "OpsStatus": pb.OpsStatus,
     "StartCanaryInput": pb.StartCanaryInput,
@@ -69,7 +68,7 @@ class FixturesTest(unittest.TestCase):
                     else:
                         with self.assertRaises(WireJsonError):
                             from_wire(cls, value)
-        self.assertGreaterEqual(count, 22)
+        self.assertGreaterEqual(count, 19)
 
 
 class BoundsTest(unittest.TestCase):
@@ -98,7 +97,10 @@ class SchemaTest(unittest.TestCase):
                 entry = generated[entry["$ref"].removeprefix("#/$defs/")]
             return {key: value for key, value in entry.items() if key != "description"}
 
-        self.assertEqual(set(legacy) - set(generated), {"OpsReport", "SetGuardInput", "Severity"})
+        self.assertEqual(
+            set(legacy) - set(generated),
+            {"GuardLevel", "GuardState", "OpsReport", "SetGuardInput", "Severity"},
+        )
         for name in ("App", "Counters", "Metrics", "Modes", "OpsErrorCode"):
             with self.subTest(name):
                 now = resolved(generated[name])
@@ -120,7 +122,7 @@ class NonNullTest(unittest.TestCase):
                 if singular and field.required and not field.declared_optional:
                     self.assertTrue(field.rules.non_null, f"{cls.__name__}.{field.name}")
                     checked.append(f"{cls.__name__}.{field.name}")
-        self.assertEqual(len(checked), 6)
+        self.assertEqual(len(checked), 4)
 
     def test_a_producer_cannot_write_null_for_a_required_enum_or_message(self) -> None:
         status = from_wire(pb.OpsStatus, json.loads((OPS / "OpsStatus" / "watch-ok.json").read_text(encoding="utf-8")))
@@ -129,8 +131,6 @@ class NonNullTest(unittest.TestCase):
             (pb.CanaryResult(), "state: required"),
             (pb.StartCanaryResult(), "state: required"),
             (dataclasses.replace(status.message, health=pb.Health.UNSPECIFIED), "health: required"),
-            (dataclasses.replace(status.message, guard=None), "guard: required"),
-            (pb.GuardState(), "level: required"),
         ]:
             with self.subTest(error), self.assertRaises(WireJsonError) as caught:
                 to_wire(message)

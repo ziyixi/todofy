@@ -7,13 +7,6 @@
     "modes": {
       "maintenance": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [],
     "counters": {
       "watches_active": 2,
@@ -38,13 +31,6 @@
     "modes": {
       "maintenance": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [],
     "counters": {
       "watches_active": 2,
@@ -67,13 +53,6 @@
     "health": "degraded",
     "modes": {
       "maintenance": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [
       {
@@ -127,13 +106,6 @@
     "modes": {
       "maintenance": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [
       {
         "code": "scheduler_stale",
@@ -161,13 +133,6 @@
     "health": "down",
     "modes": {
       "maintenance": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [
       {

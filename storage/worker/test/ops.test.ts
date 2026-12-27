@@ -71,7 +71,6 @@ describe('the ops-v1 status', () => {
       app: 'storage',
       health: 'ok',
       modes: { maintenance: false },
-      guard: { level: 'normal' },
       capabilities: ['op_catalog'],
       counters: {
         total_bytes: 1000,

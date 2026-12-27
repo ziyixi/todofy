@@ -717,6 +717,7 @@ export class Store extends MeteredStore {
         else if (index === 8) this.migrateV9();
       }
       if (version !== SCHEMA_VERSION) this.setMeta('schema_version', String(SCHEMA_VERSION));
+      this.sql.exec(`DELETE FROM meta WHERE key GLOB 'guard_*'`);
     });
   }
 

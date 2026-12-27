@@ -132,6 +132,9 @@ export class MailCoordinator extends DurableObject<Env> {
     // Backup status (read by every repair pass) counts only unsettled uploads,
     // not the whole intake history kept after a completed snapshot.
     state.storage.sql.exec('CREATE INDEX IF NOT EXISTS ingest_uploads_status ON ingest_uploads(status,seq)');
+    // Retired quota-brake tables: no code reads or writes them since #1347.
+    state.storage.sql.exec('DROP TABLE IF EXISTS ops_guard');
+    state.storage.sql.exec('DROP TABLE IF EXISTS ops_job_runs');
     this.capacity = new CapacityLedger(state.storage, env);
     this.restore = new NativeRestore(state.storage, env, this.capacity);
     // A snapshot's cut waits for alarm work and for a retry_failed_deliveries pass writing D1 (ops-catalog.ts).
