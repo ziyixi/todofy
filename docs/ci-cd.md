@@ -17,7 +17,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/`, `newsletter/content-config/` or the `private` pin; when Deploy state records another Router or Newsletter release; hourly; manual | Writes Model Router's monthly budget and Home's ops policy / private error cards into D1, validates and publishes Newsletter's editorial settings as a signed Flux OCI artifact (`settings-newsletter`, readable by both the tested and running Newsletter images), and moves private `main` forward to the pinned commit. It does not wait for main's CI and releases nothing: branch CI checked them ([Settings](#settings)) |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
-| [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the chosen administrator directory (the private release scope, such as a new application's namespace, the private settings Flux takes from that repository, or [Flux](../platform/flux/README.md)'s `platform/flux/controllers` and `platform/flux/releases`), and the break-glass `k3s-restart` of one declared workload (Newsletter or the Codex gateway) |
+| [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the chosen administrator directory (the private release scope, such as a new application's namespace, the private settings Flux takes from that repository, or [Flux](../platform/flux/README.md)'s `platform/flux/controllers` and `platform/flux/releases`), and the break-glass `k3s-restart` of one declared workload (Newsletter or the Codex gateway). The synthetic delivery checks verify signatures and a delayed image pull on disposable objects |
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; when Deploy finds the private application behind; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)). Its other jobs keep the browsers' Ubuntu packages in the Actions cache for CI |
@@ -518,6 +518,11 @@ When you take the private `main` into your private branch, take the public `main
 A new version of a private setting that a public reader must know first (an ops policy with a field that Home does not
 read yet) may land with that reader: Home keeps the last policy it accepted until its own release is live, and Settings
 writes the new one again after that.
+
+Private operations also runs the synthetic delivery check on a verified, forward-only source. The
+administration workflow verifies its receipts against the completed run. The per-application credential
+syncs run under the same lock as releases, including immediately after a successful infrastructure apply.
+The private runbook lists the operation selectors and their targets.
 
 ## Private lane
 

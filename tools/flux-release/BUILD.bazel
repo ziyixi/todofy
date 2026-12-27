@@ -114,6 +114,11 @@ py_library(
     name = "removals",
     srcs = ["removals.py"],
     imports = ["."],
+    # The pinned private release checks its own rendered manifests with the same deletion policy.
+    visibility = [
+        "//tools/flux-release:__subpackages__",
+        "@private//k3s:__pkg__",
+    ],
 )
 
 py_library(

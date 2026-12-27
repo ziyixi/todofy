@@ -304,12 +304,12 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "verify",
             "infra-plan",
             "infra-apply",
-            "notes-infra-plan",
-            "notes-infra-apply",
-            "notes-release",
-            "graph-infra-plan",
-            "graph-infra-apply",
-            "graph-release",
+            "unit-02-infra-plan",
+            "unit-02-infra-apply",
+            "unit-02-release",
+            "unit-01-infra-plan",
+            "unit-01-infra-apply",
+            "unit-01-release",
             "data-check",
             "k3s-future",
         ):
@@ -533,15 +533,17 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(self.deploy["services-tunnel-secret"]["with"]["operation"], "k3s-sync-services-tunnel")
         settings = {"release"}
         infra = settings | {
+            "sync-01",
+            "sync-02",
             "infra-plan",
             "infra-apply",
             "verify",
-            "notes-infra-plan",
-            "notes-infra-apply",
-            "notes-release",
-            "graph-infra-plan",
-            "graph-infra-apply",
-            "graph-release",
+            "unit-02-infra-plan",
+            "unit-02-infra-apply",
+            "unit-02-release",
+            "unit-01-infra-plan",
+            "unit-01-infra-apply",
+            "unit-01-release",
         }
         entry = ROOT / "private/ci/release.py"
         if entry.is_file():
@@ -557,7 +559,15 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 key.value: "INFRA" in {name.id for name in ast.walk(value) if isinstance(name, ast.Name)}
                 for key, value in zip(table.keys, table.values, strict=True)
             }
-            self.assertEqual({op for op, uses in needs.items() if uses and not op.startswith("qua" + "nt-")}, infra)
+            aliases = next(
+                ast.literal_eval(node.value)
+                for node in tree.body
+                if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "OPERATIONS"
+            )
+            self.assertEqual(
+                {op for op, uses in needs.items() if uses and not op.startswith("qua" + "nt-")},
+                {aliases.get(op, op) for op in infra if not op.startswith("sync-")},
+            )
         ops = workflow_data(ROOT / ".github/workflows/private-ops.yml")
         options = ops["on"]["workflow_dispatch"]["inputs"]["operation"]["options"]
         step = next(step for step in ops["jobs"]["context"]["steps"] if step.get("id") == "needs")
@@ -718,32 +728,32 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             ("verify", 0, plan + k3s % "true", "::notice::PRIVATE_OPERATION_COMPLETE\n"),
             # The second application's state shows its plan the same way, for the same reviewed apply.
             (
-                "notes-infra-plan",
+                "unit-02-infra-plan",
                 0,
                 plan,
                 "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::notice::PRIVATE_OPERATION_COMPLETE\n",
             ),
             (
-                "notes-infra-apply",
+                "unit-02-infra-apply",
                 7,
                 plan,
                 "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::error::PRIVATE_OPERATION_FAILED\n",
             ),
-            ("notes-release", 0, plan, "::notice::PRIVATE_OPERATION_COMPLETE\n"),
+            ("unit-02-release", 0, plan, "::notice::PRIVATE_OPERATION_COMPLETE\n"),
             # And the third's.
             (
-                "graph-infra-plan",
+                "unit-01-infra-plan",
                 0,
                 plan,
                 "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::notice::PRIVATE_OPERATION_COMPLETE\n",
             ),
             (
-                "graph-infra-apply",
+                "unit-01-infra-apply",
                 7,
                 plan,
                 "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::error::PRIVATE_OPERATION_FAILED\n",
             ),
-            ("graph-release", 0, plan, "::notice::PRIVATE_OPERATION_COMPLETE\n"),
+            ("unit-01-release", 0, plan, "::notice::PRIVATE_OPERATION_COMPLETE\n"),
         ]
         with tempfile.TemporaryDirectory() as directory:
             for operation, status, output, expected in cases:
@@ -1296,7 +1306,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 ("private-deploy.yml", "release"): ("${{ needs.select.outputs.source }}", "true"),
                 ("private-ops.yml", "operate"): (
                     "${{ needs.context.outputs.source }}",
-                    "${{ inputs.operation == 'release' }}",
+                    "${{ inputs.operation == 'release' || inputs.operation == 'delivery-proof' }}",
                 ),
             },
         )
@@ -1304,7 +1314,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         expression = operations["jobs"]["operate"]["with"]["require_forward"]
         for operation in operations["on"]["workflow_dispatch"]["inputs"]["operation"]["options"]:
             with self.subTest(operation=operation):
-                self.assertIs(evaluate(expression, {"inputs.operation": operation}), operation == "release")
+                self.assertIs(
+                    evaluate(expression, {"inputs.operation": operation}), operation in {"release", "delivery-proof"}
+                )
         context = operations["jobs"]["context"]
         self.assertEqual(context["permissions"], {"contents": "read", "actions": "read"})
         self.assertEqual(context["outputs"]["source"], "${{ steps.source.outputs.source }}")
@@ -1378,9 +1390,11 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
         self.assertEqual(
             workflow["on"]["workflow_dispatch"]["inputs"]["operation"]["options"],
-            ["k3s-check", "k3s-plan", "k3s-apply", "k3s-restart"],
+            ["k3s-check", "k3s-plan", "k3s-apply", "k3s-restart", "k3s-proof", "k3s-pull"],
         )
-        self.assertEqual(set(workflow["on"]["workflow_dispatch"]["inputs"]), {"operation", "manifests", "workload"})
+        self.assertEqual(
+            set(workflow["on"]["workflow_dispatch"]["inputs"]), {"operation", "manifests", "workload", "proof_run"}
+        )
         # The administrator directories; the private code refuses any other.
         self.assertEqual(
             workflow["on"]["workflow_dispatch"]["inputs"]["manifests"]["options"],
@@ -1440,8 +1454,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(entry["env"]["PRIVATE_K3S_WORKLOAD"], "${{ inputs.workload }}")
         self.assertEqual(
             entry["env"]["PRIVATE_IMAGE_PULL_TOKEN"],
-            "${{ inputs.operation == 'k3s-apply' && inputs.manifests == 'private/k3s/flux'"
-            " && secrets.PRIVATE_IMAGE_PULL_TOKEN || '' }}",
+            "${{ ((inputs.operation == 'k3s-apply' && inputs.manifests == 'private/k3s/flux') "
+            + "|| inputs.operation == 'k3s-proof' || inputs.operation == 'k3s-pull') "
+            + "&& secrets.PRIVATE_IMAGE_PULL_TOKEN || '' }}",
         )
         self.assertEqual(
             entry["env"]["PRIVATE_SETTINGS_KEY"],
