@@ -322,7 +322,8 @@ def _app_cards(
     named_op: set[tuple[str, str]] = set()
     for row in _rows(manifest, where, FIELDS | {EXPLAINS} if private else FIELDS):
         placed = row.get("source", source)
-        need(placed == source or (app == HOME_APP and placed in HOME_SOURCES), f"{where}.source")
+        own_entry = private and isinstance(placed, str) and re.fullmatch(rf"{app}(?:-[a-z0-9]+)*", placed) is not None
+        need(placed == source or own_entry or (app == HOME_APP and placed in HOME_SOURCES), f"{where}.source")
         need("extra" not in row, f"{where}.extra (a plugin's)")
         if "test" in row:
             _match(PRIVATE_TEST if private else TEST, row["test"], f"{where}.test (a fault test)")
@@ -431,7 +432,8 @@ def load(root: Path, apps: Mapping[str, dict]) -> Signals:
 
 def load_private(root: Path, apps: Mapping[str, dict], private: Mapping[str, dict]) -> Signals:
     """The cards of the private apps (`private`, their manifests by directory), checked beside the public ones. Home
-    reads a private app's status under its entry `<app>-ops`, so that is its cards' source. Once one private app has
+    reads a private app's status under its entry `<app>-ops`, so that is its cards' source; a card of another of its
+    entries (a probe's `x-probe-reason`) says which, and Home refuses one it does not have. Once one private app has
     cards, each of them needs its own or a reason for none."""
     if not any("signals" in manifest or "signals_none" in manifest for manifest in private.values()):
         return Signals({}, none={})

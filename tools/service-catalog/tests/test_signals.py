@@ -226,6 +226,15 @@ class PrivateTests(Case):
         self.assertEqual([card.key for card in found.all()], ["demo-ops/copy_failed", "demo-ops/jam"])
         self.assertEqual(found.find("demo-ops", "jam").explains, (("mail", "stuck"),))
 
+    def test_a_card_may_stand_under_another_entry_of_the_app(self):
+        found = self.private(demo=app("demo", row("jam"), row("jam", NOW + 'source = "demo-weekly"\n')))
+        self.assertEqual([card.key for card in found.all()], ["demo-ops/jam", "demo-weekly/jam"])
+        for source in ("mail", "demos", "demo-", "*", "dashboard"):
+            with self.subTest(source):
+                card = row("jam", NOW + f'source = "{source}"\n')
+                self.refused_private("demo.signals.source", demo=app("demo", card))
+        self.refused("mail.signals.source", mail=app("mail", row("stuck", NOW + 'source = "mail-weekly"\n')))
+
     def test_none_is_asked_for_before_the_first_app_has_any(self):
         self.assertEqual(self.private(demo=app("demo"), other=app("other")).all(), [])
         self.refused_private("other.signals .no card", demo=app("demo", row("jam")), other=app("other"))
