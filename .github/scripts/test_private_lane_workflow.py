@@ -693,11 +693,15 @@ class Workflow(unittest.TestCase):
         self.assertEqual(set(operations), set(declared))
         self.assertEqual(
             operations["PRIVATE_RECOVERY_SECRETS"],
-            "${{ inputs.operation == 'notes-release' && secrets.PRIVATE_RECOVERY_SECRETS || '' }}",
+            "${{ ("
+            + " || ".join(
+                f"inputs.operation == '{name}'" for name in ("unit-02-release", "unit-02-infra-apply", "sync-02")
+            )
+            + ") && secrets.PRIVATE_RECOVERY_SECRETS || '' }}",
         )
-        # Only the two publishing operations that consume the report key may receive it.
         report = release["secrets"]["FLEET_REPORT_HMAC_KEY"].removeprefix("${{ ").removesuffix(" }}")
-        condition = "(inputs.operation == 'release' || inputs.operation == 'graph-release')"
+        allowed = ("release", "unit-01-release", "unit-01-infra-apply", "unit-02-infra-apply", "sync-01", "sync-02")
+        condition = "(" + " || ".join(f"inputs.operation == '{name}'" for name in allowed) + ")"
         self.assertEqual(operations["FLEET_REPORT_HMAC_KEY"], "${{ " + condition + " && " + report + " || '' }}")
         self.assertNotIn("steps", release)
         text = json.dumps({key: release.get(key) for key in ("with", "secrets", "if")})

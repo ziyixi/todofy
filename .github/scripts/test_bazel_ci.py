@@ -3310,7 +3310,7 @@ exec "$SYNTHETIC_GIT" "$@"
                 )
         scheduled = {"github.event_name": "schedule", "inputs.operation": None, "inputs.manifests": None}
         self.assertEqual(evaluate(operate["with"]["operation"], scheduled, strict=True), "restore-check")
-        self.assertEqual(evaluate(operate["with"]["manifests"], scheduled, strict=True), "private/k3s/manifests")
+        self.assertEqual(evaluate(operate["with"]["manifests"], scheduled, strict=True), "")
         self.assertIs(evaluate(operate["with"]["require_forward"], scheduled, strict=True), False)
         self.assertFalse(any(job.get("uses") == "./.github/workflows/ci.yml" for job in jobs.values()))
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
@@ -3448,8 +3448,8 @@ exec "$SYNTHETIC_GIT" "$@"
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")
         choices = operations["on"]["workflow_dispatch"]["inputs"]["operation"]["options"]
         self.assertTrue({"k3s-check", "k3s-plan", "k3s-apply", "k3s-cutover"} <= set(choices))
-        self.assertTrue({"notes-infra-plan", "notes-infra-apply", "notes-release"} <= set(choices))
-        self.assertTrue({"graph-infra-plan", "graph-infra-apply", "graph-release"} <= set(choices))
+        self.assertTrue({"unit-02-infra-plan", "unit-02-infra-apply", "unit-02-release"} <= set(choices))
+        self.assertTrue({"unit-01-infra-plan", "unit-01-infra-apply", "unit-01-release"} <= set(choices))
         self.assertEqual(operations["jobs"]["operate"]["permissions"]["id-token"], "write")
 
     def test_artifact_producers_have_no_production_permissions(self):

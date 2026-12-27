@@ -18,6 +18,12 @@ on:
           - k3s-plan
           - k3s-apply
           - k3s-restart
+          - k3s-proof
+          - k3s-pull
+      proof_run:
+        description: Completed synthetic publication run for verification only
+        type: string
+        default: ''
       manifests:
         description: For k3s-plan and k3s-apply only, the directory (the private code refuses any other)
         type: choice
@@ -89,9 +95,11 @@ jobs:
           # The administration user plans and applies only these directories; the private code refuses any other.
           PRIVATE_K3S_MANIFESTS: ${{ inputs.manifests }}
           PRIVATE_K3S_WORKLOAD: ${{ inputs.workload }}
+          PRIVATE_PROOF_RUN: ${{ inputs.proof_run }}
           # What Flux in the cluster reads the private repository's settings with: the read-only checkout key, which an
           # apply of private/k3s/flux writes there (the entry point drops it for every other operation).
           PRIVATE_SETTINGS_KEY: ${{ inputs.manifests == 'private/k3s/flux' && secrets.TODOFY_PRIVATE_SSH_KEY || '' }}
+          PRIVATE_IMAGE_PULL_TOKEN: ${{ ((inputs.operation == 'k3s-apply' && inputs.manifests == 'private/k3s/flux') || inputs.operation == 'k3s-proof' || inputs.operation == 'k3s-pull') && secrets.PRIVATE_IMAGE_PULL_TOKEN || '' }}
           K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
           PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
@@ -102,7 +110,7 @@ jobs:
         # the public log shows the exit status, fixed codes and the bounded plan result.
         run: |
           case "$PRIVATE_RELEASE_OPERATION" in
-            k3s-check|k3s-plan|k3s-apply|k3s-restart) ;;
+            k3s-check|k3s-plan|k3s-apply|k3s-restart|k3s-proof|k3s-pull) ;;
             *) echo "::error::PRIVATE_ADMINISTRATION_OPERATION_INVALID"; exit 1 ;;
           esac
           log="$RUNNER_TEMP/private-operation.log"
@@ -110,6 +118,9 @@ jobs:
           status=0
           # The entry point's checked source is the commit this job checked out (its GITHUB_SHA).
           GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?
+          if [ "$status" = 0 ]; then
+            sed -n -E 's/^(DELIVERY_SIGNATURES_VERIFIED|DELIVERY_FRESH_PULL_VERIFIED)$/::notice::\1/p' "$log"
+          fi
           if [ "$PRIVATE_RELEASE_OPERATION" = k3s-plan ]; then
             changed=$(sed -n -E 's/^\{"event":"k3s_operation","operation":"plan",.*"changed":(true|false)\}$/\1/p' "$log" | tail -n 1)
             case "$status:$changed" in
