@@ -68,7 +68,10 @@
     {"enum": "dashboard.ui.v1.PasskeyPurposeKind", "name": "PASSKEY_PURPOSE_KIND_GUARD_CLEAR", "number": 9, "since": "2026-12-26", "reason": "the brake for Workers Free is gone: the account is on Workers Paid, where nothing triggered it, and the owner never used its button"},
     {"enum": "dashboard.ui.v1.PasskeyPurposeKind", "name": "PASSKEY_PURPOSE_KIND_UNDO", "number": 10, "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"},
     {"enum": "dashboard.ui.v1.QuotaPlan", "name": "QUOTA_PLAN_FREE", "number": 1, "since": "2026-12-26", "reason": "the account is on Workers Paid and Home judges by its allowances alone: there is no other plan to switch to"},
-    {"enum": "dashboard.ui.v1.ErrorReason", "name": "ERROR_REASON_REFRESH_REQUIRED", "number": 5, "since": "2026-12-26", "reason": "only OverrideGuard answered it"}
+    {"enum": "dashboard.ui.v1.ErrorReason", "name": "ERROR_REASON_REFRESH_REQUIRED", "number": 5, "since": "2026-12-26", "reason": "only OverrideGuard answered it"},
+    {"enum": "newsletter.ui.v1.ConfigState.State", "name": "STATE_PENDING", "number": 2, "since": "2026-12-26", "reason": "Flux delivers ConfigMap/settings-newsletter directly; the config-sync poller and its pending state are retired"},
+    {"enum": "newsletter.ui.v1.ConfigState.State", "name": "STATE_STALE", "number": 4, "since": "2026-12-26", "reason": "Flux delivers ConfigMap/settings-newsletter directly; the config-sync poller and its stale-poll state are retired"},
+    {"enum": "newsletter.ui.v1.ConfigState.State", "name": "STATE_PINNED", "number": 5, "since": "2026-12-26", "reason": "Flux delivers ConfigMap/settings-newsletter directly; local bundle pinning is retired"}
   ],
   "fields": [
     {"field": "flows.ui.v1.Flow.month_cost_usd", "number": 13, "since": "2026-12-26", "reason": "the price is a rolling thirty-day total"},
@@ -209,7 +212,16 @@
     {"field": "dashboard.ui.v1.PasskeyPurpose.change", "number": 11, "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"},
     {"field": "dashboard.ui.v1.OpsChange.undoable", "number": 6, "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"},
     {"field": "dashboard.ops.v1.OwnerCommand.change_id", "number": 8, "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"},
-    {"field": "ops.v1.OpsStatus.guard", "number": 6, "since": "2026-12-26", "reason": "the brake for Workers Free is gone and Home accepts statuses without guard; no app defers work any more"}
+    {"field": "ops.v1.OpsStatus.guard", "number": 6, "since": "2026-12-26", "reason": "the brake for Workers Free is gone and Home accepts statuses without guard; no app defers work any more"},
+    {"field": "fleet.telemetry.v1.NewsletterConfigSync.wanted_revision", "number": 3, "since": "2026-12-26", "reason": "Flux delivers ConfigMap/settings-newsletter directly; the config-sync poller target revision is retired"},
+    {"field": "fleet.telemetry.v1.NewsletterConfigSync.wanted_digest", "number": 4, "since": "2026-12-26", "reason": "Flux delivers ConfigMap/settings-newsletter directly; the config-sync poller target digest is retired"},
+    {"field": "fleet.telemetry.v1.NewsletterConfigSync.wanted_commit", "number": 5, "since": "2026-12-26", "reason": "Flux delivers ConfigMap/settings-newsletter directly; the published branch commit is retired"},
+    {"field": "fleet.telemetry.v1.NewsletterConfigSync.pinned_digest", "number": 6, "since": "2026-12-26", "reason": "Flux delivers ConfigMap/settings-newsletter directly; local bundle pinning is retired"},
+    {"field": "newsletter.ui.v1.ConfigState.pinned", "number": 3, "since": "2026-12-26", "reason": "Flux delivers ConfigMap/settings-newsletter directly; local bundle pinning is retired"},
+    {"field": "newsletter.ui.v1.ConfigState.wanted_revision", "number": 4, "since": "2026-12-26", "reason": "Flux delivers ConfigMap/settings-newsletter directly; the config-sync poller target revision is retired"},
+    {"field": "newsletter.ui.v1.ConfigState.wanted_digest", "number": 10, "since": "2026-12-26", "reason": "Flux delivers ConfigMap/settings-newsletter directly; the config-sync poller target digest is retired"},
+    {"field": "newsletter.ui.v1.ConfigState.wanted_commit", "number": 11, "since": "2026-12-26", "reason": "Flux delivers ConfigMap/settings-newsletter directly; the published branch commit is retired"},
+    {"field": "newsletter.ui.v1.ConfigState.pinned_digest", "number": 12, "since": "2026-12-26", "reason": "Flux delivers ConfigMap/settings-newsletter directly; local bundle pinning is retired"}
   ],
   "allowed_values": [
     {"field": "dashboard.ui.v1.OverrideGuardRequest.app", "value": "lab", "since": "2026-10-05", "reason": "Home no longer binds that app"},

@@ -278,6 +278,10 @@ func readConfigSync(raw json.RawMessage, sync *telemetry.NewsletterConfigSync) b
 			delete(fields, name)
 		}
 	}
+	// Strip retired poller fields so an observer rolling ahead of Newsletter still parses cleanly.
+	for _, retired := range []string{"wanted_revision", "wanted_digest", "wanted_commit", "pinned_digest"} {
+		delete(fields, retired)
+	}
 	for source, target := range map[string]string{"last_attempt": "last_attempt_time", "last_success": "last_success_time"} {
 		if _, given := fields[source]; !given {
 			continue

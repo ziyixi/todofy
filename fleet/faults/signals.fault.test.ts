@@ -62,8 +62,6 @@ const config = (values: (observer: Observer) => Partial<NonNullable<Newsletter['
     config_sync: {
       active_revision: REVISION,
       active_digest: DIGEST,
-      wanted_revision: REVISION,
-      wanted_digest: DIGEST,
       last_attempt_time: observer.ago(1),
       ...values(observer),
     },
