@@ -193,7 +193,8 @@ class Prepare(unittest.TestCase):
             for item in yaml.safe_load_all(path.read_text())
             if item["kind"] == "OCIRepository"
         }
-        self.assertEqual(names, set(UNITS))
+        # settings-newsletter is published by settings.yml rather than Deploy.
+        self.assertEqual(names, set(UNITS) | {"settings-newsletter"})
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ unittest_test(
         "//newsletter/src/newsletter:bootstrap_inputs",
         "//packages/py-jobkit:jobkit.py",
         "//platform:apparmor_profile",
+        "//platform:flux_manifests",
         "//platform:manifests",
         "//platform/go/cmd/platform",
         "//tools/bazel/python:test_cli_bin",

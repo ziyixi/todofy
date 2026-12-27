@@ -9,16 +9,24 @@ drill's bundle changed would stay beside this commit's.
 Standard library only: clean_host.py runs it with the host's own Python.
 """
 
+import contextlib
 import json
+import shutil
 import subprocess
-from collections.abc import Callable
+import tempfile
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 NAMESPACE = "flux-system"
 # The Kustomizations of platform/flux/releases, and the directory each one's artifact holds.
-RELEASES = {path.parent.name: path.parent.name for path in (ROOT / "platform/k3s").glob("*/release.properties")}
-RELEASES["k3s"] = "platform/host-upgrade"
+RELEASES = {
+    path.parent.name: f"platform/k3s/{path.parent.name}"
+    for path in (ROOT / "platform/k3s").glob("*/release.properties")
+}
+RELEASES["k3s"] = "platform/k3s/platform/host-upgrade"
+RELEASES["settings-newsletter"] = "platform/flux/settings-newsletter"
+SETTINGS_RELEASES = frozenset({"settings-newsletter"})
 
 Kubectl = Callable[..., subprocess.CompletedProcess]
 
@@ -37,6 +45,22 @@ def suspend(releases: dict) -> dict:
     return {**releases, "items": [{**item, "spec": {**item["spec"], "suspend": True}} for item in releases["items"]]}
 
 
+@contextlib.contextmanager
+def _manifest_dir(name: str) -> Iterator[Path]:
+    source = ROOT / RELEASES[name]
+    if name not in SETTINGS_RELEASES:
+        yield source
+        return
+    with tempfile.TemporaryDirectory() as temporary:
+        staged = Path(temporary)
+        shutil.copy2(source / "kustomization.yaml", staged / "kustomization.yaml")
+        (staged / "bundle.json").write_text(
+            json.dumps({"schema_version": 1, "revision": "0" * 40, "files": {}}) + "\n",
+            encoding="utf-8",
+        )
+        yield staged
+
+
 def run(kubectl: Kubectl) -> dict:
     result = kubectl("-n", NAMESPACE, "get", "deployments,kustomizations.kustomize.toolkit.fluxcd.io", "-o", "json")
     require(result.returncode == 0, "FLUX_DRILL_KUBECTL_FAILED")
@@ -50,16 +74,17 @@ def run(kubectl: Kubectl) -> dict:
     require(set(releases) == set(RELEASES), "FLUX_RELEASES_CHANGED")
     require(all(spec.get("suspend") is True for spec in releases.values()), "FLUX_RELEASE_NOT_SUSPENDED")
     for name, spec in sorted(releases.items()):
-        answer = kubectl(
-            "apply",
-            "--server-side",
-            "--force-conflicts",
-            "--field-manager=personal-cloud",
-            "--dry-run=server",
-            f"--as=system:serviceaccount:{NAMESPACE}:{spec['serviceAccountName']}",
-            "-k",
-            str(ROOT / "platform/k3s" / RELEASES[name]),
-        )
+        with _manifest_dir(name) as directory:
+            answer = kubectl(
+                "apply",
+                "--server-side",
+                "--force-conflicts",
+                "--field-manager=personal-cloud",
+                "--dry-run=server",
+                f"--as=system:serviceaccount:{NAMESPACE}:{spec['serviceAccountName']}",
+                "-k",
+                str(directory),
+            )
         if answer.returncode:
             print(json.dumps({"release": name, "refused": answer.stderr.decode(errors="replace")[-2000:]}), flush=True)
             raise FluxDrillError("FLUX_RELEASE_REFUSED")

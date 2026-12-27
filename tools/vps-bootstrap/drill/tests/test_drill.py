@@ -708,20 +708,24 @@ class DrillTests(unittest.TestCase):
                     for name in flux_drill.RELEASES
                 ]
                 return subprocess.CompletedProcess(args, 0, json.dumps({"items": items}).encode(), b"")
-            applied.append((args[5].rsplit(":", 1)[1], args[-1]))
+            identity = args[5].rsplit(":", 1)[1]
+            directory = Path(args[-1])
+            self.assertTrue((directory / "kustomization.yaml").is_file(), str(directory))
+            if identity == "identity-settings-newsletter":
+                self.assertTrue((directory / "bundle.json").is_file(), str(directory))
+            applied.append((identity, str(directory)))
             refused = args[-1].endswith("/" + refuse) if refuse else False
             return subprocess.CompletedProcess(args, int(refused), b"", b"forbidden" if refused else b"")
 
         self.assertEqual(flux_drill.run(kubectl), {"controllers": 2, "releases": len(flux_drill.RELEASES)})
         self.assertEqual(
-            applied,
-            [
-                ("identity-" + name, str(ROOT / "platform/k3s" / directory))
-                for name, directory in sorted(flux_drill.RELEASES.items())
-            ],
+            [identity for identity, _ in applied], ["identity-" + name for name in sorted(flux_drill.RELEASES)]
         )
-        for _, directory in applied:
-            self.assertTrue((Path(directory) / "kustomization.yaml").is_file(), directory)
+        for (identity, directory), (name, expected_rel) in zip(
+            applied, sorted(flux_drill.RELEASES.items()), strict=True
+        ):
+            if name not in flux_drill.SETTINGS_RELEASES:
+                self.assertEqual(directory, str(ROOT / expected_rel), identity)
         with (
             contextlib.redirect_stdout(io.StringIO()),
             self.assertRaisesRegex(flux_drill.FluxDrillError, "FLUX_RELEASE_REFUSED"),
