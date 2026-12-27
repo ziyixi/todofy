@@ -118,6 +118,7 @@ jobs:
           status=0
           # The entry point's checked source is the commit this job checked out (its GITHUB_SHA).
           GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?
+          sed -n -E 's/^(DELIVERY_VOLUME=(recorded|matched|new|retained|unsafe)|DELIVERY_MANAGER=(kubectl|standard|unexpected)|DELIVERY_PREFLIGHT=[0-9]{1,4},[0-9]{1,3}|DELIVERY_ACCESS_RETIRED)$/::notice::\1/p' "$log"
           if [ "$status" = 0 ]; then
             sed -n -E 's/^(DELIVERY_SIGNATURES_VERIFIED|DELIVERY_FRESH_PULL_VERIFIED|DELIVERY_RETIRED|DELIVERY_LOCK=(absent|open|locked)|DELIVERY_WAIT=(source_absent|signature|create_forbidden|apply_forbidden|field_conflict|pending)|DELIVERY_RESTORE=(current|restored|nothing_recorded))$/::notice::\1/p' "$log"
           fi

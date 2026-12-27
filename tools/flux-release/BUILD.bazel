@@ -148,6 +148,20 @@ py_library(
     ],
 )
 
+# The private release entry point builds this checked reader and supplies a stage over stdin.
+py_binary(
+    name = "delivery_cli",
+    srcs = ["delivery_cli.py"],
+    data = ["//config:cloud.toml"],
+    legacy_create_init = False,
+    visibility = ["@private//k3s:__pkg__"],
+    deps = [
+        ":status",
+        ":transport",
+        "//tools/cloud-config:cloud_profile",
+    ],
+)
+
 py_binary(
     name = "observe_cli",
     srcs = ["observe.py"],

@@ -82,6 +82,32 @@ class TransportPolicy(unittest.TestCase):
         self.assertEqual(request.headers["cf-access-client-id"], CREDENTIALS["PLATFORM_ACCESS_CLIENT_ID"])
         self.assertNotIn("authorization", request.headers)
 
+    def test_only_a_named_receipt_with_a_consistent_digest_is_accepted(self):
+        payload = {"name": "deliveries/unit-one", "state": "ready", "manifest_digest": "sha256:" + "3" * 64}
+        paths = []
+
+        def handler(request):
+            paths.append((request.method, request.url.path))
+            return httpx.Response(200, json=payload)
+
+        transport = Transport(HOST, CREDENTIALS, transport=httpx.MockTransport(handler))
+        with self.assertRaises(ReleaseFailure):
+            transport.delivery("../unit")
+        self.assertEqual(transport.delivery("unit-one").manifest_digest, payload["manifest_digest"])
+        self.assertEqual(paths, [("GET", "/api/v1/deliveries/unit-one")])
+        payload["state"] = "locked"
+        self.assertEqual(transport.delivery("unit-one").state, "locked")
+        with self.assertRaises(ReleaseFailure):
+            transport.delivery("different")
+        payload["state"] = "pending"
+        with self.assertRaises(ReleaseFailure):
+            transport.delivery("unit-one")
+        del payload["manifest_digest"]
+        self.assertIsNone(transport.delivery("unit-one").manifest_digest)
+        payload["state"] = "ready"
+        with self.assertRaises(ReleaseFailure):
+            transport.delivery("unit-one")
+
     def test_unsafe_answers_leave_only_a_code(self):
         refused = RpcError("UNAVAILABLE", "UNAVAILABLE", "Later.", domain="platform.ziyixi.science")
         for response, kind, code in (
