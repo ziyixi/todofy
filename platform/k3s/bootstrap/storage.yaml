@@ -119,36 +119,6 @@ spec:
       storage: 1Gi
 ---
 apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: personal-cloud-newsletter-config
-spec:
-  capacity:
-    storage: 1Gi
-  accessModes: [ReadWriteOnce]
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: ''
-  claimRef:
-    name: newsletter-config
-    namespace: personal-cloud
-  hostPath:
-    path: /srv/todofy/newsletter/config
-    type: Directory
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: newsletter-config
-  namespace: personal-cloud
-spec:
-  accessModes: [ReadWriteOnce]
-  storageClassName: ''
-  volumeName: personal-cloud-newsletter-config
-  resources:
-    requests:
-      storage: 1Gi
----
-apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: kv-store-data

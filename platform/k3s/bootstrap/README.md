@@ -33,7 +33,7 @@ No long-lived ServiceAccount Secret or host Kubernetes token is provisioned. The
 observer's separate HMAC credential only submits bounded metadata to Fleet; it has
 no deployment credential. See [ServiceAccount lifecycle](https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/).
 
-Five static PV/PVC pairs prebind the exact existing single-node directories. A sixth claim, `kv-store-data`, holds the
+Four static PV/PVC pairs prebind the exact existing single-node directories. A fifth claim, `kv-store-data`, holds the
 data of a service that is gone and leaves once a copy elsewhere is proven. K3s's own `local-path` provisioner made its
 volume, so deleting the claim deletes the files too:
 
@@ -43,7 +43,6 @@ volume, so deleting the claim deletes the files too:
 | `platform-state` | `<state_root>/platform` | the backup job's record and unfinished copy |
 | `newsletter-data` | `<state_root>/newsletter/data` | Newsletter's existing persistent state |
 | `newsletter-auth` | `<state_root>/newsletter/auth` | Codex gateway's subscription login (the claim keeps its original name) |
-| `newsletter-config` | `<state_root>/newsletter/config` | public content configuration; writable by config sync, read-only in engine |
 
 `hostPath.type: Directory` makes a missing directory fail instead of silently creating an empty
 replacement. The installer prepares paths and preserves existing data before Pods start. Runtime
