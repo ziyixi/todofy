@@ -23,8 +23,8 @@
     },
     "dashboard": {
       "desired": "305fb624c5f431b95579576f42bc3d85e137dfbf",
-      "observed": "8b653ef0e451e6056e4767133eaec8f054ec3486",
-      "state": "due"
+      "observed": "8e2182e1b9c3c86017280a840912ef03fa64f0a6",
+      "state": "converged"
     },
     "fleet": {
       "desired": "305fb624c5f431b95579576f42bc3d85e137dfbf",
@@ -38,7 +38,7 @@
     },
     "infra": {
       "desired": "8b653ef0e451e6056e4767133eaec8f054ec3486",
-      "observed": "8b653ef0e451e6056e4767133eaec8f054ec3486",
+      "observed": "8e2182e1b9c3c86017280a840912ef03fa64f0a6",
       "state": "converged"
     },
     "kv-store": {
@@ -102,8 +102,8 @@
       "state": "converged"
     },
     "private": {
-      "desired": "8e2182e1b9c3c86017280a840912ef03fa64f0a6",
-      "observed": "315cdfcf7766a7bba896e18038259cc483537701",
+      "desired": "c51cb30594d4501c5154d0673c31775b46467ab7",
+      "observed": "8e2182e1b9c3c86017280a840912ef03fa64f0a6",
       "state": "due"
     },
     "recall": {
@@ -161,14 +161,14 @@
   "failures": {},
   "format": "deploy-desired-v1",
   "green": {
-    "id": 52019315391,
-    "run": "https://github.com/ziyixi/todofy/actions/runs/52019315391",
-    "source": "8e2182e1b9c3c86017280a840912ef03fa64f0a6",
-    "tree": "b646c1053c8a4001c4a8da2f7e67f031cf0e7cfb"
+    "id": 52034023645,
+    "run": "https://github.com/ziyixi/todofy/actions/runs/52034023645",
+    "source": "c51cb30594d4501c5154d0673c31775b46467ab7",
+    "tree": "1853ea0fa5d05a068408e0917355a319fcc85a3e"
   },
   "holds": [],
   "retried": {},
-  "run": 52019416801,
+  "run": 52034678225,
   "units": {
     "api": {
       "check": {
@@ -333,8 +333,8 @@
     "private": {
       "gitlink": "82a0fde978efceb15f204ec30240aad16e786a50",
       "kind": "private",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/52019315391",
-      "source": "8e2182e1b9c3c86017280a840912ef03fa64f0a6"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/52034023645",
+      "source": "c51cb30594d4501c5154d0673c31775b46467ab7"
     },
     "recall": {
       "check": {
