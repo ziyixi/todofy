@@ -28,7 +28,6 @@ import { fixtures, OPS_CONTRACT } from './fixtures.ts';
 const MESSAGES: Record<string, DescMessage> = {
   CanaryDelivery: ops.CanaryDeliverySchema,
   CanaryResult: ops.CanaryResultSchema,
-  GuardState: ops.GuardStateSchema,
   OpsReportReceipt: ops.OpsReportReceiptSchema,
   OpsStatus: ops.OpsStatusSchema,
   StartCanaryInput: ops.StartCanaryInputSchema,
@@ -83,7 +82,7 @@ describe('the rules give the contract’s verdicts', () => {
   );
 
   test('a strict read (a producer’s view, the generated JSON Schema’s) refuses every invalid fixture', () => {
-    expect(invalid.length).toBeGreaterThanOrEqual(22);
+    expect(invalid.length).toBeGreaterThanOrEqual(19);
     for (const { def, key, value } of invalid) {
       expect(() => fromWire(MESSAGES[def] as DescMessage, value, { strict: true }), key).toThrow(WireJsonError);
     }
@@ -168,7 +167,6 @@ describe('the services are each app’s entrypoint', () => {
     expect(fieldRules(ops.OpsStatusSchema.field.app).allowed).toEqual([]);
     expect(fieldRules(ops.OpsStatusSchema.field.app).format).toBe('AppName');
     expect(wireEnum(ops.ErrorCodeSchema, ops.ErrorCode).names).toEqual(['invalid_input', 'busy', 'unavailable']);
-    expect(wireEnum(ops.GuardLevelSchema, ops.GuardLevel).names).toEqual(['normal', 'shed']);
   });
 
   test('every REQUIRED enum and message is non_null and every enum on the wire is closed', () => {
@@ -184,7 +182,7 @@ describe('the services are each app’s entrypoint', () => {
         }
       }
     }
-    expect(checked).toHaveLength(6);
+    expect(checked).toHaveLength(4);
   });
 
   test('a producer cannot write null for a REQUIRED enum or message', () => {
@@ -201,11 +199,6 @@ describe('the services are each app’s entrypoint', () => {
     expect(() =>
       toWire(ops.OpsStatusSchema, create(ops.OpsStatusSchema, { ...status, health: ops.Health.UNSPECIFIED })),
     ).toThrow(new WireJsonError('health: required'));
-    expect(() => toWire(ops.OpsStatusSchema, create(ops.OpsStatusSchema, { ...status, guard: undefined }))).toThrow(
-      new WireJsonError('guard: required'),
-    );
-    const guard = create(ops.GuardStateSchema, { level: ops.GuardLevel.UNSPECIFIED });
-    expect(() => toWire(ops.GuardStateSchema, guard)).toThrow(new WireJsonError('level: required'));
   });
 });
 

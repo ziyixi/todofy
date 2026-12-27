@@ -66,7 +66,6 @@
   "read/CanaryResult/processing.json": {
     "state": "processing"
   },
-  "read/GuardState/normal.json": null,
   "read/OpsReportReceipt/kept-newer.json": null,
   "read/OpsReportReceipt/stored.json": null,
   "read/OpsStatus/codex-gateway-ok.json": {
@@ -76,13 +75,6 @@
     "health": "ok",
     "modes": {
       "maintenance": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [],
     "counters": {
@@ -101,13 +93,6 @@
       "maintenance": false,
       "notifications": true
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [],
     "counters": {
       "heartbeat_age_seconds": 0
@@ -123,13 +108,6 @@
     "health": "degraded",
     "modes": {
       "maintenance": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [
       {
@@ -162,13 +140,6 @@
     "modes": {
       "maintenance": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [],
     "counters": {
       "database_ready": 1,
@@ -191,13 +162,6 @@
       "send_paused": false,
       "forwarding": true,
       "backup_active": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [
       {
@@ -256,13 +220,6 @@
       "forwarding": true,
       "backup_active": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [
       {
         "code": "maintenance_mode",
@@ -290,13 +247,6 @@
       "send_paused": false,
       "forwarding": true,
       "backup_active": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [],
     "counters": {
@@ -333,13 +283,6 @@
       "sorting_off": false,
       "mode_limited": false,
       "breaker": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [
       {
@@ -389,13 +332,6 @@
       "mode_limited": false,
       "breaker": true
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [
       {
         "code": "gmail_auth_failed",
@@ -443,13 +379,6 @@
       "mode_limited": false,
       "breaker": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [],
     "counters": {
       "decided_today": 34,
@@ -475,13 +404,6 @@
       "maintenance": false,
       "notifications": true
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [],
     "counters": {
       "heartbeat_age_seconds": 0
@@ -498,13 +420,6 @@
     "modes": {
       "maintenance": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [],
     "counters": {},
     "last_backup_at": null,
@@ -518,13 +433,6 @@
     "health": "ok",
     "modes": {
       "maintenance": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [],
     "counters": {
@@ -548,13 +456,6 @@
     "health": "degraded",
     "modes": {
       "maintenance": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [
       {
@@ -624,13 +525,6 @@
     "modes": {
       "maintenance": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [],
     "counters": {
       "visits_today": 120,
@@ -653,13 +547,6 @@
       "maintenance": false,
       "processing_paused": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [
       {
         "code": "status_unavailable",
@@ -681,13 +568,6 @@
     "health": "ok",
     "modes": {
       "maintenance": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [],
     "counters": {
@@ -713,13 +593,6 @@
       "maintenance": false,
       "processing_paused": false,
       "backup_active": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [
       {
@@ -774,13 +647,6 @@
       "processing_paused": false,
       "backup_active": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [],
     "counters": {
       "active_events": 2,
@@ -808,13 +674,6 @@
     "health": "degraded",
     "modes": {
       "maintenance": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [
       {
@@ -867,13 +726,6 @@
     "health": "ok",
     "modes": {
       "maintenance": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [],
     "counters": {
@@ -929,8 +781,6 @@
     "completed_at": "2026-09-29T22:31:40Z"
   },
   "read/invalid/CanaryResult/state-null.json": null,
-  "read/invalid/GuardState/level-null.json": null,
-  "read/invalid/GuardState/unknown-level.json": null,
   "read/invalid/OpsReportReceipt/too-many.json": null,
   "read/invalid/OpsStatus/address-as-counter-name.json": null,
   "read/invalid/OpsStatus/code-trailing-newline.json": null,
@@ -945,13 +795,6 @@
       "send_paused": false,
       "forwarding": true,
       "backup_active": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [],
     "counters": {
@@ -978,53 +821,9 @@
     ]
   },
   "read/invalid/OpsStatus/free-text-code.json": null,
-  "read/invalid/OpsStatus/guard-null.json": null,
   "read/invalid/OpsStatus/health-null.json": null,
   "read/invalid/OpsStatus/http-ui-url.json": null,
   "read/invalid/OpsStatus/mail-content-in-metric.json": null,
-  "read/invalid/OpsStatus/missing-guard.json": {
-    "version": "ops-v1",
-    "app": "mail-hero",
-    "generated_at": "2026-09-29T08:00:00.000Z",
-    "health": "ok",
-    "modes": {
-      "maintenance": false,
-      "force_send_paused": false,
-      "send_paused": false,
-      "forwarding": true,
-      "backup_active": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
-    "signals": [],
-    "counters": {
-      "jobs_pending": 0,
-      "jobs_failed": 0,
-      "parse_failed": 0,
-      "delivery_failed": 0,
-      "policy_error": 0,
-      "blocked_waiting": 0,
-      "paused_waiting": 0,
-      "oldest_pending_age_seconds": 0,
-      "capacity_used_bytes": 1288490188,
-      "capacity_limit_bytes": 5368709120,
-      "logical_bytes": 1181116006,
-      "ingest_today_messages": 41,
-      "ingest_today_bytes": 9437184,
-      "ingest_limit_messages": 300,
-      "ingest_limit_bytes": 268435456
-    },
-    "last_backup_at": "2026-09-29T03:10:00.000Z",
-    "ui_url": "https://mail.example.com/",
-    "capabilities": [
-      "canary_producer"
-    ]
-  },
   "read/invalid/OpsStatus/offset-timestamp.json": null,
   "read/invalid/OpsStatus/string-mode.json": null,
   "read/invalid/StartCanaryInput/extra-field.json": {
@@ -1050,13 +849,6 @@
       "send_paused": false,
       "forwarding": true,
       "backup_active": false
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [],
     "counters": {

@@ -15,7 +15,6 @@ import type { OpsApp } from '../src/api-types.ts';
 /** The contract's messages by name (the names of contracts/ops-v1/fixtures/). */
 const MESSAGES = {
   OpsStatus: ops.OpsStatusSchema,
-  GuardState: ops.GuardStateSchema,
   StartCanaryInput: ops.StartCanaryInputSchema,
   StartCanaryResult: ops.StartCanaryResultSchema,
   CanaryDelivery: ops.CanaryDeliverySchema,

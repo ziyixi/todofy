@@ -15,8 +15,6 @@ import {
 } from '../src/index.ts';
 import { NOW } from './helpers.ts';
 
-/** What every status says: a dashboard deployed before 2026-12-26 refuses one without it (ops.proto OpsStatus.guard). */
-const NORMAL_GUARD = { level: 'normal', reason: null, until: null, set_at: null, deferred: [] };
 const CARDS = {
   a_note: 'nothing',
   b_note: 'nothing',
@@ -111,7 +109,6 @@ describe('writeStatus', () => {
       capabilities: ['op_catalog'],
       health: 'degraded',
       modes: { maintenance: false, quiet: false },
-      guard: NORMAL_GUARD,
       counters: { synthetic_count: 4 },
       last_backup_at: '2026-11-28T03:00:00Z',
     });
@@ -190,7 +187,6 @@ describe('writeStatus', () => {
       expect(status).toMatchObject({
         health: 'down',
         modes: { maintenance: false, quiet: true },
-        guard: NORMAL_GUARD,
         counters: {},
         capabilities: ['op_catalog'],
       });

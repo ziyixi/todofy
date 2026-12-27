@@ -9,13 +9,6 @@
       "processing_paused": false,
       "backup_active": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [],
     "counters": {
       "active_events": 2,
@@ -45,13 +38,6 @@
       "maintenance": false,
       "processing_paused": false,
       "backup_active": true
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [
       {
@@ -120,13 +106,6 @@
       "processing_paused": true,
       "backup_active": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [
       {
         "code": "gemini_budget_95",
@@ -174,13 +153,6 @@
       "processing_paused": false,
       "backup_active": false
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [
       {
         "code": "gemini_budget_95",
@@ -225,13 +197,6 @@
       "maintenance": false,
       "processing_paused": true
     },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
-    },
     "signals": [
       {
         "code": "status_unavailable",
@@ -254,13 +219,6 @@
     "modes": {
       "maintenance": false,
       "processing_paused": true
-    },
-    "guard": {
-      "level": "normal",
-      "reason": null,
-      "until": null,
-      "set_at": null,
-      "deferred": []
     },
     "signals": [
       {

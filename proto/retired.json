@@ -208,7 +208,8 @@
     {"field": "dashboard.ui.v1.PasskeyPurpose.app", "number": 10, "since": "2026-12-26", "reason": "the brake for Workers Free is gone: the account is on Workers Paid, where nothing triggered it, and the owner never used its button"},
     {"field": "dashboard.ui.v1.PasskeyPurpose.change", "number": 11, "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"},
     {"field": "dashboard.ui.v1.OpsChange.undoable", "number": 6, "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"},
-    {"field": "dashboard.ops.v1.OwnerCommand.change_id", "number": 8, "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"}
+    {"field": "dashboard.ops.v1.OwnerCommand.change_id", "number": 8, "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"},
+    {"field": "ops.v1.OpsStatus.guard", "number": 6, "since": "2026-12-26", "reason": "the brake for Workers Free is gone and Home accepts statuses without guard; no app defers work any more"}
   ],
   "allowed_values": [
     {"field": "dashboard.ui.v1.OverrideGuardRequest.app", "value": "lab", "since": "2026-10-05", "reason": "Home no longer binds that app"},
@@ -520,6 +521,8 @@
     {"message": "dashboard.ui.v1.SwitchQuotaPlanRequest", "since": "2026-12-26", "reason": "the input of the retired DashboardUiService.SwitchQuotaPlan"},
     {"message": "dashboard.ui.v1.UndoOpsChangeRequest", "since": "2026-12-26", "reason": "the input of the retired DashboardUiService.UndoOpsChange"},
     {"message": "dashboard.ui.v1.UndoOpsChangeResponse", "since": "2026-12-26", "reason": "the output of the retired DashboardUiService.UndoOpsChange"},
-    {"message": "ops.v1.SetGuardInput", "since": "2026-12-26", "reason": "the input of the retired SetGuard"}
+    {"message": "ops.v1.SetGuardInput", "since": "2026-12-26", "reason": "the input of the retired SetGuard"},
+    {"message": "ops.v1.GuardState", "since": "2026-12-26", "reason": "only the retired OpsStatus.guard used it"},
+    {"message": "ops.v1.GuardLevel", "since": "2026-12-26", "reason": "only the retired GuardState used it"}
   ]
 }

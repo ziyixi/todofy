@@ -52,7 +52,6 @@ const SCHEMAS = {
   'prototest.v1.Label': LabelSchema,
   'prototest.v1.Note': NoteSchema,
   'ops.v1.OpsStatus': ops.OpsStatusSchema,
-  'ops.v1.GuardState': ops.GuardStateSchema,
   'ops.v1.StartCanaryInput': ops.StartCanaryInputSchema,
   'ops.v1.StartCanaryResult': ops.StartCanaryResultSchema,
   'ops.v1.CanaryDelivery': ops.CanaryDeliverySchema,
@@ -140,7 +139,6 @@ function builtInTypeScript(): ReadRequest[] {
     generatedAt: '2026-09-29T15:00:00Z',
     health: ops.Health.DEGRADED,
     modes: { maintenance: false, processing_paused: true, backup_active: false },
-    guard: { level: ops.GuardLevel.NORMAL },
     signals: [
       {
         code: 'gemini_budget_80',
@@ -159,7 +157,6 @@ function corpus(): ReadRequest[] {
   const out: ReadRequest[] = [];
   for (const def of [
     'OpsStatus',
-    'GuardState',
     'StartCanaryInput',
     'StartCanaryResult',
     'CanaryDelivery',

@@ -36,11 +36,11 @@
 // (-- api-linter: core::0136::request-message-name=disabled
 //     aip.dev/not-precedent: ops-v1's message names (StartCanaryInput). --)
 // (-- api-linter: core::0136::response-message-name=disabled
-//     aip.dev/not-precedent: ops-v1's message names (OpsStatus, GuardState). --)
+//     aip.dev/not-precedent: ops-v1's message names (OpsStatus). --)
 // (-- api-linter: core::0142::time-field-type=disabled
 //     aip.dev/not-precedent: ops-v1's timestamps are strings (see above). --)
 // (-- api-linter: core::0142::time-field-names=disabled
-//     aip.dev/not-precedent: ops-v1's wire names (generated_at, set_at); AIP-142 would say generate_time. --)
+//     aip.dev/not-precedent: ops-v1's wire names (generated_at); AIP-142 would say generate_time. --)
 // (-- api-linter: core::0140::prepositions=disabled
 //     aip.dev/not-precedent: ops-v1's wire names (last_backup_at). --)
 // (-- api-linter: core::0216::state-field-output-only=disabled
@@ -174,12 +174,9 @@ message OpsStatus {
       keep_order: true
     }
   ];
-  // Always the normal guard: no app defers work any more, and nothing reads it. Dashboards deployed before 2026-12-26
-  // refuse a status without it, so it is still written; it goes, with GuardState and GuardLevel, in the next release.
-  GuardState guard = 6 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
+  // The retired quota brake state (always normal since 2026-12-26).
+  reserved 6;
+  reserved "guard";
   // Active conditions only, critical first, then by code.
   repeated Signal signals = 7 [
     (google.api.field_behavior) = REQUIRED,
@@ -268,51 +265,6 @@ message Signal {
   ];
   // When the condition was first seen, if the app tracks it.
   optional string since = 4 [(common.wire.v1.field).format = "Timestamp"];
-}
-
-// OpsStatus.guard, which always says normal: reason, until and set_at null and nothing deferred.
-message GuardState {
-  // Always normal.
-  GuardLevel level = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).non_null = true
-  ];
-  // Always null.
-  optional string reason = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Code"
-  ];
-  // Always null.
-  optional string until = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
-  // Always null.
-  optional string set_at = 4 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
-  // Always empty.
-  repeated string deferred = 5 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      format: "Code"
-      max_items: 16
-      unique: true
-    }
-  ];
-}
-
-// The guard's level.
-enum GuardLevel {
-  option (common.wire.v1.closed) = true;
-
-  // Never sent.
-  GUARD_LEVEL_UNSPECIFIED = 0;
-  // Every job runs on its normal cadence.
-  GUARD_LEVEL_NORMAL = 1;
-  // Never sent any more.
-  GUARD_LEVEL_SHED = 2;
 }
 
 // Input of StartCanary.

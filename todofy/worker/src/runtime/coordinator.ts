@@ -92,6 +92,8 @@ const DO_SCHEMA = [
   'DROP TABLE IF EXISTS native_task_requests',
   'DROP TABLE IF EXISTS gtd_state',
   'DROP TABLE IF EXISTS ops_report',
+  'DROP TABLE IF EXISTS ops_guard',
+  'DROP TABLE IF EXISTS ops_job_runs',
   'CREATE TABLE IF NOT EXISTS report_requests (hour_bucket INTEGER PRIMARY KEY, count INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS report_failures (kind TEXT NOT NULL, top_n INTEGER NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (kind, top_n, day))',
   'CREATE TABLE IF NOT EXISTS llm_inflight (event_id TEXT PRIMARY KEY, day TEXT NOT NULL, reserved INTEGER NOT NULL)',

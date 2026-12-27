@@ -146,21 +146,8 @@ export const asStartCanaryResult: Conformer<ops.StartCanaryResult> = conformer(S
 export const asCanaryDelivery: Conformer<ops.CanaryDelivery> = conformer(CanaryDeliverySchema);
 export const asCanaryResult: Conformer<ops.CanaryResult> = conformer(CanaryResultSchema);
 
-/**
- * The level every app still answers for one release, which nothing reads. Home takes a status without it, so the apps
- * may stop sending it in the next release.
- */
-const NO_GUARD: ops.GuardState = {
-  level: 'normal',
-  reason: null,
-  until: null,
-  set_at: null,
-  deferred: [],
-};
-
 /** An OpsStatus of any app: a probe's body (probe.ts), whose app Home does not bind. */
-export const asEntryStatus: Conformer<ops.OpsStatus> = (value) =>
-  conform(OpsStatusSchema, typeof value === 'object' && value !== null ? { guard: NO_GUARD, ...value } : value);
+export const asEntryStatus: Conformer<ops.OpsStatus> = conformer(OpsStatusSchema);
 
 /** An OpsStatus of `app`, which Home binds (the contract allows every app). */
 export function asStatus(app: OpsApp): Conformer<ops.OpsStatus> {

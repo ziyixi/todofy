@@ -12,13 +12,6 @@ test('validate accepts a valid OpsStatus payload and rejects missing required fi
     generated_at: '2026-10-20T12:00:00Z',
     health: 'ok',
     modes: { maintenance: false },
-    guard: {
-      level: 'normal',
-      reason: null,
-      until: null,
-      set_at: null,
-      deferred: [],
-    },
     signals: [],
     counters: {},
     last_backup_at: null,

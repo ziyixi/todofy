@@ -29,7 +29,6 @@ function status(counters: Record<string, number>, lastBackupAt: string | null = 
     generated_at: '2026-12-10T00:00:00Z',
     health: 'ok',
     modes: { maintenance: false },
-    guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: false },
     signals: [],
     counters,
     last_backup_at: lastBackupAt,

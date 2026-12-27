@@ -47,12 +47,6 @@
         "down"
       ]
     },
-    "GuardLevel": {
-      "enum": [
-        "normal",
-        "shed"
-      ]
-    },
     "ErrorCode": {
       "enum": [
         "invalid_input",
@@ -97,7 +91,6 @@
         "generated_at",
         "health",
         "modes",
-        "guard",
         "signals",
         "counters",
         "last_backup_at",
@@ -129,9 +122,6 @@
           "additionalProperties": {
             "type": "boolean"
           }
-        },
-        "guard": {
-          "$ref": "#/$defs/GuardState"
         },
         "signals": {
           "type": "array",
@@ -327,60 +317,6 @@
         },
         "since": {
           "$ref": "#/$defs/Timestamp"
-        }
-      },
-      "additionalProperties": false
-    },
-    "GuardState": {
-      "type": "object",
-      "required": [
-        "level",
-        "reason",
-        "until",
-        "set_at",
-        "deferred"
-      ],
-      "properties": {
-        "level": {
-          "$ref": "#/$defs/GuardLevel"
-        },
-        "reason": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/Code"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "until": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/Timestamp"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "set_at": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/Timestamp"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "deferred": {
-          "type": "array",
-          "maxItems": 16,
-          "uniqueItems": true,
-          "items": {
-            "$ref": "#/$defs/Code"
-          }
         }
       },
       "additionalProperties": false

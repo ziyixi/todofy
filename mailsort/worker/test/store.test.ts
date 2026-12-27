@@ -636,3 +636,14 @@ it('keeps historical Codex usage rows for their 400 days without writing new one
   s.prune(T0);
   expect(s.all(`SELECT day, requests FROM codex_usage`)).toEqual([{ day: '2026-10-06', requests: 4 }]);
 });
+
+it('removes retired guard_* meta rows on migration without disturbing other settings', () => {
+  const s = store();
+  s.setMeta('guard_level', 'normal');
+  s.setMeta('guard_reason', 'old');
+  s.setMeta('owner_mode', 'live');
+  s.migrate();
+  expect(s.getMeta('guard_level')).toBeNull();
+  expect(s.getMeta('guard_reason')).toBeNull();
+  expect(s.getMeta('owner_mode')).toBe('live');
+});

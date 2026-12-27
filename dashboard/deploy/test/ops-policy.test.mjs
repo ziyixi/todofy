@@ -17,7 +17,7 @@ const SIGNALS = JSON.stringify({
   cards: [{ source: 'demo-one', code: 'synthetic_idle', name: '演示', loss: 'nothing', repair: 'self' }],
   version: 1,
 });
-const VALUES = ['Asia/Tokyo', 'synthetic_refresh', 'synthetic/guarded', 'guard_shed', 'synthetic_idle'];
+const VALUES = ['Asia/Tokyo', 'synthetic_refresh', 'synthetic/guarded', 'synthetic_idle'];
 
 /** The policy text with its hash recomputed, as the generator writes it (the sorted keys put `sha256` before `status`). */
 function rehash(text) {
@@ -77,10 +77,15 @@ test('the gate checks a compiled policy and its private registration without wri
     [POLICY, CATALOG, 'PRIVATE_SIGNALS_INVALID', ''],
     [POLICY, CATALOG, 'PRIVATE_SIGNALS_INVALID', SIGNALS.replace('demo-one', 'mail-hero')],
     // A changed value without its hash, an operation whose tier is not the app's, an unknown field.
-    [POLICY.replace('"max_minutes":17', '"max_minutes":18'), undefined],
+    [POLICY.replace('"shelve_max_days":6', '"shelve_max_days":7'), undefined],
     [rehash(POLICY.replace('"tier":"T2","undo":"manual"', '"tier":"T1","undo":"manual"')), undefined],
     [rehash(POLICY.replace('"version":1}', '"version":1,"zz_synthetic":1}')), undefined],
-    [POLICY.replace('"lease":{"max_minutes":17}', '"lease":{"max_minutes":17,"extra":1}'), undefined],
+    [
+      rehash(
+        POLICY.replace('"fix_run":{"item_lock_max_minutes":95', '"fix_run":{"extra":1,"item_lock_max_minutes":95'),
+      ),
+      undefined,
+    ],
     [`${POLICY}\n`, undefined],
   ]) {
     const result = check(file, catalog, signals);

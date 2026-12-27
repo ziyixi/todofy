@@ -28,9 +28,8 @@ ROOT = mail_contract.TODOFY.parent / "contracts" / "ops-v1"
 SCHEMA = json.loads((ROOT / "ops-v1.schema.json").read_text())
 LEGACY = json.loads((ROOT / "legacy" / "ops-v1.schema.json").read_text())
 # The apps the hand-written schema knew. OpsStatus.app is no list any more (any AppName answers ops-v1), and
-# Signal.severity / OpsReportItem.severity were retired in favor of the signal cards (proto/retired.json). Compare as
-# if the legacy schema had grown to AppName and retired severity, so every remaining guarantee stays checked.
-LEGACY_APPS = LEGACY["$defs"]["App"]["enum"]
+# OpsStatus.guard, Signal.severity and OpsReportItem.severity were retired (proto/retired.json). Compare as if the
+# legacy schema had grown to AppName and retired those fields, so every remaining guarantee stays checked.
 LEGACY_SIGNAL = {
     **LEGACY["$defs"]["Signal"],
     "required": [k for k in LEGACY["$defs"]["Signal"]["required"] if k != "severity"],
@@ -41,11 +40,17 @@ LEGACY_REPORT_ITEM = {
     "required": [k for k in LEGACY["$defs"]["OpsReportItem"]["required"] if k != "severity"],
     "properties": {k: v for k, v in LEGACY["$defs"]["OpsReportItem"]["properties"].items() if k != "severity"},
 }
+LEGACY_OPS_STATUS = {
+    **LEGACY["$defs"]["OpsStatus"],
+    "required": [k for k in LEGACY["$defs"]["OpsStatus"]["required"] if k != "guard"],
+    "properties": {k: v for k, v in LEGACY["$defs"]["OpsStatus"]["properties"].items() if k != "guard"},
+}
 LEGACY_GROWN = {
     **LEGACY,
     "$defs": {
         **LEGACY["$defs"],
         "App": SCHEMA["$defs"]["AppName"],
+        "OpsStatus": LEGACY_OPS_STATUS,
         "Signal": LEGACY_SIGNAL,
         "OpsReportItem": LEGACY_REPORT_ITEM,
     },
@@ -103,23 +108,20 @@ def test_fixtures_exist_for_every_method_input_and_output():
     assert {name for name, _ in VALID} == {
         "CanaryDelivery",
         "CanaryResult",
-        "GuardState",
         "OpsReportReceipt",
         "OpsStatus",
         "StartCanaryInput",
         "StartCanaryResult",
     }
-    assert len(INVALID) >= 20
+    assert len(INVALID) >= 19
 
 
 @pytest.mark.parametrize(("name", "path"), VALID, ids=[f"{n}/{p.stem}" for n, p in VALID])
 def test_valid_fixture(name, path):
     assert _errors(name, path) == []
     value = json.loads(path.read_text())
-    joined = name == "OpsStatus" and value["app"] not in LEGACY_APPS
-    has_signals = name == "OpsStatus" and bool(value.get("signals"))
-    # The frozen reader refuses only joined apps and signals whose severity field was retired.
-    assert _validator(LEGACY, name).is_valid(value) == (not joined and not has_signals)
+    # The frozen reader refuses OpsStatus because guard (and signal severity) were retired, and any joined app.
+    assert _validator(LEGACY, name).is_valid(value) == (name != "OpsStatus")
     assert _validator(LEGACY_GROWN, name).is_valid(value)
 
 
