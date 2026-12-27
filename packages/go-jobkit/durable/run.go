@@ -41,8 +41,11 @@ type Options struct {
 	Grace time.Duration
 	// Extra owes one more slot, at the current minute: a run on demand.
 	Extra bool
-	Out   io.Writer
-	Now   func() time.Time
+	// Owe requests a normal scheduled run when new input arrives and no slot is open.
+	// Unlike Extra, it keeps the ordinary exit status on contention or a retryable failure.
+	Owe bool
+	Out io.Writer
+	Now func() time.Time
 	// Around goes around each try of a slot, for tracing: it runs try with the context that the run is to have, and
 	// returns its error.
 	Around func(ctx context.Context, job string, slot time.Time, try func(context.Context) error) error
@@ -192,8 +195,8 @@ func Execute(job Job, handler Handler, opts Options) (int, error) {
 // look runs the owed slots and says how that went; its error is one of the job log, not of the job.
 func look(ctx context.Context, slots slotRunner) (map[string]any, error) {
 	job, opts := slots.job, slots.opts
-	if opts.Extra { // before the wait: a run that waits in vain stays owed, and the next look runs it
-		if err := slots.log.ask(job, opts.Now()); err != nil {
+	if opts.Extra || opts.Owe { // before the wait: a run that waits in vain stays owed, and the next look runs it
+		if err := slots.log.ask(job, opts.Now(), opts.Owe && !opts.Extra); err != nil {
 			return nil, err
 		}
 	}

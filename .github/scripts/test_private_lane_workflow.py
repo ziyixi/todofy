@@ -700,7 +700,7 @@ class Workflow(unittest.TestCase):
             + ") && secrets.PRIVATE_RECOVERY_SECRETS || '' }}",
         )
         report = release["secrets"]["FLEET_REPORT_HMAC_KEY"].removeprefix("${{ ").removesuffix(" }}")
-        allowed = ("release", "unit-01-release", "unit-01-infra-apply", "unit-02-infra-apply", "sync-01", "sync-02")
+        allowed = ("release", "unit-01-infra-apply", "unit-02-infra-apply", "sync-01", "sync-02")
         condition = "(" + " || ".join(f"inputs.operation == '{name}'" for name in allowed) + ")"
         self.assertEqual(operations["FLEET_REPORT_HMAC_KEY"], "${{ " + condition + " && " + report + " || '' }}")
         self.assertNotIn("steps", release)
