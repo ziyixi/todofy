@@ -68,6 +68,29 @@ func oneDelivery(t *testing.T, item, source any, refused map[string]string) (*te
 	return found.GetJobs()[0], still
 }
 
+func TestAWriteLockWaitsWithoutHidingSourceFailures(t *testing.T) {
+	for _, readyState := range []string{"False", "Unknown"} {
+		item := kustomizationOf(delivery, readyState, unhealthy, applied)
+		cs := conditions(readyState)
+		cs[1].(fakes.Object)["message"] = "denied request: UNIT_RELEASE_LOCKED"
+		item = fakes.With(item, "status.conditions", cs)
+		previouslyRefused := map[string]string{delivery: firstSeen}
+		row, remembered := oneDelivery(t, item, sourceThatIs("True"), previouslyRefused)
+		if row.GetState() != starting || len(remembered) != 0 || strings.Contains(row.String(), "UNIT_RELEASE_LOCKED") {
+			t.Fatalf("lock reported as failure or message disclosed: %v", row)
+		}
+		row, _ = oneDelivery(t, item, sourceThatIs("False"), previouslyRefused)
+		if row.GetState() != degraded {
+			t.Fatalf("source failure masked: %v", row)
+		}
+		cs[1].(fakes.Object)["message"] = "UNIT_RELEASE_LOCKED_OTHER"
+		row, _ = oneDelivery(t, fakes.With(item, "status.conditions", cs), sourceThatIs("True"), previouslyRefused)
+		if row.GetState() != degraded {
+			t.Fatal("partial code hid a failure")
+		}
+	}
+}
+
 func TestAnAppliedVersionIsARunThatSucceeded(t *testing.T) {
 	row, still := oneDelivery(t, kustomizationOf(delivery, "True", applied), sourceThatIs("True"), nil)
 	app, no, none := "sample", false, int32(0)

@@ -140,6 +140,12 @@ type PodMetrics struct {
 	} `json:"containers"`
 }
 
+// FluxCondition keeps the controller message local to the observer. Only the classified state is reported.
+type FluxCondition struct {
+	Condition
+	Message string `json:"message"`
+}
+
 // Kustomization is a kustomize.toolkit.fluxcd.io/v1 Kustomization: what Flux applies from one source.
 type Kustomization struct {
 	Metadata Meta `json:"metadata"`
@@ -148,8 +154,8 @@ type Kustomization struct {
 		SourceRef SourceRef `json:"sourceRef"`
 	} `json:"spec"`
 	Status struct {
-		ObservedGeneration *int64      `json:"observedGeneration"`
-		Conditions         []Condition `json:"conditions"`
+		ObservedGeneration *int64          `json:"observedGeneration"`
+		Conditions         []FluxCondition `json:"conditions"`
 		// History has one entry per version and outcome, the newest first.
 		History []struct {
 			LastReconciledStatus string `json:"lastReconciledStatus"`
@@ -168,6 +174,6 @@ type SourceRef struct {
 type Source struct {
 	Metadata Meta `json:"metadata"`
 	Status   struct {
-		Conditions []Condition `json:"conditions"`
+		Conditions []FluxCondition `json:"conditions"`
 	} `json:"status"`
 }

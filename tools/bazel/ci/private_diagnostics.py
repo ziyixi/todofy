@@ -359,6 +359,8 @@ def admission(event: dict) -> set[Observation]:
             "weekly_awaiting_archive",
             "weekly_training",
             "weekly_waiting_for_session_stop",
+            "release_locked",
+            "administration_pending",
             "collection_active",
             "collection_soon",
         },
