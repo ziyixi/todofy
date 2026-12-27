@@ -208,7 +208,7 @@
         "created_at": "2026-12-27T04:59:23Z",
         "run_id": 52059876893,
         "source": "48cccd72701ae567df51043fb1a050d9efc9263d",
-        "state": "in_progress"
+        "state": "deferred"
       },
       "verified_at": "2026-12-27T03:09:33Z"
     },
