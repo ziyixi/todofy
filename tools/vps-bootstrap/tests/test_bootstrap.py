@@ -36,7 +36,7 @@ IMAGES = {
 }
 PATHS = {
     "NEWSLETTER_DATA_DIR": "/var/lib/newsletter",
-    "NEWSLETTER_CONTENT_CONFIG_DIR": "/var/lib/newsletter-config",
+    "NEWSLETTER_CONTENT_CONFIG_DIR": "/etc/newsletter-settings",
 }
 
 
@@ -71,7 +71,7 @@ class BootstrapTests(unittest.TestCase):
         runtime = self.runtime()
         self.assertEqual(
             {item["metadata"]["name"] for item in runtime["items"] if item["kind"] == "Deployment"},
-            {"newsletter", "newsletter-config-sync", "platform-runtime", "platform-services-tunnel"},
+            {"newsletter", "platform-runtime", "platform-services-tunnel"},
         )
         releases = config.read_json(self.bundle() / "flux-releases.json")["items"]
         self.assertEqual(
@@ -258,7 +258,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             {item["name"]: item["mountPath"] for item in container["volumeMounts"]},
             {
                 "newsletter-data": PATHS["NEWSLETTER_DATA_DIR"],
-                "newsletter-config": PATHS["NEWSLETTER_CONTENT_CONFIG_DIR"],
+                "settings-newsletter": PATHS["NEWSLETTER_CONTENT_CONFIG_DIR"],
                 "tmp": "/tmp",
                 "prepared": "/run/prepared",
             },
@@ -806,10 +806,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         apply_mock.assert_called_once_with(config.read_json(bundle / "runtime.json"))
         self.assertEqual(
             {call.args[0][4] for call in rollout_mock.call_args_list},
-            {
-                "deployment/" + name
-                for name in ("newsletter", "newsletter-config-sync", "platform-runtime", "platform-services-tunnel")
-            },
+            {"deployment/" + name for name in ("newsletter", "platform-runtime", "platform-services-tunnel")},
         )
 
     def test_flux_gets_its_releases_once_its_controllers_run(self):

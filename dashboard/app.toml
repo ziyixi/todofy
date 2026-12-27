@@ -835,15 +835,6 @@ note = "main 上最近一次自动运行没有成功，之后也没有成功过�
 test = "dashboard/faults/repository.fault.test.ts"
 
 [[signals]]
-code = "actions_content_config_failed"
-name = "main 上的每日简报的内容配置发布失败"
-loss = "later"
-loss_text = "简报的新设置没有送到"
-repair = "claude"
-note = "main 上最近一次自动运行没有成功，之后也没有成功过。证据里有失败的任务和停下的步骤（failed_job、failed_step）：看那一步的日志。"
-test = "dashboard/faults/repository.fault.test.ts"
-
-[[signals]]
 code = "actions_tasks_mac_failed"
 name = "main 上的「任务」的 Mac 应用发布失败"
 loss = "later"

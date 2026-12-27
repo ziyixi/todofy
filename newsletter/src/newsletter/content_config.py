@@ -7,17 +7,14 @@ not a way to add Python, shell commands, recipients or permissions.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-import contextlib
+from collections.abc import Mapping
 import dataclasses
-import fcntl
 import json
-import os
+import logging
 import pathlib
 import re
-import stat
-import tempfile
-from typing import Any, cast
+import sqlite3
+from typing import Any, cast, Literal, TYPE_CHECKING
 
 import yaml
 
@@ -30,6 +27,13 @@ import newsletter.types as types
 import newsletter.workflow.definition as newsletter_workflow_definition
 import newsletter.workflow.researcher as researcher
 import newsletter.workflow.story_recipe as story_recipe
+
+if TYPE_CHECKING:
+    import newsletter.store as newsletter_store
+
+_LOGGER = logging.getLogger(__name__)
+BUNDLE_FILE = "bundle.json"
+_FALLBACK_SCAN_LIMIT = 20
 
 CONFIG_API = 1
 MAX_BUNDLE_BYTES = 768_000
@@ -326,6 +330,14 @@ def validate_snapshot(value: object) -> types.Payload:
         raise ContentConfigError() from None
 
 
+@dataclasses.dataclass(frozen=True)
+class LoadedConfig:
+    """One validated bundle and where the engine read it from."""
+
+    snapshot: types.Payload
+    source: Literal["configmap", "fallback"]
+
+
 def _real_directory(
     path: pathlib.Path, *, create: bool = False
 ) -> pathlib.Path:
@@ -345,6 +357,26 @@ def _read_json(path: pathlib.Path, maximum: int = MAX_BUNDLE_BYTES) -> Any:
     return newsletter_files.read_json(path, maximum)
 
 
+def _read_mounted_json(
+    root: pathlib.Path, name: str, maximum: int = MAX_BUNDLE_BYTES
+) -> Any:
+    """Read one JSON file under ``root``, allowing in-tree ConfigMap symlinks.
+
+    Kubernetes projects ConfigMap keys as symlinks into ``..data/<key>`` inside
+    the mount root. Symlinks that stay strictly inside ``root`` are allowed;
+    symlinks escaping ``root`` are rejected.
+    """
+    candidate = root / name
+    resolved = candidate.resolve(strict=True)
+    if (
+        resolved == root
+        or not resolved.is_relative_to(root)
+        or not resolved.is_file()
+    ):
+        raise ContentConfigError()
+    return newsletter_files.read_json(resolved, maximum)
+
+
 def read_snapshot(path: pathlib.Path) -> types.Payload:
     """Read and validate one bounded bundle, rejecting malformed file data."""
     try:
@@ -354,29 +386,84 @@ def read_snapshot(path: pathlib.Path) -> types.Payload:
 
 
 def load_active(root: pathlib.Path) -> types.Payload:
-    """Read the pointer once, then only the named immutable release."""
+    """Read and validate ``bundle.json`` from the mounted settings ConfigMap."""
     try:
-        root = _real_directory(root)
-        active = _read_json(root / "active.json", 2048)
-        if not isinstance(active, dict) or set(active) != {
-            "revision",
-            "digest",
-        }:
-            raise ContentConfigError()
-        digest = active["digest"]
-        if not isinstance(digest, str) or not _DIGEST.fullmatch(digest):
-            raise ContentConfigError()
-        release = _real_directory(_real_directory(root / "releases") / digest)
-        snapshot = read_snapshot(release / "bundle.json")
-        if any(active[key] != snapshot[key] for key in ("revision", "digest")):
-            raise ContentConfigError()
-        return snapshot
+        real_root = _real_directory(root)
+        return validate_snapshot(_read_mounted_json(real_root, BUNDLE_FILE))
     except (OSError, KeyError, TypeError, ValueError, RecursionError):
         raise ContentConfigError() from None
 
 
-def _sync_directory(path: pathlib.Path) -> None:
-    newsletter_files.sync_directory(path)
+def _read_fallback_rows(db: sqlite3.Connection) -> list[str]:
+    exists = db.execute(
+        "SELECT 1 FROM sqlite_master "
+        "WHERE type='table' AND name='collection_workflow_snapshots'"
+    ).fetchone()
+    if exists is None:
+        return []
+    rows = db.execute(
+        "SELECT json_extract(body, '$.inputs.content_config') "
+        "FROM collection_workflow_snapshots ORDER BY rowid DESC LIMIT ?",
+        (_FALLBACK_SCAN_LIMIT,),
+    ).fetchall()
+    return [row[0] for row in rows if isinstance(row[0], str)]
+
+
+def load_fallback(
+    *,
+    store: newsletter_store.Store | None = None,
+    db: sqlite3.Connection | None = None,
+) -> types.Payload:
+    """Read the newest valid bundle frozen into a prior workflow run."""
+    try:
+        if store is not None:
+            with store.lock:
+                candidates = _read_fallback_rows(store.db)
+        elif db is not None:
+            candidates = _read_fallback_rows(db)
+        else:
+            candidates = []
+    except sqlite3.DatabaseError:
+        raise ContentConfigError() from None
+    for raw in candidates:
+        try:
+            return validate_snapshot(json.loads(raw))
+        except (ContentConfigError, ValueError, TypeError, RecursionError):
+            continue
+    raise ContentConfigError()
+
+
+def load_with_fallback(
+    root: pathlib.Path | None,
+    *,
+    store: newsletter_store.Store | None = None,
+    db: sqlite3.Connection | None = None,
+    log: bool = True,
+) -> LoadedConfig:
+    """Load from the mounted ConfigMap, falling back to the last frozen run."""
+    loaded: LoadedConfig | None = None
+    if root is not None:
+        try:
+            loaded = LoadedConfig(load_active(root), "configmap")
+        except ContentConfigError:
+            loaded = None
+    if loaded is None:
+        loaded = LoadedConfig(load_fallback(store=store, db=db), "fallback")
+    if log:
+        record = json.dumps(
+            {
+                "event": "content_config_loaded",
+                "source": loaded.source,
+                "revision": loaded.snapshot["revision"],
+                "digest": loaded.snapshot["digest"],
+            },
+            separators=(",", ":"),
+        )
+        if loaded.source == "fallback":
+            _LOGGER.warning(record)
+        else:
+            _LOGGER.info(record)
+    return loaded
 
 
 def _atomic_json(path: pathlib.Path, value: types.Payload) -> None:
@@ -396,42 +483,18 @@ def write_snapshot(path: pathlib.Path, snapshot: types.Payload) -> None:
     _atomic_json(path, validate_snapshot(snapshot))
 
 
-@contextlib.contextmanager
-def _install_lock(root: pathlib.Path) -> Iterator[None]:
-    lock = root / ".install.lock"
-    descriptor = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(descriptor, "a") as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise ContentConfigError()
-        fcntl.flock(stream, fcntl.LOCK_EX)
-        yield
-
-
 def install_snapshot(root: pathlib.Path, snapshot: types.Payload) -> None:
-    """Validate and stage a release before atomically replacing its pointer."""
+    """Write one validated ``bundle.json`` into a local configuration folder."""
     checked = validate_snapshot(snapshot)
-    root = _real_directory(root, create=True)
-    with _install_lock(root):
-        releases = _real_directory(root / "releases", create=True)
-        destination = releases / checked["digest"]
-        if destination.exists() or destination.is_symlink():
-            release = _real_directory(destination)
-            if read_snapshot(release / "bundle.json") != checked:
-                raise ContentConfigError()
-        else:
-            with tempfile.TemporaryDirectory(
-                prefix=".config-stage-", dir=releases
-            ) as name:
-                stage = pathlib.Path(name)
-                _atomic_json(stage / "bundle.json", checked)
-                os.rename(stage, destination)
-                _sync_directory(releases)
-        pointer = {key: checked[key] for key in ("revision", "digest")}
-        if (root / "active.json").exists() and _read_json(
-            root / "active.json", 2048
-        ) == pointer:
-            return
-        _atomic_json(root / "active.json", pointer)
+    real_root = _real_directory(root, create=True)
+    target = real_root / BUNDLE_FILE
+    if target.exists() and not target.is_symlink():
+        try:
+            if read_snapshot(target) == checked:
+                return
+        except ContentConfigError:
+            pass
+    _atomic_json(target, checked)
 
 
 def build_directory(folder: pathlib.Path, revision: str) -> types.Payload:

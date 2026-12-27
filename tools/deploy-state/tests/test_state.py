@@ -564,9 +564,9 @@ class Settings(unittest.TestCase):
         for before, now, expected in (
             (live, live, []),
             (live, self.units(B, self.IMAGE), ["settings.yml"]),
-            (live, self.units(A, "sha256:" + "2" * 64), ["content-config.yml"]),
+            (live, self.units(A, "sha256:" + "2" * 64), ["settings.yml"]),
             # The first record knows no earlier version; a unit without a verified receipt names none now.
-            ({}, live, ["content-config.yml", "settings.yml"]),
+            ({}, live, ["settings.yml"]),
             (live, self.units(None, None), []),
             (live, {"platform": None}, []),
         ):

@@ -105,7 +105,7 @@ def test_reject_missing_baseline_without_silent_fallback(tmp_path):
         content_config.load_active(tmp_path)
 
 
-def test_failed_validation_and_failed_activation_keep_old_release(
+def test_failed_validation_and_failed_write_keep_old_release(
     tmp_path, baseline, monkeypatch
 ):
     content_config.install_snapshot(tmp_path, baseline)
@@ -114,23 +114,14 @@ def test_failed_validation_and_failed_activation_keep_old_release(
     invalid["digest"] = "0" * 64
     with pytest.raises(content_config.ContentConfigError):
         content_config.install_snapshot(tmp_path, invalid)
-    original = content_config._atomic_json
 
-    def fail_pointer(path, value):
-        if path.name == "active.json":
-            raise OSError("simulated atomic activation failure")
-        original(path, value)
+    def fail_write(path, value):
+        raise OSError("simulated atomic write failure")
 
-    monkeypatch.setattr(content_config, "_atomic_json", fail_pointer)
-    with pytest.raises(OSError, match="simulated atomic activation failure"):
+    monkeypatch.setattr(content_config, "_atomic_json", fail_write)
+    with pytest.raises(OSError, match="simulated atomic write failure"):
         content_config.install_snapshot(tmp_path, newer)
     assert content_config.load_active(tmp_path) == baseline
-    assert (
-        content_config.read_snapshot(
-            tmp_path / "releases" / newer["digest"] / "bundle.json"
-        )
-        == newer
-    )
 
 
 def test_same_version_is_no_write_and_returns_owned_copy(
@@ -148,25 +139,82 @@ def test_same_version_is_no_write_and_returns_owned_copy(
     assert content_config.load_active(tmp_path) == baseline
 
 
-@pytest.mark.parametrize(
-    "target", ["root", "releases", "release", "bundle", "pointer"]
-)
-def test_symlink_state_is_never_followed(tmp_path, baseline, target):
+@pytest.mark.parametrize("target", ["root", "escaped_bundle"])
+def test_symlink_escape_is_never_followed(tmp_path, baseline, target):
     root = tmp_path / "config"
     content_config.install_snapshot(root, baseline)
-    paths = {
-        "root": root,
-        "releases": root / "releases",
-        "release": root / "releases" / baseline["digest"],
-        "bundle": root / "releases" / baseline["digest"] / "bundle.json",
-        "pointer": root / "active.json",
-    }
-    path = paths[target]
-    original = tmp_path / "moved"
-    path.rename(original)
-    path.symlink_to(original, target_is_directory=original.is_dir())
+    if target == "root":
+        moved = tmp_path / "moved"
+        root.rename(moved)
+        root.symlink_to(moved, target_is_directory=True)
+    else:
+        moved = tmp_path / "outside.json"
+        (root / "bundle.json").rename(moved)
+        (root / "bundle.json").symlink_to(moved)
     with pytest.raises(content_config.ContentConfigError):
         content_config.load_active(root)
+
+
+def test_kubernetes_configmap_dotdot_data_symlinks_are_loaded(
+    tmp_path, baseline
+):
+    root = tmp_path / "settings-newsletter"
+    version_dir = root / "..2026_12_27_01_36_43.123456789"
+    version_dir.mkdir(parents=True)
+    (version_dir / "bundle.json").write_text(
+        contracts.canonical_json(baseline), encoding="utf-8"
+    )
+    (root / "..data").symlink_to(
+        "..2026_12_27_01_36_43.123456789", target_is_directory=True
+    )
+    (root / "bundle.json").symlink_to("..data/bundle.json")
+    assert content_config.load_active(root) == baseline
+
+
+def test_load_with_fallback_uses_last_frozen_run_when_configmap_unavailable(
+    tmp_path, baseline, caplog
+):
+    root = tmp_path / "config"
+    content_config.install_snapshot(root, baseline)
+    store = newsletter_store.Store(tmp_path / "state.sqlite3", "mock")
+    try:
+        state = newsletter_workflow_state.WorkflowState(store)
+        settings = newsletter_settings.Settings(
+            workflow_backend="dag", content_config_dir=root
+        )
+        instructions, snapshot = pipeline.freeze_workflow(
+            settings, state, "2026-09-08"
+        )
+        runs = repository.RunRepository(store)
+        runs.start(
+            {"request_key": "fallback-seed", "issue_date": "2026-09-08"},
+            instructions,
+            workflow_snapshot=snapshot,
+        )
+        with caplog.at_level("INFO"):
+            live = content_config.load_with_fallback(root, store=store)
+        assert live.source == "configmap"
+        assert live.snapshot == baseline
+
+        # Remove bundle.json (empty/missing ConfigMap) to trigger fallback.
+        (root / "bundle.json").unlink()
+        caplog.clear()
+        with caplog.at_level("WARNING"):
+            fallback = content_config.load_with_fallback(root, store=store)
+        assert fallback.source == "fallback"
+        assert fallback.snapshot == baseline
+        assert '"source":"fallback"' in caplog.text
+        assert baseline["revision"] in caplog.text
+        assert "policy/editorial.md" not in caplog.text
+
+        # Corrupt bundle.json also falls back cleanly.
+        (root / "bundle.json").write_text("{corrupt", encoding="utf-8")
+        assert (
+            content_config.load_with_fallback(root, store=store).source
+            == "fallback"
+        )
+    finally:
+        store.close()
 
 
 def test_duplicate_json_key_cannot_hide_modified_provenance(tmp_path, baseline):

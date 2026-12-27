@@ -733,7 +733,7 @@ describe('Newsletter configuration observation', () => {
   const configStatus = (config: unknown = CONFIG) => snapshot('newsletter', configReport(config));
   const signal = (state: string) => ({ code: `newsletter_config_${state}`, metrics: {} });
 
-  it('compares the observed identity pair and projects only numeric clocks to Home', () => {
+  it('reports the active bundle identity and projects only numeric clocks to Home', () => {
     const view = configStatus();
     expect(view.health).toBe('ok');
     expect(view.signals).toContainEqual(signal('current'));
@@ -747,45 +747,17 @@ describe('Newsletter configuration observation', () => {
       configStatus({ ...CONFIG, active_revision: 'packaged', wanted_revision: 'packaged' }).signals,
     ).toContainEqual(signal('current'));
   });
-  it.each([{ active_revision: '3'.repeat(40) }, { active_digest: 'b'.repeat(64) }])(
-    'keeps an identity mismatch pending: %j',
-    (patch) => {
-      expect(configStatus({ ...CONFIG, ...patch }).signals).toContainEqual(signal('pending'));
-    },
-  );
-  it('warns on safe errors and old attempts without changing process health or delivery evidence', () => {
-    for (const [config, state] of [
-      [{ ...CONFIG, error: 'CONFIG_GITHUB_NETWORK_ERROR' }, 'failed'],
-      [{ ...CONFIG, last_attempt_time: '2026-10-02T23:29:59Z' }, 'stale'],
-    ] as const) {
-      const view = configStatus(config);
-      expect(view.health).toBe('ok');
-      expect(view.signals).toContainEqual(signal(state));
-      expect(view.signals).toContainEqual({
-        ...raised('newsletter_delivery_accepted'),
-        since: '2026-10-02T23:00:00Z',
-      });
-      expect(view.signals.map((item) => item.code)).not.toContain('newsletter_unavailable');
-    }
-    expect(configStatus({ ...CONFIG, last_attempt_time: '2026-10-02T23:30:00Z' }).signals).toContainEqual(
-      signal('current'),
-    );
+  it('warns on safe config errors without changing process health or delivery evidence', () => {
+    const view = configStatus({ ...CONFIG, error: 'CONFIG_FALLBACK_ACTIVE' });
+    expect(view.health).toBe('ok');
+    expect(view.signals).toContainEqual(signal('failed'));
+    expect(view.signals).toContainEqual({
+      ...raised('newsletter_delivery_accepted'),
+      since: '2026-10-02T23:00:00Z',
+    });
+    expect(view.signals.map((item) => item.code)).not.toContain('newsletter_unavailable');
   });
-  it('shows an effective pin independently of an old or absent remote target', () => {
-    expect(
-      configStatus({ ...CONFIG, pinned_digest: CONFIG.active_digest, wanted_digest: 'b'.repeat(64) }).signals,
-    ).toContainEqual(signal('pinned'));
-    expect(
-      configStatus({
-        active_revision: CONFIG.active_revision,
-        active_digest: CONFIG.active_digest,
-        pinned_digest: CONFIG.active_digest,
-        last_attempt_time: CONFIG.last_attempt_time,
-      }).signals,
-    ).toContainEqual(signal('pinned'));
-    expect(configStatus({ ...CONFIG, pinned_digest: 'b'.repeat(64) }).signals).toContainEqual(signal('pending'));
-  });
-  it.each([{}, { active_revision: 'packaged' }, { ...CONFIG, wanted_digest: undefined }])(
+  it.each([{}, { active_revision: 'packaged' }, { active_digest: CONFIG.active_digest }])(
     'keeps incomplete metadata unobserved: %j',
     (config) => {
       expect(configStatus(config).signals).toContainEqual(signal('unobserved'));

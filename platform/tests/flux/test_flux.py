@@ -218,7 +218,6 @@ class Flux(unittest.TestCase):
             r"ghcr\.io/([^/\s]+/[^/\s]+?)-(?:codex-gateway|newsletter|platform)\b": profile["repository"],
             r"github\\\.com/([^/\s]+/[^/\s]+)/": profile["repository"],
             r'"repository": "([^"]+)"': profile["repository"],
-            r"NEWSLETTER_CONFIG_REPOSITORY\n\s+value: (\S+)": profile["repository"],
             r"https://storage\.(\S+)": profile["zone"],
         }
         found: dict[str, set[str]] = {pattern: set() for pattern in owned}

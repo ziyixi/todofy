@@ -87,6 +87,9 @@ class DrillTests(unittest.TestCase):
         prepare.prepare(ROOT, SHA, IMAGES, cls.bundle)
         cls.settings = Path(temporary.name).resolve() / "settings"
         (cls.settings / "policy").mkdir(parents=True)
+        (cls.settings / "editorial.yaml").write_text(
+            "max_public_items: 6\nmax_research_items: 1\nmax_deep: 2\nmax_research_candidates: 10\n"
+        )
         (cls.settings / "models.yaml").write_text("synthetic: true\n")
         (cls.settings / "policy/rules.md").write_text("Synthetic rules\n")
 
@@ -371,7 +374,6 @@ class DrillTests(unittest.TestCase):
                 and (item["kind"], item["metadata"]["name"])
                 not in {
                     ("Deployment", "newsletter"),
-                    ("Deployment", "newsletter-config-sync"),
                     ("Deployment", "platform-services-tunnel"),
                 }
             ]
@@ -462,37 +464,25 @@ class DrillTests(unittest.TestCase):
             {"mirrors": {"ghcr.io": {"endpoint": ["http://127.0.0.1:5055"]}}},
         )
 
-    def test_newsletter_s_settings_are_the_commit_s_and_in_place_before_the_pod_would_ask_github(self):
+    def test_newsletter_s_settings_are_the_commit_s_configmap_bundle(self):
         target = self.base / "drill-bundle"
         clean_host.patch_bundle(self.bundle, target, "https://" + node_address.ADDRESS, "synthetic CA\n", self.settings)
-
-        def pod(bundle: Path) -> dict:
-            (found,) = (
-                item["spec"]["template"]["spec"]
-                for item in config.read_json(bundle / "runtime.json")["items"]
-                if (item["kind"], item["metadata"]["name"]) == ("Deployment", newsletter_settings.DEPLOYMENT)
-            )
-            return found
-
-        before, after = pod(self.bundle), pod(target)
-        first, *own = after.pop("initContainers")
-        self.assertEqual(own, before.pop("initContainers"))
-        self.assertEqual(first["args"], [newsletter_settings.MOUNT + "/" + newsletter_settings.FILE])
-        # The image, user, limits and volume are those of the container it runs before.
-        added = {"name", "command", "args", "volumeMounts"}
+        settings_cm = config.read_json(target / "foundation.json")["items"][-1]
+        self.assertEqual(settings_cm["kind"], "ConfigMap")
         self.assertEqual(
-            {name: value for name, value in first.items() if name not in added},
-            {name: value for name, value in own[0].items() if name not in added},
+            settings_cm["metadata"],
+            {"name": newsletter_settings.CONFIG_MAP, "namespace": "personal-cloud"},
         )
-        mount = {"name": newsletter_settings.CONFIG_MAP, "mountPath": newsletter_settings.MOUNT, "readOnly": True}
-        self.assertEqual(first["volumeMounts"], [*own[0]["volumeMounts"], mount])
-        volume = {"name": newsletter_settings.CONFIG_MAP, "configMap": {"name": newsletter_settings.CONFIG_MAP}}
-        self.assertEqual(after.pop("volumes"), [*before.pop("volumes"), volume])
-        self.assertEqual(after, before)
-        given = config.read_json(target / "foundation.json")["items"][-1]["data"][newsletter_settings.FILE]
+        given = json.loads(settings_cm["data"][newsletter_settings.FILE])
+        self.assertEqual(given["schema_version"], 1)
+        self.assertEqual(given["revision"], SHA)
         self.assertEqual(
-            json.loads(given),
-            {"revision": SHA, "files": {"models.yaml": "synthetic: true\n", "policy/rules.md": "Synthetic rules\n"}},
+            given["editorial"],
+            {"max_public_items": 6, "max_research_items": 1, "max_deep": 2, "max_research_candidates": 10},
+        )
+        self.assertEqual(
+            set(given["files"]),
+            {"editorial.yaml", "models.yaml", "policy/rules.md"},
         )
 
     def test_the_drill_bundle_s_workloads_and_install_jobs_are_admitted(self):

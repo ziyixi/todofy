@@ -184,7 +184,7 @@ class DeployStateWorkflow(unittest.TestCase):
         named = re.search(r"^SETTINGS_WORKFLOWS = \{\n(.*?)^\}", source, re.MULTILINE | re.DOTALL)
         assert named is not None
         workflows = re.findall(r'^    "([\w-]+\.yml)":', named[1], re.MULTILINE)
-        self.assertEqual(workflows, ["content-config.yml", "settings.yml"])
+        self.assertEqual(workflows, ["settings.yml"])
         for name in workflows:
             self.assertIn("workflow_dispatch", workflow_data(REPO / ".github/workflows" / name)["on"])
         with tempfile.TemporaryDirectory() as folder:

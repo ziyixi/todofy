@@ -11,20 +11,15 @@ export const RUNS_READ_MAX = 700;
 /** The observer's own job: every report is a run of it, so its runs are not recorded. */
 export const OBSERVER_JOB = 'platform-observer';
 
-export const CONFIG_CHECK_STALE_MS = 30 * 60_000;
-export type ConfigState = 'current' | 'pending' | 'failed' | 'stale' | 'pinned' | 'unobserved';
+export type ConfigState = 'current' | 'failed' | 'unobserved';
 
-/** Compare only the last observed target; a later publication is outside this report's evidence. */
+/** Reflect the active bundle the engine reports from ConfigMap/settings-newsletter (or fallback error). */
 export function configState(config: NewsletterConfigSync | null | undefined, now: number): ConfigState {
   if (config?.error) return 'failed';
-  if (!config?.last_attempt_time) return 'unobserved';
-  const attempt = Date.parse(config.last_attempt_time);
-  if (attempt > now + 120_000) return 'unobserved';
-  if (now - attempt > CONFIG_CHECK_STALE_MS) return 'stale';
-  if (!config.active_revision || !config.active_digest) return 'unobserved';
-  if (config.pinned_digest) return config.active_digest === config.pinned_digest ? 'pinned' : 'pending';
-  if (!config.wanted_revision || !config.wanted_digest) return 'unobserved';
-  return config.active_revision === config.wanted_revision && config.active_digest === config.wanted_digest
-    ? 'current'
-    : 'pending';
+  if (!config?.active_revision || !config.active_digest) return 'unobserved';
+  if (config.last_attempt_time) {
+    const attempt = Date.parse(config.last_attempt_time);
+    if (attempt > now + 120_000) return 'unobserved';
+  }
+  return 'current';
 }

@@ -86,11 +86,10 @@ ENV_PREFIX = "DEPLOY_STATE_VAR_"
 # The file the Deploy workflow writes (desired.py); a record of what runs carries it over unchanged.
 DESIRED_FILES = frozenset({"desired.json"})
 # A setting in a new format waits for the release that reads it (docs/ci-cd.md, Settings): when the version that a
-# setting's reader runs changes, the workflow that publishes the setting runs again. Each names that version's path in
-# releases.json.
+# setting's reader runs changes, the workflow that publishes the setting runs again. Each workflow names the paths in
+# releases.json of the readers whose version changes trigger it.
 SETTINGS_WORKFLOWS = {
-    "content-config.yml": ("newsletter", "images", "newsletter"),
-    "settings.yml": ("model-router", "source"),
+    "settings.yml": (("model-router", "source"), ("newsletter", "images", "newsletter")),
 }
 README = """# deploy-state
 
@@ -671,8 +670,8 @@ def settings_to_publish(before: dict, now: dict) -> list[str]:
     """The settings workflows whose reader runs another version than the branch says."""
     return [
         workflow
-        for workflow, path in SETTINGS_WORKFLOWS.items()
-        if _running(now, path) is not None and _running(now, path) != _running(before, path)
+        for workflow, paths in SETTINGS_WORKFLOWS.items()
+        if any(_running(now, path) is not None and _running(now, path) != _running(before, path) for path in paths)
     ]
 
 

@@ -101,6 +101,10 @@ class VpsReleaseTests(unittest.TestCase):
         self.refused("data", data={"A": "/a", "B": "/b"})
         self.refused("data", data={"A": "one:/a", "B": "one:/b"})
         self.refused("data", data={"A": "../etc"})
+        self.refused("config_maps", config_maps={"A": "/no-name"})
+        self.refused("config_maps", config_maps={"A": "settings:/etc/settings", "B": "settings:/etc/other"})
+        self.refused("config_maps", data={"A": "shared:/a"}, config_maps={"B": "shared:/b"})
+        self.refused("config_maps", data={"A": "one:/a"}, config_maps={"A": "two:/b"})
         self.refused("start_seconds", start_seconds=-1)
         self.refused("stop", stop=["demo && true"])
         self.refused("secrets_from", secrets_from=["Demo Settings"])
@@ -256,6 +260,31 @@ class VpsReleaseTests(unittest.TestCase):
         self.assertRegex(workflow, identity["subject"])
         self.assertNotRegex(workflow.replace("github.com", "githubxcom"), identity["subject"])
         self.assertEqual(source["spec"]["url"], "oci://ghcr.io/owner/repo-platform")
+
+    def test_config_maps_mount_read_only_and_honor_optional(self):
+        made = workloads(
+            release(
+                config_maps={
+                    "DEMO_SETTINGS": "settings-demo:/etc/demo-settings?",
+                    "DEMO_REQUIRED": "required-demo:/etc/demo-required",
+                }
+            )
+        )
+        pod = made["demo"]["spec"]["template"]["spec"]
+        container = pod["containers"][0]
+        env = {item["name"]: item.get("value") for item in container["env"]}
+        self.assertEqual(env["DEMO_SETTINGS"], "/etc/demo-settings")
+        self.assertEqual(env["DEMO_REQUIRED"], "/etc/demo-required")
+        self.assertIn(
+            {"name": "settings-demo", "mountPath": "/etc/demo-settings", "readOnly": True}, container["volumeMounts"]
+        )
+        self.assertIn(
+            {"name": "required-demo", "mountPath": "/etc/demo-required", "readOnly": True}, container["volumeMounts"]
+        )
+        self.assertIn(
+            {"name": "settings-demo", "configMap": {"name": "settings-demo", "optional": True}}, pod["volumes"]
+        )
+        self.assertIn({"name": "required-demo", "configMap": {"name": "required-demo"}}, pod["volumes"])
 
 
 if __name__ == "__main__":

@@ -143,7 +143,7 @@ describe('the vocabulary', () => {
     expect(archiveError('notes_archive_http_502')).toBe('没有存成（notes_archive_http_502）');
     expect(archiveError(undefined)).toBeNull();
 
-    expect(configState('current').label).toBe('已是上次检查到的版本');
+    expect(configState('current').label).toBe('已加载当前设置');
     expect(configState('brand_new')).toEqual({ label: 'brand_new', tone: 'warn', guidance: '' });
     expect(configState(undefined)).toEqual({ label: '没有完整的记录', tone: 'warn', guidance: '' });
 

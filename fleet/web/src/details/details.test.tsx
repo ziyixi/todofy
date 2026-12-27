@@ -77,16 +77,14 @@ describe('the Newsletter engine', () => {
   });
   it.each([
     [{}, 'ok'],
-    [{ active_digest: 'b'.repeat(64) }, 'unknown'],
-    [{ error: 'CONFIG_ACTIVATION_FAILED' }, 'warn'],
-    [{ last_attempt_time: '2026-10-02T23:00:00Z' }, 'warn'],
+    [{ active_digest: undefined }, 'unknown'],
+    [{ error: 'CONFIG_FALLBACK_ACTIVE' }, 'warn'],
   ] as const)('judges the configuration by its own record: %j', (change, state) => {
     const config: NewsletterConfigSync = {
       active_revision: '1'.repeat(40),
       active_digest: 'a'.repeat(64),
       wanted_revision: '1'.repeat(40),
       wanted_digest: 'a'.repeat(64),
-      wanted_commit: '2'.repeat(40),
       last_attempt_time: '2026-10-02T23:55:00Z',
       last_success_time: '2026-10-02T23:55:00Z',
       ...change,

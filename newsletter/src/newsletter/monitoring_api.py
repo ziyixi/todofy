@@ -1,64 +1,104 @@
 """Content-free process and deployment health for one read-only identity."""
 
 from collections.abc import Callable
-import math
 import pathlib
-import re
 import secrets
+import sqlite3
+import time
 from typing import cast
 
 import fastapi
 import fastapi.responses as responses
 
-import newsletter.config_sync as config_sync
+import newsletter.content_config as content_config
 import newsletter.monitoring_status as monitoring
 import newsletter.provenance as provenance
 import newsletter.store as storage
 
-_CONFIG_IDENTITIES = {
-    "active_revision": re.compile(r"[0-9a-f]{40}\Z"),
-    "active_digest": config_sync.DIGEST,
-    "wanted_revision": re.compile(r"[0-9a-f]{40}\Z"),
-    "wanted_digest": config_sync.DIGEST,
-    "wanted_commit": config_sync.COMMIT,
-    "pinned_digest": config_sync.DIGEST,
-    "error": re.compile(r"CONFIG_[A-Z_]{1,80}\Z"),
-}
-_CONFIG_TIMES = ("last_attempt", "last_success")
+_EMPTY_SYNC: dict[str, object] = dict.fromkeys(
+    (
+        "active_revision",
+        "active_digest",
+        "wanted_revision",
+        "wanted_digest",
+        "wanted_commit",
+        "pinned_digest",
+        "error",
+        "last_attempt",
+        "last_success",
+    )
+)
 
 
-def config_status(root: pathlib.Path | None) -> dict[str, object] | None:
-    """The content configuration's identities and check times, validated.
-
-    The one reading of the configuration's sync status: this endpoint reports
-    it to Fleet and Home, and the owner console (console_read.py) shows it, so
-    the two never disagree about the same files.
-    """
+def config_observation(
+    root: pathlib.Path | None,
+    store: storage.Store | None = None,
+    *,
+    db: sqlite3.Connection | None = None,
+) -> dict[str, object] | None:
+    """Content-free version and source of the configuration in effect."""
     if root is None:
         return None
-    empty = dict.fromkeys((*_CONFIG_IDENTITIES, *_CONFIG_TIMES))
     try:
-        observed = config_sync.ConfigSync(
-            config_sync.SyncSettings(root)
-        ).status()
-        result = {key: observed.get(key) for key in empty}
-        for key, pattern in _CONFIG_IDENTITIES.items():
-            value = result[key]
-            if value is not None and (
-                not isinstance(value, str) or not pattern.fullmatch(value)
-            ):
-                raise ValueError
-        for key in _CONFIG_TIMES:
-            value = result[key]
-            if value is not None and (
-                type(value) not in (int, float)
-                or not math.isfinite(value)
-                or value < 0
-            ):
-                raise ValueError
-        return result
-    except (OSError, ValueError, TypeError, KeyError, OverflowError):
-        return {**empty, "error": "CONFIG_STATUS_UNAVAILABLE"}
+        loaded = content_config.load_with_fallback(
+            root, store=store, db=db, log=False
+        )
+    except content_config.ContentConfigError:
+        return {
+            "version": 1,
+            "source": "unavailable",
+            "revision": None,
+            "digest": None,
+            "error": "CONFIG_UNAVAILABLE",
+        }
+    return {
+        "version": 1,
+        "source": loaded.source,
+        "revision": loaded.snapshot["revision"],
+        "digest": loaded.snapshot["digest"],
+        "error": (
+            "CONFIG_FALLBACK_ACTIVE" if loaded.source == "fallback" else None
+        ),
+    }
+
+
+def config_status(
+    root: pathlib.Path | None,
+    store: storage.Store | None = None,
+    *,
+    db: sqlite3.Connection | None = None,
+    now: float | None = None,
+) -> dict[str, object] | None:
+    """The content configuration's identities and source state, validated.
+
+    The one reading of the configuration's status: this endpoint reports it to
+    Fleet and Home, and the owner console (console_read.py) shows it, so the
+    two never disagree. ``error`` is null only when reading the mounted
+    ConfigMap; falling back to a prior run's frozen snapshot surfaces
+    ``CONFIG_FALLBACK_ACTIVE``.
+    """
+    observed = config_observation(root, store, db=db)
+    if observed is None:
+        return None
+    checked_at = time.time() if now is None else now
+    if observed["source"] == "configmap":
+        return {
+            **_EMPTY_SYNC,
+            "active_revision": observed["revision"],
+            "active_digest": observed["digest"],
+            "wanted_revision": observed["revision"],
+            "wanted_digest": observed["digest"],
+            "last_attempt": checked_at,
+            "last_success": checked_at,
+            "error": None,
+        }
+    return {
+        **_EMPTY_SYNC,
+        "active_revision": observed["revision"],
+        "active_digest": observed["digest"],
+        "last_attempt": checked_at,
+        "error": observed["error"],
+    }
 
 
 def register(
@@ -104,9 +144,27 @@ def register(
                 ),
                 "build_source_sha": source_sha,
                 "release_request_id": request_id,
-                "config_sync": config_status(content_config_dir),
+                "config_sync": config_status(content_config_dir, database),
             },
             headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get(
+        "/internal/monitoring/config",
+        dependencies=[fastapi.Depends(authenticate)],
+    )
+    async def config() -> responses.JSONResponse:
+        # Separate from /status so strict readers of status are unaffected.
+        database = cast(storage.Store, app.state.store)
+        observed = config_observation(content_config_dir, database) or {
+            "version": 1,
+            "source": "unconfigured",
+            "revision": None,
+            "digest": None,
+            "error": None,
+        }
+        return responses.JSONResponse(
+            observed, headers={"Cache-Control": "no-store"}
         )
 
     @app.get(

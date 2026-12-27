@@ -100,14 +100,6 @@ overdue_hours = 840
 events = "schedule"
 
 [[workflow]]
-file = "content-config.yml"
-repository = "public"
-name = "content_config"
-purpose = "Releases Newsletter's content configuration as soon as a commit on main changes it."
-schedule = []
-watch = "home"
-
-[[workflow]]
 file = "settings.yml"
 repository = "public"
 name = "settings"

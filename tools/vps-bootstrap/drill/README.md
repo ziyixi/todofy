@@ -90,15 +90,14 @@ and every CronJob are suspended (nothing backs up or reports on a schedule), the
 the backup pod's Storage origin is the fake on the node address, the services tunnel is scaled to none, Newsletter
 asks the addresses of its synthetic settings, Newsletter's and the backup pod trust the run's CA file (`SSL_CERT_FILE`,
 from a ConfigMap the foundation adds, mounted read-only) instead of the public roots, and Newsletter's settings come
-from a second ConfigMap through one more init container. Every pod keeps the settings the admission policy requires: no
+from `ConfigMap/settings-newsletter` populated in `foundation.json` from this commit's `newsletter/content-config/`. Every pod keeps the settings the admission policy requires: no
 host network and no host directory beyond the policy's list.
 Restore and backup use the same pod spec, as in production.
 
 ## Not covered
 
 The tunnel and its public routes (its Deployment is scaled to none), the real Storage and Dropbox, Fleet reports,
-Newsletter's first read of its published settings (`newsletter/tests/test_config_sync.py` checks that code), a
-release Flux fetches and verifies, the owner's private inputs and a migration from an old host (`old_paths`).
+a release Flux fetches and verifies, the owner's private inputs and a migration from an old host (`old_paths`).
 [rebuild](../../../docs/rebuild.md) lists the remaining manual steps.
 
 The separate [rebuild drill](../../rebuild-drill/README.md) runs the platform backup and restore against the

@@ -117,10 +117,7 @@ const FAULTS: Readonly<Record<App, Readonly<Record<string, Fault>>>> = {
     newsletter_delivery_rejected: newsletter(() => ({ latest_delivery_state: 'rejected' })),
     newsletter_side_effect_unknown: newsletter(() => ({ unknown_count: 1 })),
     newsletter_unknown: newsletter(() => ({ unknown_count: 1 })),
-    newsletter_config_failed: config(() => ({ error: 'CONFIG_FETCH_FAILED' })),
-    newsletter_config_stale: config((observer) => ({ last_attempt_time: observer.ago(60) })),
-    newsletter_config_pending: config(() => ({ wanted_digest: '3'.repeat(64) })),
-    newsletter_config_pinned: config(() => ({ pinned_digest: DIGEST })),
+    newsletter_config_failed: config(() => ({ error: 'CONFIG_FALLBACK_ACTIVE' })),
     newsletter_config_unobserved: (report) => {
       delete report.newsletter.config_sync;
     },

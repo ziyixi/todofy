@@ -448,11 +448,11 @@ profile or state does not need):
 | `memory` | owner-app | stateful | binding `BACKUPS` | `memory-copies` | by storage | 10 (更多) | — |
 | `model-router` | owner-app | stateful | binding `BACKUPS` | one copy by design | by self | 3 | — |
 | `money` | owner-app | stateful | binding `BACKUPS` | `money-copies` | by storage | 2 | — |
-| `newsletter` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `newsletter-config`, `newsletter-data` |
+| `newsletter` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `newsletter-data` |
 | `newsletter-console` | owner-app | stateless | — | — | — | 1 | — |
 | `personal-mcp` | service | stateful | binding `BACKUPS` | `personal-mcp-copies` | by self | — | — |
 | `piano` | owner-app | stateful | binding `BACKUPS` | `piano-copies` | by storage | 9 (更多) | — |
-| `platform` | vps-service | stateless | — | — | — | — | `kv-store-data`, `observer-state`, `platform-state` |
+| `platform` | vps-service | stateless | — | — | — | — | `kv-store-data`, `newsletter-config`, `observer-state`, `platform-state` |
 | `recall` | owner-app | stateful | archive `recall-archive-v1` | one copy by design | by self | 6 | — |
 | `storage` | owner-app | stateful | binding `STORAGE_BACKUPS` | `storage-copies` | by self | 4 | — |
 | `tasks` | owner-app | stateful | binding `BACKUPS` | `tasks-copies` | by storage | 1 | — |
@@ -525,7 +525,6 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `money` | 钱的流向账目 | Durable Object `MoneyState` | irreplaceable | 0.5 GB |
 | `money` | 钱的流向备份 | R2 `money-backups` | rebuildable | 0.3 GB |
 | `newsletter` | Newsletter 期刊与归档 | volume `newsletter-data` | irreplaceable | 20 GB |
-| `newsletter` | Newsletter 编辑配置 | volume `newsletter-config` | rebuildable | 1 GB |
 | `personal-mcp` | Personal MCP 工作与订阅 | Durable Object `SubscriptionStore` | irreplaceable | 0.5 GB |
 | `personal-mcp` | Personal MCP 备份 | R2 `personal-mcp-backups` | rebuildable | 0.2 GB |
 | `piano` | 谱架、笔迹、段落与练习记录 | Durable Object `PianoState` | irreplaceable | 1 GB |
@@ -533,6 +532,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `platform` | VPS 备份任务进度 | volume `platform-state` | rebuildable | 21 GB |
 | `platform` | VPS 观测上报状态 | volume `observer-state` | rebuildable | 0.0625 GB |
 | `platform` | 已撤下的存储服务的旧数据 | volume `kv-store-data` | rebuildable | 20 GB |
+| `platform` | 已撤下的 Newsletter 旧配置卷 | volume `newsletter-config` | rebuildable | 1 GB |
 | `recall` | recall 浏览记录与索引 | Durable Object `RecallState` | irreplaceable | 1 GB |
 | `recall` | recall 正文存储 | R2 `recall-store` | irreplaceable | 1.5 GB |
 | `storage` | Storage 文件目录 | Durable Object `StorageState` | irreplaceable | 0.5 GB |

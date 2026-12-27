@@ -49,13 +49,11 @@ _READERS = {
     "release_test": {
         "data": [
             "//.github/workflows:ci.yml",
-            "//.github/workflows:content-config.yml",
             "//.github/workflows:settings.yml",
             "//:uv.lock",
             "//newsletter:.gitignore",
         ],
         "srcs": [
-            "test_content_config_workflow.py",
             "test_image_release.py",
             "test_push_settings.py",
         ],

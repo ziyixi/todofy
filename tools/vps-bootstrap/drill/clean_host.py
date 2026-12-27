@@ -157,7 +157,6 @@ def patch_bundle(source: Path, target: Path, storage_origin: str, ca: str, setti
     newsletter = newsletter_pod(runtime)
     ask_nobody_real(newsletter)
     trust_drill_ca(newsletter, "BUNDLE_NEWSLETTER_CHANGED")
-    newsletter_settings.install_first(runtime)
     foundation = json.loads((target / "foundation.json").read_text())
     namespace = manifest["profile"]["namespace"]
     foundation["items"] += [
@@ -167,7 +166,7 @@ def patch_bundle(source: Path, target: Path, storage_origin: str, ca: str, setti
             "metadata": {"name": CA_CONFIG_MAP, "namespace": namespace},
             "data": {"ca.pem": ca},
         },
-        newsletter_settings.config_map(namespace, newsletter_settings.settings(settings, manifest["source_sha"])),
+        newsletter_settings.config_map(namespace, newsletter_settings.bundle(settings, manifest["source_sha"])),
     ]
     releases = flux_drill.suspend(json.loads((target / "flux-releases.json").read_text()))
     for name, value in (("runtime.json", runtime), ("foundation.json", foundation), ("flux-releases.json", releases)):
@@ -400,7 +399,6 @@ def diagnostics(namespace: str) -> None:
         [*KUBECTL, "-n", namespace, "logs", "job/" + BACKUP_JOB, "--tail=40"],
         [*KUBECTL, "-n", namespace, "logs", "deployment/newsletter", "--all-containers", "--tail=60"],
         [*KUBECTL, "-n", namespace, "logs", "deployment/platform-runtime", "--tail=40"],
-        [*KUBECTL, "-n", namespace, "logs", "deployment/newsletter-config-sync", "--all-containers", "--tail=40"],
         *(
             [*KUBECTL, "-n", namespace, "logs", "-l", "app=" + service, "--all-containers", "--tail=40"]
             for service in services_drill.SERVICES

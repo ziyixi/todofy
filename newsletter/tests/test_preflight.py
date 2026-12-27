@@ -8,6 +8,7 @@ import httpx
 import model_router_client as models
 import pytest
 
+import newsletter.collection.repository as collection_repository
 import newsletter.content_config as content_config
 import newsletter.errors as errors
 import newsletter.model_client as model_client
@@ -15,6 +16,8 @@ import newsletter.preflight as preflight
 import newsletter.schema_compat as schema_compat
 import newsletter.settings as newsletter_settings
 import newsletter.store as newsletter_store
+import newsletter.workflow.pipeline as pipeline
+import newsletter.workflow.state as workflow_state
 import newsletter.workflow.story_editor as story_editor
 import tests.support.content as sample
 
@@ -163,6 +166,31 @@ async def test_live_startup_needs_an_installed_configuration(
         await preflight.preflight(empty, model_router=client)
     assert error.value.code == "CONTENT_CONFIG_UNAVAILABLE"
     assert state.requests == []
+
+
+async def test_live_startup_falls_back_to_prior_frozen_run_when_configmap_empty(
+    live, router, tmp_path
+):
+    client, state = router
+    store = newsletter_store.Store(live.data_dir / "newsletter.sqlite3", "live")
+    try:
+        runs = collection_repository.RunRepository(store)
+        instructions, snapshot = pipeline.freeze_workflow(
+            live, workflow_state.WorkflowState(store), "2026-09-08"
+        )
+        runs.start(
+            {"request_key": "preflight-fallback", "issue_date": "2026-09-08"},
+            instructions,
+            workflow_snapshot=snapshot,
+        )
+        empty = dataclasses.replace(live, content_config_dir=tmp_path / "empty")
+        report = await preflight.preflight(
+            empty, store=store, model_router=client
+        )
+        assert "model_router_capabilities" in report.checks
+        assert state.requests == ["models/list"]
+    finally:
+        store.close()
 
 
 async def test_a_router_that_is_away_does_not_stop_the_start(

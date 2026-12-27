@@ -22,7 +22,16 @@ REGISTRY = "oci://ghcr.io/{repository}-platform"
 HEADER = "# Generated from {app}/app.toml by tools/service-catalog/catalog.py; do not edit.\n"
 # What the service and every program of `[deployment.programs]` say of themselves.
 PROGRAM_REQUIRED = {"cpu", "memory"}
-PROGRAM_FIELDS = PROGRAM_REQUIRED | {"command", "args", "before", "data", "env", "secrets", "secrets_from"}
+PROGRAM_FIELDS = PROGRAM_REQUIRED | {
+    "command",
+    "args",
+    "before",
+    "data",
+    "config_maps",
+    "env",
+    "secrets",
+    "secrets_from",
+}
 REQUIRED = PROGRAM_REQUIRED | {"ports", "stop_seconds"}
 FIELDS = PROGRAM_FIELDS | REQUIRED | {"stop", "start_seconds", "tmp", "writable_root", "programs"}
 FIELDS |= {"prepare", "after"}  # `after`, the releases that go first, is read by vps_jobs.py
@@ -33,6 +42,7 @@ NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")
 VARIABLE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 SECRET = re.compile(r"([a-z][a-z0-9-]{0,62})(\??)")
 MOUNT = re.compile(r"(?:(?P<volume>[a-z][a-z0-9-]{0,62}):)?(?P<path>(?:/[a-z][a-z0-9-]*)+)(?P<read_only>:ro)?")
+CONFIG_MAP = re.compile(r"(?P<name>[a-z][a-z0-9-]{0,62}):(?P<path>(?:/[a-z][a-z0-9-]*)+)(?P<optional>\?)?")
 CPU = re.compile(r"[1-9]\d*m?")
 SIZE = re.compile(r"[1-9]\d*(Mi|Gi)")
 ARGUMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:=-]{0,99}|--?[a-z][a-z0-9-]*")
@@ -93,10 +103,25 @@ class Mount:
         return self.volume or "data"
 
 
+@dataclass(frozen=True)
+class ConfigMapMount:
+    """One `config_maps` entry: `<name>:<path>` or `<name>:<path>?` (optional, always read-only)."""
+
+    name: str
+    path: str
+    optional: bool
+
+
 def _mount(value: str) -> Mount:
     found = MOUNT.fullmatch(value)
     assert found is not None  # _program has checked it
     return Mount(found["volume"], found["path"], found["read_only"] is not None)
+
+
+def _config_map(value: str) -> ConfigMapMount:
+    found = CONFIG_MAP.fullmatch(value)
+    assert found is not None  # _program has checked it
+    return ConfigMapMount(found["name"], found["path"], found["optional"] is not None)
 
 
 def _program(raw: dict, where: str) -> dict:
@@ -108,6 +133,11 @@ def _program(raw: dict, where: str) -> dict:
     data = _table(raw.get("data", {}), VARIABLE, f"{where}.data")
     mounts = [_mount(value) for value in _texts(list(data.values()), MOUNT, f"{where}.data")]
     _require(len({mount.name for mount in mounts}) == len(mounts), f"{where}.data")
+    config_maps = _table(raw.get("config_maps", {}), VARIABLE, f"{where}.config_maps")
+    cm_mounts = [_config_map(value) for value in _texts(list(config_maps.values()), CONFIG_MAP, f"{where}.config_maps")]
+    all_names = [mount.name for mount in mounts] + [mount.name for mount in cm_mounts]
+    _require(len(set(all_names)) == len(all_names), f"{where}.config_maps")
+    _require(not (set(data) & set(config_maps)), f"{where}.config_maps")
     return {
         "command": _texts(raw.get("command", []), ARGUMENT, f"{where}.command"),
         "args": _texts(raw.get("args", []), ARGUMENT, f"{where}.args"),
@@ -115,6 +145,7 @@ def _program(raw: dict, where: str) -> dict:
         "cpu": _texts(raw["cpu"], CPU, f"{where}.cpu", 2),
         "memory": _texts(raw["memory"], SIZE, f"{where}.memory", 2),
         "data": dict(zip(data, mounts, strict=True)),
+        "config_maps": dict(zip(config_maps, cm_mounts, strict=True)),
         "env": env,
         "secrets": secrets,
         "secrets_from": _texts(raw.get("secrets_from", []), NAME, f"{where}.secrets_from"),
@@ -233,6 +264,7 @@ def _variables(values: dict[str, str], secrets: dict[str, str]) -> list[dict]:
 
 def _environment(release: Release, program: dict, *, service: bool) -> list[dict]:
     values = {name: mount.path for name, mount in program["data"].items()}
+    values |= {name: mount.path for name, mount in program["config_maps"].items()}
     if release.declared["tmp"] is not None:
         values["TMPDIR"] = "/tmp"
     values |= program["env"]
@@ -262,6 +294,9 @@ def _container(release: Release, name: str, program: dict, args: list[str], reso
     mounts: list[dict] = [
         {"name": mount.name, "mountPath": mount.path} | ({"readOnly": True} if mount.read_only else {})
         for mount in program["data"].values()
+    ]
+    mounts += [
+        {"name": mount.name, "mountPath": mount.path, "readOnly": True} for mount in program["config_maps"].values()
     ]
     mounts += [{"name": "tmp", "mountPath": "/tmp"}] if declared["tmp"] is not None else []
     mounts += [PREPARED | {"readOnly": True}] if program is declared and declared["prepare"] else []
@@ -306,6 +341,13 @@ def _pod(release: Release, program: dict, containers: dict) -> dict:
     volumes: list[dict] = [
         {"name": mount.name, "persistentVolumeClaim": {"claimName": mount.volume or release.volumes[0]}}
         for mount in program["data"].values()
+    ]
+    volumes += [
+        {
+            "name": mount.name,
+            "configMap": {"name": mount.name} | ({"optional": True} if mount.optional else {}),
+        }
+        for mount in program["config_maps"].values()
     ]
     if tmp is not None:
         volumes.append({"name": "tmp", "emptyDir": {"sizeLimit": tmp}})

@@ -197,12 +197,16 @@ export const archiveError = (code: string | undefined): string | null =>
  * of `newsletter_config_*` in newsletter/app.toml): change all three together.
  */
 const CONFIG_STATES: Readonly<Record<string, Word & { readonly guidance: string }>> = {
-  current: { label: '已是上次检查到的版本', tone: 'ok', guidance: '上次检查之后有没有新发布，这里还不知道。' },
-  pending: { label: '等着启用', tone: 'unknown', guidance: '生效的配置和要用的不同，等下一次检查。' },
-  failed: { label: '检查失败', tone: 'warn', guidance: '按错误码查配置同步；这不代表今天的简报没发出去。' },
-  stale: { label: '超过 30 分钟没有检查', tone: 'warn', guidance: '要看看配置同步还在不在跑。' },
+  current: { label: '已加载当前设置', tone: 'ok', guidance: '由 Flux 投递到 ConfigMap；更新会随下次投递生效。' },
+  pending: { label: '等着启用', tone: 'unknown', guidance: '生效的配置和要用的不同，等下一次更新。' },
+  failed: {
+    label: '读取失败',
+    tone: 'warn',
+    guidance: '按错误码排查 ConfigMap 投递（回退时仍按上次运行设置）；这不代表今天的简报没发出去。',
+  },
+  stale: { label: '超过 30 分钟没有更新', tone: 'warn', guidance: '请检查 settings-newsletter 的 Flux 投递。' },
   pinned: { label: '固定在一个版本', tone: 'unknown', guidance: '符合固定的版本，不跟着新发布走。' },
-  unobserved: { label: '没有完整的记录', tone: 'unknown', guidance: '等配置同步和下一次上报。' },
+  unobserved: { label: '没有完整的记录', tone: 'unknown', guidance: '等待下一次上报。' },
 };
 export const configState = (state: string | undefined) =>
   CONFIG_STATES[state ?? ''] ?? { label: state ?? '没有完整的记录', tone: 'warn' as Tone, guidance: '' };

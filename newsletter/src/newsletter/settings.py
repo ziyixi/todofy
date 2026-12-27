@@ -101,9 +101,9 @@ class Settings:
     # The topic DAG is the only backend. The setting remains so a deployment
     # that still names the removed legacy backend fails startup visibly.
     workflow_backend: str = "dag"
-    # The published editorial configuration (config_sync.py): the workflow,
-    # prompts, policy, template, models and efforts of every live run. The
-    # offline fixture flow has none.
+    # The mounted Flux editorial configuration (ConfigMap/settings-newsletter):
+    # the workflow, prompts, policy, template, models and efforts of every live
+    # run. The offline fixture flow has none.
     content_config_dir: pathlib.Path | None = None
     workflow_timeout_seconds: float = 5400
     # The owner console's read-only listener (console_api.py); 0 is off.

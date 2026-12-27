@@ -81,7 +81,6 @@ const FAILED = [
   'actions_deploy_state_failed',
   'actions_reconcile_failed',
   'actions_private_ops_failed',
-  'actions_content_config_failed',
   'actions_settings_failed',
   'actions_secrets_sync_failed',
   'actions_code_backup_failed',

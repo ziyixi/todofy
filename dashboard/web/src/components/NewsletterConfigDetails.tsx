@@ -6,12 +6,9 @@ import { httpsUrl } from '../lib/url';
 import { Fact, Facts, Pill, Section, Time } from './ui';
 
 const GUIDANCE: Readonly<Record<string, string>> = {
-  newsletter_config_current: '自动检查继续运行；此处未核对检查之后的新发布。',
-  newsletter_config_pending: '请等待下一次配置检查，再到服务器核对生效版本。',
-  newsletter_config_failed: '到服务器查看错误码并处理配置同步；此状态不代表每日投递失败。',
-  newsletter_config_stale: '超过 30 分钟没有配置检查，请到服务器核对配置同步进程。',
-  newsletter_config_pinned: '当前配置符合固定版本，自动更新暂不跟随远端发布。',
-  newsletter_config_unobserved: '尚未取得完整配置观测，请等待配置同步与观察器报告。',
+  newsletter_config_current: '设置由 Flux 投递到 ConfigMap；后续更新随下一次投递生效。',
+  newsletter_config_failed: '到服务器查看错误码与 settings-newsletter 投递状态；此状态不代表每日投递失败。',
+  newsletter_config_unobserved: '尚未取得完整配置观测，请等待下一次观察器报告。',
 };
 
 /** Configuration clocks come from Newsletter, independently of Home's successful status() poll. */

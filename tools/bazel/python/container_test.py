@@ -82,7 +82,7 @@ if args.service == "newsletter":
     run(
         [
             sys.executable,
-            str(root / "newsletter/scripts/publish_content_config.py"),
+            str(root / "newsletter/scripts/push_settings.py"),
             "validate",
             "--image",
             image_id,

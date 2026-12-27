@@ -38,7 +38,7 @@ def test_live_lifespan_checks_active_configuration_before_advertising_readiness(
     if state != "missing":
         content_config.install_snapshot(root, sample.snapshot())
         if state == "corrupt":
-            (root / "active.json").write_text("{}")
+            (root / "bundle.json").write_text("{}")
     settings = newsletter_settings.Settings(
         data_dir=tmp_path / "service",
         mode="live",

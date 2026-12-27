@@ -48,7 +48,9 @@ def freeze_workflow(
     """
     if settings.content_config_dir is None:
         raise ValueError("A run needs the published content configuration")
-    configuration = content_config.load_active(settings.content_config_dir)
+    configuration = content_config.load_with_fallback(
+        settings.content_config_dir, store=state.store
+    ).snapshot
     # Validation holds every bundle to the topic recipe, the only one that
     # runs; the whole-edition legacy recipe was retired.
     definition = content_config.config_definition(configuration)

@@ -662,9 +662,7 @@ jobs:
           service: ${{ matrix.app }}
       - name: Check the candidate against the published configuration
         if: matrix.kind == 'image' && matrix.app == 'newsletter'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bazel run //newsletter/scripts:publish_content_config -- in-force --image "newsletter-ci:$GITHUB_SHA"
+        run: bazel run //newsletter/scripts:push_settings -- in-force --image "newsletter-ci:$GITHUB_SHA"
       - name: Build Recall's independent extension archive
         if: matrix.kind == 'extension'
         env:

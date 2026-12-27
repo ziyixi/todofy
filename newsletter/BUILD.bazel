@@ -73,7 +73,7 @@ python_service_image(
         ":wheel_files",
         "//:.python-version",
         "//config:resources.toml",
-        "//newsletter/scripts:publish_content_config.py",
+        "//newsletter/scripts:push_settings.py",
         "//newsletter/scripts:smoke_codex_startup.py",
         "//newsletter/scripts:smoke_image.py",
         "//newsletter/scripts:smoke_image_probe.py",
