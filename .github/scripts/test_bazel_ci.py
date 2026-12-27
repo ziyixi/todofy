@@ -3319,16 +3319,23 @@ exec "$SYNTHETIC_GIT" "$@"
             for step in publisher["jobs"]["release"]["steps"]
             if step.get("name") == "Run the pinned private release entry point"
         )
-        # Every operation runs the pinned entry point once, passing the operation as an argument and keeping its
-        # output in the runner file. The only other Python commands are the fixed public projection of that file
-        # and, for a failed operation, keeping it without its secrets for the sealed failure output; exact lines
-        # reject extra invocations, inline programs and appended shell commands.
+        # Only a late policy denial gets a second selection, with that unit already deferred and no bypass flag.
+        # Match all calls exactly, including the private log redirection and the fixed public projection.
+        self.assertIn(
+            'if [ "$PRIVATE_RELEASE_OPERATION" = release ] && [ "$status" != 0 ] && '
+            '[ "$(tail -n 1 "$log")" = private_release_locked ]; then',
+            entry["run"],
+        )
         self.assertEqual(
             [line.strip() for line in entry["run"].splitlines() if re.search(r"\bpython(?:3(?:\.[0-9]+)?)?\b", line)],
             [
                 (
                     'GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py'
                     ' --operation "$PRIVATE_RELEASE_OPERATION" "${options[@]}" > "$log" 2>&1 || status=$?'
+                ),
+                (
+                    'PRIVATE_WRITE_DEFERRED=1 GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py'
+                    ' --operation release > "$log" 2>&1 || status=$?'
                 ),
                 'if ! python3 tools/bazel/ci/private_diagnostics.py "$log" 2>/dev/null; then',
                 (

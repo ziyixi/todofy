@@ -3,13 +3,17 @@ package observer
 import (
 	"context"
 	"errors"
+	"regexp"
 	"slices"
 
 	"github.com/ziyixi/todofy/platform/go/kube"
 	telemetry "github.com/ziyixi/todofy/proto/fleet/telemetry/v1"
 )
 
-// succeeded is how a Kustomization's history names an attempt that was applied; every other status is a failure.
+// A workload may hold a release during a scheduled job. Match only the admission code, never report its text.
+var releaseLock = regexp.MustCompile(`\b[A-Z][A-Z0-9_]*_RELEASE_LOCKED\b`)
+
+// succeeded is how a Kustomization records an applied attempt.
 const succeeded = "ReconciliationSucceeded"
 
 // deliveries are what Flux applies, as job rows beside the CronJobs (contracts/fleet-report-v1): each Kustomization with
@@ -129,6 +133,11 @@ func (d *deliveries) refused(item kube.Kustomization) bool {
 	if source, found := d.sources[item.Spec.SourceRef]; found && readiness(source.Status.Conditions) == "False" {
 		return true
 	}
+	for _, condition := range item.Status.Conditions {
+		if condition.Type == "Ready" && condition.Status != "True" && releaseLock.MatchString(condition.Message) {
+			return false
+		}
+	}
 	switch history := item.Status.History; readiness(item.Status.Conditions) {
 	case "True":
 		return false
@@ -140,7 +149,7 @@ func (d *deliveries) refused(item kube.Kustomization) bool {
 }
 
 // readiness is the status of the Ready condition: True, False, or Unknown while Flux works on it.
-func readiness(conditions []kube.Condition) string {
+func readiness(conditions []kube.FluxCondition) string {
 	for _, condition := range conditions {
 		if condition.Type == "Ready" {
 			return condition.Status

@@ -37,6 +37,19 @@ py_library(
     ],
 )
 
+# The private workload drill runs a full disposable node with the same controller manifests.
+py_library(
+    name = "local_cluster",
+    srcs = ["local_cluster.py", "registry.py"],
+    data = [
+        "//platform:flux_manifests",
+        "//platform:versions.json",
+    ],
+    imports = ["."],
+    visibility = ["//visibility:public"],
+    deps = ["@python_deps//pyyaml"],
+)
+
 py_library(
     name = "prepare_library",
     srcs = ["prepare_drill.py"],

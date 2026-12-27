@@ -112,3 +112,12 @@ carries a fixed code: a check's own, or for an error no check names `DRILL_<STEP
 frames (never its message), the step being the part of the run it broke (`STEPS` in clean_host.py: inputs, certificates, bundle,
 host, stand_ins, install and on through the phases). It exits with 3 when a check refused the commit and with 1 when the
 run broke off or the install failed. The job's limit is 90 minutes. The offline parts are checked by `bazel test //tools/vps-bootstrap/drill:check`.
+
+## Isolated controller checks
+
+The private suite uses `//tools/vps-bootstrap/drill:local_cluster` for its admission and recovery checks.
+It starts the pinned K3s node with an embedded container runtime and both pinned Flux controllers on an
+internal Docker network. It streams test images to that node and serves synthetic artifacts with the
+read-only registry above. The nested kubelet needs a privileged Docker container on the disposable runner.
+No host directory, host port, production credentials or external cluster are needed. The caller owns only
+its randomly named test containers and network and removes them on exit.

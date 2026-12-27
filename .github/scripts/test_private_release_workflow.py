@@ -376,6 +376,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             'echo "synthetic-private-runtime" >&2\n'
             'cat "$RUNNER_TEMP/entry-output"\n'
             '"$SYNTHETIC_PYTHON" -c "$SYNTHETIC_CAPTURED"\n'
+            'if [ "${PRIVATE_WRITE_DEFERRED:-}" = 1 ]; then echo delayed >> "$RUNNER_TEMP/selected"; exit 0; fi\n'
             'exit "$SYNTHETIC_STATUS"\n'
         )
         python.chmod(0o755)
@@ -654,6 +655,23 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                     self.assertEqual(
                         calls.read_text(), f"private/ci/ledger.py publish --file {document}\n" if published else ""
                     )
+
+    def test_a_late_denial_selects_once_more_with_only_the_affected_unit_deferred(self):
+        for op, code, expected in (
+            ("release", "private_release_locked", True),
+            ("release", "private_release_locked_extra", False),
+            ("release", "private_release_failed_command", False),
+            ("verify", "private_release_locked", False),
+        ):
+            with self.subTest(operation=op, code=code), tempfile.TemporaryDirectory() as directory:
+                result, _, _ = self.operate(directory, op, 1, code + "\n", settings={"PRIVATE_PARENT_SHA": "f" * 40})
+                marker = Path(directory) / "selected"
+                self.assertEqual(result.returncode == 0, expected)
+                self.assertEqual(marker.exists(), expected)
+                self.assertEqual("DELIVERY_WRITE_DEFERRED" in result.stdout, expected)
+                if expected:
+                    self.assertEqual(marker.read_text(), "delayed\n")
+                self.assertNotIn("synthetic-private-runtime", result.stdout + result.stderr)
 
     def test_only_fixed_shape_plan_results_reach_the_public_log(self):
         fingerprint = "create=1,update=12@0123456789abcdef"

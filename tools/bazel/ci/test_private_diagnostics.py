@@ -134,10 +134,11 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             "reason": "collection_active",
             "bypass_reason": "private-canary",
         }
-        self.assertEqual(
-            diagnostics.observations(observed),
-            {("RELEASE", "private_release_admission", "admitted=false observed=true bypass=false reason=busy")},
-        )
+        for reason in ("collection_active", "release_locked", "administration_pending"):
+            self.assertEqual(
+                diagnostics.observations(observed | {"reason": reason}),
+                {("RELEASE", "private_release_admission", "admitted=false observed=true bypass=false reason=busy")},
+            )
         for field in ("admitted", "observed", "bypass", "reason"):
             self.assertEqual(diagnostics.observations(observed | {field: "private-canary"}), set())
             self.assertEqual(diagnostics.observations(observed | {field: None}), set())

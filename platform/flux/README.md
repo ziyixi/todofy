@@ -55,6 +55,11 @@ Flux does not go back to an earlier release by itself: a Deployment that does no
 `Kustomization` not ready, Deploy's job for that service fails after its time and Home shows it. The next artifact
 replaces a stuck one at once. To go back, revert the commit.
 
+An admission controller may hold a template update while a workload is busy. A Ready condition carrying a
+workload-specific `_RELEASE_LOCKED` code appears as starting, without counting a failed delivery. Flux retries on
+its configured interval. Source verification failures continue to count as refusals. The observer exports the
+resulting state only and never the admission message.
+
 `kubectl -n flux-system get ocirepositories,kustomizations` says what Flux last took and applied. Fleet lists both
 controllers under the platform (`flux-source`, `flux-kustomize`), and each `Kustomization` that carries the workload
 label as a job of its app (`<name>-delivery`), whose failure Home reports like a failed CronJob's
