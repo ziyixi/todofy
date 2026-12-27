@@ -206,9 +206,10 @@
       "source": "8d387209d128fa8c9f37a4ab2700066914589497",
       "unverified": {
         "created_at": "2026-12-27T07:03:36Z",
+        "ended_at": "2026-12-27T07:31:43Z",
         "run_id": 52072545635,
         "source": "2feb483dcda064e987295559f174d383fe22ed3f",
-        "state": "in_progress"
+        "state": "failure"
       },
       "verified_at": "2026-12-27T06:46:55Z"
     },
