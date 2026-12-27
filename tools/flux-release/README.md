@@ -3,6 +3,12 @@
 How Deploy releases a VPS service, an app whose `app.toml` says `target = "vps"`, through
 [Flux](../../platform/flux/README.md).
 
+The private publisher uses `//tools/flux-release:delivery_cli` from the checked workspace root.
+It supplies one stage name on stdin. The client reads only that stage from the configured HTTPS origin,
+validates the generated response type and returns a bounded state and optional registry digest to its
+caller. Transport failures and absent stages have distinct exit codes. No stage or controller message
+is written to workflow logs.
+
 [`deploy-flux`](../../.github/actions/deploy-flux/action.yml) runs one release, in this order:
 
 1. `prepare_release.py` checks that main's CI passed at the commit and that no newer one was released, and writes the commit,

@@ -398,7 +398,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 "RUNNER_TEMP": str(temporary),
                 "PRIVATE_RELEASE_OPERATION": operation,
                 "PRIVATE_DEPLOY_VARS": "{}",
-                "K3S_CLUSTER_CA": "c3ludGhldGlj",
+                "K3S_CLUSTER_CA": "",
+                "K3S_ACCESS_CLIENT_ID": "",
+                "K3S_ACCESS_CLIENT_SECRET": "",
                 **(settings or {}),
                 "SYNTHETIC_STATUS": str(status),
                 "SYNTHETIC_DIAGNOSTIC_FAILURE": str(diagnostic_failure).lower(),
@@ -420,9 +422,8 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         ops = workflow_data(ROOT / ".github/workflows/private-ops.yml")
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         for name in ("through_busy_times", "bypass_reason"):
-            self.assertEqual(
-                ops["on"]["workflow_dispatch"]["inputs"][name], lane["on"]["workflow_dispatch"]["inputs"][name]
-            )
+            self.assertIn(name, ops["on"]["workflow_dispatch"]["inputs"])
+            self.assertNotIn(name, lane["on"]["workflow_dispatch"]["inputs"])
         self.assertEqual(publisher["on"]["workflow_call"]["inputs"]["through_busy_times"]["default"], "false")
         self.assertEqual(
             ops["jobs"]["operate"]["with"]["through_busy_times"],
@@ -476,15 +477,15 @@ class PrivateReleaseWorkflow(unittest.TestCase):
 
     def test_an_installing_operation_refuses_to_start_without_its_secret_settings(self):
         with tempfile.TemporaryDirectory() as directory:
-            for setting in ("PRIVATE_DEPLOY_VARS", "K3S_CLUSTER_CA"):
+            result, captured, left = self.operate(directory, "release", 0, "", settings={"PRIVATE_DEPLOY_VARS": ""})
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stdout + result.stderr, "::error::PRIVATE_DEPLOY_VARS_MISSING\n")
+            self.assertEqual((captured, left), (False, False))
+            for setting in ("K3S_CLUSTER_CA", "K3S_ACCESS_CLIENT_ID", "K3S_ACCESS_CLIENT_SECRET"):
                 with self.subTest(setting=setting):
-                    # GitHub passes a missing secret as an empty string.
-                    result, captured, left = self.operate(
-                        directory, "release", 0, "synthetic\n", settings={setting: ""}
-                    )
+                    result, captured, left = self.operate(directory, "release", 0, "", settings={setting: "unexpected"})
                     self.assertEqual(result.returncode, 1)
-                    self.assertEqual(result.stdout + result.stderr, f"::error::{setting}_MISSING\n")
-                    # The entry point never ran.
+                    self.assertEqual(result.stdout + result.stderr, "::error::DELIVERY_CREDENTIAL_SCOPE_INVALID\n")
                     self.assertEqual((captured, left), (False, False))
             # Every other operation keeps running without them, as before.
             for operation in ("k3s-check", "verify", "publish", "infra-plan"):
@@ -507,7 +508,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         caller passes neither, so those runners never hold them."""
         optional = {"CF_API_TOKEN", "INFRA_STATE_PASSPHRASE", "INFRA_TFVARS", "PRIVATE_DEPLOY_VARS"}
         # The Kubernetes API transport's own token is optional: the transport presents the deployment token without it.
-        transport = {"K3S_ACCESS_CLIENT_ID", "K3S_ACCESS_CLIENT_SECRET"}
+        transport = {"K3S_ACCESS_CLIENT_ID", "K3S_ACCESS_CLIENT_SECRET", "K3S_CLUSTER_CA"}
         declared = workflow_data(ROOT / ".github/workflows/private-release.yml")["on"]["workflow_call"]["secrets"]
         extra_optional = {"PRIVATE_RECOVERY_SECRETS", "FLEET_REPORT_HMAC_KEY", "private_ledger_key"}
         for name, spec in declared.items():
@@ -525,12 +526,21 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         ):
             with self.subTest(caller=job):
                 caller = workflow_data(ROOT / path)["jobs"][job]["secrets"]
-                self.assertEqual({name: caller.get(name) for name in transport}, passed)
+                if job == "release":
+                    self.assertTrue(transport.isdisjoint(caller))
+                elif job == "operate":
+                    for name in transport:
+                        expected = (
+                            "(inputs.operation != 'release' || needs.context.outputs.through_busy_times == 'true')"
+                        )
+                        self.assertEqual(caller[name], "$" + "{{ " + expected + " && secrets." + name + " || '' }}")
+                else:
+                    self.assertEqual({name: caller.get(name) for name in transport}, passed)
         self.assertFalse(optional & set(self.deploy["observer-access"]["secrets"]))
         self.assertEqual(self.deploy["observer-access"]["with"]["operation"], "k3s-apply")
         self.assertEqual(optional & set(self.deploy["services-tunnel-secret"]["secrets"]), {"CF_API_TOKEN"})
         self.assertEqual(self.deploy["services-tunnel-secret"]["with"]["operation"], "k3s-sync-services-tunnel")
-        settings = {"release"}
+        settings = {"release", "sync-03"}
         infra = settings | {
             "sync-01",
             "sync-02",
@@ -562,11 +572,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "OPERATIONS"
             )
             self.assertEqual(
-                {
-                    op
-                    for op, uses in needs.items()
-                    if uses and op not in {aliases["unit-01-release"], aliases["unit-02-release"]}
-                },
+                {op for op, uses in needs.items() if uses},
                 {aliases.get(op, op) for op in infra if not op.startswith("sync-")},
             )
         ops = workflow_data(ROOT / ".github/workflows/private-ops.yml")

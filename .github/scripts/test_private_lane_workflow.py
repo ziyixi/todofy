@@ -138,16 +138,6 @@ class Workflow(unittest.TestCase):
                 # Manual options and Deploy's request for reconcile after the run.
                 "workflow_dispatch": {
                     "inputs": {
-                        "through_busy_times": {
-                            "description": "Allow a manual release during busy times on this first attempt only",
-                            "type": "boolean",
-                            "default": "false",
-                        },
-                        "bypass_reason": {
-                            "description": "Short reason code without names or personal details",
-                            "type": "string",
-                            "default": "",
-                        },
                         "force_home": {
                             "description": "Treat Home's private inputs as changed, so Home's artifact is built",
                             "type": "boolean",
@@ -657,38 +647,32 @@ class Workflow(unittest.TestCase):
             {
                 "revision": "${{ needs.select.outputs.revision }}",
                 "source": "${{ needs.select.outputs.source }}",
-                "through_busy_times": "${{ needs.select.outputs.through_busy_times == 'true' }}",
                 "require_forward": "true",
             },
         )
         self.assertLessEqual(set(release["with"]), set(publisher["on"]["workflow_call"]["inputs"]))
         self.assertEqual(publisher["on"]["workflow_call"]["inputs"]["operation"]["default"], "release")
-        # Every secret the publisher requires and the optional Kubernetes API transport pair, which is all CI's
-        # cluster-only Observer workload access hands it (the same values), and the optional infrastructure inputs a
-        # release keeps. The optional recovery secret goes only from the operations workflow, the one caller of the
-        # operation that reads it. The optional ledger key goes with every release: only that step reads it.
+        # Only manual operations can pass cluster credentials, recovery material or the root reporting key.
         declared = publisher["on"]["workflow_call"]["secrets"]
         required = {name for name, spec in declared.items() if spec["required"] == "true"}
         infrastructure = {"CF_API_TOKEN", "INFRA_STATE_PASSPHRASE", "INFRA_TFVARS", "PRIVATE_DEPLOY_VARS"}
-        transport = {"K3S_ACCESS_CLIENT_ID", "K3S_ACCESS_CLIENT_SECRET"}
+        transport = {"K3S_ACCESS_CLIENT_ID", "K3S_ACCESS_CLIENT_SECRET", "K3S_CLUSTER_CA"}
         self.assertEqual(
             set(declared) - required,
             infrastructure | transport | {"PRIVATE_RECOVERY_SECRETS", "FLEET_REPORT_HMAC_KEY", "private_ledger_key"},
         )
         self.assertEqual(
             set(release["secrets"]),
-            required | transport | infrastructure | {"FLEET_REPORT_HMAC_KEY", "private_ledger_key"},
+            required | infrastructure | {"private_ledger_key"},
         )
         self.assertEqual(release["secrets"]["private_ledger_key"], "${{ secrets.TODOFY_PRIVATE_LEDGER_KEY }}")
         self.assertNotIn("PRIVATE_RECOVERY_SECRETS", release["secrets"])
-        self.assertEqual(
-            release["secrets"]["FLEET_REPORT_HMAC_KEY"],
-            "${{ secrets.FLEET_REPORT_HMAC_KEY }}",
-        )
+        self.assertTrue((transport | {"FLEET_REPORT_HMAC_KEY"}).isdisjoint(release["secrets"]))
+        self.assertNotIn("through_busy_times", release["with"])
         observer = self.deploy["jobs"]["observer-access"]["secrets"]
         self.assertEqual(set(observer), required | transport)
-        self.assertEqual({name: release["secrets"][name] for name in observer}, observer)
-        self.assertEqual(len(release["secrets"]), 12)
+        self.assertEqual({key: release["secrets"][key] for key in required}, {key: observer[key] for key in required})
+        self.assertEqual(len(release["secrets"]), 8)
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")["jobs"]["operate"]["secrets"]
         self.assertEqual(set(operations), set(declared))
         self.assertEqual(
@@ -697,8 +681,8 @@ class Workflow(unittest.TestCase):
             + " || ".join(f"inputs.operation == '{name}'" for name in ("unit-02-infra-apply", "sync-02"))
             + ") && secrets.PRIVATE_RECOVERY_SECRETS || '' }}",
         )
-        report = release["secrets"]["FLEET_REPORT_HMAC_KEY"].removeprefix("${{ ").removesuffix(" }}")
-        allowed = ("release", "unit-01-infra-apply", "unit-02-infra-apply", "sync-01", "sync-02")
+        report = "secrets.FLEET_REPORT_HMAC_KEY"
+        allowed = ("unit-01-infra-apply", "unit-02-infra-apply", "sync-01", "sync-02")
         condition = "(" + " || ".join(f"inputs.operation == '{name}'" for name in allowed) + ")"
         self.assertEqual(operations["FLEET_REPORT_HMAC_KEY"], "${{ " + condition + " && " + report + " || '' }}")
         self.assertNotIn("steps", release)
@@ -1004,7 +988,6 @@ class Workflow(unittest.TestCase):
                 "GH_TOKEN": "${{ github.token }}",
                 "LANE_CI_RUN_ID": "${{ github.event.workflow_run.id }}",
                 "LANE_FORCE_HOME": "${{ inputs.force_home }}",
-                "LANE_THROUGH_BUSY_TIMES": "${{ inputs.through_busy_times }}",
             },
         )
         # The dispatch input reaches select's environment only, and the event its gate, the concurrency group and
@@ -1016,12 +999,12 @@ class Workflow(unittest.TestCase):
         self.assertIn(group.splitlines()[-1], header)
         self.assertEqual(
             re.findall(r"\binputs\.[a-z_]+", text),
-            ["inputs.force_home", "inputs.through_busy_times", "inputs.start_reconcile"],
+            ["inputs.force_home", "inputs.start_reconcile"],
         )
         self.assertIn("&& inputs.start_reconcile", self.jobs["start-reconcile"]["if"])
         self.assertEqual(
             re.findall(r"\binputs\.[a-z_]+", json.dumps(step["env"])),
-            ["inputs.force_home", "inputs.through_busy_times"],
+            ["inputs.force_home"],
         )
         self.assertNotRegex(text, r"\bvars\.")
         self.assertEqual(

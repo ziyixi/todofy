@@ -752,23 +752,18 @@ PY
                 "deploy.yml",
                 "worker-release.yml",
                 "personal-cloud-reconcile.yml",
-                "private-deploy.yml",
                 "private-ops.yml",
                 "private-release.yml",
             },
         )
-        for caller, job, selection in (
-            ("private-deploy.yml", "release", "select"),
-            ("private-ops.yml", "operate", "context"),
-        ):
-            workflow = workflow_data(REPO / ".github/workflows" / caller)
-            inputs = workflow["on"]["workflow_dispatch"]["inputs"]
-            self.assertEqual(inputs["through_busy_times"]["default"], "false")
-            self.assertEqual(inputs["bypass_reason"]["default"], "")
-            self.assertEqual(
-                workflow["jobs"][job]["with"]["through_busy_times"],
-                "${{ needs." + selection + ".outputs.through_busy_times == 'true' }}",
-            )
+        operations = workflow_data(REPO / ".github/workflows/private-ops.yml")
+        inputs = operations["on"]["workflow_dispatch"]["inputs"]
+        self.assertEqual(inputs["through_busy_times"]["default"], "false")
+        self.assertEqual(inputs["bypass_reason"]["default"], "")
+        self.assertEqual(
+            operations["jobs"]["operate"]["with"]["through_busy_times"],
+            "$" + "{{ needs.context.outputs.through_busy_times == 'true' }}",
+        )
         reconcile = workflow_data(REPO / ".github/workflows/personal-cloud-reconcile.yml")["jobs"]["workers"]
         self.assertEqual(reconcile["with"]["through_busy_times"], "${{ github.event_name == 'workflow_dispatch' }}")
 

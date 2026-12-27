@@ -271,7 +271,6 @@ PROCEEDS = {
     "force_home": "false",
     "home_owed": "false",
     "release_deferred": "false",
-    "through_busy_times": "false",
     "source": SOURCE,
     "revision": A4,
     "released_parent": SOURCE,
@@ -321,7 +320,6 @@ class Select(unittest.TestCase):
                 "force_home",
                 "home_owed",
                 "release_deferred",
-                "through_busy_times",
                 "source",
                 "revision",
                 "released_parent",
@@ -473,7 +471,6 @@ class Select(unittest.TestCase):
                             "force_home": "false",
                             "home_owed": "false",
                             "release_deferred": "false",
-                            "through_busy_times": "false",
                         },
                     )
                     self.assertFalse(api.read("/deployments"))
@@ -610,11 +607,11 @@ class Select(unittest.TestCase):
     def test_only_the_first_manual_release_can_pass_busy_times(self):
         with tempfile.TemporaryDirectory() as directory:
             event = Path(directory) / "dispatch.json"
-            inputs = {"through_busy_times": "true", "bypass_reason": "repair outage"}
+            inputs = {"through_busy_times": "true", "bypass_reason": "repair outage", "operation": "release"}
             event.write_text(json.dumps({"inputs": inputs}))
             flags = {"GITHUB_EVENT_PATH": str(event), "LANE_THROUGH_BUSY_TIMES": "true"}
             values = self.select(dispatch(**flags))
-            self.assertEqual(values, PROCEEDS | {"through_busy_times": "true"})
+            self.assertEqual(values, PROCEEDS)
             self.assertNotIn("repair outage", str(values))
             for env in (
                 schedule(**flags),
@@ -623,12 +620,15 @@ class Select(unittest.TestCase):
                 dispatch(**flags, GITHUB_ACTOR="github-actions[bot]"),
                 dispatch(**flags, GITHUB_REF="refs/heads/feature"),
             ):
-                self.assert_refused(private_lane.INPUT_INVALID, env)
+                with self.assertRaises(Refused):
+                    private_lane.manual_exception(env)
             for reason in ("", "a", "  ", "ok\nnow", "token", "a" * 65, "recover!"):
                 event.write_text(json.dumps({"inputs": inputs | {"bypass_reason": reason}}))
-                self.assert_refused(private_lane.INPUT_INVALID, dispatch(**flags))
+                with self.assertRaises(Refused):
+                    private_lane.manual_exception(dispatch(**flags))
             event.write_text(json.dumps({"inputs": inputs | {"start_reconcile": "true"}}))
-            self.assert_refused(private_lane.INPUT_INVALID, dispatch(**flags))
+            with self.assertRaises(Refused):
+                private_lane.manual_exception(dispatch(**flags))
             for operation in ("release", "publish", "verify"):
                 event.write_text(json.dumps({"inputs": inputs | {"operation": operation}}))
                 if operation == "release":

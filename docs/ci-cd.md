@@ -524,6 +524,12 @@ administration workflow verifies its receipts against the completed run. The per
 syncs run under the same lock as releases, including immediately after a successful infrastructure apply.
 The private runbook lists the operation selectors and their targets.
 
+Routine publication uses OIDC for signing only. The lane passes no Kubernetes transport, CA or recovery
+credentials. Before promotion the publisher checks the immutable signature and the deployment admission
+decision. Each stage must report the exact verified and applied manifest digest through the
+[named platform receipt](../contracts/platform-runtime-v1/README.md). Application health must then pass.
+A late hold leaves the previous verified version in the receipt. The controller retries after unlock.
+
 ## Private lane
 
 [Private lane](../.github/workflows/private-deploy.yml) is the only path that releases the private application, after
@@ -642,10 +648,11 @@ the plan found no change. Deploy retries any waiting unit without an active hold
 expired or was removed. A wait adds no failure and does not by itself redeploy Home. The log's
 `private_release_admission` reports only the decision, observation status, exception flag and a fixed reason.
 
-For an urgent release, dispatch Private lane or Private operations (`operation=release`) on `main` with
+For an urgent private release, dispatch Private operations (`operation=release`) on `main` with
 `through_busy_times=true` and a short, non-sensitive `bypass_reason` (3–64 lowercase ASCII letters, digits, spaces,
 underscores or hyphens, starting with a letter or digit). This applies only to the first attempt. It cannot override
-a hold, a source check or a release lock. Deploy's own option applies only to its Worker releases.
+a hold, a source check or the production concurrency group. It admits only the exact target revision
+through a workload hold. Deploy's own option applies only to its Worker releases.
 
 **Recovery keeps Home's registry with the release.** Home generates its registration from the newest released private
 source, and Home deploys from the lane whenever the pinned source is not released yet. If the lane's release fails, Home

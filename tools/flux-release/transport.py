@@ -1,4 +1,4 @@
-"""The status API's node read over one fixed HTTPS origin; no redirects, proxies or unbounded bodies."""
+"""The status API's read-only queries over one fixed HTTPS origin; no redirects, proxies or unbounded bodies."""
 
 import asyncio
 import re
@@ -47,28 +47,40 @@ class Transport:
         }
 
     def node(self, timeout: float = 30) -> pb.NodeStatus:
+        return self._read(PATH, pb.NodeStatus, timeout)
+
+    def delivery(self, stage: str, timeout: float = 30) -> pb.Delivery:
+        if not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", stage):
+            raise ReleaseFailure("INVALID_DELIVERY_STAGE")
+        name = "deliveries/" + stage
+        item = self._read("/api/v1/" + name, pb.Delivery, timeout)
+        if item.name != name or (item.state == "pending") != (item.manifest_digest is None):
+            raise ReleaseFailure("DEPLOYMENT_RESPONSE_INVALID")
+        return item
+
+    def _read[T](self, path: str, message: type[T], timeout: float) -> T:
         if not 0 < timeout <= 30:
             raise ReleaseFailure("INVALID_DEPLOYMENT_TIMEOUT")
         try:
-            return asyncio.run(self._node(timeout))
+            return asyncio.run(self._get(path, message, timeout))
         except (httpx.RequestError, TimeoutError):
             raise TransientFailure("DEPLOYMENT_TRANSPORT_UNAVAILABLE") from None
 
-    async def _node(self, timeout: float) -> pb.NodeStatus:
+    async def _get[T](self, path: str, message: type[T], timeout: float) -> T:
         # httpx's per-stage/read timeout cannot bound a complete response. asyncio adds
         # a total wall-clock budget, including connection, response streaming and cleanup.
         async with asyncio.timeout(timeout):
-            async with httpx.AsyncClient(**self.options) as client, client.stream("GET", PATH) as response:
+            async with httpx.AsyncClient(**self.options) as client, client.stream("GET", path) as response:
                 raw = bytearray()
                 async for chunk in response.aiter_bytes():
                     raw.extend(chunk)
                     if len(raw) > MAX_BYTES:
                         raise ReleaseFailure("UPSTREAM_RESPONSE_TOO_LARGE")
                 status = response.status_code
-            return self._response(status, bytes(raw))
+            return self._response(status, bytes(raw), message)
 
     @staticmethod
-    def _response(status: int, raw: bytes) -> pb.NodeStatus:
+    def _response[T](status: int, raw: bytes, message: type[T]) -> T:
         if status == 429 or status >= 500:
             raise TransientFailure("DEPLOYMENT_DEPENDENCY_UNAVAILABLE")
         if 300 <= status < 400:
@@ -91,6 +103,6 @@ class Transport:
                 pass
             raise ReleaseFailure(reason)
         try:
-            return from_wire(pb.NodeStatus, decode_json_body(raw, max_bytes=MAX_BYTES), strict=True).message
+            return from_wire(message, decode_json_body(raw, max_bytes=MAX_BYTES), strict=True).message
         except WireJsonError:
             raise ReleaseFailure("DEPLOYMENT_RESPONSE_INVALID") from None

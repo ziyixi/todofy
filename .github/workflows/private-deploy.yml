@@ -19,14 +19,6 @@ on:
     - cron: '23 15 * * *'
   workflow_dispatch:
     inputs:
-      through_busy_times:
-        description: Allow a manual release during busy times on this first attempt only
-        type: boolean
-        default: false
-      bypass_reason:
-        description: Short reason code without names or personal details
-        type: string
-        default: ''
       force_home:
         description: Treat Home's private inputs as changed, so Home's artifact is built
         type: boolean
@@ -84,7 +76,6 @@ jobs:
       force_home: ${{ steps.select.outputs.force_home }}
       home_owed: ${{ steps.select.outputs.home_owed }}
       release_deferred: ${{ steps.select.outputs.release_deferred }}
-      through_busy_times: ${{ steps.select.outputs.through_busy_times }}
       source: ${{ steps.select.outputs.source }}
       revision: ${{ steps.select.outputs.revision }}
       released_parent: ${{ steps.select.outputs.released_parent }}
@@ -106,7 +97,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LANE_CI_RUN_ID: ${{ github.event.workflow_run.id }}
           LANE_FORCE_HOME: ${{ inputs.force_home }}
-          LANE_THROUGH_BUSY_TIMES: ${{ inputs.through_busy_times }}
         run: python3 .github/scripts/private_lane.py select --github-output "$GITHUB_OUTPUT"
 
   # The run's source in a job name, where a run's job listing shows it (private_revision.py reads which pin a settled
@@ -184,7 +174,7 @@ jobs:
           LANE_SHADOW_BASE: ${{ needs.select.outputs.shadow_base }}
         run: python3 .github/scripts/private_lane.py admit --github-output "$GITHUB_OUTPUT"
 
-  # The private release: Private release's permissions and the secrets of CI's Observer workload access, through the
+  # The private release uses signing and read-only status access through the
   # private-production lock. Only on main, only when admit went in this attempt (`Re-run failed jobs` reuses an
   # earlier admit and skips it), and only when the plan selected a release or the daily run or a dispatch found one the
   # newest release left deferred. It releases the source's gitlink from the
@@ -210,7 +200,6 @@ jobs:
     with:
       revision: ${{ needs.select.outputs.revision }}
       source: ${{ needs.select.outputs.source }}
-      through_busy_times: ${{ needs.select.outputs.through_busy_times == 'true' }}
       require_forward: true
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
@@ -220,17 +209,13 @@ jobs:
       INFRA_TFVARS: ${{ secrets.INFRA_TFVARS }}
       PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
       PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-      K3S_ACCESS_CLIENT_ID: ${{ secrets.K3S_ACCESS_CLIENT_ID }}
-      K3S_ACCESS_CLIENT_SECRET: ${{ secrets.K3S_ACCESS_CLIENT_SECRET }}
       PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}
-      K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
-      FLEET_REPORT_HMAC_KEY: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
     permissions:
       contents: read
       checks: read # the private release reads the commit's checks
       packages: write # publishes the private images
       deployments: write # records the private release
-      id-token: write # the cluster identity of the protected private publisher
+      id-token: write # sign the immutable artifact with the reusable workflow identity
 
   # Whether Home is redeployed, against R: the gitlink when this run released it, else the newest released private
   # commit. It runs once admit went (a rehearsal once admit answered) and after the release when one was needed.
