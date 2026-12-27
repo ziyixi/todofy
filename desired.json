@@ -23,8 +23,8 @@
     },
     "dashboard": {
       "desired": "2f739c33574ba69d23e25d6222478db6d771f254",
-      "observed": "8e2182e1b9c3c86017280a840912ef03fa64f0a6",
-      "state": "due"
+      "observed": "2f739c33574ba69d23e25d6222478db6d771f254",
+      "state": "converged"
     },
     "fleet": {
       "desired": "305fb624c5f431b95579576f42bc3d85e137dfbf",
@@ -168,7 +168,7 @@
   },
   "holds": [],
   "retried": {},
-  "run": 52038369728,
+  "run": 52038528364,
   "units": {
     "api": {
       "check": {
