@@ -36,3 +36,15 @@ it('drops the old outbox with its rows and leaves the event feed as it is', () =
   expect(target.all<{ name: string }>(`PRAGMA table_info(notifications)`)).toEqual(columns);
   expect(target.getMeta('schema_version')).toBe(String(SCHEMA_VERSION));
 });
+
+it('removes retired guard_* meta rows on migration without disturbing other settings', () => {
+  const target = new Store(sqlStorage());
+  target.migrate();
+  target.setMeta('guard_level', 'normal');
+  target.setMeta('guard_until', '2026-12-01T00:00:00Z');
+  target.setMeta('checks_paused_until', '2026-12-27T00:00:00Z');
+  target.migrate();
+  expect(target.getMeta('guard_level')).toBeNull();
+  expect(target.getMeta('guard_until')).toBeNull();
+  expect(target.getMeta('checks_paused_until')).toBe('2026-12-27T00:00:00Z');
+});

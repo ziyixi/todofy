@@ -33,7 +33,6 @@ MESSAGES = {
         f"ops.v1.{name}": getattr(ops_pb, name)
         for name in (
             "OpsStatus",
-            "GuardState",
             "StartCanaryInput",
             "StartCanaryResult",
             "CanaryDelivery",
@@ -98,7 +97,6 @@ def built() -> list[dict]:
         generated_at="2026-09-29T15:00:00Z",
         health=ops_pb.Health.DEGRADED,
         modes={"maintenance": False, "processing_paused": True, "backup_active": False},
-        guard=ops_pb.GuardState(level=ops_pb.GuardLevel.NORMAL),
         signals=(
             ops_pb.Signal(
                 code="gemini_budget_80",

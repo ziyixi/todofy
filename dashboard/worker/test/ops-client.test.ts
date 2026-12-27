@@ -27,7 +27,6 @@ import storageOk from './fixtures/storage-ok.json';
 import newsletterConsoleOk from './fixtures/newsletter-console-ok.json';
 import watchDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/watch-degraded.json';
 import statusUnavailable from '../../../contracts/ops-v1/fixtures/OpsStatus/status-unavailable.json';
-import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
 import startQueued from '../../../contracts/ops-v1/fixtures/StartCanaryResult/queued.json';
 import startPausedBlocked from '../../../contracts/ops-v1/fixtures/StartCanaryResult/paused-endpoint-blocked.json';
 import startPausedSend from '../../../contracts/ops-v1/fixtures/StartCanaryResult/paused-send-paused.json';
@@ -234,11 +233,13 @@ describe('only the methods of the services each app implements', () => {
     expect(probed?.signals).toEqual([{ code: 'missed_now', metrics: {} }]);
   });
 
-  it('reads a status without the guard that nothing reads, so the apps may stop sending it', () => {
-    const { guard, ...later } = watchOk;
-    expect(guard).toEqual(guardNormal);
-    expect(asStatus('watch')(later)).toEqual(watchOk);
-    expect(asEntryStatus(later)).toEqual(watchOk);
+  it('reads a status from an older release that still sends the retired guard field, and drops it', () => {
+    const legacy = {
+      ...(watchOk as Record<string, unknown>),
+      guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
+    };
+    expect(asStatus('watch')(legacy)).toEqual(watchOk);
+    expect(asEntryStatus(legacy)).toEqual(watchOk);
   });
 
   it('lists exactly the declared methods per app', () => {
@@ -358,8 +359,6 @@ describe("answers are read with the contract's rules", () => {
     Object.fromEntries(Object.entries(value).filter(([key]) => key !== field));
   const TOLERATED: Readonly<Record<string, (value: Record<string, unknown>) => unknown>> = {
     'OpsStatus/extra-field-subject.json': without('subject'),
-    // The contract still requires the guard that nothing reads; Home already takes a status without it.
-    'OpsStatus/missing-guard.json': (value) => ({ ...value, guard: guardNormal }),
     'CanaryResult/ok-with-summary.json': without('summary'),
     'StartCanaryResult/unknown-reason.json': (value) => value,
   };
@@ -384,7 +383,7 @@ describe("answers are read with the contract's rules", () => {
       }
     }
     // Every OpsStatus leak fixture is covered (address as a counter, free text, extra field, http URL, ...).
-    expect(seen.filter((key) => key.startsWith('OpsStatus/')).length).toBeGreaterThanOrEqual(10);
+    expect(seen.filter((key) => key.startsWith('OpsStatus/')).length).toBeGreaterThanOrEqual(8);
     expect(Object.keys(TOLERATED).every((key) => seen.includes(key))).toBe(true);
   });
 
@@ -392,7 +391,7 @@ describe("answers are read with the contract's rules", () => {
     const leaky = {
       ...mailHeroOk,
       subject: 'Quarterly report',
-      guard: { ...guardNormal, note: 'owner@example.com' },
+      guard: { level: 'normal', note: 'owner@example.com' },
       signals: [{ code: 'send_paused', metrics: {}, text: 'Mail from owner@example.com' }],
     };
     const read = asStatus('mail-hero')(leaky);
@@ -428,9 +427,7 @@ describe("answers are read with the contract's rules", () => {
     ).toBeNull();
     expect(asCanaryResult({ state: null })).toBeNull();
     expect(asStartCanaryResult({ event_id: null, state: null })).toBeNull();
-    expect(asStatus('mail-hero')({ ...mailHeroOk, guard: { ...guardNormal, level: null } })).toBeNull();
     expect(asStatus('mail-hero')({ ...mailHeroOk, health: null })).toBeNull();
-    expect(asStatus('mail-hero')({ ...mailHeroOk, guard: null })).toBeNull();
     // So the canary's tick never reads a delivery or a result without a state (applyDelivery's switch has no default).
     expect(await callOps(() => Promise.resolve({ state: null, attempts: 0 }), asCanaryDelivery)).toEqual({
       ok: false,

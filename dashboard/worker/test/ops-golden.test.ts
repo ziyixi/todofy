@@ -58,7 +58,7 @@ const READERS: Readonly<Record<string, ((value: unknown) => unknown) | undefined
   },
   // The input the dashboard sends: the same schema check, as its own tests run on what it builds.
   StartCanaryInput: (value) => conform(StartCanaryInputSchema, value),
-  // GuardState: read only inside a status, and used nowhere. OpsReportReceipt: the digest's retired task receipt in the ops view, always null; never sent or read.
+  // OpsReportReceipt: the digest's retired task receipt in the ops view, always null; never sent or read.
 };
 
 const statusOk = JSON.parse(readFileSync(`${FIXTURES}OpsStatus/mail-hero-ok.json`, 'utf8')) as Record<string, unknown>;
@@ -73,7 +73,7 @@ function cases(): Record<string, unknown> {
   out['read/newer/status-extra-fields'] = asStatus('mail-hero')({
     ...statusOk,
     next_field: 1,
-    guard: { ...(statusOk.guard as object), hint: 'x' },
+    guard: { level: 'normal', hint: 'x' },
   });
   out['read/newer/start-new-reason'] = asStartCanaryResult({
     event_id: null,

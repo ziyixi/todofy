@@ -420,6 +420,7 @@ export class Store extends MeteredStore {
       this.addColumns('url_fetches', { prev_at: 'INTEGER' });
     }
     if (version < 11) for (const statement of SCHEMA_V11) this.sql.exec(statement);
+    this.sql.exec(`DELETE FROM meta WHERE key GLOB 'guard_*'`);
     if (version < SCHEMA_VERSION)
       this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)`, String(SCHEMA_VERSION));
   }

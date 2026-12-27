@@ -10,13 +10,6 @@
     "forwarding": "yes",
     "backup_active": false
   },
-  "guard": {
-    "level": "normal",
-    "reason": null,
-    "until": null,
-    "set_at": null,
-    "deferred": []
-  },
   "signals": [],
   "counters": {
     "jobs_pending": 0,

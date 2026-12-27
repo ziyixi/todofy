@@ -10,13 +10,6 @@
     "mode_limited": false,
     "breaker": false
   },
-  "guard": {
-    "level": "normal",
-    "reason": null,
-    "until": null,
-    "set_at": null,
-    "deferred": []
-  },
   "signals": [],
   "counters": {
     "decided_today": 34,

@@ -11,7 +11,6 @@ const status = (code?: string): OpsStatus => ({
   generated_at: NOW.toISOString(),
   health: 'ok',
   modes: { maintenance: false },
-  guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
   signals: code ? [{ code, metrics: {} }] : [],
   counters: code
     ? {

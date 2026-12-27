@@ -275,13 +275,7 @@ function grantDate(value: unknown): number {
 /** The health thresholds, and the connections' grant length and dates (optional: an older policy has neither). */
 function health(value: unknown): PolicySection['health'] {
   const names = ['renewal_after_days'] as const;
-  const object = closed(value, names, [
-    'grant_days',
-    'connections_granted',
-    'agent_missing_after_missed_rounds',
-    'brief_unread_after_hours',
-    'home_tick_stale_after_minutes',
-  ]);
+  const object = closed(value, names, ['grant_days', 'connections_granted']);
   const granted =
     object.connections_granted === undefined ? {} : closed(object.connections_granted, [], CONNECTION_NAMES);
   return {
@@ -300,11 +294,7 @@ const WAKE_TASK = /^trig_[A-Za-z0-9]{8,64}$/;
 
 /** The repair runs' limits, and the scheduled task Home starts for one (optional). */
 function fixRun(value: unknown): PolicySection['fix_run'] {
-  const object = closed(
-    value,
-    ['item_lock_max_minutes', 'merges_per_day'],
-    ['wake_task', 'ci_failures_max', 'auto_approve'],
-  );
+  const object = closed(value, ['item_lock_max_minutes', 'merges_per_day'], ['wake_task']);
   const task = object.wake_task;
   need(task === undefined || (typeof task === 'string' && WAKE_TASK.test(task)));
   return {
@@ -315,49 +305,35 @@ function fixRun(value: unknown): PolicySection['fix_run'] {
 }
 
 const SWITCH_DEFAULTS = ['off', 'read_only'] as const;
-/** Fields of the policy section from before the cards. */
-const RETIRED_FIELDS = [
-  'windows',
-  'lease',
-  'decision_token_minutes',
-  'attempts',
-  'harmless_validity_days',
-  'debounce',
-  'speak',
-];
 const GUARDED_PATH = /^[A-Za-z0-9_.*-]+(\/[A-Za-z0-9_.*-]+)*$/;
 
 function section(value: unknown): PolicySection {
-  const object = closed(
-    value,
-    [
-      'time_zone',
-      'cap_day',
-      'fix_run',
-      'health',
-      'owner_caps',
-      'agent_caps',
-      'shelve_max_days',
-      'opposite_op_block_hours',
-      'ops_command',
-      'retention',
-      'defaults',
-      'auto_read_only',
-      'home_only',
-    ],
-    RETIRED_FIELDS,
-  );
+  const object = closed(value, [
+    'time_zone',
+    'cap_day',
+    'fix_run',
+    'health',
+    'owner_caps',
+    'agent_caps',
+    'shelve_max_days',
+    'opposite_op_block_hours',
+    'ops_command',
+    'retention',
+    'defaults',
+    'auto_read_only',
+    'home_only',
+  ]);
   const command = closed(object.ops_command, ['pause_max_hours', 'ops']);
   const defaults = closed(object.defaults, ['agent_mode', 'mcp_command']);
   const triggers = closed(object.auto_read_only, ['agent_mode', 'mcp_command']);
-  const homeOnly = closed(object.home_only, ['ops', 'guarded_paths'], ['changes', 'effects']);
+  const homeOnly = closed(object.home_only, ['ops', 'guarded_paths']);
   return {
     time_zone: timeZone(object.time_zone),
     cap_day: oneOf(object.cap_day, ['local', 'utc'] as const),
     fix_run: fixRun(object.fix_run),
     health: health(object.health),
-    owner_caps: integers(object.owner_caps, ['total', 'close_or_shelve'], {}, ['approve_t2', 'approve_code_fix']),
-    agent_caps: integers(object.agent_caps, ['ops_per_app_per_day', 't1_per_day'], {}, ['ops_per_round']),
+    owner_caps: integers(object.owner_caps, ['total', 'close_or_shelve']),
+    agent_caps: integers(object.agent_caps, ['ops_per_app_per_day', 't1_per_day']),
     shelve_max_days: integer(object.shelve_max_days, 1),
     opposite_op_block_hours: integer(object.opposite_op_block_hours, 1),
     ops_command: { pause_max_hours: integer(command.pause_max_hours, 1), ops: list(command.ops, opRef, 0, true) },
@@ -408,7 +384,7 @@ function operation(value: unknown): PolicyOp {
 
 /** The prompt is plain text of 1 to PROMPT_MAX code points, newlines allowed, no control, format or invisible character. */
 function prompts(value: unknown): OpsPrompts | null {
-  const object = closed(value, [], ['brief', 'ops_round', 'duet_full', 'duet_light']);
+  const object = closed(value, [], ['brief']);
   if (object.brief === undefined) return null;
   need(isText(object.brief, PROMPT_MAX, true));
   return { brief: object.brief };
@@ -467,11 +443,7 @@ export async function parseOpsPolicy(raw: string, registry: RegistryDef): Promis
     const value: unknown = JSON.parse(raw);
     // Exactly the generator's serialization: no other spacing, order or escape, and no duplicate key.
     need(canonicalJson(value) === raw);
-    const object = closed(
-      value,
-      ['version', 'status', 'policy', 'ops', 'reserved_apps', 'sha256'],
-      ['prompts', 'rules'],
-    );
+    const object = closed(value, ['version', 'status', 'policy', 'ops', 'reserved_apps', 'sha256'], ['prompts']);
     need(object.version === 1 && typeof object.sha256 === 'string' && /^[0-9a-f]{64}$/.test(object.sha256));
     const content = { ...object };
     delete content.sha256;

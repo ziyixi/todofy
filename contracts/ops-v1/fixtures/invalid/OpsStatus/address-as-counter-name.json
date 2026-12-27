@@ -10,13 +10,6 @@
     "forwarding": true,
     "backup_active": false
   },
-  "guard": {
-    "level": "normal",
-    "reason": null,
-    "until": null,
-    "set_at": null,
-    "deferred": []
-  },
   "signals": [],
   "counters": {
     "owner@example.com": 1

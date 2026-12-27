@@ -7,13 +7,6 @@
     "maintenance": false,
     "notifications": true
   },
-  "guard": {
-    "level": "normal",
-    "reason": null,
-    "until": null,
-    "set_at": null,
-    "deferred": []
-  },
   "signals": [],
   "counters": {
     "heartbeat_age_seconds": 0

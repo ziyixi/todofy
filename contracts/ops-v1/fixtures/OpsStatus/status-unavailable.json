@@ -7,13 +7,6 @@
     "maintenance": false,
     "processing_paused": false
   },
-  "guard": {
-    "level": "normal",
-    "reason": null,
-    "until": null,
-    "set_at": null,
-    "deferred": []
-  },
   "signals": [
     {
       "code": "status_unavailable",
