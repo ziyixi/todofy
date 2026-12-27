@@ -73,10 +73,14 @@ func (s *Service) GetDelivery(ctx context.Context, request *runtime.GetDeliveryR
 	if source.Metadata.Name != ref.Name || source.Metadata.Namespace != "flux-system" {
 		return nil, lookupError(kube.ErrMissing)
 	}
-	result := &runtime.Delivery{Name: request.GetName(), State: "pending"}
+	return receipt(request.GetName(), stage, source), nil
+}
+
+func receipt(name string, stage *kube.Kustomization, source *kube.Source) *runtime.Delivery {
+	result := &runtime.Delivery{Name: name, State: "pending"}
 	digest := verifiedDigest(source)
 	if digest == "" || stage.Spec.Suspend || stage.Metadata.DeletionTimestamp != nil {
-		return result, nil
+		return result
 	}
 	revision := source.Status.Artifact.Revision
 	ready := conditionAt(stage.Status.Conditions, stage.Metadata.Generation, "Ready")
@@ -86,5 +90,5 @@ func (s *Service) GetDelivery(ctx context.Context, request *runtime.GetDeliveryR
 	case ready.Status != "True" && ready.ReleaseLocked() && stage.Status.LastAttemptedRevision == revision:
 		result.State, result.ManifestDigest = "locked", &digest
 	}
-	return result, nil
+	return result
 }
