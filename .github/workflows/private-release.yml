@@ -189,7 +189,7 @@ jobs:
           fi
           unset MANUAL_BUSY_EXCEPTION
           GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py --operation "$PRIVATE_RELEASE_OPERATION" "${options[@]}" > "$log" 2>&1 || status=$?
-          sed -n -E 's/^(DELIVERY_PREFLIGHT=[0-9]{1,4},[0-9]{1,3}|DELIVERY_WRITE_DENIED)$/::notice::\1/p' "$log"
+          sed -n -E 's/^(DELIVERY_PREFLIGHT=[0-9]{1,4},[0-9]{1,3}|DELIVERY_WRITE_DENIED|DELIVERY_TOKEN_VERIFIED|DELIVERY_ROUNDTRIP_VERIFIED|DELIVERY_ENV_SCOPED|DELIVERY_PAIR_PENDING)$/::notice::\1/p' "$log"
           if [ "$PRIVATE_RELEASE_OPERATION" = delivery-proof ]; then
             sed -n -E 's/^DELIVERY_LOG_VERIFIED=([0-9]{1,19})$/::notice::DELIVERY_LOG_VERIFIED=\1/p' "$log"
           fi
@@ -218,7 +218,7 @@ jobs:
           http=$(sed -n -E 's/^\{"event": "private_dependency_http_error", "dependency": "(github|registry|cloudflare|collector|worker|other)", "method": "(GET|POST|other)", "status": ([1-5][0-9]{2}), "response": "(json|html|other)", "cf_challenge": (true|false)(, "cf_error_code": (1[0-9]{3}))?([,}].*)$/\1,\2,\3,\7/p' "$log" | tail -n 1)
           cause=$(tail -n 1 "$log")
           case "$cause" in
-            private_delivery_preflight_scope|private_delivery_unexpected_manager|private_delivery_preflight_failed|private_delivery_active_restore|private_delivery_replacing|private_delivery_scope_not_narrowed|private_delivery_timeout|private_delivery_push_denied|private_delivery_rekor_path|private_delivery_rekor_name|private_delivery_rekor_mismatch|private_delivery_rekor_empty|private_delivery_cosign_failed|private_delivery_flux_failed|PRIVATE_RELEASE_FAILED|private_release_failed_bazel_build|private_release_failed_bazel_cquery|private_release_failed_bazel_query|private_release_failed_bazel_run|private_release_failed_docker_login|private_release_failed_command|private_worker_bundle_over_budget|private_worker_configuration_mismatch|private_image_visibility_required|private_package_bootstrap_required|private_release_busy|private_release_requires_main_ci|private_release_revision_mismatch|private_release_ci_not_green)
+            private_delivery_runtime_unverified|private_delivery_roundtrip_failed|private_delivery_scope_invalid|private_worker_secret_update_failed|private_delivery_preflight_scope|private_delivery_unexpected_manager|private_delivery_preflight_failed|private_delivery_active_restore|private_delivery_replacing|private_delivery_scope_not_narrowed|private_delivery_timeout|private_delivery_push_denied|private_delivery_rekor_path|private_delivery_rekor_name|private_delivery_rekor_mismatch|private_delivery_rekor_empty|private_delivery_cosign_failed|private_delivery_flux_failed|PRIVATE_RELEASE_FAILED|private_release_failed_bazel_build|private_release_failed_bazel_cquery|private_release_failed_bazel_query|private_release_failed_bazel_run|private_release_failed_docker_login|private_release_failed_command|private_worker_bundle_over_budget|private_worker_configuration_mismatch|private_image_visibility_required|private_package_bootstrap_required|private_release_busy|private_release_requires_main_ci|private_release_revision_mismatch|private_release_ci_not_green)
               diagnostic="$cause" ;;
             release_dependency_http_[0-9][0-9][0-9]) diagnostic="$cause" ;;
             *) diagnostic='' ;;

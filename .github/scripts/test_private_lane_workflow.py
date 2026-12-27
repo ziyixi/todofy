@@ -694,9 +694,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(
             operations["PRIVATE_RECOVERY_SECRETS"],
             "${{ ("
-            + " || ".join(
-                f"inputs.operation == '{name}'" for name in ("unit-02-release", "unit-02-infra-apply", "sync-02")
-            )
+            + " || ".join(f"inputs.operation == '{name}'" for name in ("unit-02-infra-apply", "sync-02"))
             + ") && secrets.PRIVATE_RECOVERY_SECRETS || '' }}",
         )
         report = release["secrets"]["FLEET_REPORT_HMAC_KEY"].removeprefix("${{ ").removesuffix(" }}")

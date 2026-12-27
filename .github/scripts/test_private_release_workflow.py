@@ -306,7 +306,6 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "infra-apply",
             "unit-02-infra-plan",
             "unit-02-infra-apply",
-            "unit-02-release",
             "unit-01-infra-plan",
             "unit-01-infra-apply",
             "data-check",
@@ -539,7 +538,6 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "verify",
             "unit-02-infra-plan",
             "unit-02-infra-apply",
-            "unit-02-release",
             "unit-01-infra-plan",
             "unit-01-infra-apply",
         }
@@ -563,7 +561,11 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "OPERATIONS"
             )
             self.assertEqual(
-                {op for op, uses in needs.items() if uses and op != aliases["unit-01-release"]},
+                {
+                    op
+                    for op, uses in needs.items()
+                    if uses and op not in {aliases["unit-01-release"], aliases["unit-02-release"]}
+                },
                 {aliases.get(op, op) for op in infra if not op.startswith("sync-")},
             )
         ops = workflow_data(ROOT / ".github/workflows/private-ops.yml")
@@ -737,7 +739,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 plan,
                 "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::error::PRIVATE_OPERATION_FAILED\n",
             ),
-            ("unit-02-release", 0, plan, "::notice::PRIVATE_OPERATION_COMPLETE\n"),
+            ("sync-02", 0, plan, "::notice::PRIVATE_OPERATION_COMPLETE\n"),
             # And the third's.
             (
                 "unit-01-infra-plan",
