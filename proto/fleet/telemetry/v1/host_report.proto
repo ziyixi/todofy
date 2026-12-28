@@ -624,10 +624,11 @@ message NewsletterConfigSync {
   optional string active_revision = 1 [(common.wire.v1.field).format = "ConfigRevision"];
   // Digest of the active bundle.
   optional string active_digest = 2 [(common.wire.v1.field).format = "ConfigDigest"];
-  // Latest attempted observation of the mounted bundle.
+  // When the engine looked at the mounted bundle, a failed look included.
   optional google.protobuf.Timestamp last_attempt_time = 7;
-  // Latest successful observation of the mounted ConfigMap bundle.
+  // The same time when that look read the ConfigMap cleanly; absent when it fell back or read nothing.
   optional google.protobuf.Timestamp last_success_time = 8;
-  // Last attempt's safe error code, absent when reading the ConfigMap cleanly.
+  // That look's safe error code, absent when it read the ConfigMap cleanly. `CONFIG_STATUS_UNAVAILABLE` is the
+  // observer's own, for an account in a form it does not know.
   optional string error = 9 [(common.wire.v1.field).format = "ConfigError"];
 }

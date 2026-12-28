@@ -1,8 +1,8 @@
 # 内容配置，不重建镜像
 
 内容属于公开的 `ziyixi/todofy` monorepo。`main` 上的 `newsletter/content-config/` 是可编辑源码；GitHub 用已测试的引擎
-校验它，签名后由集群里的 Flux 送到引擎（[投递与回退](#投递故障与回退)）。不另建配置仓库或 PyPI 包。配置版本就是 monorepo 的
-Git commit SHA，不用手动增加版本号。
+校验它，做成带签名的包，由集群里的 Flux 送到引擎（[投递与回退](#投递故障与回退)）。不另建配置仓库或 PyPI 包。配置版本就是
+monorepo 的 Git commit SHA，不用手动增加版本号。
 
 ## 日常修改
 
@@ -18,13 +18,13 @@ Git commit SHA，不用手动增加版本号。
 `ghcr.io/ziyixi/todofy-newsletter:service-<monorepo commit>` 镜像进行离线检查，不调用模型、
 笔记或邮件。只有整体 CI 绿色或镜像 job 被跳过时，不把该提交认作已发布引擎。
 代码兼容性以最近通过 CI 的主干为基准：从那次提交到现在，`newsletter/` 下的引擎代码没有变，就用已发布的镜像校验并发布；
-仓库其他目录的提交不影响配置。引擎变了就暂缓，等新镜像上线后由 Deploy state 重新启动，每小时的定时运行也会补上；
+仓库其他目录的提交不影响配置。引擎变了就暂缓，等新镜像上线后由 Deploy state 再启动一次 Settings 来补发，每小时的定时运行也会补上；
 不会把未发布镜像的提交当成引擎版本。
 发布前若 `main` 上已有更新的配置，本次不发布，由那次提交自己的运行发布。
 每个包都带有自己的 revision 及其摘要；除这两项外与线上当前的包完全相同时（例如只改了代码的 main 提交），
 不发布新包，服务继续使用原版本。
-发布任务的 `GITHUB_TOKEN` 只用来核对 `main` 和推送这个包，签名用这次运行自己的 OIDC 身份；服务器不持有此 token，
-Flux 匿名拉取公开的包，只认 `settings.yml` 在 `main` 上的签名。拉取或核对失败时 ConfigMap 不变，引擎继续用原来那份。
+发布任务的 `GITHUB_TOKEN` 只用来核对 `main`、推送这个包和在 GitHub 登记它的来源证明，签名用这次运行自己的 OIDC 身份；
+服务器不持有此 token，Flux 匿名拉取公开的包，只认 `settings.yml` 在 `main` 上的签名。拉取或核对失败时 ConfigMap 不变，引擎继续用原来那份。
 
 | 文件 | 可修改的内容 |
 | --- | --- |

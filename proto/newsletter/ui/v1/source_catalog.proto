@@ -78,12 +78,12 @@ message ConfigState {
   string active_revision = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The active bundle's digest.
   string active_digest = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // When an observation was last attempted, a failed one included; absent before the first.
+  // When this observation was made, a failed one included; absent when no settings directory is configured.
   google.protobuf.Timestamp last_sync_attempt_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // When the mounted ConfigMap was last read cleanly; absent before the first.
+  // The same time when it read the mounted ConfigMap cleanly; absent when it fell back or read nothing.
   google.protobuf.Timestamp last_sync_success_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The last observation's `CONFIG_*` error code; empty when reading the ConfigMap cleanly. `CONFIG_STATUS_UNAVAILABLE`
-  // when the status itself could not be read.
+  // This observation's error code: `CONFIG_FALLBACK_ACTIVE` when the engine uses the last run's frozen settings,
+  // `CONFIG_UNAVAILABLE` when there are none either; empty when it read the ConfigMap cleanly.
   string sync_error_code = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The active revision's public commit page (https); empty when none is active.
   string revision_url = 8 [(google.api.field_behavior) = OUTPUT_ONLY];

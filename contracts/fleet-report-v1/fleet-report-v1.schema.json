@@ -205,15 +205,15 @@
               "pattern": "^(?:[0-9a-f]{64})$(?!\\n)"
             },
             "last_attempt_time": {
-              "description": "Latest attempted observation of the mounted bundle.",
+              "description": "When the engine looked at the mounted bundle, a failed look included.",
               "type": "string"
             },
             "last_success_time": {
-              "description": "Latest successful observation of the mounted ConfigMap bundle.",
+              "description": "The same time when that look read the ConfigMap cleanly; absent when it fell back or read nothing.",
               "type": "string"
             },
             "error": {
-              "description": "Last attempt's safe error code, absent when reading the ConfigMap cleanly.",
+              "description": "That look's safe error code, absent when it read the ConfigMap cleanly. `CONFIG_STATUS_UNAVAILABLE` is the observer's own, for an account in a form it does not know.",
               "type": "string",
               "pattern": "^(?:CONFIG_[A-Z0-9_]{1,80})$(?!\\n)"
             }

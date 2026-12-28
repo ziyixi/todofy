@@ -26,11 +26,12 @@ that Flux writes in production (newsletter_settings.py).
 The drill's copy of the bundle differs in runtime.json, foundation.json and flux-releases.json only: every Flux release
 suspended (it would apply production's), every CronJob suspended (nothing backs up or reports on a schedule), the
 observer's report URL a reserved `.invalid` name instead of the Fleet host (the admission phase starts one observer
-Job), the backup pod's Storage origin the fake on the node address, the addresses Newsletter asks left to its synthetic
-settings, Newsletter's and the backup pod trusting the run's own CA file (SSL_CERT_FILE, from a ConfigMap the
-foundation adds) instead of the public roots, and ConfigMap/settings-newsletter filled in the foundation. Every pod
-keeps the security settings the admission policy requires. Run it only on a disposable machine: it installs K3s, a
-firewall chain, a dummy interface and an AppArmor profile, and stops Docker, as the installer does on a new VPS.
+Job), the backup pod's Storage origin the fake on the node address, the services tunnel scaled to none, the addresses
+Newsletter asks left to its synthetic settings, Newsletter's and the backup pod trusting the run's own CA file
+(SSL_CERT_FILE, from a ConfigMap the foundation adds) instead of the public roots, and ConfigMap/settings-newsletter
+filled in the foundation. Every pod keeps the security settings the admission policy requires. Run it only on a
+disposable machine: it installs K3s, a firewall chain, a dummy interface and an AppArmor profile, and stops Docker, as
+the installer does on a new VPS.
 
   sudo python3 -E -s clean_host.py --work DIR --bundle DIR
 

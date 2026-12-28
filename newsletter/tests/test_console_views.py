@@ -248,7 +248,7 @@ def test_the_configuration_state_is_fleets(change, state):
 
 
 def test_an_unread_configuration_is_failed_and_none_is_unobserved():
-    unread = dict.fromkeys(CONFIG) | {"error": "CONFIG_STATUS_UNAVAILABLE"}
+    unread = dict.fromkeys(CONFIG) | {"error": "CONFIG_UNAVAILABLE"}
     assert views.config_state(unread, "", NOW).state == STATE.FAILED
     assert views.config_state(None, "", NOW) == catalog_pb.ConfigState(
         state=STATE.UNOBSERVED
