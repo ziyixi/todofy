@@ -12,7 +12,7 @@ from pathlib import Path
 
 REPO = Path(__file__).absolute().parents[2]
 sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
-from catalog import load_catalog  # noqa: E402
+from catalog import load_catalog  # noqa: E402 - found through the path above
 
 # The website is a static Next.js export: its Worker serves files and has no `main`, so the kit has nothing to build,
 # to start or to fail there. Its release has its own workflow and browser checks (website/docs/release.md).
