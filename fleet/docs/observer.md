@@ -22,7 +22,7 @@ Deployment、CronJob 与 Pod 模板上的 `fleet.ziyixi.science/workload` 标签
 Flux 的 Kustomization 带同一标签时（`platform/flux/releases`、私有应用的设置）也是一行任务
 （`platform/go/observer/deliveries.go`）：它的一次运行是 Flux 拿到的一个新版本，时间取自 Flux 自己的记录。
 来源取不到或签名不对（这时 Kustomization 仍显示就绪，用着旧版本）、应用被拒绝、或新版本没有就绪，连续两次报告都是如此才算
-失败，发布途中不算；上一次报告看到的拒绝记在状态目录的 `delivery-refused.json`。集群没有 Flux 时没有这些行，读不到时清单
+失败，发布途中不算，发布被有意锁住时（条件说明里带 `*_RELEASE_LOCKED`）也不算；上一次报告看到的拒绝记在状态目录的 `delivery-refused.json`。集群没有 Flux 时没有这些行，读不到时清单
 记为截断。
 已结束、删除中的 Pod 不参与当前值。清单读取失败、分页不完整或别名冲突保持未知，
 不与发布版本核验混用。就绪探针未声明时明确显示；Kubernetes Ready 不代表外部入口或业务成功。
