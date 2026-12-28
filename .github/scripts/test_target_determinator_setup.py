@@ -12,11 +12,11 @@ from test_bazel_setup import DownloadService, quick_retries
 from workflow_sources import ROOT, workflow_data
 
 STEP = "Install fixed Target Determinator"
-VERSION = "v0.34.0"
+VERSION = "v0.34.1"
 SOURCE = (
     f"https://github.com/bazel-contrib/target-determinator/releases/download/{VERSION}/target-determinator.linux.amd64"
 )
-SHA256 = "115e1c63d39e2cd0d0b011c9fadc80f059f021176a4ae0de2232cdd83b1f8011"
+SHA256 = "7f3360cf38d43d4d106440e8ce9d394d4b16bde52af11cd010e897394cec439b"
 PAYLOAD = b"synthetic Target Determinator download\n"
 
 
