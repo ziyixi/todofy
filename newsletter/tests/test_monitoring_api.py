@@ -30,7 +30,7 @@ SHA = "a" * 40
 def configured_monitor(tmp_path):
     root = tmp_path / "config"
     snapshot = content_config.build_snapshot(sample.snapshot()["files"], SHA)
-    content_config.install_snapshot(root, snapshot)
+    sample.place(root, snapshot)
     config = settings.Settings(
         data_dir=tmp_path / "data",
         content_config_dir=root,
@@ -116,7 +116,7 @@ def test_config_observation_reports_configmap_source_and_is_content_free(
     def forbidden(*args, **kwargs):
         pytest.fail("Monitoring must not write configuration")
 
-    monkeypatch.setattr(content_config, "install_snapshot", forbidden)
+    monkeypatch.setattr(content_config, "write_snapshot", forbidden)
     response = client.get(PATH)
     value = response.json()
     assert response.status_code == 200

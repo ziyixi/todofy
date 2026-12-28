@@ -8,8 +8,8 @@ out="$2"
 version="$3"
 build_number="$4"
 url="$5"
-sparkle_version=2.11.0
-sparkle_sha256=34940e60a4f8a0b1c3bcbb8a6ecc15a0708b55d0b667e9a3bfc732df354bb89e
+sparkle_version=2.11.1
+sparkle_sha256=d1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98
 tools="${XDG_CACHE_HOME:-$HOME/.cache}/tasks-mac/sparkle-$sparkle_version"
 if [ ! -x "$tools/bin/sign_update" ]; then
   mkdir -p "$tools"

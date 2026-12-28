@@ -283,7 +283,7 @@ after = ["fleet"]                            # releases that go out first
 secrets = { NOTES_KEY = "notes-settings" }   # the Kubernetes Secret with it; "notes-settings?" where it may be missing
 ```
 
-A service of more than one program says more ([the Newsletter's](../newsletter/app.toml) uses all of it):
+A service of more than one program says more ([the Newsletter's](../newsletter/app.toml) uses most of it):
 
 ```toml
 [deployment]
@@ -292,6 +292,7 @@ stop = ["notes", "drain", "--timeout", "600"]  # runs in the container before th
 start_seconds = 300                          # how long /healthz may take to answer for the first time
 secrets_from = ["notes-settings"]            # every value of a Kubernetes Secret
 data = { NOTES_DATA_DIR = "notes-data:/data", NOTES_RULES_DIR = "notes-rules:/rules:ro" }  # one of several volumes
+config_maps = { NOTES_SETTINGS_DIR = "settings-notes:/etc/notes-settings?" }  # read-only; "?" where it may be missing
 
 [deployment.programs.rules-sync]             # runs all the time beside the service, from the same image
 command = ["python", "-m", "notes.rules_sync"]
@@ -313,9 +314,9 @@ files = { NOTES_TOKEN_FILE = "notes-token" } # what it writes; the service gets 
 With `args` in place of `command` it is one of the image's own program. The files are in memory and go with the Pod. The
 command must end well without the secret, or the service never starts.
 
-A program takes `command`, `args`, `before`, `cpu`, `memory`, `data`, `env`, `secrets` and `secrets_from`, and has
-nothing of the service's that it does not name. One called as a job (`daily` for the job `notes-daily`) is what that job
-runs, once at each look; without one a job is the service's own `job` command with its data and settings.
+A program takes `command`, `args`, `before`, `cpu`, `memory`, `data`, `config_maps`, `env`, `secrets` and `secrets_from`,
+and has nothing of the service's that it does not name. One called as a job (`daily` for the job `notes-daily`) is what
+that job runs, once at each look; without one a job is the service's own `job` command with its data and settings.
 
 `python3 tools/service-catalog/catalog.py` writes `platform/k3s/<app>/` and `platform/flux/releases/<app>.yaml` from it:
 the Deployment, its Service, a CronJob for each `[[jobs]]`, the address of each service in `[[dependencies]]`, the probes,

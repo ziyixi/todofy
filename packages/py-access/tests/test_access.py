@@ -245,7 +245,7 @@ class PolicyFileTests(unittest.TestCase):
 
 
 class SharedVectorsTests(unittest.TestCase):
-    """Runs the cross-language JSON vectors shared with packages/go-access."""
+    """Runs the JSON vectors of testdata/access-cases.json."""
 
     def test_shared_access_vectors(self):
         default_path = pathlib.Path(__file__).parents[1] / "testdata" / "access-cases.json"

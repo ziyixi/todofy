@@ -4,10 +4,7 @@ package(default_visibility = ["//packages/py-access:__subpackages__"])
 
 exports_files(
     ["access-cases.json"],
-    visibility = [
-        "//packages/go-access:__subpackages__",
-        "//packages/py-access:__subpackages__",
-    ],
+    visibility = ["//packages/py-access:__subpackages__"],
 )
 
 source_audit_files()

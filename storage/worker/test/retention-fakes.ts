@@ -83,4 +83,7 @@ export class MemoryKv {
   put(key: string, value: unknown): void {
     this.values.set(key, structuredClone(value));
   }
+  delete(key: string): boolean {
+    return this.values.delete(key);
+  }
 }
