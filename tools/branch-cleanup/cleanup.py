@@ -39,9 +39,9 @@ from typing import Any
 API_VERSION = "2022-11-28"
 PAGE = 100
 MAX_PAGES = 50
-# Branches that hold something other than a change on its way to main: the Newsletter's published configuration and
-# the observed deployment state (an orphan branch the Deploy state workflow writes).
-KEPT_NAMES = frozenset({"published", "deploy-state"})
+# Branches that hold something other than a change on its way to main: the observed deployment state (an orphan branch
+# the Deploy state workflow writes).
+KEPT_NAMES = frozenset({"deploy-state"})
 # Only these prefixes are deleted after an unmerged close: automated agent branches and Renovate's.
 # Manual interactive `codex/*` branches stay outside CLOSED_PREFIXES so unmerged work is preserved.
 CLOSED_PREFIXES = (

@@ -24,7 +24,7 @@ Everything goes into Storage's namespace `code-copies` (`/namespaces/code-copies
 | `assets/<sha256>` | Each release asset once, by content |
 | `drills/<YYYY>/<time>.json` | Written only after the run's drill passed |
 
-Every ref is kept: branches, tags, pull request heads (`refs/pull/*/head`), and orphan branches such as `published`.
+Every ref is kept: branches, tags, pull request heads (`refs/pull/*/head`), and orphan branches such as `deploy-state`.
 Only GitHub's synthetic `refs/pull/*/merge` refs are left out, since GitHub rebuilds them from the heads.
 
 A full bundle is written when the newest one is older than six and a half days (about weekly), or when asked; in

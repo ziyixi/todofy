@@ -96,7 +96,7 @@ GitHub's own.
 | Repeat a private lane run | Dispatch Private lane on `main`, or `Re-run all jobs`; never `Re-run failed jobs`. A run that deferred its release (`busy`) is replayed by the next Deploy run (hourly), which starts the lane while the private application runs an older commit than main's newest green one, or by the lane's daily run (15:23 UTC) |
 | Update the website from Notion now | Home's 立即同步 |
 | Recover or rebuild the website | Website release, `recovery` or `bootstrap` |
-| Change Newsletter content, models or efforts | Edit `newsletter/content-config/` (the models are `models.yaml`) and merge it to `main`: Newsletter Content Config publishes it at once, the service reads it within two minutes, and the next run uses it. Nothing is released |
+| Change Newsletter content, models or efforts | Edit `newsletter/content-config/` (the models are `models.yaml`) and merge it to `main`: Settings signs and publishes it at once, Flux writes it into the ConfigMap the engine reads within a few minutes, and the next run uses it. Nothing is released |
 | Change the model budget, or the day and time its cycle starts | Edit `model-router/settings/budget.json` and merge it to `main`: Settings writes it at once and the Router reads it within 30 seconds. Nothing is released |
 | Send the daily Newsletter | Nothing in Actions: the k3s `newsletter-daily` CronJob starts it at 06:00 America/Los_Angeles and, hourly until 20:00, reruns a date that ended without an edition |
 | Know a delivery is done | CI for the `main` SHA is green (`CI gate`; its release jobs verify each Worker they publish), the Deploy run after it released every unit it named (`DEPLOY_RELEASE`; `desired.json` shows no `due`), then the Private lane run at that SHA succeeded with `Private lane settled`, then the Personal cloud reconcile that lane run started (same SHA, not skipped because `main` moved on, and no comparison summary saying a newer main revision arrived while it waited for its lock) passed, including Require resolved infrastructure drift and Require the private lane result; after a CI dispatch, the reconcile after that CI run |
@@ -259,7 +259,7 @@ pass, and the service keeps its last good values when a published one is refused
 | Settings | Check | Published by |
 | --- | --- | --- |
 | `model-router/settings/` | `//model-router:settings_check` | [Settings](../.github/workflows/settings.yml), into the Router's D1 |
-| `newsletter/content-config/` | `//newsletter:settings_check` | [Newsletter Content Config](../newsletter/docs/content-config.md) |
+| `newsletter/content-config/` | `//newsletter:settings_check` | [Settings](../.github/workflows/settings.yml), as a signed artifact that [Flux](../platform/flux/README.md#newsletter-settings-artifact) writes into the engine's [ConfigMap](../newsletter/docs/content-config.md) |
 | The private ops policy and prompts, and the private apps' [error cards](service-catalog.md#signals) | The private check of the pull request that pins them | [Settings](../.github/workflows/settings.yml), into [Home's D1](../dashboard/docs/design.md#13-ops-policy) |
 | A private application's rule list | The private check of the pull request that pins it | [Flux](../platform/flux/README.md), from the private repository's `main`, into the cluster within a minute |
 

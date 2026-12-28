@@ -57,8 +57,8 @@ cloud_repo="<owner>/<repository>"
 ```
 
 换了 GitHub 仓库或域名时，VPS 清单里的仓库名和 Storage 地址也要变：Flux 只应用自己仓库的 `main` 签过名的版本。有 `[deployment]`
-的应用由第 3 步的生成器改好（`generate.py` 写 `app.toml` 的 `image`，`catalog.py` 写清单）；手改的只有 `newsletter/app.toml` 里的
-`NEWSLETTER_CONFIG_REPOSITORY`（在第 3 步之前）和平台自己的清单（`platform/flux/releases/releases.yaml` 与 `platform/k3s/platform/`）。
+的应用由第 3 步的生成器改好（`generate.py` 写 `app.toml` 的 `image`，`catalog.py` 写清单）；手改的只有平台自己的清单（`platform/flux/releases/` 里的
+`releases.yaml`、`settings-newsletter.yaml` 与 `platform/k3s/platform/`）。
 `//platform/tests/flux:test_flux` 会列出还没改的文件。
 
 首次准备新文件：

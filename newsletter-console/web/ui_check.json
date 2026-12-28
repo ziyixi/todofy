@@ -151,13 +151,10 @@
         "config": {
           "active_revision": "89abcdef0123456789abcdef0123456789abcdef",
           "active_digest": "66e4bffc7c2794878e00f1fb1cf60ff0dcf7900f86acfe63170974aa28021ecf",
-          "wanted_revision": "89abcdef0123456789abcdef0123456789abcdef",
           "last_sync_attempt_time": "2026-10-29T16:20:00Z",
           "last_sync_success_time": "2026-10-29T16:20:00Z",
           "revision_url": "https://github.com/ziyixi/newsletter/commit/89abcdef0123456789abcdef0123456789abcdef",
-          "state": "current",
-          "wanted_digest": "66e4bffc7c2794878e00f1fb1cf60ff0dcf7900f86acfe63170974aa28021ecf",
-          "wanted_commit": "89abcdef0123456789abcdef0123456789abcdef"
+          "state": "current"
         },
         "dependencies": [
           {
@@ -2594,13 +2591,10 @@
         "config": {
           "active_revision": "89abcdef0123456789abcdef0123456789abcdef",
           "active_digest": "66e4bffc7c2794878e00f1fb1cf60ff0dcf7900f86acfe63170974aa28021ecf",
-          "wanted_revision": "89abcdef0123456789abcdef0123456789abcdef",
           "last_sync_attempt_time": "2026-10-29T16:20:00Z",
           "last_sync_success_time": "2026-10-29T16:20:00Z",
           "revision_url": "https://github.com/ziyixi/newsletter/commit/89abcdef0123456789abcdef0123456789abcdef",
-          "state": "current",
-          "wanted_digest": "66e4bffc7c2794878e00f1fb1cf60ff0dcf7900f86acfe63170974aa28021ecf",
-          "wanted_commit": "89abcdef0123456789abcdef0123456789abcdef"
+          "state": "current"
         },
         "config_history": [
           {
