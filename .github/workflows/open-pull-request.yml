@@ -26,6 +26,11 @@ on:
 
 permissions: {}
 
+# Two requests for one branch take turns: GitHub refuses the second while the first's pull request is open.
+concurrency:
+  group: open-pull-request-${{ inputs.branch }}
+  cancel-in-progress: false
+
 jobs:
   open:
     name: Open the pull request
