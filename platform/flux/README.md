@@ -22,9 +22,10 @@ release on `main` signed, and a restricted ServiceAccount applies it. A release 
 waits for the receipt that the [status API](../go/status/README.md) reads from Flux. Settings that a private application
 reads at run time come from the private repository's `main` instead of an artifact.
 
-The objects, the grants and the read-only pull credential are in that repository (`private/k3s/flux`), and only Private
-administration applies them. What is not a release stays with [Private operations](../../docs/ci-cd.md#private-checks): an
-application's own Secrets, checks and drills, under a right that names each object and reaches no other namespace.
+The objects and the grants are in that repository (`private/k3s/flux`). Only Private administration applies them, and
+that apply also installs the read-only pull credential. What is not a release stays with
+[Private operations](../../docs/ci-cd.md#private-checks): an application's own Secrets, checks and drills, under a right
+that is bound namespace by namespace and never cluster-wide.
 
 ## Newsletter settings artifact
 

@@ -445,11 +445,12 @@ green source instead of failing the private entry point's own CI check.
 Actions prints each step's env, `with` and `run` text in the public log and masks only secrets, so every value the
 private release reads (its deploy settings `PRIVATE_DEPLOY_VARS` and the cluster CA `K3S_CLUSTER_CA` among them) is a
 `production` secret, never a repository variable; a test keeps every variable a workflow reads on a reviewed list of
-public switches. `release` refuses to start without either setting (`PRIVATE_DEPLOY_VARS_MISSING`,
-`K3S_CLUSTER_CA_MISSING`); deploy settings meant to be empty are `{}`.
-The jobs that reach the Kubernetes API (the two private release callers and Private administration) also pass the
-API transport's own Access token, `K3S_ACCESS_CLIENT_ID` and `K3S_ACCESS_CLIENT_SECRET` (optional: while both are empty
-the transport presents `PLATFORM_ACCESS_*`); the VPS deploy and the reconcile, which reach only the runtime API, do not.
+public switches. `release` refuses to start without the deploy settings (`PRIVATE_DEPLOY_VARS_MISSING`); settings meant
+to be empty are `{}`.
+The jobs that reach the Kubernetes API (Private operations, for everything but an ordinary `release`, and Private
+administration) also pass the API transport's own Access token, `K3S_ACCESS_CLIENT_ID` and `K3S_ACCESS_CLIENT_SECRET`
+(optional: while both are empty the transport presents `PLATFORM_ACCESS_*`). The Private lane, the VPS deploy and the
+reconcile reach only the runtime API and do not.
 
 The private release's own output stays in a runner file too; the public log gets fixed codes only, among them the
 deduplicated `PRIVATE_DIAGNOSTIC=<phase>,<source>,<code>` notices of `tools/bazel/ci/private_diagnostics.py`. A
