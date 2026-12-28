@@ -338,9 +338,9 @@ class DeployWorkflow(unittest.TestCase):
             self.assertNotIn("secrets.", str(job))
             self.assertNotIn("environment", job)
             self.assertEqual(job["steps"][0]["with"]["persist-credentials"], "false")
-        # Every other job is a release: through the shared recipe or the private publisher (each holds the production
-        # environment), a VPS release in the production environment (published for Flux), the website's dispatch, or the
-        # apply of infra/ (test_infra_workflow.py).
+        # Every other job is a release: through the shared recipe (which holds the production environment), a VPS
+        # release in the production environment (published for Flux), the website's dispatch, or the apply of infra/
+        # (test_infra_workflow.py).
         others = {
             name for name, job in self.jobs.items() if job.get("uses") != "./.github/workflows/worker-release.yml"
         }
@@ -351,8 +351,6 @@ class DeployWorkflow(unittest.TestCase):
                 "read",
                 "infra-deploy",
                 "infra-check",
-                "observer-access",
-                "services-tunnel-secret",
                 *(f"{unit}-deploy" for unit in VPS_UNITS),
                 "website-deploy",
                 "private-deploy",
@@ -369,8 +367,6 @@ class DeployWorkflow(unittest.TestCase):
         self.assertEqual(failed["steps"][0]["env"], {"FAILED": "${{ needs.record.outputs.failed }}"})
         self.assertTrue(failed["steps"][0]["run"].rstrip().endswith("exit 1"))
         self.assertNotIn("uses", str(failed["steps"]))
-        for name in ("observer-access", "services-tunnel-secret"):
-            self.assertEqual(self.jobs[name]["uses"], "./.github/workflows/private-release.yml")
         for unit in VPS_UNITS:
             job = self.jobs[unit + "-deploy"]
             self.assertEqual(job["environment"], "production")
@@ -426,15 +422,13 @@ class DeployWorkflow(unittest.TestCase):
         self.assertEqual(attest["push-to-registry"], "true")
 
     def test_content_comparison_is_limited_to_public_image_and_manifest_releases(self):
-        """Extra release inputs or a Secret synchronization require another decision before a rollout can be omitted."""
+        """Extra release inputs or a job before the release require another decision before a rollout can be omitted."""
         for directory in ("tools/deploy-state", "tools/cloud-release"):
             if str(REPO / directory) not in sys.path:
                 sys.path.insert(0, str(REPO / directory))
         import same_content
 
         self.assertEqual(set(same_content.BUILD_INFO), set(VPS_UNITS) - {"platform"})
-        self.assertIn("services-tunnel-secret", self.jobs["platform-deploy"]["needs"])
-        self.assertIn("observer-access", self.jobs["platform-deploy"]["needs"])
         action = workflow_data(REPO / ".github/actions/deploy-flux/action.yml")
         inputs = {"unit", "source-sha", "image", "platform-access-client-id", "platform-access-client-secret"}
         self.assertEqual(set(action["inputs"]), inputs)
@@ -445,7 +439,7 @@ class DeployWorkflow(unittest.TestCase):
         for unit, path in same_content.BUILD_INFO.items():
             with self.subTest(unit=unit):
                 job = self.jobs[unit + "-deploy"]
-                self.assertTrue(set(job["needs"]).isdisjoint({"services-tunnel-secret", "observer-access"}))
+                self.assertTrue(all(need == "record" or need.endswith("-deploy") for need in job["needs"]))
                 self.assertEqual(set(job["steps"][-1]["with"]), inputs)
                 build = (REPO / unit / "BUILD.bazel").read_text()
                 self.assertNotRegex(build, r"\brelease_inputs\s*=")
@@ -470,7 +464,6 @@ class DeployWorkflow(unittest.TestCase):
         vps = set(VPS_UNITS)
         keys = {f"{unit.replace('-', '_')}_{field}" for unit in units - vps for field in ("deploy", "source", "run")}
         keys |= {f"{unit.replace('-', '_')}_{field}" for unit in vps for field in ("deploy", "source", "image")}
-        keys |= {"platform_gitlink"}
         # Units waiting after a failed release (desired.py main); Workers without a release so far (release_plan).
         keys |= {"failed", "unreleased"}
         # The apply of infra/, which has no archive of a CI run.
@@ -482,7 +475,7 @@ class DeployWorkflow(unittest.TestCase):
         self.assertEqual(
             {name.removesuffix("-deploy") for name in self.jobs}
             - {"record", "read", "infra-check", "failed-releases", "schedules", "resume", "observe"},
-            units | {"infra", "observer-access", "services-tunnel-secret"},
+            units | {"infra"},
         )
         pending = next(step for step in self.jobs["record"]["steps"] if step.get("id") == "pending")
         self.assertEqual(pending["if"], "steps.record.outputs.dashboard_deploy == 'true'")
@@ -492,12 +485,12 @@ class DeployWorkflow(unittest.TestCase):
         self.assertIn("needs.record.outputs.dashboard_private_pending == 'false'", self.jobs["dashboard-deploy"]["if"])
         sparse = self.jobs["record"]["steps"][0]["with"]["sparse-checkout"]
         self.assertIn("/.github/scripts/private_source.py", sparse.splitlines())
-        # The private application: Deploy only starts the private lane on main, after its own lock users, with no
-        # secret, and never while a lane run is queued or running.
+        # The private application: Deploy only starts the private lane on main, with no secret, and never while a lane
+        # run is queued or running.
         lane = self.jobs["private-deploy"]
         self.assertEqual(
             (lane["needs"], lane["permissions"]),
-            (["record", "services-tunnel-secret"], {"actions": "write"}),
+            (["record"], {"actions": "write"}),
         )
         self.assertIn("needs.record.outputs.private_deploy == 'true'", lane["if"])
         self.assertIn("!cancelled()", lane["if"])

@@ -65,16 +65,15 @@ def ci_run(**changes):
     return value
 
 
-def listed(number, status, event="push", identifier=None, **changes):
-    """A run as a workflow's run listing shows it."""
-    value = {
+def listed(number, status, identifier=None, **changes):
+    """A run as a workflow's run listing shows it; `listed_as` stands for an index that has not caught up with it."""
+    return {
         "id": 9000 + number if identifier is None else identifier,
         "run_number": number,
-        "event": event,
+        "event": "workflow_dispatch",
         "status": status,
+        **changes,
     }
-    value.update(changes)
-    return value
 
 
 def job(name, conclusion="success"):
@@ -103,15 +102,14 @@ def history_run(identifier, head, event="push", **changes):
 
 
 class FakeApi:
-    """GitHub's answers: main's head, the triggering CI run, the CI runs on main and the Private operations runs by
-    state, CI runs' jobs, the newest CI runs on main, CI's completed runs at a commit, the private release records
-    (with statuses, comparisons over ORDER and gitlinks) and Home's receipts."""
+    """GitHub's answers: main's head, the triggering CI run, the Private operations runs by state, CI runs' jobs, the
+    newest CI runs on main, CI's completed runs at a commit, the private release records (with statuses, comparisons
+    over ORDER and gitlinks) and Home's receipts."""
 
     def __init__(
         self,
         *,
         run=None,
-        ci_runs=None,
         ops_runs=None,
         main=SOURCE,
         main_ref=None,
@@ -123,13 +121,8 @@ class FakeApi:
         history=None,
         green=None,
         completed=None,
-        plain=None,
     ):
         self.run = ci_run() if run is None else run
-        # The plain listings (no status filter) by workflow file: Deploy's are its in-flight `ci_runs` (as listed by
-        # state) and Private operations' its `ops_runs` unless a test says otherwise, every other workflow's none.
-        self.plain = plain or {}
-        self.ci_runs = [listed(RUN_NUMBER, "completed", identifier=int(RUN_ID))] if ci_runs is None else ci_runs
         self.ops_runs = ops_runs or []
         # Run id -> its jobs; the triggering run did not defer Home unless a test says otherwise.
         self.jobs = {int(RUN_ID): CI_JOBS, **(jobs or {})}
@@ -179,25 +172,15 @@ class FakeApi:
             return {"workflow_runs": [run for run in self.green if run.get("head_sha") == green[1]]}
         if path == BASE + "/git/ref/heads/main":
             return self.main_ref
-        plain = re.fullmatch(
-            re.escape(BASE) + r"/actions/workflows/([a-z-]+\.yml)/runs\?(branch=main&)?per_page=30", path
-        )
-        if plain:
-            defaults = {"deploy.yml": self.ci_runs, "private-ops.yml": self.ops_runs}
-            return {"workflow_runs": self.plain.get(plain[1], defaults.get(plain[1], []))}
         listing = re.fullmatch(
-            re.escape(BASE) + r"/actions/workflows/(deploy\.yml/runs\?branch=main&|private-ops\.yml/runs\?)"
-            r"status=([a-z_]+)&per_page=100",
-            path,
+            re.escape(BASE) + r"/actions/workflows/private-ops\.yml/runs\?status=([a-z_]+)&per_page=100", path
         )
         if listing:
-            runs = self.ci_runs if listing[1].startswith("deploy.yml") else self.ops_runs
-            # A listing by state; `listed_as` stands for an index that has not caught up with the run.
             return {
                 "workflow_runs": [
                     run
-                    for run in runs
-                    if not isinstance(run, dict) or run.get("listed_as", run.get("status")) == listing[2]
+                    for run in self.ops_runs
+                    if not isinstance(run, dict) or run.get("listed_as", run.get("status")) == listing[1]
                 ]
             }
         if path == BASE + "/deployments?environment=private&per_page=100":
@@ -364,21 +347,17 @@ class Select(unittest.TestCase):
         self.assert_refused(private_lane.UNAVAILABLE, workflow_run(), FakeApi(receipts={"message": "synthetic"}))
 
     def test_runs_in_flight_on_main_never_stop_the_run(self):
-        # A newer CI push run, a CI dispatch or a Private operations run in flight: the run proceeds with the newest
-        # green commit, and only admit looks at the private release lock.
+        # A Private operations run in flight: the run proceeds with the newest green commit, and only admit looks at the
+        # private release lock.
         self.assertEqual(private_lane.ACTIVE, ("queued", "in_progress", "waiting", "requested", "pending"))
         for status in private_lane.ACTIVE:
-            for api in (
-                FakeApi(ci_runs=[listed(RUN_NUMBER + 1, status), listed(RUN_NUMBER, "completed", identifier=7001)]),
-                FakeApi(ci_runs=[listed(RUN_NUMBER - 1, status, event="workflow_dispatch")]),
-                FakeApi(ops_runs=[listed(12, status, event="workflow_dispatch")]),
-            ):
-                with self.subTest(status=status, ci=api.ci_runs, ops=api.ops_runs):
-                    self.assertEqual(self.select(workflow_run(), api), PROCEEDS)
-                    self.assertFalse(api.read("status=" + status))
+            api = FakeApi(ops_runs=[listed(12, status)])
+            with self.subTest(status=status):
+                self.assertEqual(self.select(workflow_run(), api), PROCEEDS)
+                self.assertFalse(api.read("status="))
         for environment in (dispatch(), schedule()):
             with self.subTest(event=environment["GITHUB_EVENT_NAME"]):
-                api = FakeApi(ci_runs=[listed(3, "queued")])
+                api = FakeApi(ops_runs=[listed(12, "queued")])
                 self.assertEqual(self.select(environment, api)["reason"], "ready")
 
     def test_the_source_is_the_newest_green_commit_on_the_runs_history(self):
@@ -670,7 +649,7 @@ class Select(unittest.TestCase):
                 self.assertEqual(api.requests, [])
 
     def test_a_dispatch_on_another_ref_is_a_rehearsal_that_never_reads_cis_state(self):
-        api = FakeApi(ci_runs=[listed(3, "queued")], ops_runs=[listed(12, "queued", event="workflow_dispatch")])
+        api = FakeApi(ops_runs=[listed(12, "queued")])
         values = self.select(dispatch(GITHUB_REF="refs/heads/claude/synthetic"), api)
         self.assertEqual(values, {**PROCEEDS, "reason": "rehearsal"})
         # A rehearsal reads what is released and CI's Home deferrals on main; it never reads the triggering run, what
@@ -1037,17 +1016,6 @@ def admission(**changes):
     return value
 
 
-# The jobs Deploy's two private release calls list once their needs finished, and the reusable workflow's job under
-# each.
-OBSERVER, TUNNEL = private_lane.LOCK_JOBS
-OBSERVER_RELEASE = OBSERVER + " / Release pinned private sources"
-TUNNEL_RELEASE = TUNNEL + " / Release pinned private sources"
-
-
-def running(name, status="in_progress"):
-    return {"name": name, "conclusion": None, "status": status}
-
-
 class Admit(unittest.TestCase):
     def admit(self, environment=None, api=None):
         return private_lane.admit(environment or admission(), api or FakeApi())
@@ -1062,9 +1030,6 @@ class Admit(unittest.TestCase):
             self.admit(api=api), {"go": "true", "reason": "ready", "attempt": "1", "release_required": "true"}
         )
         for status in private_lane.ACTIVE:
-            self.assertIn(
-                f"{BASE}/actions/workflows/deploy.yml/runs?branch=main&status={status}&per_page=100", api.requests
-            )
             self.assertIn(f"{BASE}/actions/workflows/private-ops.yml/runs?status={status}&per_page=100", api.requests)
         # The attempt admit decided in, which the release and Home deploy compare with their own.
         self.assertEqual(self.admit(admission(GITHUB_RUN_ATTEMPT="2"))["attempt"], "2")
@@ -1106,81 +1071,30 @@ class Admit(unittest.TestCase):
                 self.assertEqual(self.answer(api=FakeApi(green=green)), expected)
         self.assert_refused(private_lane.UNAVAILABLE, api=FakeApi(green=[ci_run(id="7001")]))
 
-    def test_a_needed_release_is_deferred_while_something_holds_or_waits_for_the_private_release_lock(self):
+    def test_a_needed_release_is_deferred_while_an_operation_holds_or_waits_for_the_private_release_lock(self):
         for status in private_lane.ACTIVE:
-            for api in (
-                # A Private operations run in flight, whatever it does.
-                FakeApi(ops_runs=[listed(12, status, event="workflow_dispatch")]),
-                # A CI run in flight on main (any event) that reached its Observer workload access job.
-                FakeApi(
-                    ci_runs=[listed(RUN_NUMBER + 1, status)], jobs={9502: [job("CI gate"), running(OBSERVER, "queued")]}
-                ),
-                FakeApi(
-                    ci_runs=[listed(RUN_NUMBER - 1, status, event="workflow_dispatch")],
-                    jobs={9500: [job(OBSERVER, None), running(OBSERVER_RELEASE, "waiting")]},
-                ),
-                # ...or its Data-plane tunnel secret sync job, which takes the same lock after the observer finished.
-                FakeApi(
-                    ci_runs=[listed(RUN_NUMBER + 1, status)],
-                    jobs={9502: [job(OBSERVER, None), job(OBSERVER_RELEASE, "success"), running(TUNNEL, "queued")]},
-                ),
-                FakeApi(
-                    ci_runs=[listed(RUN_NUMBER + 1, status)],
-                    jobs={9502: [job(TUNNEL, None), running(TUNNEL_RELEASE, "waiting")]},
-                ),
-            ):
-                with self.subTest(status=status, ci=api.ci_runs, ops=api.ops_runs):
-                    self.assertEqual(self.answer(api=api), ("false", "busy"))
-                    # Without a release nothing takes the lock: Home goes ahead.
-                    environment = admission(LANE_RELEASE_REQUIRED="false")
-                    self.assertEqual(self.answer(environment, api=api), ("true", "ready"))
+            api = FakeApi(ops_runs=[listed(12, status)])
+            with self.subTest(status=status):
+                self.assertEqual(self.answer(api=api), ("false", "busy"))
+                # Without a release nothing takes the lock: Home goes ahead.
+                self.assertEqual(self.answer(admission(LANE_RELEASE_REQUIRED="false"), api=api), ("true", "ready"))
+        # A finished run, and one the listing has not yet seen finish, are not at the lock.
+        for run in (listed(12, "completed"), listed(12, "completed", listed_as="queued")):
+            with self.subTest(run=run):
+                self.assertEqual(self.answer(api=FakeApi(ops_runs=[run])), ("true", "ready"))
 
-    def test_a_ci_run_short_of_the_lock_does_not_defer_a_release(self):
-        # main's CI is nearly always in flight on a busy main: a run before its observer job is listed, one whose
-        # observer job was skipped or finished, and a similar name do not hold the lock.
-        filler = [job(f"Bazel (shard {index})") for index in range(100)]
-        for status in private_lane.ACTIVE:
-            for jobs in (
-                [],
-                [job("Changes"), running("Bazel (cpu)")],
-                [job("CI gate"), job(OBSERVER, "skipped")],
-                [job(OBSERVER, None), job(OBSERVER_RELEASE, "success")],
-                [job(OBSERVER_RELEASE, "success"), job(TUNNEL, "skipped")],
-                [job(OBSERVER_RELEASE, "success"), job(TUNNEL, None), job(TUNNEL_RELEASE, "success")],
-                [running(OBSERVER + " (copy)"), running("Observer workload")],
-                [running(TUNNEL + "s"), running("Data-plane tunnel")],
-            ):
-                with self.subTest(status=status, jobs=[item["name"] for item in jobs]):
-                    api = FakeApi(ci_runs=[listed(RUN_NUMBER + 1, status)], jobs={9502: jobs})
-                    self.assertEqual(self.answer(api=api), ("true", "ready"))
-        # Either lock job is found on any page.
-        for lock in (OBSERVER, TUNNEL):
-            api = FakeApi(ci_runs=[listed(RUN_NUMBER + 1, "in_progress")], jobs={9502: [*filler, running(lock)]})
-            self.assertEqual(self.answer(api=api), ("false", "busy"), lock)
-        # Finished runs and a run the listing has not yet seen finish are not at the lock.
-        for api in (
-            FakeApi(ci_runs=[listed(RUN_NUMBER + 1, "completed")], jobs={9502: [running(OBSERVER)]}),
-            FakeApi(ops_runs=[listed(12, "completed", event="workflow_dispatch", listed_as="queued")]),
-        ):
-            with self.subTest(ci=api.ci_runs, ops=api.ops_runs):
-                self.assertEqual(self.answer(api=api), ("true", "ready"))
-
-    def test_an_unreadable_run_listing_or_job_listing_fails_closed(self):
+    def test_an_unreadable_run_listing_fails_closed(self):
         for run in (
-            listed(RUN_NUMBER + 1, "queued", identifier="9502"),
-            listed(RUN_NUMBER + 1, "queued", event=None),
-            {**listed(RUN_NUMBER + 1, "queued"), "status": None, "listed_as": "queued"},
-            {**listed(RUN_NUMBER + 1, "queued"), "run_number": "502"},
+            listed(12, "queued", identifier="9012"),
+            listed(12, "queued", event=None),
+            listed(12, "queued", run_number="12"),
+            {**listed(12, "queued"), "status": None, "listed_as": "queued"},
             "synthetic",
         ):
-            for field in ("ci_runs", "ops_runs"):
-                with self.subTest(run=run, field=field):
-                    self.assert_refused(private_lane.UNAVAILABLE, api=FakeApi(**{field: [run]}))
-        too_many = [job(f"Bazel (shard {index})") for index in range(500)]
-        for listing in ({"message": "synthetic"}, [{"name": None, "status": "completed"}], ["synthetic"], too_many):
-            with self.subTest(listing=str(listing)[:40]):
-                api = FakeApi(ci_runs=[listed(RUN_NUMBER + 1, "in_progress")], jobs={9502: listing})
-                self.assert_refused(private_lane.UNAVAILABLE, api=api)
+            # Also after a run that already answers the question.
+            for runs in ([run], [listed(11, "queued"), run]):
+                with self.subTest(runs=runs):
+                    self.assert_refused(private_lane.UNAVAILABLE, api=FakeApi(ops_runs=runs))
 
     def test_admit_answers_from_one_fixed_set_and_only_busy_defers(self):
         self.assertEqual(private_lane.ADMIT_REASONS, ("ready", "superseded", "ci_not_green", "busy"))

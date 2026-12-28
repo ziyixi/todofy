@@ -356,21 +356,20 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
 
         return documents
 
-    def test_bundle_includes_the_observers_discovery_grants_and_the_runtime_no_cluster_grant(self):
-        directory = ROOT / "platform/k3s/observer-discovery"
-        canonical = list(yaml.safe_load_all((directory / "rbac.yaml").read_text()))
-        self.assertEqual(
-            yaml.safe_load((directory / "kustomization.yaml").read_text())["resources"],
-            ["rbac.yaml"],
-        )
-        bootstrap = yaml.safe_load((ROOT / "platform/k3s/bootstrap/kustomization.yaml").read_text())
-        self.assertIn("../observer-discovery", bootstrap["resources"])
-        bundled = config.read_json(self.bundle() / "foundation.json")["items"]
-        identities = [(item["kind"], item["metadata"]["name"]) for item in bundled]
-        self.assertEqual(len(identities), len(set(identities)))
-        names = {(item["kind"], item["metadata"]["name"]) for item in canonical}
-        grants = [item for item in bundled if (item["kind"], item["metadata"]["name"]) in names]
+    def test_bundle_includes_the_observers_discovery_grants_once_and_the_runtime_no_cluster_grant(self):
+        """They come with Flux's objects, which the install applies under the manager of any later change."""
+        canonical = list(yaml.safe_load_all((ROOT / "platform/flux/controllers/observer.yaml").read_text()))
+        self.assertEqual([item["kind"] for item in canonical], ["ClusterRole", "ClusterRoleBinding"])
+        bundle = self.bundle()
+        bundled = [
+            item
+            for name in ("foundation.json", "flux-controllers.json", "flux-releases.json")
+            for item in json.loads((bundle / name).read_text())["items"]
+        ]
+        grants = [item for item in bundled if item["metadata"]["name"] == canonical[0]["metadata"]["name"]]
         self.assertEqual(grants, canonical)
+        foundation = config.read_json(bundle / "foundation.json")["items"]
+        self.assertEqual(len(foundation), len({(item["kind"], item["metadata"]["name"]) for item in foundation}))
         runtime = self.runtime()["items"]
         self.assertFalse(any(item["kind"] in {"ClusterRole", "ClusterRoleBinding"} for item in runtime))
 

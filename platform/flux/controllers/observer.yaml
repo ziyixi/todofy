@@ -1,3 +1,6 @@
+# What Fleet's observer (platform/go/observer) may see outside its own namespace: which workloads and Pods there are and
+# what they use. The grant names no Secret, log, exec, watch or write. It is here because only an administrator applies
+# this directory; a release holds no right to grant anything.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

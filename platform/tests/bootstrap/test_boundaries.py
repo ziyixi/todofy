@@ -20,9 +20,10 @@ def observer():
 
 
 class BootstrapBoundaries(unittest.TestCase):
-    def test_the_platforms_accounts_only_read_and_these_are_all_their_grants(self):
+    def test_the_platforms_accounts_only_read_and_these_are_all_the_bootstrap_grants_them(self):
+        """The observer's cluster-wide list comes with Flux's objects (../flux/test_flux.py)."""
         grants, bound = {}, set()
-        for item in (*documents("rbac.yaml"), *documents("../observer-discovery/rbac.yaml")):
+        for item in documents("rbac.yaml"):
             where = item["metadata"].get("namespace")
             if item["kind"] in {"Role", "ClusterRole"}:
                 self.assertFalse(any("nonResourceURLs" in rule for rule in item["rules"]))
@@ -55,12 +56,6 @@ class BootstrapBoundaries(unittest.TestCase):
                     ("metrics.k8s.io", "pods", "list"),
                 },
                 ("ClusterRole", None, "personal-cloud-observer-nodes"): {("", "nodes", "get", "list")},
-                ("ClusterRole", None, "personal-cloud-observer-discovery"): {
-                    ("apps", "deployments", "list"),
-                    ("batch", "cronjobs", "list"),
-                    ("", "pods", "list"),
-                    ("metrics.k8s.io", "pods", "list"),
-                },
             },
         )
         controller, reader = (("ServiceAccount", namespace, "platform-" + name) for name in ("controller", "observer"))
@@ -70,7 +65,6 @@ class BootstrapBoundaries(unittest.TestCase):
                 ("RoleBinding", namespace, "Role", "platform-controller", controller),
                 ("RoleBinding", namespace, "Role", "platform-observer", reader),
                 ("ClusterRoleBinding", None, "ClusterRole", "personal-cloud-observer-nodes", reader),
-                ("ClusterRoleBinding", None, "ClusterRole", "personal-cloud-observer-discovery", reader),
             },
         )
 

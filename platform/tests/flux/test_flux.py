@@ -49,8 +49,32 @@ class Flux(unittest.TestCase):
     def of(self, kind: str) -> list[dict]:
         return [item for item in [*self.controllers, *self.releases] if item["kind"] == kind]
 
-    def test_nothing_is_granted_cluster_wide(self):
-        self.assertEqual(self.of("ClusterRole") + self.of("ClusterRoleBinding"), [])
+    def test_the_observers_list_of_workloads_is_the_only_cluster_wide_grant(self):
+        (grant,), (binding,) = self.of("ClusterRole"), self.of("ClusterRoleBinding")
+        self.assertEqual(
+            {
+                (group, resource, *rule["verbs"])
+                for rule in grant["rules"]
+                for group in rule["apiGroups"]
+                for resource in rule["resources"]
+            },
+            {
+                ("apps", "deployments", "list"),
+                ("batch", "cronjobs", "list"),
+                ("", "pods", "list"),
+                ("metrics.k8s.io", "pods", "list"),
+            },
+        )
+        self.assertFalse(any({"nonResourceURLs", "resourceNames"} & set(rule) for rule in grant["rules"]))
+        self.assertEqual(
+            (binding["roleRef"]["kind"], binding["roleRef"]["name"]), ("ClusterRole", grant["metadata"]["name"])
+        )
+        self.assertEqual(
+            binding["subjects"],
+            [{"kind": "ServiceAccount", "name": "platform-observer", "namespace": "personal-cloud"}],
+        )
+
+    def test_the_controllers_and_the_releases_hold_only_what_they_need_in_the_namespaces_they_act_in(self):
         roles = {(item["metadata"]["namespace"], item["metadata"]["name"]): item for item in self.of("Role")}
         held: dict[str, set[tuple[str, str]]] = {}
         for binding in self.of("RoleBinding"):

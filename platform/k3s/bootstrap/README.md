@@ -9,7 +9,7 @@ service's own manifests ([Flux](../../flux/README.md)).
 | --- | --- | --- |
 | `platform-controller` | configured namespace | Deployments, ConfigMaps and Pods get/list |
 | `platform-observer` | configured namespace | Deployments and Pods get/list; pod metrics (`metrics.k8s.io`) list |
-| `platform-observer` | all namespaces | Deployments, Pods and pod metrics (`metrics.k8s.io`) list only |
+| `platform-observer` | all namespaces | Deployments, CronJobs, Pods and pod metrics (`metrics.k8s.io`) list only, with [Flux](../../flux/controllers/observer.yaml) |
 | `platform-observer` | cluster | Nodes get/list only |
 
 Neither identity can read Secrets, create tokens, exec into Pods, change RBAC, delete resources,
@@ -23,10 +23,10 @@ first, must meet its least-privilege baseline. The installer applies it with the
 under the field manager the release identity's server-side applies use (`personal-cloud-actions`, not the platform's
 `personal-cloud`): a changed policy [delivered](../admission/README.md#delivery) that way meets no field-ownership conflict.
 
-The cross-namespace discovery grant lives only in `../observer-discovery/`. Bootstrap includes those
-canonical resources. An existing cluster receives them through the protected native Actions plan/apply
-path; the runtime daemon does not apply foundation RBAC. Its separate role grants no Secrets, logs,
-exec, watch or writes and leaves the existing namespace and node permissions unchanged.
+The cross-namespace discovery grant lives only in
+[`platform/flux/controllers/observer.yaml`](../../flux/controllers/observer.yaml): the install applies it last, with
+Flux's controllers, and Private administration applies a later change. It names no Secrets, logs, exec, watch or writes
+and leaves the namespace and node permissions above unchanged.
 
 Daemon and observer each use their pod's rotating projected ServiceAccount token.
 No long-lived ServiceAccount Secret or host Kubernetes token is provisioned. The
