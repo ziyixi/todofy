@@ -171,16 +171,16 @@
       "kind": "private",
       "private_units": {
         "b1d258fae267e79d": {
-          "action": "unchanged",
-          "desired": "025b5cf6f8a9f68af7a0ab3f153284ada54a54f7",
-          "reason": "unchanged",
-          "run_id": "52206778937",
-          "source": "bd6ad95aa0c46b98b65b077b9029a594434794b6",
-          "verified_at": "2026-12-28T02:09:06Z"
+          "action": "released",
+          "desired": "e787fa98ad1a14b8e96b17d7b1a2ec629f243313",
+          "reason": "changed",
+          "run_id": "52358460654",
+          "source": "e787fa98ad1a14b8e96b17d7b1a2ec629f243313",
+          "verified_at": "2026-12-28T18:34:11Z"
         },
         "c034e5e1c379cbd6": {
           "action": "unchanged",
-          "desired": "025b5cf6f8a9f68af7a0ab3f153284ada54a54f7",
+          "desired": "e787fa98ad1a14b8e96b17d7b1a2ec629f243313",
           "reason": "unchanged",
           "run_id": "52235977051",
           "source": "025b5cf6f8a9f68af7a0ab3f153284ada54a54f7",
@@ -188,7 +188,7 @@
         },
         "c27a5a9b5d99f1e1": {
           "action": "unchanged",
-          "desired": "025b5cf6f8a9f68af7a0ab3f153284ada54a54f7",
+          "desired": "e787fa98ad1a14b8e96b17d7b1a2ec629f243313",
           "reason": "unchanged",
           "run_id": "52200458679",
           "source": "00f3756cca4b212a75eff59c75ba488a39480b85",
@@ -201,16 +201,10 @@
           "conclusion": "success"
         }
       },
-      "released_source": "dc66225017e33ef66f87f0c97af43b9c981bee32",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/52258268522",
-      "source": "dc66225017e33ef66f87f0c97af43b9c981bee32",
-      "unverified": {
-        "created_at": "2026-12-28T18:29:43Z",
-        "run_id": 52358460654,
-        "source": "724383c0b9d7f77490dcf48287733aee8d212f85",
-        "state": "in_progress"
-      },
-      "verified_at": "2026-12-28T08:42:29Z"
+      "released_source": "724383c0b9d7f77490dcf48287733aee8d212f85",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/52358460654",
+      "source": "724383c0b9d7f77490dcf48287733aee8d212f85",
+      "verified_at": "2026-12-28T18:38:15Z"
     },
     "recall": {
       "kind": "worker",
