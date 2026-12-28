@@ -791,7 +791,6 @@ class ReleasePlan(unittest.TestCase):
                 "dashboard_source": S2,
                 "dashboard_run": "51",
                 "dashboard_gitlink": S3,
-                "platform_gitlink": "",
                 "unreleased": "|dashboard|",
             },
         )
@@ -842,7 +841,6 @@ class ReleasePlan(unittest.TestCase):
                 "platform_deploy": "true",
                 "platform_source": S2,
                 "platform_image": image,
-                "platform_gitlink": S3,
                 "codex_gateway_deploy": "false",
                 "website_deploy": "true",
                 "website_source": S2,

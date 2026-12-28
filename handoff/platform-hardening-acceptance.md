@@ -11,9 +11,9 @@ The change is merged. Its Infra apply ran on 2026-12-11 and made the transport's
 
 ## Remaining
 
-1. The owner's one-time setup of the transport token (private handoff). The next private release, `k3s-plan` and the
-   Observer workload access job then reach the API with it.
-2. After a private release has used the new token: detach the deployment policy from the `k3s_api` application in
+1. The owner's one-time setup of the transport token (private handoff). The next operation that opens a cluster session,
+   such as `k3s-check` or `k3s-plan`, then reaches the API with it.
+2. After such an operation has used the new token: detach the deployment policy from the `k3s_api` application in
    `infra/platform.tf` (and its test) in a small pull request, then apply it.
 3. Fleet's reports carry `host_components` with the row `k3s` `current`; Home shows no `host_component_outdated` and no
    `workload_image_pull_failed`.
