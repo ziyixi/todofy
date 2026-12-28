@@ -202,6 +202,7 @@ describe('the restore drills in the status', () => {
     const at = NOW - HOUR;
     const passed = { at, ok: true, reason: null, ok_at: at, backup: null, tables: 1, rows: 1, parts: 1, bytes: 1 };
     const copy = { since: at, at, copied: null, run: null, errors: 0, due: NOW };
+    const one = { files: 1, bytes: 1 };
     const full = (names: readonly string[]) =>
       status(
         facts({
@@ -219,6 +220,7 @@ describe('the restore drills in the status', () => {
           vpsCopy: copy,
           code: { since: at, at, drill: at },
           retention: { namespaces: {} },
+          retired: { goal: 'null', due: Infinity, found: { bucket: one, folder: one } },
         }),
       ).counters;
     const counters = full(apps);

@@ -126,6 +126,9 @@ async function look(deps: RetiredDeps) {
 /** One run: counts both places, deletes them when LET_GO covers what they hold, and records what is there now. */
 export async function retiredStep(deps: RetiredDeps, now: number, letGo = LET_GO): Promise<void> {
   const goal = JSON.stringify(letGo);
+  const last = retiredState(deps.kv)?.found ?? null;
+  // Written first, so that a run that fails or that the platform ends comes an hour later, not before every other job.
+  deps.kv.put(RETIRED_KEY, { goal, due: now + RETIRED_RETRY_MS, found: last } satisfies RetiredState);
   try {
     let { found, keys, there } = await look(deps);
     if (letGo !== null && within(found.bucket, letGo.bucket) && within(found.folder, letGo.folder)) {
@@ -142,8 +145,6 @@ export async function retiredStep(deps: RetiredDeps, now: number, letGo = LET_GO
     console.log(JSON.stringify({ event: 'retired_copy', ...found }));
   } catch (error) {
     const reason = error instanceof RpcError ? error.reason : error instanceof Error ? error.message : 'INTERNAL';
-    const found = retiredState(deps.kv)?.found ?? null;
-    deps.kv.put(RETIRED_KEY, { goal, due: now + RETIRED_RETRY_MS, found } satisfies RetiredState);
     console.log(JSON.stringify({ event: 'retired_copy', error: reason }));
   }
 }

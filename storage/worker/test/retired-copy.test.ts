@@ -152,6 +152,15 @@ describe('the retired copies', () => {
     expect(rows('namespaces')).toEqual(['vps-copies']);
   });
 
+  it('is not due again at once when the platform ends a run', async () => {
+    const { deps, kv, dropbox } = fixture();
+    const silent = { ...deps, dropbox: { json: () => new Promise<never>(() => undefined) } } as unknown as RetiredDeps;
+    void retiredStep(silent, NOW, COUNTED);
+    await Promise.resolve();
+    expect(retiredState(kv)).toMatchObject({ due: NOW + RETIRED_RETRY_MS, found: null });
+    expect(dropbox.calls).toEqual([]);
+  });
+
   it('is never due in a store that does not know the namespace', () => {
     const { store } = sqliteStore();
     expect(retiredDue({ kv: new MemoryKv(), sql: sqliteSql(store) }, COUNTED)).toBe(Infinity);

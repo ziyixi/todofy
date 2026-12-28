@@ -734,7 +734,10 @@ export class StorageState extends DurableObject<Env> {
         now,
       );
     else if (job === 'retired' && bucket !== undefined)
-      await retiredStep({ kv, sql: this.ctx.storage.sql, bucket, dropbox: this.dropbox }, now);
+      await retiredStep(
+        { kv, sql: this.ctx.storage.sql, bucket: limited('R2', bucket, COPY_BUCKET_MS), dropbox: this.dropbox },
+        now,
+      );
     return null;
   }
 
