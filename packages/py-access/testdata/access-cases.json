@@ -1,5 +1,5 @@
 {
-  "description": "Shared Access assertion and policy verification vectors run by both packages/py-access and packages/go-access.",
+  "description": "Shared Access assertion and policy verification vectors that packages/py-access runs.",
   "issuer": "https://synthetic.cloudflareaccess.com",
   "audience": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "client_name": "synthetic-client.access",

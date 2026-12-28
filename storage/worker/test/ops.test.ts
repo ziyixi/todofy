@@ -437,7 +437,7 @@ describe('the op ledger', () => {
 });
 
 describe('the Alarm scheduler', () => {
-  it('runs the job due first, a tie in backup, scan, cleanup, drill, own_drill, copy, retention order, and arms for the earliest next one', () => {
+  it('runs the job due first, a tie in backup, scan, cleanup, drill, own_drill, copy, retention, retired order, and arms for the earliest next one', () => {
     const base = {
       backup: Infinity,
       scan: Infinity,
@@ -446,6 +446,7 @@ describe('the Alarm scheduler', () => {
       own_drill: Infinity,
       copy: Infinity,
       retention: Infinity,
+      retired: Infinity,
     };
     expect(dueJob({ ...base, backup: NOW, drill: NOW - 1 }, NOW)).toBe('drill');
     expect(dueJob({ ...base, backup: NOW, drill: NOW, copy: NOW - 1 }, NOW)).toBe('copy');
@@ -474,9 +475,10 @@ describe('the Alarm scheduler', () => {
       own_drill: NOW,
       copy: NOW,
       retention: NOW,
+      retired: NOW,
     };
     const ran: string[] = [];
-    for (let at = NOW; ran.length < 14; at += 1000) {
+    for (let at = NOW; ran.length < 16; at += 1000) {
       const job = dueJob(dues, at);
       if (job === null) continue;
       ran.push(job);
@@ -490,6 +492,7 @@ describe('the Alarm scheduler', () => {
       'own_drill',
       'copy',
       'retention',
+      'retired',
       'backup',
       'scan',
       'cleanup',
@@ -497,6 +500,7 @@ describe('the Alarm scheduler', () => {
       'own_drill',
       'copy',
       'retention',
+      'retired',
     ]);
   });
 });
