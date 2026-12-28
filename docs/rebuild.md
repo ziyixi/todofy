@@ -173,8 +173,10 @@ Fleet 收到新鲜观测，Home 显示相同状态。
 
 安装器随 foundation 应用平台命名空间的[工作负载准入策略](../platform/k3s/admission/README.md#delivery)和 Flux；已经在运行的主机由
 Private administration 的 `k3s-apply` 依次应用 `platform/flux/controllers` 与 `platform/flux/releases`，主机上没有任何步骤。
-私有应用的命名空间建好后、第一次发布之前，再应用一次 `private/k3s/flux`：Flux 从私有仓库直接取它们的设置，有的任务等设置
-送到才启动。
+私有应用按私仓的重建手册执行。先恢复管理信任，依次预演并应用 `private/k3s/release-identity` 和
+`private/k3s/flux`，登记保留卷、权限、镜像拉取凭据与订阅。新卷在第一个使用它的 Pod 启动前会保持
+`Pending`。同步运行凭据后走普通发布，等 Flux 的每个阶段就绪，再完成配对、读写和备份核验。
+例行发布只读取回执，集群管理和凭据同步走各自的受限入口。
 
 安装完成、镜像构建和业务处理分别核对。错误处理见 [VPS bootstrap](../tools/vps-bootstrap/README.md#recovery-boundaries)。
 
@@ -253,7 +255,7 @@ Infra apply 的 expect 只绑定动作计数和地址/动作指纹，不比较�
 - **磁盘丢失或系统损坏：** 换一台全新的 Ubuntu，重做[第 5 步](#5-一次性安装-vps)。先用第 3 步的 `bootstrap.py secrets` 把 `vps.json`
   写到一个新路径：安装器只认当前的字段，旧文件会以 `CREDENTIAL_FIELDS_INVALID` 被拒绝，写回旧路径会以 `VPS_PRIVATE_OUTPUT_MISMATCH`
   停下。安装器在任何服务启动前从 Storage 里最新的每日备份恢复 Newsletter 数据库；Codex 登录要重新做。
-  新集群有新的证书：Private administration 与私有应用的发布要先按私有仓库的步骤重新建立一次信任。
+  新集群使用新的证书，先按私仓手册为管理与运维入口重新建立信任。保留卷存在冲突时停止恢复，核实原绑定。
 
 安装包随 Actions artifact 保留 30 天，过期时按[固定 bundle 生成命令](../tools/vps-bootstrap/README.md#build-the-public-bundle)重新生成。
 
@@ -360,6 +362,7 @@ Storage 每月把每个第二副本的最新一份（含 VPS 备份）逐表恢�
 恢复进空的临时对象核对，Model Router 每周演练自己的备份，Recall 每月从归档读回（`restore_drill` 见各应用手册），结果进各自的
 Ops 状态；其余应用的恢复只有本地测试的证据。
 新 VPS 的安装与恢复路径由[干净主机演练](../tools/vps-bootstrap/drill/README.md)持续核对，main 上失败时 Home 报 `actions_vps_drill_failed`；
+私有应用另用独立的临时节点演练从备份恢复、无备份首次启动和传输中断后续跑，命令与验收记录见私仓。
 换账户的第 2 到 4 步由[新账户演练](../.github/workflows/account-drill.yml)（`tools/cloud-bootstrap/account_drill.py`）为一个合成账户
 离线核对：改到重建输入的分支合并前必须通过它的快速版，完整版每周在 main 上跑，失败时 Home 报 `actions_account_drill_failed`，
 也可以在分支上手动触发。两个演练何时运行、证明了什么见[实施记录](rebuild-verification.md)。

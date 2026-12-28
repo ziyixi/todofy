@@ -457,7 +457,8 @@ dependency read or registry login that the private release retried after a trans
 from fixed words: dependency `github`, `registry`, `cloudflare`, `collector`, `worker` or `other`; operation `read` or
 `login`; reason `http_429`, `http_500`, `http_502`, `http_503`, `http_504`, `connection`, `timeout` or `command`.
 A run prints each distinct notice once however often it retried, so measure retries as runs with at least one
-`PRIVATE_DIAGNOSTIC=RELEASE,RETRY` notice. The private cluster session reports the fixed scope it ran with as
+`PRIVATE_DIAGNOSTIC=RELEASE,RETRY` notice. Ordinary private publication hands signed bundles to Flux and reads
+named receipts over HTTPS. Protected cluster operations report the session's fixed scope as
 `PRIVATE_DIAGNOSTIC=K3S,SCOPE,<SCOPE>` (`ADMINISTRATOR`, `ADMINISTRATION`, `REHEARSAL` or `RELEASE`, described in the
 private repository's K3s README) and each failed cluster command as
 `PRIVATE_DIAGNOSTIC=K3S,FAILURE,<OPERATION>_<REASON>`, again from fixed words only (for example `PATCH_PERMISSION`).
