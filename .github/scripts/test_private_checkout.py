@@ -22,11 +22,13 @@ GITHUB_FINGERPRINTS = {
     "p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM",
     "uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s",
 }
+# A scripted failure that never answers, until the limit on the call ends it.
+HANG = "hang"
 # Records each call, fails the first calls with the scripted messages (null serves the call), then serves the
 # synthetic repository the way GitHub's SSH endpoint would. A push finds main at FAKE_SSH_RACE, as if someone had
 # merged since the fetch.
 FAKE_SSH = """\
-import json, os, stat, subprocess, sys
+import json, os, stat, subprocess, sys, time
 args = sys.argv[1:]
 key = args[args.index("-i") + 1]
 known = next(a.split("=", 1)[1] for a in args if a.startswith("UserKnownHostsFile="))
@@ -41,6 +43,9 @@ with open(os.environ["FAKE_SSH_RECORD"], "a") as handle:
 with open(os.environ["FAKE_SSH_RECORD"]) as handle:
     call = len(handle.readlines())
 failures = json.loads(os.environ["FAKE_SSH_FAILURES"])
+if call <= len(failures) and failures[call - 1] == "hang":
+    open(os.environ["FAKE_HANGS"], "w").close()
+    time.sleep(10)
 if call <= len(failures) and failures[call - 1] is not None:
     print(failures[call - 1], file=sys.stderr)
     sys.exit(255)
@@ -54,6 +59,32 @@ if service == "git-receive-pack" and os.environ["FAKE_SSH_RACE"]:
     race = ["git", "-C", repository, "update-ref", "refs/heads/main", os.environ["FAKE_SSH_RACE"]]
     subprocess.run(race, check=True)
 os.execvp("git", ["git", service.removeprefix("git-"), repository])
+"""
+# Records the limit of each call and ends it, with everything it started, only once the fake ssh says that it hangs: no
+# test waits for a limit, and a slow machine never reaches one.
+FAKE_TIMEOUT = """\
+import os, signal, subprocess, sys, time
+kill_after, seconds, *command = sys.argv[1:]
+with open(os.environ["FAKE_TIMEOUT_RECORD"], "a") as handle:
+    handle.write(kill_after + " " + seconds + "\\n")
+hangs = os.environ["FAKE_HANGS"]
+process = subprocess.Popen(command, start_new_session=True)
+while process.poll() is None and not os.path.exists(hangs):
+    time.sleep(0.01)
+if os.path.exists(hangs):
+    os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+    os.remove(hangs)
+    sys.exit(124)
+sys.exit(process.returncode)
+"""
+# Records each wait. After the FAKE_ARRIVAL_WAITS-th one main holds FAKE_ARRIVAL, as when Settings moved it meanwhile.
+FAKE_SLEEP = """\
+#!/bin/sh
+echo "$@" >> "$FAKE_SLEEP_RECORD"
+if [ "$(($(wc -l < "$FAKE_SLEEP_RECORD")))" = "$FAKE_ARRIVAL_WAITS" ]; then
+  git -C "$FAKE_SSH_REPOSITORY" update-ref refs/heads/main "$FAKE_ARRIVAL"
+fi
 """
 
 
@@ -98,22 +129,30 @@ def run_checkout(
     key="synthetic-read-only-key\n",
     failures=(),
     race="",
+    arrival=(0, ""),
 ):
-    """Run the action's own step against a local repository behind recording stand-ins for ssh and sleep."""
+    """Run the action's own step against a local repository behind recording stand-ins for ssh, timeout and sleep."""
     tools = Path(temporary) / "fake-ssh"
     tools.mkdir(exist_ok=True)
     (tools / "ssh.py").write_text(FAKE_SSH)
     ssh = tools / "ssh"
     ssh.write_text('#!/bin/sh\nexec "$FAKE_SSH_PYTHON" "$FAKE_SSH_PROGRAM" "$@"\n')
     ssh.chmod(0o755)
+    (tools / "timeout.py").write_text(FAKE_TIMEOUT)
+    timeout = tools / "timeout"
+    timeout.write_text('#!/bin/sh\nexec "$FAKE_SSH_PYTHON" "$FAKE_TIMEOUT_PROGRAM" "$@"\n')
+    timeout.chmod(0o755)
     sleep = tools / "sleep"
-    sleep.write_text('#!/bin/sh\necho "$@" >> "$FAKE_SLEEP_RECORD"\n')
+    sleep.write_text(FAKE_SLEEP)
     sleep.chmod(0o755)
     runner_temp = Path(temporary) / "runner-temp"
     runner_temp.mkdir(exist_ok=True)
     record = Path(temporary) / "ssh-record.jsonl"
     record.unlink(missing_ok=True)
     sleeps(temporary).unlink(missing_ok=True)
+    limits = Path(temporary) / "timeout-record.txt"
+    limits.unlink(missing_ok=True)
+    waits, arrives = arrival
     result = subprocess.run(
         ["bash", "-e", "-c", checkout_script()],
         cwd=workspace,
@@ -136,12 +175,21 @@ def run_checkout(
             "FAKE_SSH_FAILURES": json.dumps(list(failures)),
             "FAKE_SSH_RACE": race,
             "FAKE_SLEEP_RECORD": str(sleeps(temporary)),
+            "FAKE_ARRIVAL_WAITS": str(waits),
+            "FAKE_ARRIVAL": arrives,
+            "FAKE_TIMEOUT_PROGRAM": str(tools / "timeout.py"),
+            "FAKE_TIMEOUT_RECORD": str(limits),
+            "FAKE_HANGS": str(Path(temporary) / "hangs"),
         },
         capture_output=True,
         text=True,
         check=False,
     )
     calls = [json.loads(line) for line in record.read_text().splitlines()] if record.exists() else []
+    # Whatever a checkout does, each of its connections has the limit.
+    limited = limits.read_text().splitlines() if limits.exists() else []
+    if limited != ["--kill-after=10 60"] * len(calls):
+        raise AssertionError(f"{len(calls)} connections, limits {limited}")
     return result, calls, runner_temp
 
 
@@ -397,6 +445,62 @@ class PrivateCheckout(unittest.TestCase):
             self.assertEqual((len(calls), len(slept(directory))), (2, 1))
             self.assertEqual(git(workspace / "private", "rev-parse", "HEAD"), commits[2])
 
+    def test_a_connection_that_hangs_is_ended_and_retried(self):
+        """On 2026-12-27 one connection of Settings hung until the job's five minutes were over: the private main stayed
+        behind the pin, the Private lane refused the pinned commit and Home reported the reconcile after it."""
+        with tempfile.TemporaryDirectory() as directory:
+            source, commits = synthetic_repository(directory)
+            workspace = Path(directory) / "workspace"
+            workspace.mkdir()
+            advanced = "::notice::PRIVATE_MAIN_ADVANCED\n"
+            # The calls of an advance: main, the pinned commit, the push, main again, and the checkout's own fetch.
+            for index, hanging in enumerate(([HANG], [None, HANG], [None, None, HANG], [None] * 3 + [HANG])):
+                with self.subTest(hanging=index):
+                    git(source, "update-ref", "refs/heads/main", commits[0])
+                    result, calls, _ = run_checkout(
+                        workspace,
+                        directory,
+                        source,
+                        revision=commits[2],
+                        path=f"hung-{index}",
+                        history="commit",
+                        branch="advance",
+                        failures=hanging,
+                    )
+                    self.assertEqual((result.returncode, result.stdout + result.stderr), (0, advanced))
+                    self.assertEqual(git(source, "rev-parse", "main"), commits[2])
+                    self.assertEqual(git(workspace / f"hung-{index}", "rev-parse", "HEAD"), commits[2])
+                    self.assertFalse(any(Path(call["key_path"]).exists() for call in calls))
+            result, calls, _ = run_checkout(
+                workspace, directory, source, revision=commits[2], path="gone", history="commit", failures=[HANG] * 3
+            )
+            self.assertEqual((result.returncode, result.stdout), (1, "::error::PRIVATE_CHECKOUT_FAILED\n"))
+            self.assertEqual(len(calls), 3)
+
+    def test_a_production_checkout_waits_for_settings_to_move_the_private_main(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, commits = synthetic_repository(directory)
+            workspace = Path(directory) / "workspace"
+            workspace.mkdir()
+            for waits in (1, 12):
+                with self.subTest(waits=waits):
+                    git(source, "update-ref", "refs/heads/main", commits[0])
+                    result, calls, _ = run_checkout(
+                        workspace,
+                        directory,
+                        source,
+                        revision=commits[1],
+                        path=f"waited-{waits}",
+                        history="ancestry",
+                        branch="main",
+                        arrival=(waits, commits[2]),
+                    )
+                    self.assertEqual((result.returncode, result.stdout + result.stderr), (0, ""))
+                    self.assertEqual(slept(directory), [15] * waits)
+                    # Main, main again after each wait, and the pinned commit.
+                    self.assertEqual(len(calls), waits + 2)
+                    self.assertEqual(git(workspace / f"waited-{waits}", "rev-parse", "HEAD"), commits[1])
+
     def test_invalid_inputs_are_refused_before_any_fetch(self):
         with tempfile.TemporaryDirectory() as directory:
             source, commits = synthetic_repository(directory)
@@ -484,10 +588,11 @@ class PrivateCheckout(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout + result.stderr, len(calls)), (0, "", 1))
                 self.assertEqual(git(workspace / "off-main", "rev-parse", "HEAD"), commits[2])
             cases = (
-                # A commit on another branch, and one the repository does not have, are refused before any checkout.
-                (commits[2], [], "PRIVATE_CHECKOUT_NOT_ON_MAIN", 1, "commit"),
-                (commits[2], [], "PRIVATE_CHECKOUT_NOT_ON_MAIN", 1, "ancestry"),
-                ("f" * 40, [], "PRIVATE_CHECKOUT_NOT_ON_MAIN", 1, "commit"),
+                # A commit on another branch, and one the repository does not have, are refused before any checkout,
+                # after main was read again twelve times without it.
+                (commits[2], [], "PRIVATE_CHECKOUT_NOT_ON_MAIN", 13, "commit"),
+                (commits[2], [], "PRIVATE_CHECKOUT_NOT_ON_MAIN", 13, "ancestry"),
+                ("f" * 40, [], "PRIVATE_CHECKOUT_NOT_ON_MAIN", 13, "commit"),
                 # The main-branch fetch reports the same fixed causes as the commit fetch.
                 (
                     commits[1],
@@ -512,6 +617,7 @@ class PrivateCheckout(unittest.TestCase):
                     )
                     self.assertEqual((result.returncode, result.stdout + result.stderr), (1, f"::error::{code}\n"))
                     self.assertEqual(len(calls), attempts)
+                    self.assertEqual(slept(directory), [15] * (attempts - 1))
                     self.assertFalse((workspace / path).exists())
                     self.assertFalse(any(Path(call["key_path"]).exists() for call in calls))
                     self.assertEqual(

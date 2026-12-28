@@ -15,8 +15,8 @@ inputs:
     required: true
   branch:
     description: >-
-      'main' refuses a commit not yet on the private repository's main branch; 'advance' first moves that branch forward
-      to hold the commit; 'any' takes any reachable commit
+      'main' refuses a commit not on the private repository's main branch, once it has waited three minutes for it;
+      'advance' first moves that branch forward to hold the commit; 'any' takes any reachable commit
     required: true
 runs:
   using: composite
@@ -78,14 +78,17 @@ runs:
           elif grep -qF 'not our ref' "$log"; then echo PRIVATE_CHECKOUT_REVISION_MISSING
           fi
         }
+        # A connection that hangs ends after a minute and is retried like any other failure; a whole checkout takes ten
+        # seconds. Without a limit one hung until its job's own (2026-12-27), and the private main stayed behind the pin.
+        limited() { timeout --kill-after=10 60 git "$@"; }
         # Like actions/checkout, retry only the network fetch: three attempts, 10-20 seconds apart, unless the
         # cause is one a retry cannot change.
         private_fetch() {
           local repository=$1 attempt code
           shift
           for attempt in 1 2 3; do
-            git -C "$repository" fetch -q --no-tags --no-recurse-submodules --no-write-fetch-head "$@" > "$log" 2>&1 &&
-              return 0
+            limited -C "$repository" fetch -q --no-tags --no-recurse-submodules --no-write-fetch-head "$@" \
+              > "$log" 2>&1 && return 0
             code=$(cause)
             if [ -n "$code" ] || [ "$attempt" = 3 ]; then refuse "${code:-PRIVATE_CHECKOUT_FAILED}"; fi
             sleep $((10 + RANDOM % 11))
@@ -114,7 +117,7 @@ runs:
                   commit-tree "$tree" -p refs/heads/main -p "$PRIVATE_CHECKOUT_REVISION" \
                   -m 'Merge the commit that the public main pins' 2> "$log") || refuse PRIVATE_CHECKOUT_FAILED
               fi
-              if git -C "$main_history" push -q "$remote" "$next:refs/heads/main" > "$log" 2>&1; then
+              if limited -C "$main_history" push -q "$remote" "$next:refs/heads/main" > "$log" 2>&1; then
                 echo "::notice::PRIVATE_MAIN_ADVANCED"
               else
                 code=$(cause)
@@ -122,6 +125,15 @@ runs:
               fi
               private_fetch "$main_history" "$remote" +refs/heads/main:refs/heads/main
               if contains "$PRIVATE_CHECKOUT_REVISION" refs/heads/main; then break; fi
+            done
+          fi
+          # Settings moves the branch right after the merge, and a production job may be here before it: look again every
+          # 15 seconds, for three minutes, before refusing. The shortest limit of a job that uses this is five minutes.
+          if [ "$PRIVATE_CHECKOUT_BRANCH" = main ]; then
+            for _ in {1..12}; do
+              if contains "$PRIVATE_CHECKOUT_REVISION" refs/heads/main; then break; fi
+              sleep 15
+              private_fetch "$main_history" "$remote" +refs/heads/main:refs/heads/main
             done
           fi
           contains "$PRIVATE_CHECKOUT_REVISION" refs/heads/main || refuse PRIVATE_CHECKOUT_NOT_ON_MAIN
