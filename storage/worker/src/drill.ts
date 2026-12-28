@@ -81,10 +81,11 @@ const NEWEST_TRIES = 3;
 /** A part's table for a file a drill only checks (size and SHA-256), loading nothing: a snapshot's, or a shared one. */
 export const CHECK_ONLY = -1;
 /**
- * Only this many apps get their own counter: with the status's 13 others (ops-status.ts) that is ops-v1's 32. Home reads
- * each app's age as the proof that its drill runs, so a test keeps the deployed copies within it.
+ * Only this many apps get their own counter: with the status's 17 others (ops-status.ts; four of them are temporary,
+ * retired-copy.ts) that is ops-v1's 32. Home reads each app's age as the proof that its drill runs, so a test keeps the
+ * deployed copies within it.
  */
-export const MAX_APP_COUNTERS = 19;
+export const MAX_APP_COUNTERS = 15;
 
 export type DrillReason =
   | 'no_backup'
