@@ -131,7 +131,7 @@ One SQLite-backed Durable Object, `MemoryState` ("memory-v1"):
 | `dream_changes` | Per-item before/after JSON snapshots and `merge_group` links for full or single-item rollback | yes |
 | `dream_asks` | Canonical `(memory_id, revision)` keys for owner questions already asked, suppressing weekly re-asks | yes |
 | `uses` | For each day and reader, how often it listed, searched and saved; no query | yes |
-| `meta` | The schema's version, the backup's times | its version stays out |
+| `meta` | The schema's version | it stays out |
 
 A new version of the schema is a list of statements added in `worker/src/store.ts`.
 

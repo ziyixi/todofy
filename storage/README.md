@@ -442,7 +442,7 @@ by an application key or by binding props.
 The named entrypoint `BackupObjects` (`worker/src/backup-objects.ts`) lets an app in the same Cloudflare account keep a
 second copy of its backups in Dropbox through a service binding, without an application key. The binding's props are
 `{ app, namespace }`, and Storage serves it only when its deployment variable `BACKUP_OBJECT_CALLERS`, a JSON object
-of app name to namespace (one namespace per app, one app per namespace, at most 16), names exactly that pair; any other
+of app name to namespace (one namespace per app, one app per namespace, at most 32), names exactly that pair; any other
 caller, or a value that is not exactly such an object, is refused with `CALLER_NOT_ALLOWED` before a body is read. No
 argument can change the namespace. `python3 tools/service-catalog/catalog.py` writes the allowlist in `wrangler.toml`
 from the `[platform.second_copy]` of each app's app.toml and keeps the one private application's pair
