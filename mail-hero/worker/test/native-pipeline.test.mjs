@@ -292,6 +292,33 @@ test('MIME decode, safe HTML, attachment metadata and frozen webhook contract', 
   assert.equal(event.message.text, 'Synthetic body');
   assert.equal(event.message.sent_at, null);
 });
+test('a name that holds an @ keeps its bracketed address, and Mail Hero finds its own', async () => {
+  const e = env();
+  const read = async (from, to) => {
+    const raw = `From: ${from}\r\nTo: ${to}\r\nSubject: Synthetic\r\n\r\nbody`;
+    return (await parseMail(new TextEncoder().encode(raw).buffer, e.value, 'parsed/test/names')).mail;
+  };
+  const mail = await read('writer@example.org via Docs <docs@example.com>', 'Joe @ Home <inbox@mail.example.org>');
+  assert.deepEqual(mail.from, [{ address: 'docs@example.com', name: 'writer@example.org via Docs' }]);
+  const event = JSON.parse(
+    buildPayload({
+      eventID: '5d0f8a64-2b7e-4c51-9a1d-0e3b6f7c8d92',
+      messageID: '5d0f8a64-2b7e-4c51-9a1d-0e3b6f7c8d93',
+      receivedAt: '2026-09-25T00:00:00.000Z',
+      parsed: mail,
+      address: 'inbox@mail.example.org',
+    }),
+  );
+  assert.deepEqual(event.message.to, []);
+
+  // Every other sender stays as the parser reads it.
+  const plain = await read('"a@b.org, C" <docs@example.com>', 'Synthetic <one@example.org>, two@example.org');
+  assert.deepEqual(plain.from, [{ address: 'docs@example.com', name: 'a@b.org, C' }]);
+  assert.deepEqual(plain.to, [
+    { address: 'one@example.org', name: 'Synthetic' },
+    { address: 'two@example.org', name: '' },
+  ]);
+});
 test('MIME budgets reject deep/too many parts without destroying original fixture', async () => {
   const raw = [
     'Content-Type: multipart/mixed; boundary=b',
