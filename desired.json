@@ -38,8 +38,8 @@
     },
     "infra": {
       "desired": "a4b5d38475259b5a5c96061d1c71bb4efa28d1b6",
-      "observed": "8e2182e1b9c3c86017280a840912ef03fa64f0a6",
-      "state": "due"
+      "observed": "a4b5d38475259b5a5c96061d1c71bb4efa28d1b6",
+      "state": "converged"
     },
     "kv-store": {
       "desired": "dc15ebb4f7b7e3db010f6a00fb5a509a95e197d2",
@@ -83,8 +83,8 @@
     },
     "newsletter-console": {
       "desired": "a4b5d38475259b5a5c96061d1c71bb4efa28d1b6",
-      "observed": "ab0c048a48b9452dcf7748d95e67f2d78a9ccafb",
-      "state": "due"
+      "observed": "a4b5d38475259b5a5c96061d1c71bb4efa28d1b6",
+      "state": "converged"
     },
     "personal-mcp": {
       "desired": "1f54ae3c59d7b0836e05efad059804c233861b8b",
@@ -98,8 +98,8 @@
     },
     "platform": {
       "desired": "a4b5d38475259b5a5c96061d1c71bb4efa28d1b6",
-      "observed": "ab0c048a48b9452dcf7748d95e67f2d78a9ccafb",
-      "state": "due"
+      "observed": "a4b5d38475259b5a5c96061d1c71bb4efa28d1b6",
+      "state": "converged"
     },
     "private": {
       "desired": "a4b5d38475259b5a5c96061d1c71bb4efa28d1b6",
@@ -118,8 +118,8 @@
     },
     "storage": {
       "desired": "a4b5d38475259b5a5c96061d1c71bb4efa28d1b6",
-      "observed": "cd57c87cd7cbae344e27b004241adc4f53979449",
-      "state": "due"
+      "observed": "a4b5d38475259b5a5c96061d1c71bb4efa28d1b6",
+      "state": "converged"
     },
     "tasks": {
       "desired": "cd57c87cd7cbae344e27b004241adc4f53979449",
@@ -168,7 +168,7 @@
   },
   "holds": [],
   "retried": {},
-  "run": 52407831780,
+  "run": 52408878528,
   "units": {
     "api": {
       "check": {
@@ -237,10 +237,9 @@
     },
     "infra": {
       "applied": {
-        "held": true,
-        "run": "https://github.com/ziyixi/todofy/actions/runs/52017268639/job/160833628441",
-        "source": "8b653ef0e451e6056e4767133eaec8f054ec3486",
-        "verified_at": "2026-12-26T22:22:15Z"
+        "run": "https://github.com/ziyixi/todofy/actions/runs/52407831780/job/162112608248",
+        "source": "a4b5d38475259b5a5c96061d1c71bb4efa28d1b6",
+        "verified_at": "2026-12-28T23:25:22Z"
       },
       "kind": "infra",
       "run": "https://github.com/ziyixi/todofy/actions/runs/52405598197",
