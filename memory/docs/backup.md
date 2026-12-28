@@ -17,13 +17,14 @@ What the owner told an assistant exists nowhere else. The layers are the shared 
 - An empty store writes no backup, so the newest one always holds real data.
 
 A memory the owner deletes for good leaves the live store at once and the backups as they expire: after 30 days from the
-bucket, after seven backups from Dropbox.
+bucket; from Dropbox once seven newer backups are there and a monthly drill has proved a newer one, after 14 more days
+in Storage's trash ([rolling retention](../../docs/backup-second-copies.md#rolling-retention)).
 
 ## Second copy and drill
 
 After each backup the Alarm copies it into the Dropbox namespace `memory-copies` through Storage's `BackupObjects` (binding
-`BACKUP_COPIES`), which keeps the newest seven ([second copies](../../docs/backup-second-copies.md)). Storage restores the
-newest copy every month into a scratch database and checks it
+`BACKUP_COPIES`), which keeps at least the newest seven ([second copies](../../docs/backup-second-copies.md)). Storage
+restores the newest copy every month into a scratch database and checks it
 ([restore drills](../../storage/docs/restore-drill.md)); `worker/test/runtime/memory.test.ts` restores one into the app's
 real tables.
 

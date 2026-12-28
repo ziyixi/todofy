@@ -35,7 +35,7 @@ signal.
 - The pause lives in the app's own Durable Object storage beside its run ledger. An app whose backups
   copy that table (Watch) restores a pause whose `until` has mostly passed; elsewhere a new object has none. Losing it
   ends the pause early; the deployment variable is the hold a restore relies on.
-- While it is in force, `status()` carries the info signal `op_paused` with metric `seconds_left` (rounded up) and
+- While it is in force, `status()` carries the signal `op_paused` with metric `seconds_left` (rounded up) and
   `since` when the pause began (a run that replaces a pause in force keeps that beginning). The operation declares it
   in `expected_signals`, with the warnings the paused work raises. Work the pause stopped resumes at its end without a
   caller: the effective value is read against the clock (`now < until`), and an app whose scheduler sleeps through a
@@ -157,8 +157,8 @@ and every backup, so it costs no D1 statement and no write lease, and a backup o
 coordinator's alarm is due at its end, which clears it and makes the repair pass due at once; an end run does the same,
 so held deliveries go out within a minute or two of either. A held delivery's automatic window (seven days or 48
 attempts) keeps running, which the 24-hour bound keeps to a day. Refusals: `invalid_argument` (a target, or no until),
-`until_too_far` (more than 24 hours ahead), `maintenance` (an end too). `status()` reports `op_paused` (info,
-`seconds_left`, `since`) from the same coordinator request; `startCanary` answers `paused` with reason `send_paused`,
+`until_too_far` (more than 24 hours ahead), `maintenance` (an end too). `status()` reports `op_paused`
+(`seconds_left`, `since`) from the same coordinator request; `startCanary` answers `paused` with reason `send_paused`,
 the hold above the owner's switch as for `FORCE_SEND_PAUSED`, `canaryDelivery` a held canary `paused`, and the owner API shows sending held (`effective_send_paused`,
 a waiting delivery's effective state `paused`), each with one coordinator read (`GET /ops/pause`) and no D1 statement.
 A held mail older than an hour raises `pending_stale`, the operation's second expected signal.
@@ -223,8 +223,8 @@ stored and waits, and the alarm makes no summary step (`holdsProcessing`: the sw
 of TodofyCore SQLite (`ops_pause`), beside the run ledger: no D1 statement, never in a backup, so a
 restore into a new database leaves it. The alarm sleeps until its end (or the next tick) and summarizes the waiting mail
 then; an end run wakes it at once. Refusals: `invalid_argument` (a target, or no until), `until_too_far` (more than 24
-hours ahead), `maintenance` (an end too). `status()` reports `op_paused` (info,
-`seconds_left`, `since`) beside the deployment switch's `processing_paused` mode and signal, which it never sets; a held
+hours ahead), `maintenance` (an end too). `status()` reports `op_paused`
+(`seconds_left`, `since`) beside the deployment switch's `processing_paused` mode and signal, which it never sets; a held
 canary reads `processing` with `waiting_code` `processing_paused`, the switch's code; the owner status's
 `processing_paused` flag is the switch or the hold. Mail due more than an hour raises `due_backlog`, and held mail
 older than six hours counts in `attention`: the operation's other expected signals.
@@ -269,7 +269,7 @@ scheduler keeps passing, so `scheduler_stale` does not rise.
 ## 3d. Mailsort
 
 Sources: `mailsort/worker/src/ops.ts` and `ops-status.ts`, over MailsortState SQLite and backup facts.
-Reads are bounded meta/usage records and indexed pending/review counts. A missing alarm is re-armed and a nearer
+Reads are bounded meta/usage records and the count of pending mail. A missing alarm is re-armed and a nearer
 backup deadline advances it.
 
 The one capability is `op_catalog`. Old Clef-era fixtures remain frozen compatibility inputs, not the current provider
@@ -304,8 +304,9 @@ not in Dropbox yet (through indexes), the usage of the last days and bounded met
 backlog, and the feed's consumers raise nothing. A missing alarm is re-armed; these reads count toward Recall's daily
 read budget.
 
-Counters: `visits_today`, `texts_today`, `rows_written_today`, `rows_read_today`, and `restore_drill_age_hours` once
-the archive's monthly read-back passed (recall/docs/design.md §7.2). Archive signals describe Recall's own Dropbox
+Counters: `visits_today`, `texts_today`, `rows_written_today`, `rows_read_today`, `restore_drill_age_hours` once
+the archive's monthly read-back passed (recall/docs/design.md §7.2), and `restoring` (1 until it is done) and
+`restore_unread` once a rebuild from the archive began (§7.3 there). Archive signals describe Recall's own Dropbox
 writer and its read-back. No URL, host, title or text is returned.
 
 With capability `op_catalog` (in every status, the snapshot readable or not), `ops-catalog.ts` runs
@@ -355,7 +356,7 @@ the weekly review task on 2026-12-07, so `review_age_days` and `review_overdue` 
 After the Mac app's first report TaskJobs also supplies its state (`mac-app.ts`): counters `mac_app_build`,
 `mac_feed_build` (0 before a feed read succeeded) and `mac_report_age_hours`, and `mac_app_behind` once the reports
 counted six hours behind the update feed's newest release; all go away after seven days without a report.
-`maintenance` is false. Runtime Ops/jobs/backup tests cover the adapter.
+`maintenance` is true while an empty database waits for its backup. Runtime Ops/jobs/backup tests cover the adapter.
 
 With capability `op_catalog`, `runOp` and `getOpRun` reach TaskJobs, whose shared backup host (`packages/backup-kit`
 `backupHost`, `packages/ops-kit`'s ledger) reads the input strictly and records the run in `op_runs` (its own SQLite,
@@ -370,8 +371,9 @@ caller); `test/op-runs.test.ts` compares the two.
 moves the daily schedule. Nothing pauses while it copies (owner edits made meanwhile may or may not be in it). A complete
 manual backup is the last backup (`backup_stale` and `backup_failed` clear); a failed one ends its run `failed` and raises
 `backup_failed`; neither moves the daily schedule or its retries. Refusals, in this order: `invalid_argument` (a target or
-until), `backup_unconfigured` (no `BACKUPS` binding, so no backup at all), `daily_cap` (a run already started this UTC
-day, a failed one included), `busy` (a job or a verification runs), `recent_backup` (a complete backup within 20 hours).
+until), `backup_unconfigured` (no `BACKUPS` binding, so no backup at all), `store_empty` (the database has no rows yet,
+as before its restore is done), `daily_cap` (a run already started this UTC day, a failed one included), `busy` (a job or a
+verification runs), `recent_backup` (a complete backup within 20 hours).
 A run is `queued` until its job planned and `running` until it ends; the step that ends the job records `succeeded`
 (counters `rows`, `parts` and `bytes`) or `failed`. Without the `BACKUPS` binding a stored job waits for it and its run
 reads `failed` (`backup_unconfigured`).
@@ -419,7 +421,7 @@ and no restore writes it. While a restore is unfinished, `runOp` and `getOpRun` 
 Sources: `links/worker/src/ops.ts`, `ops-status.ts` and `ops-catalog.ts`. `status()` checks one D1 row and asks
 the backup's object for its facts, which arms its Alarm. D1 failure is `status_unavailable`; an object that does not answer is
 `backup_failed`; a read without an answer for 4 seconds is a failed one, so Home (which waits 10) hears it. Counters are `database_ready` and known `backup_age_seconds`. Backup stale means three days without
-completion. `maintenance` is false. `ui_url` names the `/_/` launcher. No link key,
+completion. `maintenance` is true while an empty database waits for its backup. `ui_url` names the `/_/` launcher. No link key,
 target or inventory count is returned. Golden and real-binding backup tests protect the adapter.
 
 With capability `op_catalog` (in every status, the database answering or not) it runs `backup_now` (no target, no
@@ -433,9 +435,10 @@ manifest carries the custom metadata `trigger: manual`, so it never takes one of
 manual backup is kept beside them. It leaves the daily start and a failed job's retries where they were, and ends like a
 scheduled job: a success sets `last_backup_at` and clears `backup_failed`, a failure raises it. A job that runs after a
 failed one keeps `backup_failed` until it succeeds, so the condition clears only on a success. Refusals, checked in this order: `invalid_argument` (a target or until),
-`backup_unconfigured` (no bucket), `daily_cap` (a run already started this UTC day, a failed one included), `busy` (a
-job runs), `recent_backup` (a complete backup finished within `RECENT_BACKUP_MS`, 20 hours). The app has no maintenance
-mode, restore mode or automatic-backup switch, so none of Mail Hero's other refusals apply. An accepted run is `queued`
+`backup_unconfigured` (no bucket), `store_empty` (the database has no rows yet, as before its restore is done), `daily_cap`
+(a run already started this UTC day, a failed one included), `busy` (a job runs), `recent_backup` (a complete backup
+finished within `RECENT_BACKUP_MS`, 20 hours). The app has no maintenance or automatic-backup switch, so none of Mail
+Hero's other refusals apply. An accepted run is `queued`
 until the job's first step and `running` until it ends; the step that stores the job's end records `succeeded` (counters
 `rows`, `parts` and `bytes` of the backup) or `failed` (the job's error code) with it. The ledger's tests are
 `packages/ops-kit`'s; a real-binding test runs a backup through the entrypoint and the Alarm, and the CPU test measures
@@ -469,7 +472,7 @@ The tests with faults (`newsletter-console/faults/`) cover it.
 The component library's status (`ui/worker/src/index.ts`) comes from the same helper (`statelessStatus`,
 `packages/ops-kit/src/stateless.ts`), with `access_not_configured` alone.
 
-## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Money, Books, Piano, Programs, Memory, Traces, Todofy, Mail Hero)
+## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Money, Books, Piano, Programs, Memory, Flows, Traces, Todofy, Mail Hero)
 
 These apps copy their newest complete backup into their Dropbox namespace through Storage's `BackupObjects`
 (binding `BACKUP_COPIES`; `@ziyixi/backup-copy`, Todofy's core included;
@@ -552,7 +555,7 @@ no refusal in maintenance; inference goes on. A daily backup due meanwhile follo
 
 `model-router/app.toml` declares `pause_background_callers` too (T2, expires within 24 hours, no target, no daily limit,
 any caller). Until its `until` (§1) every new call of a non-interactive caller (`BACKGROUND_CALLERS`: the `mailsort`,
-`todofy` and `books` bindings and the Newsletter credential; and the private callers) is answered `UNAVAILABLE` with
+`todofy`, `books` and `flows` bindings and the Newsletter credential; and the private callers) is answered `UNAVAILABLE` with
 reason `MODEL_MAINTENANCE` and a `Retry-After` header at the pause's end (no RetryInfo in the body); the owner's
 console, calls already running, the closing of a conversation, the awaiting of a submitted turn and the cancelling of a
 batch go on. Each caller retries in its own way, with no inference IDL change: mailsort reads the reason and defers its
@@ -573,11 +576,13 @@ cost the owner something.
 ## Money
 
 Sources: `money/worker/src/index.ts`, `ops-status.ts` and `backup.ts`. `status()` reports whether an owner request can
-be verified (`access_not_configured`), whether the daily hand-over of the ledger still arrives (`ledger_stale`), an
-unfinished restore (`maintenance_mode`, and `modes.maintenance`) and the daily backup and its second copy, from one call
-of the `MoneyState` object. An object that does not answer fails the call, which Home reads as an unreachable app.
+be verified (`access_not_configured`), whether the daily hand-over of the ledger still arrives (`ledger_stale`), accounts
+whose balance used to move and has stood still for 20 days (`account_balance_stale`: `stale_accounts`,
+`oldest_stale_days`), an unfinished restore (`maintenance_mode`, and `modes.maintenance`) and the daily backup and its
+second copy, from one call of the `MoneyState` object. An object that does not answer fails the call, which Home reads as
+an unreachable app.
 Counters are the backup's (`backup_age_seconds`) and the second copy's (§3l); no capabilities yet. Home binds the
-entrypoint as `MONEY`. No amount, merchant, account or count leaves the app.
+entrypoint as `MONEY`. No amount, merchant, account name or count of transactions leaves the app.
 
 ## Books
 
@@ -610,6 +615,16 @@ be verified (`access_not_configured`), whether an assistant still reads the memo
 restore (`maintenance_mode`, and `modes.maintenance`) and the daily backup and its second copy, from one call of the
 `MemoryState` object. Counters are the backup's and the second copy's only (§3l); no capabilities. Home binds the
 entrypoint as `MEMORY`.
+
+## Flows
+
+Sources: `flows/worker/src/index.ts`, `ops-status.ts` and `backup.ts`. `status()` reports whether an owner request can
+be verified (`access_not_configured`), the runs that failed in the last seven days and why (`run_failed`), the flows whose
+source has given no answer for two hours (`start_stuck`), an unfinished restore (`maintenance_mode`, and
+`modes.maintenance`) and the daily backup and its second copy, from one call of the `FlowsState` object. Counters are how
+many flows there are (`flows`), the runs under way and the failed ones (`active_runs`, `failed_runs`), the flows that
+cannot start (`stuck_flows`), the backup's and the second copy's (§3l); no capabilities. Home binds the entrypoint as
+`FLOWS`.
 
 ## Checks and compatibility
 

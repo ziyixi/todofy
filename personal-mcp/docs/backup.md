@@ -59,7 +59,7 @@ no cron, secret, service or binding to another app; "Infra apply" created the bu
   ([fixed times](assistant-switch.md#fixed-times)), written again from the registry.
 - **Ops.** Home's Personal MCP tile shows `backup_age_seconds` and `last_backup_at`, and raises `backup_stale`
   (no complete backup for 3 days, counted from the first job while there is none) and `backup_failed`
-  (warning: the last job failed).
+  (the last job failed).
 
 ## A backup now (`backup_now`)
 

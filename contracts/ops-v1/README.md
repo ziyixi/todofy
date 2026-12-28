@@ -71,6 +71,7 @@ next to its unchanged default handlers:
 | Piano | `piano` | `piano/worker/src/index.ts` | in the Worker: its Access settings, and the `PianoState` object's count of pieces and backup facts |
 | Programs | `api` | `api/worker/src/index.ts` | in the Worker: its Access settings, and the `ApiState` object's count of programs and calls and backup facts |
 | Memory | `memory` | `memory/worker/src/index.ts` | in the Worker: its Access settings, and the `MemoryState` object's last day an assistant read it and backup facts |
+| Flows | `flows` | `flows/worker/src/index.ts` | in the Worker: its Access settings, and the `FlowsState` object's counts of flows and runs and backup facts |
 | Model Router | `model-router` | `model-router/worker/src/index.ts` | request aggregates and RouterEngine backup facts |
 | Website relay | `ziyixi-notion-publish` | `website-relay/worker/src/index.ts` | website synchronization observation |
 
@@ -133,7 +134,7 @@ The website signals are `website_sync_stale`, `website_sync_failed`, `website_sy
 name their cause in a metric `reason_<cause>`, the status's `error_code`:
 
 - `website_sync_provider_unavailable`: the GitHub token is missing (`not_configured`), or GitHub refuses it or what it
-  may do (`github_permission_denied`). It stays until someone repairs the token, so Home's policy holds it as security.
+  may do (`github_permission_denied`). It stays until someone repairs the token, so its card asks the owner for one.
 - `website_sync_unobserved`: a cause that passes by itself or lies with the website. GitHub did not answer
   (`github_unavailable`), asked to wait (`github_rate_limited`) or answered something else (`github_response_invalid`);
   or the website did not say what it serves (`website_observation_failed`), or serves another build than the last
@@ -184,9 +185,9 @@ lost alarm; `IMPLEMENTATION.md` §3c). Poll it no more often than every 10 minut
   Todofy: `processing_paused`, `backup_active`. The watch app: `maintenance` during recovery. mailsort:
   `maintenance` during recovery, `mode_limited` (the deployment variable MODE is below live), `live`, `sorting_off`,
   `breaker` (legacy field, currently false; a `status_unavailable` status has only `maintenance` and `mode_limited`). recall:
-  `maintenance` (always false: it has no maintenance switch). Personal MCP, Storage, Money, Books, Piano, Programs and
-  Traces: `maintenance` (true while a restore of its store is unfinished; it then refuses every request, but Traces still
-  takes exports and answers Home). Links reports `maintenance` during database recovery.
+  `maintenance` (always false: it has no maintenance switch). Personal MCP, Storage, Money, Books, Piano, Programs,
+  Memory, Flows and Traces: `maintenance` (true while a restore of its store is unfinished; it then refuses every request,
+  but Traces still takes exports and answers Home). Links and Tasks report `maintenance` during database recovery.
   The Newsletter console and the component library report `maintenance` as false. Newsletter: `maintenance` (always false)
   and `deployment_paused` (its drain state is draining or frozen). A `status_unavailable` status has only the deployment
   variables (`deployment-modes.json`); the keys read from storage (Mail Hero `send_paused`, `forwarding`,
@@ -349,6 +350,6 @@ Each app's rules and bounds are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 | Bound | Value |
 | --- | --- |
-| Signals / metrics per signal or item / modes / counters / capabilities / credentials | ≤ 16 / 12 / 12 / 32 / 16 / 16 |
+| Signals / metrics per signal or item / modes / counters / capabilities / jobs | ≤ 16 / 12 / 12 / 32 / 16 / 16 |
 | `status()` polling | ≥ 10 min apart |
 | D1 statements per call | `status()` Mail Hero ≤ 6, Todofy ≤ 5; `canaryDelivery`/`canaryResult` 1; `startCanary` ≤ 2 reads, plus the synthetic delivery's writes when queued; Mail Hero and Todofy `runOp` ≤ 1 read, plus one write for Mail Hero's `retry_failed_deliveries`, `getOpRun` 0 |

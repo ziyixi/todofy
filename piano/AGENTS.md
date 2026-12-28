@@ -14,7 +14,8 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Design: [`docs/design.md`
 - **The owner's files cannot be made again**, nor what was written on them. They live in the backup bucket and in the
   second copy. Nothing deletes one before the owner deleted the piece, 30 days passed, and no kept backup names it any
   more. Only an upload that never got whole goes without the owner, 30 days after its last part.
-- **The Worker calls nobody but Storage and Home's app list**, and nothing calls it but the page and Home.
+- **The Worker calls nobody but Storage and Home's app list**, and nothing calls it but the page, Home and the owner's
+  programs (`PianoApi`).
 - **The page's content security policy is the strict one with four additions** (`worker/src/index.ts`), each with its
   reason beside it. Scripts, styles, fonts and pdf.js come from the page's own files.
 - **The API is `piano.ui.v1`**: change `proto/piano/` first and run its lint, API lint and breaking checks. Its comments
