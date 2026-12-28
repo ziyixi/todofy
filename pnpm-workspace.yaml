@@ -173,13 +173,14 @@ strictPeerDependencies: true
 pmOnFail: ignore
 
 overrides:
-  # A `:peer` override changes only the peer range a plugin declares; it adds nothing to install. No ESLint 10 release
-  # of these plugins yet (their peer ranges stop at 9). jsx-a11y (the presets') reads none of the rule-context members
-  # ESLint 10 removed; eslint-config-next wraps react and import (the website's) in its own compatibility shim; every
-  # lint passes on 10. Drop each line once its plugin's release declares ESLint 10.
-  "eslint-plugin-jsx-a11y>eslint:peer": "10"
-  "eslint-plugin-import>eslint:peer": "10"
-  "eslint-plugin-react>eslint:peer": "10"
+  # These plugins name ESLint only as a peer, so each line changes just that peer range and adds nothing to install. No
+  # `>eslint:peer`, pnpm's narrower form: Renovate cannot read it and stops for the whole repository (12-22 to 12-28).
+  # No ESLint 10 release of these plugins yet (their peer ranges stop at 9). jsx-a11y (the presets') reads none of the
+  # rule-context members ESLint 10 removed; eslint-config-next wraps react and import (the website's) in its own
+  # compatibility shim; every lint passes on 10. Drop each line once its plugin's release declares ESLint 10.
+  "eslint-plugin-jsx-a11y>eslint": "10"
+  "eslint-plugin-import>eslint": "10"
+  "eslint-plugin-react>eslint": "10"
   # Dotprompt brings yaml, which Vite would then take as its optional peer: every app's packages would change for
   # nothing.
   "vite>yaml": "-"

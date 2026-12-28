@@ -83,7 +83,11 @@ Only pull requests and issues opened by `renovate[bot]` are the run's. Everythin
 owner's, other agents' and other scheduled runs' branches and pull requests) is not: never close, merge, rebase or
 push to it.
 
-1. **Security first.** Look at open Renovate pull requests labelled `security` and at the newest run of the
+1. **Security first.** Make sure Renovate still runs: the versions under "Detected Dependencies" on the Dependency
+   Dashboard are `main`'s (wrangler's, for one). When they are older although `main` moved them more than a day ago, it
+   has stopped, and no Renovate pull request then means nothing: run it on a copy of `main` with Node 24 or newer
+   (`npx renovate --platform=local --dry-run=extract`), fix what stops it, and see the dashboard move after the merge.
+   Then look at open Renovate pull requests labelled `security` and at the newest run of the
    [Dependency audit](../.github/workflows/dependency-audit.yml) on `main`. Make every red security pull request
    green, whatever it takes (code changes for a major included, after reading its notes), and merge it in this run. If
    the audit failed, name the findings locally (`audit.py scan --show`, see
