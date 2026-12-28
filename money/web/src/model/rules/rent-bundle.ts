@@ -2,7 +2,8 @@
  * Rule 4: Rent card monthly bundle (same-account or cross-account, tolerating missing sub-lines).
  * Merges the monthly rent pattern (rent charge + negative "Other" pass-through credit + uncategorized ACH clearing)
  * across accounts within the same settlement window, and cleanly recovers months missing 1 or 2 sub-lines so every
- * month's rent enters spending once without leaving negative "Other" or uncategorized leftovers.
+ * month's rent enters spending once without leaving negative "Other" or uncategorized leftovers. Every line of a bundle
+ * is about as large as the rent itself: a small refund or fee that lies near a rent is never one, and stays its own row.
  */
 import {
   accountKey,
@@ -17,7 +18,10 @@ import {
 const RENT_TEXT = /\brent\b|房租/i;
 const OTHER_CATEGORY = /^(?:other|misc|miscellaneous|其他)$/i;
 const MAX_BUNDLE_DAYS = 10;
-const MIN_LEARNED_RENT_CENTS = 50_000;
+/** A smaller row under Rent (a fee, a move-in charge) is not the month's rent: it has no sub-lines and settles no month. */
+const MIN_MONTHLY_RENT_CENTS = 50_000;
+/** How far a sub-line may be from the rent. */
+const BUNDLE_TOLERANCE = 0.25;
 const DAY_OF_MONTH_TOLERANCE = 7;
 const CROSS_ACCOUNT_DUP_DAYS = 5;
 const CROSS_ACCOUNT_DUP_TOLERANCE = 0.02;
@@ -25,6 +29,11 @@ const CROSS_ACCOUNT_DUP_TOLERANCE = 0.02;
 function isRentRow(entry: ClassifiedEntry): boolean {
   if (entry.excluded || entry.kind !== SPENDING || entry.amountCents <= 0) return false;
   return RENT_TEXT.test(entry.category) || RENT_TEXT.test(entry.parentCategory) || RENT_TEXT.test(entry.merchant);
+}
+
+/** A row that can be the month's rent, not only a small charge filed under Rent. */
+function isMonthlyRent(entry: ClassifiedEntry): boolean {
+  return isRentRow(entry) && entry.amountCents >= MIN_MONTHLY_RENT_CENTS;
 }
 
 function isNegativeOther(entry: ClassifiedEntry): boolean {
@@ -38,9 +47,9 @@ function isUncategorized(entry: ClassifiedEntry): boolean {
   return !entry.excluded && entry.kind === SPENDING && entry.category === '' && entry.amountCents !== 0;
 }
 
-function amountsClose(a: number, b: number, ratio: number, floor = 10_000): boolean {
-  const limit = Math.max(floor, Math.round(Math.max(Math.abs(a), Math.abs(b)) * ratio));
-  return Math.abs(a - b) <= limit;
+/** Only a share of the larger amount counts: with a fixed allowance any two small amounts would be close. */
+function amountsClose(a: number, b: number, ratio: number): boolean {
+  return Math.abs(a - b) <= Math.round(Math.max(Math.abs(a), Math.abs(b)) * ratio);
 }
 
 function monthKey(day: string): string {
@@ -76,26 +85,18 @@ function findBestTriple(
       ({ entry, index }) =>
         index !== rentIndex && !consumed.has(index) && Math.abs(daysBetween(rent.day, entry.day)) <= MAX_BUNDLE_DAYS,
     );
-  const others = nearby.filter(({ entry }) => isNegativeOther(entry));
-  const uncategorized = nearby.filter(({ entry }) => isUncategorized(entry));
+  const others = nearby.filter(
+    ({ entry }) => isNegativeOther(entry) && amountsClose(-entry.amountCents, rent.amountCents, BUNDLE_TOLERANCE),
+  );
+  const uncategorized = nearby.filter(
+    ({ entry }) => isUncategorized(entry) && amountsClose(entry.amountCents, rent.amountCents, BUNDLE_TOLERANCE),
+  );
   let best: TripleMatch | null = null;
   for (const neg of others) {
     for (const uncat of uncategorized) {
-      const net = rent.amountCents + neg.entry.amountCents + uncat.entry.amountCents;
-      if (net <= 0) continue;
-      const coherent =
-        amountsClose(-neg.entry.amountCents, rent.amountCents, 0.25) ||
-        amountsClose(-neg.entry.amountCents, uncat.entry.amountCents, 0.25);
-      if (!coherent) continue;
       const crossAcct =
         accountKey(neg.entry.account, neg.entry.accountEnding) !== rentAcct ||
         accountKey(uncat.entry.account, uncat.entry.accountEnding) !== rentAcct;
-      if (
-        crossAcct &&
-        !amountsClose(-neg.entry.amountCents, uncat.entry.amountCents, 0.25, 15_000) &&
-        !amountsClose(-neg.entry.amountCents, rent.amountCents, 0.25, 15_000)
-      )
-        continue;
       const offsetDiff = Math.min(
         Math.abs(neg.entry.amountCents + uncat.entry.amountCents),
         Math.abs(rent.amountCents + neg.entry.amountCents),
@@ -141,6 +142,7 @@ interface RentProfile {
   readonly medianAmount: number;
   readonly medianDay: number;
   readonly monthsWithRent: Set<string>;
+  readonly rentMerchants: ReadonlySet<string>;
   readonly uncatMerchants: Set<string>;
   readonly uncatAccounts: Set<string>;
 }
@@ -153,8 +155,8 @@ function buildRentProfile(
   const rents: ClassifiedEntry[] = [];
   entries.forEach((entry, index) => {
     const merged = replacements.get(index);
-    if (merged !== undefined) rents.push(merged);
-    else if (isRentRow(entry)) rents.push(entry);
+    const rent = merged ?? entry;
+    if (isMonthlyRent(rent)) rents.push(rent);
   });
   const template = rents.find((row) => row.category !== '');
   const uncatMerchants = new Set(
@@ -167,6 +169,7 @@ function buildRentProfile(
     medianAmount: median(rents.map((row) => row.amountCents)),
     medianDay: Math.round(median(rents.map((row) => dayOfMonth(row.day)))),
     monthsWithRent: new Set(rents.map((row) => monthKey(row.day))),
+    rentMerchants: new Set(rents.map((row) => normalizeMerchant(row.merchant))),
     uncatMerchants,
     uncatAccounts,
   };
@@ -180,7 +183,8 @@ function mergeTwoLineMissingRent(
 ): void {
   for (let uIdx = 0; uIdx < entries.length; uIdx++) {
     const uncat = entries[uIdx];
-    if (uncat === undefined || consumed.has(uIdx) || !isUncategorized(uncat) || uncat.amountCents <= 0) continue;
+    if (uncat === undefined || consumed.has(uIdx) || !isUncategorized(uncat)) continue;
+    if (uncat.amountCents < MIN_MONTHLY_RENT_CENTS) continue;
     const month = monthKey(uncat.day);
     if (profile.monthsWithRent.has(month)) continue;
     const otherIdx = findBestSingle(
@@ -193,7 +197,7 @@ function mergeTwoLineMissingRent(
     const other = entries[otherIdx];
     if (other === undefined) continue;
     const matchesTemplate =
-      profile.medianAmount >= MIN_LEARNED_RENT_CENTS && amountsClose(uncat.amountCents, profile.medianAmount, 0.2);
+      profile.medianAmount >= MIN_MONTHLY_RENT_CENTS && amountsClose(uncat.amountCents, profile.medianAmount, 0.2);
     const hasRentText = RENT_TEXT.test(other.merchant) || RENT_TEXT.test(uncat.merchant);
     if (!matchesTemplate && !hasRentText) continue;
     consumed.add(uIdx);
@@ -211,14 +215,19 @@ function mergeTwoLineMissingRent(
   }
 }
 
+/** Whether the words of a payment's name stand in the name of a known rent ("Example Portal" in "Pay*example Portal B"). */
+function isNamedLikeRent(merchant: string, profile: RentProfile): boolean {
+  const name = normalizeMerchant(merchant);
+  return name !== '' && [...profile.rentMerchants].some((known) => ` ${known} `.includes(` ${name} `));
+}
+
 function recoverStandaloneUncatRent(
   entries: readonly ClassifiedEntry[],
   consumed: Set<number>,
   replacements: Map<number, ClassifiedEntry>,
   profile: RentProfile,
 ): void {
-  if (profile.medianAmount < MIN_LEARNED_RENT_CENTS) return;
-  if (profile.uncatMerchants.size === 0 && profile.uncatAccounts.size === 0) return;
+  if (profile.medianAmount < MIN_MONTHLY_RENT_CENTS) return;
   for (let index = 0; index < entries.length; index++) {
     const entry = entries[index];
     if (entry === undefined || consumed.has(index) || !isUncategorized(entry) || entry.amountCents <= 0) continue;
@@ -226,10 +235,11 @@ function recoverStandaloneUncatRent(
     if (profile.monthsWithRent.has(month)) continue;
     if (!amountsClose(entry.amountCents, profile.medianAmount, 0.15)) continue;
     const knownMerchant = profile.uncatMerchants.has(normalizeMerchant(entry.merchant));
-    const knownAcctAndDay =
-      profile.uncatAccounts.has(accountKey(entry.account, entry.accountEnding)) &&
-      circularDayDiff(dayOfMonth(entry.day), profile.medianDay) <= DAY_OF_MONTH_TOLERANCE;
-    if (!knownMerchant && !knownAcctAndDay) continue;
+    const usualDay = circularDayDiff(dayOfMonth(entry.day), profile.medianDay) <= DAY_OF_MONTH_TOLERANCE;
+    const knownPayer =
+      profile.uncatAccounts.has(accountKey(entry.account, entry.accountEnding)) ||
+      isNamedLikeRent(entry.merchant, profile);
+    if (!knownMerchant && !(usualDay && knownPayer)) continue;
     consumed.add(index);
     profile.monthsWithRent.add(month);
     replacements.set(index, {
@@ -250,7 +260,7 @@ interface BundleState {
 function mergeThreeLineBundles(entries: readonly ClassifiedEntry[], state: BundleState): void {
   for (let index = 0; index < entries.length; index++) {
     const rent = entries[index];
-    if (rent === undefined || state.consumed.has(index) || !isRentRow(rent)) continue;
+    if (rent === undefined || state.consumed.has(index) || !isMonthlyRent(rent)) continue;
     const match = findBestTriple(entries, index, state.consumed);
     if (match === null) continue;
     const neg = entries[match.otherIndex];
@@ -278,7 +288,8 @@ function mergePartialRentRows(entries: readonly ClassifiedEntry[], state: Bundle
       entries,
       index,
       state.consumed,
-      (cand, row) => isNegativeOther(cand) && amountsClose(-cand.amountCents, row.amountCents, 0.15),
+      (cand, row) =>
+        isMonthlyRent(row) && isNegativeOther(cand) && amountsClose(-cand.amountCents, row.amountCents, 0.15),
     );
     if (otherIdx >= 0) {
       state.consumed.add(index);
@@ -296,7 +307,7 @@ function mergePartialRentRows(entries: readonly ClassifiedEntry[], state: Bundle
       index,
       state.consumed,
       (cand, row) =>
-        isUncategorized(cand) && cand.amountCents > 0 && amountsClose(cand.amountCents, row.amountCents, 0.1),
+        isMonthlyRent(row) && isUncategorized(cand) && amountsClose(cand.amountCents, row.amountCents, 0.1),
     );
     if (uncatIdx >= 0) {
       const uncat = entries[uncatIdx];
