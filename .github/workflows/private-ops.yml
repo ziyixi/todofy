@@ -36,6 +36,7 @@ on:
           - k3s-plan
           - k3s-apply
           - k3s-cutover
+          - k3s-sync-services-tunnel
           - delivery-proof
           - sync-01
           - sync-02
@@ -72,6 +73,7 @@ jobs:
       source: ${{ steps.source.outputs.source }}
       revision: ${{ steps.source.outputs.revision }}
       through_busy_times: ${{ steps.source.outputs.through_busy_times }}
+      cloudflare: ${{ steps.needs.outputs.cloudflare }}
       infra: ${{ steps.needs.outputs.infra }}
       settings: ${{ steps.needs.outputs.settings }}
     steps:
@@ -87,22 +89,29 @@ jobs:
           LANE_THROUGH_BUSY_TIMES: ${{ inputs.through_busy_times }}
         run: python3 .github/scripts/private_lane.py source --github-output "$GITHUB_OUTPUT"
       # Which secrets the operation keeps, as the pinned entry point's NEEDS table declares: the infrastructure
-      # secrets and the deploy settings reach Private release only for the operations that use them.
+      # secrets, the Cloudflare token alone and the deploy settings reach Private release only for the operations that
+      # use them.
       - name: Select the secrets the operation needs
         id: needs
         env:
           OPERATION: ${{ github.event_name == 'schedule' && 'restore-check' || inputs.operation }}
         run: |
+          cloudflare=false
           infra=false
           settings=false
           case "$OPERATION" in
+            k3s-sync-services-tunnel)
+              cloudflare=true ;;
             sync-01|sync-02|infra-plan|infra-apply|verify|unit-02-infra-plan|unit-02-infra-apply|unit-01-infra-plan|unit-01-infra-apply)
+              cloudflare=true
               infra=true ;;
             release|sync-03)
+              cloudflare=true
               infra=true
               settings=true ;;
           esac
           {
+            echo "cloudflare=$cloudflare"
             echo "infra=$infra"
             echo "settings=$settings"
           } >> "$GITHUB_OUTPUT"
@@ -125,7 +134,7 @@ jobs:
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
       private_ledger_key: ${{ inputs.operation == 'release' && secrets.TODOFY_PRIVATE_LEDGER_KEY || '' }}
-      CF_API_TOKEN: ${{ needs.context.outputs.infra == 'true' && secrets.CF_API_TOKEN || '' }}
+      CF_API_TOKEN: ${{ needs.context.outputs.cloudflare == 'true' && secrets.CF_API_TOKEN || '' }}
       INFRA_STATE_PASSPHRASE: ${{ needs.context.outputs.infra == 'true' && secrets.INFRA_STATE_PASSPHRASE || '' }}
       INFRA_TFVARS: ${{ needs.context.outputs.infra == 'true' && secrets.INFRA_TFVARS || '' }}
       PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}

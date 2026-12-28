@@ -74,4 +74,7 @@ The owner-authorized native Actions connection manages cluster-scoped Kubernetes
 resources, Flux's own install among them. Its short-lived CI identity is separate from Flux's and the business Pods'.
 The private runbook owns the initial trust handoff and connection checks.
 
-Deploy applies the canonical observer discovery grants before a platform release. Fleet's consumer publishes first; the observer then reports labelled workloads across namespaces using read-only lists.
+What the observer may list outside its own namespace is in
+[flux/controllers/observer.yaml](flux/controllers/observer.yaml). Private administration applies it, never a release, so
+merge and apply a wider grant before the observer that needs it is released. Fleet's consumer publishes before the
+observer does.

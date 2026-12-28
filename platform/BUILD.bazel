@@ -5,12 +5,9 @@ load("//tools/service-kit:image.bzl", "go_service_image")
 
 package(default_visibility = ["//platform:__subpackages__"])
 
-# These two deployment inputs have consumers in another repository.
+# The private repository's cluster client reads its tools' pins here too.
 exports_files(
-    [
-        "k3s/observer-discovery/rbac.yaml",
-        "versions.json",
-    ],
+    ["versions.json"],
     visibility = ["//visibility:public"],
 )
 
@@ -78,12 +75,6 @@ filegroup(
 go_service_image(
     name = "platform",
     binary = "//platform/go/cmd/platform",
-    # CI's Observer workload access job applies this role on a platform release, so a change to it alone selects one
-    # (otherwise an RBAC-only change would never reach the cluster).
-    release_inputs = [
-        "k3s/observer-discovery/kustomization.yaml",
-        "k3s/observer-discovery/rbac.yaml",
-    ],
 )
 
 test_suite(

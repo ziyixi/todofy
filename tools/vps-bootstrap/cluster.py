@@ -67,8 +67,8 @@ def start(bundle: str | Path) -> None:
     raise BootstrapError("K3S_READY_TIMEOUT")
 
 
-# The field manager of every server-side apply from Actions (CI's Observer workload access job and the Private
-# administration operations), distinct from the platform's own. The objects those later deliver to an installed host
+# The field manager of every server-side apply from Actions (the Private administration operations), distinct from the
+# platform's own. The objects those later deliver to an installed host
 # (DELIVERED, and Flux's) are created under it, so a later change to one of them applies there without a
 # field-ownership conflict.
 DELIVERY_MANAGER = "personal-cloud-actions"
