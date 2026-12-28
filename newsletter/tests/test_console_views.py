@@ -223,10 +223,6 @@ FIVE_MINUTES = (NOW - datetime.timedelta(minutes=5)).timestamp()
 CONFIG = {
     "active_revision": "1" * 40,
     "active_digest": "a" * 64,
-    "wanted_revision": "1" * 40,
-    "wanted_digest": "a" * 64,
-    "wanted_commit": "2" * 40,
-    "pinned_digest": None,
     "error": None,
     "last_attempt": FIVE_MINUTES,
     "last_success": FIVE_MINUTES,
@@ -237,10 +233,7 @@ CONFIG = {
     ("change", "state"),
     [
         ({}, STATE.CURRENT),
-        (
-            {"active_revision": "packaged", "wanted_revision": "packaged"},
-            STATE.CURRENT,
-        ),
+        ({"active_revision": "packaged"}, STATE.CURRENT),
         ({"error": "CONFIG_FALLBACK_ACTIVE"}, STATE.FAILED),
         ({"last_attempt": NOW.timestamp() + 121}, STATE.UNOBSERVED),
         ({"last_attempt": None}, STATE.CURRENT),

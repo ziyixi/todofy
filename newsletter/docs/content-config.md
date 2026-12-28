@@ -1,31 +1,29 @@
 # 内容配置，不重建镜像
 
-内容现属于公开的 `ziyixi/todofy` monorepo。`main:newsletter/content-config/`
-是可编辑源码，
-`published:bundle.json` 是通过已测试引擎校验的发布产物，不另建配置仓库或 PyPI 包。
-配置版本自动使用 monorepo Git commit SHA，无需手动增加版本号。
+内容属于公开的 `ziyixi/todofy` monorepo。`main` 上的 `newsletter/content-config/` 是可编辑源码；GitHub 用已测试的引擎
+校验它，做成带签名的包 `settings-newsletter`，集群里的 Flux 取来写进 `ConfigMap/settings-newsletter`，引擎直接读这份挂载
+（[投递与回退](#投递故障与回退)）。不另建配置仓库或 PyPI 包。配置版本就是 monorepo 的 Git commit SHA，不用手动增加版本号。
 
 ## 日常修改
 
 1. 修改 `content-config/` 中需要调整的文件。
-2. 开 PR，分支 CI 运行 `//newsletter:settings_check`；合入 `main` 后配置工作流立即发布，不等 main 的 CI。
-   同一提交还改了引擎代码时，等该提交的 CI 发布新镜像后再发布。服务器正在运行的镜像也要读得懂这个包：
+2. 开 PR，分支 CI 运行 `//newsletter:settings_check`；合入 `main` 后 [Settings](../../.github/workflows/settings.yml)
+   工作流立即发布，不等 main 的 CI。同一提交还改了引擎代码时，等该提交的 CI 发布新镜像后再发布。服务器正在运行的镜像也要读得懂这个包：
    格式变了时先不发布，等能读它的版本上线后由 Deploy state 启动补发；只改数值的照常立即发布。
-3. 同步器每 2 分钟匿名读取 `published` 指向的 commit；commit 变了才下载整包，
-   用当前部署引擎重新验证，通过后原子切换活动指针。
-4. 下一次新触发采用新版本。正在运行的采集、汇编、渲染及重放使用原冻结快照；
+3. Flux 每分钟查一次有没有新包，核对签名后写进 ConfigMap，挂载随后自己更新，不用重启引擎，也不用人动手。
+4. 引擎每次新运行开始时读取并校验挂载的设置，所以下一次新触发采用新版本。正在运行的采集、汇编、渲染及重放使用原冻结快照；
    旧邮件、存档和发送账本都不会被重新生成或改写。
 
-配置 CI 用实际 `newsletter image` job 已成功的固定
+发布前的校验用实际 `newsletter image` job 已成功的固定
 `ghcr.io/ziyixi/todofy-newsletter:service-<monorepo commit>` 镜像进行离线检查，不调用模型、
 笔记或邮件。只有整体 CI 绿色或镜像 job 被跳过时，不把该提交认作已发布引擎。
 代码兼容性以最近通过 CI 的主干为基准：从那次提交到现在，`newsletter/` 下的引擎代码没有变，就用已发布的镜像校验并发布；
 仓库其他目录的提交不影响配置。引擎变了就暂缓，由之后成功的 main CI 重新触发；不会把未发布镜像的提交当成引擎版本。
 发布前若 `main` 上已有更新的配置，本次不发布，由那次提交自己的运行发布。
-每个包都带有自己的 revision 及其摘要；除这两项外与 `published` 当前的包完全相同时（例如只改了代码的 main 提交），
-不新建提交，服务继续使用原版本。读不到当前包时照常发布。
-发布任务的仓库内置 `GITHUB_TOKEN` 只用于写入产物分支；服务器不持有此 token，
-匿名拉取公开资源不需要 GitHub 密钥或 SSH 登录。每次下载从发起请求、等待响应头到读完整份正文，共用 120 秒时限。超时按网络错误处理，保留上一份可用配置。
+每个包都带有自己的 revision 及其摘要；除这两项外与线上当前的包完全相同时（例如只改了代码的 main 提交），
+不发布新包，服务继续使用原版本。
+发布任务的仓库内置 `GITHUB_TOKEN` 只用于推送和签名这个包；服务器不持有此 token，Flux 匿名拉取公开的包，
+只认 `settings.yml` 在 `main` 上的签名。拉取或核对失败时 ConfigMap 不变，引擎继续用原来那份。
 
 | 文件 | 可修改的内容 |
 | --- | --- |
@@ -217,7 +215,7 @@ User-Agent 按维基媒体政策写明公开仓库地址。不用 In the news（
 模板仍完整展示非空说明，但不再加醒目的“阅读边界”框，也不会按关键词删除模型输出。
 这些调整不改变选题配比、篇幅预算或事实检查，不新增模型调用和发送门槛。
 
-这里修改的是供服务同步的内容配置，也是唯一的一份：镜像和安装包里不带提示词、政策、模板或流程。
+这里修改的是供服务读取的内容配置，也是唯一的一份：镜像和安装包里不带提示词、政策、模板或流程。
 离线 demo 用假稿，不读它。
 离线测试能检查指令传递与渲染保真；模型是否真正讲得清楚，仍需看采用新配置后生成的简报。
 
@@ -242,7 +240,7 @@ Linux Docker 主机运行 `bazel test //newsletter:container_test`：它只挂�
 在声明的精确引擎镜像 ID 中构建并再次校验配置包，禁用网络，不调用模型或邮件。
 `//newsletter:check` 已包含这个目标和合成配置回归；源码与镜像发布仍由各自 Actions 门禁处理。
 
-## 部署、故障与回退
+## 投递、故障与回退
 
 使用本仓库的 [VPS bootstrap bundle](../../tools/vps-bootstrap/README.md) 与 [Flux](../../platform/flux/README.md)。
 `settings.yml` 在已测试镜像与线上运行镜像里校验 `newsletter/content-config/`，把校验后的 `bundle.json` 与
@@ -256,6 +254,9 @@ Linux Docker 主机运行 `bazel test //newsletter:container_test`：它只挂�
 `inputs.content_config`，并输出不含内容的结构化日志与 `CONFIG_FALLBACK_ACTIVE` 错误码；若两者均不可用，
 报 `CONFIG_UNAVAILABLE`。
 
+要退回以前的设置，就在 `main` 上还原 `newsletter/content-config/` 的那次改动，和其他修改走同一条路；不在服务器上固定版本或
+手改 ConfigMap，也不回滚数据库。
+
 ## 只读监视合同
 
 `GET /internal/monitoring/status` 继续使用 `version:2` 和独立的
@@ -263,14 +264,14 @@ Linux Docker 主机运行 `bazel test //newsletter:container_test`：它只挂�
 editor、send 身份不能读取此接口，monitor 身份不能启动采编、发送或排空操作。
 
 配置观察读取挂载的只读 `NEWSLETTER_CONTENT_CONFIG_DIR`（并在必要时回退到 SQLite 最新冻结运行）。
-响应的 `config_sync` 子对象保持兼容字段，成功从 ConfigMap 读取时 `error` 为 null，回退到上次冻结运行时
+响应的 `config_sync` 子对象只有当前版本、摘要、观测时间和 `error`：成功从 ConfigMap 读取时 `error` 为 null，回退到上次冻结运行时
 `error` 为 `CONFIG_FALLBACK_ACTIVE`，两者均不可用时 `error` 为 `CONFIG_UNAVAILABLE`。
 
 `GET /internal/monitoring/config` 使用同一 monitor 身份与 `Cache-Control: no-store`，
 直接返回内容无关的设置来源与版本：`version`、`source`（`configmap` / `fallback` / `unavailable` /
 `unconfigured`）、`revision`、`digest`、`error`。
 
-监视读取不会拉取远端、切换版本或写配置。响应不含目录路径、配置正文、提示词、私有内容或异常原文；
+监视读取不会访问远端，也不写配置。响应不含目录路径、配置正文、提示词、私有内容或异常原文；
 观察到配置回退或不可用也不表示业务 Worker 已不可用。
 
 `GET /internal/monitoring/daily-run` 用同一身份回答定时启动的最新一次运行：`issue_date`、`state`，受阻或失败时的
