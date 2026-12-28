@@ -7,16 +7,17 @@ name: Deploy
 # first applies infra/ when that changed or a reconcile found drift, unless the plan would remove something (job
 # `infra-deploy`), so that a new application finds its resources; then it releases each unit that does not run what it
 # should, forward only from the desired commit: a Worker through the shared Worker release recipe from the archive CI
-# built for that commit, a VPS service by publishing its attested manifests, which Flux takes
-# (platform/flux/README.md), and following its Pods to them, the website through its own workflow. Each waits for the units it binds, every Worker for the `ui` canary, Model Router for the Codex gateway,
-# the platform for Fleet and Model Router, Newsletter for Model Router, and Newsletter console for Newsletter. No job
-# holds a login to the cluster: Flux's own objects and grants are Private administration's. A failed release (its Workers went back) waits 1, 2, 4 … hours, at most a day, before the next run
-# (after every CI run on main, and hourly) tries the same commit again, and every run fails while it waits; a newer
-# commit releases at once. Home waits for its private source's release, which the private lane does first; while the
-# private application runs an older commit than main's newest green one, Deploy starts the private lane (a failed lane
-# run waits out the same backoff). A release that falls into a busy time of its unit (config/deploy.toml: Personal MCP,
-# around the assistant's task times) changes nothing and waits: job `resume` has Deploy started again when that time
-# ends, and a dispatch with through_busy_times does not wait (docs/ci-cd.md#busy-times). Each run on main also
+# built for that commit, a VPS service by publishing its attested manifests, which Flux takes (platform/flux/README.md),
+# and following its Pods to them, the website through its own workflow. Each waits for the units it binds, every Worker
+# for the `ui` canary, Model Router for the Codex gateway, the platform for Fleet and Model Router, Newsletter for Model
+# Router, and Newsletter console for Newsletter. No job holds a login to the cluster: Flux's own objects and grants are
+# Private administration's. A failed release (its Workers went back) waits 1, 2, 4 … hours, at most a day, before the
+# next run (after every CI run on main, and hourly) tries the same commit again, and every run fails while it waits; a
+# newer commit releases at once. Home waits for its private source's release, which the private lane does first; while
+# the private application runs an older commit than main's newest green one, Deploy starts the private lane (a failed
+# lane run waits out the same backoff). A release that falls into a busy time of its unit (config/deploy.toml: Personal
+# MCP, around the assistant's task times) changes nothing and waits: job `resume` has Deploy started again when that
+# time ends, and a dispatch with through_busy_times does not wait (docs/ci-cd.md#busy-times). Each run on main also
 # dispatches the listed workflows whose schedule GitHub skipped, and starts the runs again that GitHub gave no machine
 # (job `schedules`). Any other branch only reads and prints.
 on:
