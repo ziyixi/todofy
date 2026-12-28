@@ -208,4 +208,108 @@ describe('Rule 4: rent card 3-row bundle', () => {
     expect(activeRent('2026-09')).toHaveLength(2);
     expect(deduped('2026-09')).toHaveLength(0);
   });
+
+  it('leaves a small charge and its refund near a rent as two rows of their own', () => {
+    const entries: ClassifiedEntry[] = [
+      row({ day: '2026-10-08', merchant: 'Example Travel', amountCents: 4_000, category: '', parentCategory: '' }),
+      row({
+        day: '2026-10-10',
+        merchant: 'Example Travel Credit',
+        amountCents: -4_000,
+        category: 'Other',
+        parentCategory: 'Other',
+      }),
+      row({ day: '2026-10-12', amountCents: 250_000 }),
+    ];
+    expect(mergeRentBundles(entries)).toEqual(entries);
+  });
+
+  it('keeps small rows filed under Rent, and a refund near them, apart from the uncategorized rent of that month', () => {
+    const entries: ClassifiedEntry[] = [
+      row({ day: '2026-01-02', merchant: 'Pay*example Portal B', amountCents: 250_000 }),
+      row({ day: '2026-02-02', merchant: 'Pay*example Portal B', amountCents: 250_000 }),
+      row({
+        day: '2026-02-27',
+        merchant: 'Example Card Credit',
+        amountCents: -8_000,
+        category: 'Other',
+        parentCategory: 'Other',
+        account: 'Example Travel Card',
+        accountEnding: '0044',
+      }),
+      row({
+        day: '2026-03-01',
+        merchant: 'Example Portal',
+        amountCents: 240_000,
+        category: '',
+        parentCategory: '',
+        account: 'Example Travel Card',
+        accountEnding: '0044',
+      }),
+      row({ day: '2026-03-02', merchant: 'Example Water Fee', amountCents: 11_000 }),
+      row({ day: '2026-03-12', merchant: 'Example Move-in Fee', amountCents: 35_000 }),
+    ];
+    const result = mergeRentBundles(entries);
+    expect(result).toEqual(
+      entries.map((entry) =>
+        entry.merchant === 'Example Portal'
+          ? { ...entry, category: 'Rent', parentCategory: 'Housing', rule: 'rent-bundle' }
+          : entry,
+      ),
+    );
+  });
+
+  it('keeps a bundle whose clearing payment differs from the rent, and a rent in two parts, as one month of rent', () => {
+    const credit = { merchant: 'Rent Credit', category: 'Other', parentCategory: 'Other' };
+    const pull = { merchant: 'Housing ACH Pull', category: '', parentCategory: '', account: 'Example Checking' };
+    const entries: ClassifiedEntry[] = [
+      // Paid partly with points.
+      row({ day: '2026-01-01', amountCents: 240_000 }),
+      row({ ...credit, day: '2026-01-02', amountCents: -240_000 }),
+      row({ ...pull, day: '2026-01-03', amountCents: 170_000 }),
+      // Two halves, one credit and one payment for both.
+      row({ day: '2026-02-01', amountCents: 120_000 }),
+      row({ day: '2026-02-01', amountCents: 120_000 }),
+      row({ ...credit, day: '2026-02-02', amountCents: -240_000 }),
+      row({ ...pull, day: '2026-02-03', amountCents: 240_000 }),
+      // A small first month.
+      row({ day: '2026-03-01', amountCents: 45_000 }),
+      row({ ...credit, day: '2026-03-02', amountCents: -45_000 }),
+      row({ ...pull, day: '2026-03-03', amountCents: 45_000 }),
+    ];
+    expect(mergeRentBundles(entries).map((item) => [item.day, item.category, item.amountCents])).toEqual([
+      ['2026-01-01', 'Rent', 170_000],
+      ['2026-02-01', 'Rent', 120_000],
+      ['2026-02-01', 'Rent', 120_000],
+      ['2026-03-01', 'Rent', 45_000],
+    ]);
+  });
+
+  it('takes no other uncategorized payment for the rent of a month without one', () => {
+    const travel = { category: '', parentCategory: '', account: 'Example Travel Card', accountEnding: '0044' };
+    const entries: ClassifiedEntry[] = [
+      row({ day: '2026-01-02', merchant: 'Pay*example Portal B', amountCents: 250_000 }),
+      row({ day: '2026-02-02', merchant: 'Zelle Payment To Example Landlord', amountCents: 250_000 }),
+      // As large as a rent and on its usual day, but no name or account that ever paid one.
+      row({ ...travel, day: '2026-03-02', merchant: 'Example Furniture', amountCents: 250_000 }),
+      // Only words that say how it was paid.
+      row({ ...travel, day: '2026-04-02', merchant: 'Zelle Payment', amountCents: 250_000 }),
+      // The name of a rent, but in the middle of the month.
+      row({ ...travel, day: '2026-05-16', merchant: 'Example Portal', amountCents: 250_000 }),
+      // The name of a rent, in a month whose rent is there.
+      row({ ...travel, day: '2026-02-04', merchant: 'Example Portal', amountCents: 215_000 }),
+    ];
+    expect(mergeRentBundles(entries)).toEqual(entries);
+  });
+
+  it('leaves a large purchase and its refund alone in a month with only a small row under Rent', () => {
+    const entries: ClassifiedEntry[] = [
+      row({ day: '2026-01-02', amountCents: 250_000 }),
+      row({ day: '2026-01-31', amountCents: 250_000 }),
+      row({ day: '2026-02-03', merchant: 'Example Water Fee', amountCents: 6_000 }),
+      row({ day: '2026-02-12', merchant: 'Example Store', amountCents: 240_000, category: '', parentCategory: '' }),
+      row({ day: '2026-02-18', merchant: 'Example Store', amountCents: -240_000, category: 'Other' }),
+    ];
+    expect(mergeRentBundles(entries)).toEqual(entries);
+  });
 });
