@@ -368,6 +368,12 @@
       "enabled": false
     },
     {
+      "description": "JAX 0.12.2 removes a private name that flax 0.12.12, the newest, imports in flax.nnx. A later JAX comes with a later flax.",
+      "matchDatasources": ["pypi"],
+      "matchPackageNames": ["jax", "jaxlib"],
+      "allowedVersions": "!/^0\\.12\\.2$/"
+    },
+    {
       "description": "PyMuPDF stays on 1.x: from 2.0 it always installs a model runtime (onnxruntime) and page-layout models that the books converter does not use (pyproject.toml).",
       "matchDatasources": ["pypi"],
       "matchPackageNames": ["pymupdf"],

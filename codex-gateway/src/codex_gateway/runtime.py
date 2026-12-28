@@ -74,6 +74,9 @@ CONFIG_OVERRIDES = (
             "sleep_tool",
             "auth_elicitation",
             "tool_call_mcp_elicitation",
+            # On by default from 0.180.0: it fetches remotely controlled switches for the signed-in account, and those
+            # could change a pinned runtime.
+            "statsig_gates",
         )
     ),
 )
