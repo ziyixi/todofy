@@ -146,6 +146,26 @@ class Node:
                 raise RuntimeError("DRILL_IMAGE_IMPORT")
         return tag
 
+    def storage(self) -> None:
+        """Preload the two images used by the embedded local-path provisioner on this isolated node."""
+        images = {
+            "local-path-provisioner:v0.0.38": "fda898fc822433e0e6372c66eca1959c135d666a1677123782b6ce5364a2769c",
+            "mirrored-library-busybox:1.38.0": "fd7dc98638c8e305f4dc34e979f1c0fdfdcaeb0fbf8fcff77ae834b6da3d7e6e",
+        }
+        for name, digest in images.items():
+            ref = "docker.io/rancher/" + name
+            tag = self.load(name.split(":")[0], ref + "@sha256:" + digest)
+            docker("exec", self.name, "ctr", "-n", "k8s.io", "images", "tag", tag, ref)
+        self.kube("rollout", "status", "deployment/local-path-provisioner", "-n", "kube-system", "--timeout=90s")
+
+    def render(self, directory: Path) -> str:
+        """Render the same kustomize inputs with the pinned node's kubectl, entirely offline."""
+        target = "/tmp/drill-" + uuid.uuid4().hex
+        files = {p.name: p.read_bytes() for p in directory.iterdir() if p.suffix in {".yaml", ".json"}}
+        docker("exec", self.name, "mkdir", target)
+        docker("exec", "-i", self.name, "tar", "-xzf", "-", "-C", target, data=archive(files))
+        return self.kube("kustomize", target).stdout.decode()
+
     def flux(self) -> None:
         """Install the pinned controllers. Use the service IP in the source URL since this node has no DNS."""
         self.kube("create", "namespace", "personal-cloud")
@@ -219,7 +239,7 @@ class Node:
 
 
 @contextmanager
-def node() -> Iterator[Node]:
+def node(*, storage: bool = False) -> Iterator[Node]:
     version = json.loads((PLATFORM / "versions.json").read_text())["k3s"]["version"]
     if ":" + version.replace("+", "-") + "@" not in K3S:
         raise RuntimeError("DRILL_K3S_VERSION")
@@ -245,7 +265,7 @@ def node() -> Iterator[Node]:
             "2",
             K3S,
             "server",
-            "--disable=traefik,servicelb,metrics-server,local-storage,coredns",
+            "--disable=traefik,servicelb,metrics-server,coredns" + ("" if storage else ",local-storage"),
             "--disable-network-policy",
             "--flannel-iface=eth0",
             "--snapshotter=native",
@@ -254,6 +274,8 @@ def node() -> Iterator[Node]:
         cluster = Node(name)
         wait(cluster.ready, "DRILL_NODE_NOT_READY")
         cluster.load("pause", PAUSE)
+        if storage:
+            cluster.storage()
         yield cluster
     finally:
         for container in (name + "-source", name):

@@ -12,6 +12,15 @@ the machine, a download or the install, has judged nothing, and CI tries it once
 After installation, a failed restore or router check rejects the commit. An upgrade assertion also rejects it.
 An image pull or a command that times out before the upgrade can be checked still leaves the result undecided.
 
+## Isolated application recovery
+
+The private repository's manual Bazel drill uses [local_cluster.py](local_cluster.py) on a separate
+Docker network per case. It enables the pinned node's local storage provisioner, renders checked
+manifests with the embedded kubectl and feeds synthetic artifacts to the two Flux controllers.
+It covers a populated backup, first use with no backup and interrupted transfers. The node has no host
+mounts or published ports. The private runbook lists the prerequisites, substitutions and evidence.
+The installation workflow below keeps its own scope and does not fetch private artifacts.
+
 ## What it proves
 
 1. The installer completes on a clean host: K3s, firewall chain, fixed node address, AppArmor profile, foundation,
