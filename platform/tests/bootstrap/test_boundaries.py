@@ -139,9 +139,7 @@ class BootstrapBoundaries(unittest.TestCase):
             "newsletter-data": "newsletter/data",
             "newsletter-auth": "newsletter/auth",
         }
-        # The claim of a service that is gone stays until its data is proven elsewhere; an apply of the releases then
-        # deletes it (../../flux/README.md).
-        self.assertEqual(set(claims), set(expected) | {"kv-store-data"})
+        self.assertEqual(set(claims), set(expected))
         self.assertEqual(len(volumes), 4)
         for name, directory in expected.items():
             claim = claims[name]
@@ -157,11 +155,6 @@ class BootstrapBoundaries(unittest.TestCase):
                 {"path": "/srv/todofy/" + directory, "type": "Directory"},
             )
             self.assertEqual(spec["accessModes"], ["ReadWriteOnce"])
-        kv_claim = claims["kv-store-data"]
-        self.assertEqual(kv_claim["metadata"]["namespace"], "personal-cloud")
-        self.assertEqual(kv_claim["spec"]["storageClassName"], "local-path")
-        self.assertEqual(kv_claim["spec"]["accessModes"], ["ReadWriteOnce"])
-        self.assertNotIn("volumeName", kv_claim["spec"])
 
     def test_containers_bound_their_resources_and_declare_writable_scratch_mounts(self):
         for manifest in sorted((ROOT / "k3s").glob("*/*.yaml")):

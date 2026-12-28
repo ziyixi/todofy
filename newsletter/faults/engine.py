@@ -30,6 +30,7 @@ import newsletter.console_access as console_access
 import newsletter.content_config as content_config
 import newsletter.trigger as trigger
 import newsletter.workflow.researcher as researcher
+import tests.support.content as sample
 
 ISSUER = "https://synthetic.cloudflareaccess.com"
 AUDIENCE = "c" * 64
@@ -73,9 +74,7 @@ def install_configuration(root: pathlib.Path) -> None:
         ):
             (folder / name).unlink(missing_ok=True)
             (folder / name).write_text(text)
-        content_config.install_snapshot(
-            root, content_config.build_directory(folder, "5" * 40)
-        )
+        sample.place(root, content_config.build_directory(folder, "5" * 40))
 
 
 def _limit(seconds: float, scale: float) -> float:

@@ -150,7 +150,7 @@ class Flux(unittest.TestCase):
 
     def test_every_release_file_is_applied(self):
         # catalog.py writes one for each app with a `[deployment]`, and its line in the kustomization; only
-        # releases.yaml is written by hand.
+        # releases.yaml and settings-newsletter.yaml are written by hand.
         directory = ROOT / "flux/releases"
         listed = yaml.safe_load((directory / "kustomization.yaml").read_text())["resources"]
         self.assertEqual(listed, sorted(item.name for item in directory.glob("*.yaml") if item.stem != "kustomization"))

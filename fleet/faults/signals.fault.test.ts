@@ -56,14 +56,12 @@ const newsletter =
     Object.assign(report.newsletter, values(observer));
   };
 
-/** The settings of the newsletter as its poller saw them, all well but for `values`. */
+/** The settings the newsletter says it reads, all well but for `values`. */
 const config = (values: (observer: Observer) => Partial<NonNullable<Newsletter['config_sync']>>): Fault =>
   newsletter((observer) => ({
     config_sync: {
       active_revision: REVISION,
       active_digest: DIGEST,
-      wanted_revision: REVISION,
-      wanted_digest: DIGEST,
       last_attempt_time: observer.ago(1),
       ...values(observer),
     },

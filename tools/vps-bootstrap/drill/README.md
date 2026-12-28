@@ -89,9 +89,8 @@ Everything is synthetic and nothing reaches production:
   lists the Router's models and needs the ones its settings name), over HTTPS on the node address with a certificate
   from a CA made for the run. No model runs; Todofy's `.invalid` address only degrades that startup check, as an outage
   would.
-- [newsletter_settings.py](newsletter_settings.py) installs this commit's `newsletter/content-config` in the empty
-  settings volume, from one more init container in the pod that otherwise reads the published settings from GitHub's
-  public API. That API's hourly limit belongs to an address, and a hosted runner shares its address.
+- [newsletter_settings.py](newsletter_settings.py) makes `ConfigMap/settings-newsletter` from this commit's
+  `newsletter/content-config`. In production Flux writes it from the signed artifact; the drill suspends Flux's releases.
 
 The drill's copy of the bundle differs in `runtime.json`, `foundation.json` and `flux-releases.json` only: the releases
 and every CronJob are suspended (nothing backs up or reports on a schedule), the observer's report URL is a reserved
