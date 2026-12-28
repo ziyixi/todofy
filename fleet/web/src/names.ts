@@ -12,7 +12,6 @@ export const UNLABELLED = '-';
 const WORDS: Readonly<Record<string, string>> = {
   backup: '备份',
   collector: '采集',
-  'config-sync': '配置同步',
   console: '控制台',
   daily: '每日运行',
   delivery: '新版本送达',

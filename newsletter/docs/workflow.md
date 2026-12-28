@@ -210,7 +210,7 @@ Todofy 再经 service binding 交给个人 MCP 保存：
 预览和计入用量，但不再续跑：未完成的旧式运行以 `legacy_workflow_retired` 结束，尚未起草的旧式刊期以
 `legacy_editor_retired` 失败。mock 模式的离线演示仍使用独立的 fixture 流程，不调用模型。
 
-日常只需修改 `content-config/`，不必重新构建镜像。配置发布、匿名拉取、验证和回退见
+日常只需修改 `content-config/`，不必重新构建镜像。配置发布、投递、验证和回退见
 [内容配置说明](content-config.md)。工作流只接受已注册节点、依赖和有界参数；
 不支持任意 Python、shell、环境变量展开或远程提交提示词，也不能通过配置绕开发送权限。
 

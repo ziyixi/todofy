@@ -1371,9 +1371,6 @@ def config_state(
     success = _config_time(observed.get("last_success"))
     active = text(observed.get("active_revision"))
     digest = text(observed.get("active_digest"))
-    wanted = text(observed.get("wanted_revision"))
-    wanted_digest = text(observed.get("wanted_digest"))
-    pinned = text(observed.get("pinned_digest"))
     error = text(observed.get("error"))
     state = catalog_pb.ConfigState_State
     if error:
@@ -1389,8 +1386,6 @@ def config_state(
     return catalog_pb.ConfigState(
         active_revision=active,
         active_digest=digest,
-        pinned=bool(pinned),
-        wanted_revision=wanted,
         last_sync_attempt_time=timestamp(attempt.isoformat())
         if attempt
         else None,
@@ -1402,9 +1397,6 @@ def config_state(
         if repository and _COMMIT.fullmatch(active)
         else "",
         state=current,
-        wanted_digest=wanted_digest,
-        wanted_commit=text(observed.get("wanted_commit")),
-        pinned_digest=pinned,
     )
 
 

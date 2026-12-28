@@ -19,14 +19,14 @@ an artifact; their objects and grants are in that repository (`private/k3s/flux`
 
 ## Newsletter settings artifact
 
-[`settings-newsletter/`](settings-newsletter/kustomization.yaml) is a staging template. Copy it and the validated
-`bundle.json` into a clean artifact directory. Use the exact bytes checked by the engine. The validation receipt and
-source files stay outside this directory. Two releases render to the same ConfigMap name, so a mounted volume can
-follow the current contents without a rollout.
+[`settings-newsletter/`](settings-newsletter/kustomization.yaml) is a staging template. The
+[settings workflow](../../.github/workflows/settings.yml) copies it and the exact `bundle.json` bytes the engine checked
+into a clean artifact directory, signs the artifact and tags it `settings-newsletter`. The validation receipt and
+source files stay outside this directory. Every artifact renders to the same ConfigMap name, so the engine's mounted
+volume follows the current contents without a rollout ([how the engine reads it](../../newsletter/docs/content-config.md)).
 
 The controllers bootstrap the empty target. The settings applier can read and patch only that named ConfigMap.
 This source accepts the settings workflow on main alone. It cannot replace a service release or delete the ConfigMap.
-The engine still reads its existing configuration until the next rollout.
 
 ## Access
 
