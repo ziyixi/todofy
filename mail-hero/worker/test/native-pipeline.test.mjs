@@ -300,16 +300,20 @@ test('a name that holds an @ keeps its bracketed address, and Mail Hero finds it
   };
   const mail = await read('writer@example.org via Docs <docs@example.com>', 'Joe @ Home <inbox@mail.example.org>');
   assert.deepEqual(mail.from, [{ address: 'docs@example.com', name: 'writer@example.org via Docs' }]);
-  const event = JSON.parse(
-    buildPayload({
-      eventID: '5d0f8a64-2b7e-4c51-9a1d-0e3b6f7c8d92',
-      messageID: '5d0f8a64-2b7e-4c51-9a1d-0e3b6f7c8d93',
-      receivedAt: '2026-09-25T00:00:00.000Z',
-      parsed: mail,
-      address: 'inbox@mail.example.org',
-    }),
-  );
-  assert.deepEqual(event.message.to, []);
+  const sentTo = (to) =>
+    JSON.parse(
+      buildPayload({
+        eventID: '5d0f8a64-2b7e-4c51-9a1d-0e3b6f7c8d92',
+        messageID: '5d0f8a64-2b7e-4c51-9a1d-0e3b6f7c8d93',
+        receivedAt: '2026-09-25T00:00:00.000Z',
+        parsed: { ...mail, to },
+        address: 'inbox@mail.example.org',
+      }),
+    ).message.to;
+  assert.deepEqual(sentTo(mail.to), []);
+  // An entry without a readable address still tells Mail Hero's own in its text.
+  const other = { address: '', name: 'Synthetic one@example.org two@example.org' };
+  assert.deepEqual(sentTo([{ address: '', name: 'Joe <Inbox@mail.example.org> (old)' }, other]), [other]);
 
   // Every other sender stays as the parser reads it.
   const plain = await read('"a@b.org, C" <docs@example.com>', 'Synthetic <one@example.org>, two@example.org');
