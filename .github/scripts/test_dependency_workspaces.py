@@ -64,6 +64,16 @@ class DependencyWorkspaces(unittest.TestCase):
             ["pnpm-lock.yaml"],
         )
 
+    def test_renovate_can_read_every_pnpm_override(self):
+        # Renovate parses `overrides` with an older parser than pnpm's. A selector it does not know, such as
+        # `plugin>eslint:peer`, ends its run for the whole repository: no upgrade and no security pull request, and the
+        # Dependency Dashboard just stands still. Without `:peer` the override still changes a peer range in place.
+        package = r"(?:@[\w.-]+/)?[\w.-]+(?:@[^:]+)?"
+        workspace = yaml.safe_load((ROOT / "pnpm-workspace.yaml").read_text())
+        for selector in workspace["overrides"]:
+            with self.subTest(override=selector):
+                self.assertRegex(selector, rf"^(?:{package}>)?{package}$")
+
     def test_python_members_share_the_root_lock_and_version_constraints(self):
         project = tomllib.loads((ROOT / "pyproject.toml").read_text())
         uv = project["tool"]["uv"]

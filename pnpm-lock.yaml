@@ -278,9 +278,9 @@ catalogs:
       version: 4.6.7
 
 overrides:
-  eslint-plugin-jsx-a11y>eslint:peer: '10'
-  eslint-plugin-import>eslint:peer: '10'
-  eslint-plugin-react>eslint:peer: '10'
+  eslint-plugin-jsx-a11y>eslint: '10'
+  eslint-plugin-import>eslint: '10'
+  eslint-plugin-react>eslint: '10'
   vite>yaml: '-'
   pdfjs-dist>@napi-rs/canvas: '-'
 
