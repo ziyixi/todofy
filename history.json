@@ -471,20 +471,6 @@
 {"checked_at": null, "merged_at": "2026-12-13T23:18:35Z", "source": "03c7bd3fc6ee5be6921749afcf369368b32e1429", "units": {"dashboard": "2026-12-13T23:35:58Z", "personal-mcp": "2026-12-13T23:24:36Z", "private": "2026-12-13T23:32:56Z", "storage": "2026-12-13T23:23:50Z", "ui": "2026-12-13T23:23:43Z"}},
 {"checked_at": null, "merged_at": "2026-12-13T22:47:43Z", "source": "bfb228ce6d2ddff0af9b74cf52d4d447f2edd559", "units": {"personal-mcp": "2026-12-13T22:51:47Z", "private": "2026-12-13T23:04:58Z", "ui": "2026-12-13T22:51:55Z"}},
 {"checked_at": null, "merged_at": "2026-12-13T22:33:59Z", "source": "7cb5abb512c5ffb89885c532ca79fc783dbf3ae6", "units": {"dashboard": "2026-12-13T22:48:30Z", "personal-mcp": "2026-12-13T22:38:18Z", "private": "2026-12-13T22:45:43Z", "ui": "2026-12-13T22:38:13Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T20:21:29Z", "source": "23b1da3b0a153205285e95a180cc66db572c7ee1", "units": {"fleet": "2026-12-13T20:25:40Z", "private": "2026-12-13T20:36:14Z", "ui": "2026-12-13T20:25:34Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T18:11:07Z", "source": "fbefd8213d74935a9e51a17b11d03d1dc154dc23", "units": {"ui": "2026-12-13T18:14:57Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T14:51:35Z", "source": "228701c2b639902257a98bd4f8b63fc21be6f992", "units": {"ui": "2026-12-13T14:55:22Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T14:20:41Z", "source": "6d6be34ddc211d005c7a3c1d6c82c12ff9908aeb", "units": {"ui": "2026-12-13T14:24:46Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T14:00:21Z", "source": "db95d0e8675b3f3ea51d15d67f2e33aa41e0d25a", "units": {"private": "2026-12-13T14:18:40Z", "ui": "2026-12-13T14:04:36Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T13:30:11Z", "source": "0ee9d93c503cb0aae54c74268192453aa10cb553", "units": {"private": "2026-12-13T13:52:54Z", "ui": "2026-12-13T13:38:35Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T12:59:54Z", "source": "b437020e9145422ce807b38c48b9f75560778fc3", "units": {"newsletter-console": "2026-12-13T13:10:40Z", "private": "2026-12-13T13:21:02Z", "ui": "2026-12-13T13:10:40Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T12:48:20Z", "source": "284d98c8c21d92ee82d3b0abfff422b3727140c9", "units": {"private": "2026-12-13T13:14:36Z", "ui": "2026-12-13T13:02:53Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T12:41:03Z", "source": "a5add076a341e68b8ac99557bdc8a9527b274e36", "units": {"ui": "2026-12-13T12:44:00Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T12:28:34Z", "source": "6bd42c33f93af4d6027cdc4cacf4b2882c92b508", "units": {"ui": "2026-12-13T12:35:59Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T12:04:03Z", "source": "45936d3129b4a3f142035f6455c1d5bcbd6ba940", "units": {"kv-store": "2026-12-13T12:10:05Z", "platform": "2026-12-13T12:11:23Z", "storage": "2026-12-13T12:09:04Z", "ui": "2026-12-13T12:09:08Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T11:14:22Z", "source": "11dd7fa1db043c3a8c0ec3637d627eaf5e8e7e18", "units": {"kv-store": "2026-12-13T11:20:00Z", "platform": "2026-12-13T11:21:22Z", "ui": "2026-12-13T11:18:57Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T10:27:56Z", "source": "eed5d452194dbb4269c1059bd8b564e3b4fdff15", "units": {"ui": "2026-12-13T10:31:33Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T09:33:24Z", "source": "4ba5c2462e91256ac96a65e2077b158b82812c09", "units": {"kv-store": "2026-12-13T09:58:00Z", "private": "2026-12-13T09:44:06Z", "ui": "2026-12-13T09:36:50Z", "website": "2026-12-13T10:21:14Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T09:18:49Z", "source": "5ffac6b22f33c12fa7b517e7de7f0b04c2aa9a67", "units": {"platform": "2026-12-13T09:26:06Z", "private": "2026-12-13T09:34:39Z", "ui": "2026-12-13T09:23:58Z"}}
+{"checked_at": null, "merged_at": "2026-12-13T20:21:29Z", "source": "23b1da3b0a153205285e95a180cc66db572c7ee1", "units": {"fleet": "2026-12-13T20:25:40Z", "private": "2026-12-13T20:36:14Z", "ui": "2026-12-13T20:25:34Z"}}
 ]
 }
