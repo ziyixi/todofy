@@ -338,14 +338,10 @@ class LoadedConfig:
     source: Literal["configmap", "fallback"]
 
 
-def _real_directory(
-    path: pathlib.Path, *, create: bool = False
-) -> pathlib.Path:
+def _real_directory(path: pathlib.Path) -> pathlib.Path:
     path = path.absolute()
     if any(part.is_symlink() for part in (path, *path.parents)):
         raise ContentConfigError()
-    if create:
-        path.mkdir(parents=True, mode=0o700, exist_ok=True)
     if not path.is_dir():
         raise ContentConfigError()
     return path
@@ -475,26 +471,11 @@ def _atomic_json(path: pathlib.Path, value: types.Payload) -> None:
 def write_snapshot(path: pathlib.Path, snapshot: types.Payload) -> None:
     """Write a validated bundle to a real existing output directory.
 
-    This authoring operation rejects symlinks anywhere in the output path. It
-    does not install or activate the bundle in a service configuration store.
+    This authoring operation rejects symlinks anywhere in the output path.
     """
     path = path.absolute()
     _real_directory(path.parent)
     _atomic_json(path, validate_snapshot(snapshot))
-
-
-def install_snapshot(root: pathlib.Path, snapshot: types.Payload) -> None:
-    """Write one validated ``bundle.json`` into a local configuration folder."""
-    checked = validate_snapshot(snapshot)
-    real_root = _real_directory(root, create=True)
-    target = real_root / BUNDLE_FILE
-    if target.exists() and not target.is_symlink():
-        try:
-            if read_snapshot(target) == checked:
-                return
-        except ContentConfigError:
-            pass
-    _atomic_json(target, checked)
 
 
 def build_directory(folder: pathlib.Path, revision: str) -> types.Payload:

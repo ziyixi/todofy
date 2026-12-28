@@ -151,7 +151,7 @@ func (s *Status) Outcomes() (*Outcomes, error) {
 	return outcomes, nil
 }
 
-// ConfigSync is what the engine's configuration poller says, nil when it says nothing.
+// ConfigSync is which settings the engine says it reads, nil when it says nothing.
 func (s *Status) ConfigSync() json.RawMessage {
 	if raw := s.raw["config_sync"]; string(raw) != "null" {
 		return raw

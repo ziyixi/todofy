@@ -709,9 +709,6 @@ describe('Newsletter configuration observation', () => {
   const CONFIG = {
     active_revision: '1'.repeat(40),
     active_digest: 'a'.repeat(64),
-    wanted_revision: '1'.repeat(40),
-    wanted_digest: 'a'.repeat(64),
-    wanted_commit: '2'.repeat(40),
     last_attempt_time: '2026-10-02T23:55:00Z',
     last_success_time: '2026-10-02T23:55:00Z',
   } satisfies NewsletterConfigSync;
@@ -743,9 +740,7 @@ describe('Newsletter configuration observation', () => {
       newsletter_config_attempt_age_seconds: 300,
     });
     expect(Object.values(view.counters).every((value) => typeof value === 'number')).toBe(true);
-    expect(
-      configStatus({ ...CONFIG, active_revision: 'packaged', wanted_revision: 'packaged' }).signals,
-    ).toContainEqual(signal('current'));
+    expect(configStatus({ ...CONFIG, active_revision: 'packaged' }).signals).toContainEqual(signal('current'));
   });
   it('warns on safe config errors without changing process health or delivery evidence', () => {
     const view = configStatus({ ...CONFIG, error: 'CONFIG_FALLBACK_ACTIVE' });

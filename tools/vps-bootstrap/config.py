@@ -238,7 +238,7 @@ def credentials(path: str | Path, allowed: dict) -> dict:
         "SERVICES_CONNECTOR_CREDENTIAL_INVALID",
     )
     require(
-        isinstance(value["old_paths"], dict) and set(value["old_paths"]) <= {"data", "auth", "config"},
+        isinstance(value["old_paths"], dict) and set(value["old_paths"]) <= {"data", "auth"},
         "OLD_PATHS_INVALID",
     )
     for old_path in value["old_paths"].values():

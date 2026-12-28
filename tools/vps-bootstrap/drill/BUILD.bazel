@@ -73,7 +73,7 @@ py_binary(
     deps = [":prepare_library"],
 )
 
-# Newsletter's own tests run the program the drill starts in its image.
+# Newsletter's own tests load the settings ConfigMap the drill makes.
 exports_files(
     ["newsletter_settings.py"],
     visibility = ["//newsletter/tests:__pkg__"],
