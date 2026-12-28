@@ -17,7 +17,7 @@
  * a UTC day; metric `refused`). Counters: total_bytes, tier_a_bytes, tier_b_bytes, namespace_count, quota_limit_bytes,
  * backup_age_seconds, `drill_<app>_age_hours` per app,
  * vps_backup_age_hours, vps_copy_age_hours, code_backup_age_hours, code_drill_age_hours, copy_retention_retired and
- * second_copy_at_ms and machine_refused_today.
+ * second_copy_at_ms and machine_refused_today; for now `retired_*` too (retired-copy.ts).
  */
 import { copyOps as secondCopyOps, type CopyFacts } from '@ziyixi/backup-copy';
 import { backupOps } from '@ziyixi/backup-kit';
@@ -31,6 +31,7 @@ import { drillOps, type DrillState, type OwnDrill } from './drill.ts';
 import type { ProviderError } from './dropbox.ts';
 import type { QuotaFacts } from './quota.ts';
 import { refusedOps, type RefusedState } from './refusals.ts';
+import { retiredOps, type RetiredState } from './retired-copy.ts';
 import { vpsOps, type VpsBackupState } from './vps-backup.ts';
 import { copyOps, type VpsCopyState } from './vps-copy.ts';
 import { SIGNALS } from './signals.ts';
@@ -71,6 +72,8 @@ export interface StatusFacts {
   readonly code?: CodeBackupState | null;
   /** Rolling retention of the second copies Storage plans (copy-retention.ts); absent when it plans none. */
   readonly retention?: RetentionState | null;
+  /** What a removed service's old backups still hold (retired-copy.ts); null before the first look. */
+  readonly retired?: RetiredState | null;
 }
 
 type Signal = SignalFacts<keyof typeof SIGNALS>;
@@ -107,6 +110,7 @@ function optionalOps(facts: StatusFacts, now: number): Part[] {
   if (facts.vpsCopy !== undefined) parts.push(copyOps(facts.vpsCopy, facts.vps?.at ?? null, now));
   if (facts.code !== undefined) parts.push(codeOps(facts.code, now));
   if (facts.retention !== undefined) parts.push(retentionOps(facts.retention));
+  parts.push(retiredOps(facts.retired ?? null));
   return parts;
 }
 
