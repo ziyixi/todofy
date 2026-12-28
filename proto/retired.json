@@ -209,7 +209,9 @@
     {"field": "dashboard.ui.v1.PasskeyPurpose.change", "number": 11, "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"},
     {"field": "dashboard.ui.v1.OpsChange.undoable", "number": 6, "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"},
     {"field": "dashboard.ops.v1.OwnerCommand.change_id", "number": 8, "since": "2026-12-26", "reason": "only the brake for Workers Free could be undone through Home; every other timed operation ends by itself"},
-    {"field": "ops.v1.OpsStatus.guard", "number": 6, "since": "2026-12-26", "reason": "the brake for Workers Free is gone and Home accepts statuses without guard; no app defers work any more"}
+    {"field": "ops.v1.OpsStatus.guard", "number": 6, "since": "2026-12-26", "reason": "the brake for Workers Free is gone and Home accepts statuses without guard; no app defers work any more"},
+    {"field": "graph.review.v1.ReviewMeasurement.breaker_agreement", "number": 12, "since": "2026-12-28", "reason": "the producer no longer returns this optional measure and no consumer uses it"},
+    {"field": "graph.review.v1.ReviewMeasurement.breaker_by_reader", "number": 14, "since": "2026-12-28", "reason": "the producer no longer returns this optional measure and no consumer uses it"}
   ],
   "allowed_values": [
     {"field": "dashboard.ui.v1.OverrideGuardRequest.app", "value": "lab", "since": "2026-10-05", "reason": "Home no longer binds that app"},
@@ -523,6 +525,8 @@
     {"message": "dashboard.ui.v1.UndoOpsChangeResponse", "since": "2026-12-26", "reason": "the output of the retired DashboardUiService.UndoOpsChange"},
     {"message": "ops.v1.SetGuardInput", "since": "2026-12-26", "reason": "the input of the retired SetGuard"},
     {"message": "ops.v1.GuardState", "since": "2026-12-26", "reason": "only the retired OpsStatus.guard used it"},
-    {"message": "ops.v1.GuardLevel", "since": "2026-12-26", "reason": "only the retired GuardState used it"}
+    {"message": "ops.v1.GuardLevel", "since": "2026-12-26", "reason": "only the retired GuardState used it"},
+    {"message": "graph.review.v1.BreakerReading", "since": "2026-12-28", "reason": "used only by the retired review measures"},
+    {"message": "graph.review.v1.VerdictAgreement", "since": "2026-12-28", "reason": "used only by the retired review measures"}
   ]
 }
