@@ -3,7 +3,7 @@
 The workflow `.github/workflows/code-backup.yml` runs it. For each repository (this one, and the private one its
 `.gitmodules` names) it makes a mirror clone, then writes into Storage's namespace `code-copies` (Dropbox):
 
-- a full `git bundle` of every ref (branches, tags, pull request heads, orphan branches such as `published`) when the
+- a full `git bundle` of every ref (branches, tags, pull request heads, orphan branches such as `deploy-state`) when the
   newest full one is older than FULL_AGE, else an incremental bundle of what is new since that full one, or nothing
   when no ref moved; bundles go up in PART_BYTES parts;
 - for this repository, its GitHub records (pull requests, issues, comments, releases, labels, milestones,

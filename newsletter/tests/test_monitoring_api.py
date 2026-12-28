@@ -126,8 +126,6 @@ def test_config_observation_reports_configmap_source_and_is_content_free(
     sync = value["config_sync"]
     assert sync["active_revision"] == SHA
     assert sync["active_digest"] == active["digest"]
-    assert sync["wanted_revision"] == SHA
-    assert sync["wanted_digest"] == active["digest"]
     assert sync["error"] is None
     assert isinstance(sync["last_attempt"], float)
     assert sync["last_success"] == sync["last_attempt"]

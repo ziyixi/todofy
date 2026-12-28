@@ -101,7 +101,6 @@ class Decide(unittest.TestCase):
         fake = Fake(
             branches=[
                 branch("main", MAIN_SHA),
-                branch("published", "p" * 40),
                 branch("deploy-state", "5" * 40),
                 branch("claude/merged", "a" * 40),
                 branch("claude/merged-then-pushed", "b" * 40),
@@ -137,9 +136,8 @@ class Decide(unittest.TestCase):
         self.assertIn("| `agent/own-work` | keep | unmerged_work |", out)
         self.assertIn("| `release/locked` | keep | protected |", out)
         self.assertIn("| `main` | keep | kept_name |", out)
-        self.assertIn("| `published` | keep | kept_name |", out)
         self.assertIn("| `deploy-state` | keep | kept_name |", out)
-        self.assertIn("BRANCH_CLEANUP deleted=3 to_delete=0 kept=10", out)
+        self.assertIn("BRANCH_CLEANUP deleted=3 to_delete=0 kept=9", out)
         self.assertFalse(any("5" * 40 in path for _, path in fake.calls))
 
     def test_deletes_automated_codex_prefixes_but_keeps_manual_codex_branches(self):

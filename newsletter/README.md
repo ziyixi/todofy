@@ -92,7 +92,7 @@ newsletter-trigger --send --timeout 7200
 | 邮件排版 | `templates/edition.html.j2` |
 | 处理步骤、依赖和时间预算 | `workflow.yaml` |
 
-上表路径均相对于 `content-config/`。只改这个目录的提交合入 `main` 后，GitHub 立即校验并发布配置，不等完整 CI，也不重建镜像。已部署的同步器每 2 分钟从公开仓库读一次，不需要 GitHub 密钥。通过检查的配置只影响下一次新运行，不会改写已有简报；更新失败时继续使用上一版。详见 [配置更新与回退](docs/content-config.md)。
+上表路径均相对于 `content-config/`。只改这个目录的提交合入 `main` 后，GitHub 立即校验并发布配置，不等完整 CI，也不重建镜像；集群里的 Flux 几分钟内把它写进引擎挂载的 ConfigMap，不需要 GitHub 密钥。通过检查的配置只影响下一次新运行，不会改写已有简报；更新失败时继续使用上一版。详见 [配置更新与回退](docs/content-config.md)。
 
 ## 开发与维护
 

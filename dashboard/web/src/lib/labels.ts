@@ -84,7 +84,6 @@ export const LOSS: Readonly<Record<Loss, { label: string; tone: Tone }>> = {
 const ACTIONS_WORKFLOW: Readonly<Record<string, string>> = {
   ci: ' CI 与发布',
   reconcile: '每日核对',
-  content_config: '每日简报的内容配置发布',
   vps_drill: '干净 VPS 安装演练',
   account_drill: '新账户重建演练',
   code_backup: '代码仓库备份',
