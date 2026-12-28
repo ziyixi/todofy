@@ -368,6 +368,18 @@
       "enabled": false
     },
     {
+      "description": "PyMuPDF stays on 1.x: from 2.0 it always installs a model runtime (onnxruntime) and page-layout models that the books converter does not use (pyproject.toml).",
+      "matchDatasources": ["pypi"],
+      "matchPackageNames": ["pymupdf"],
+      "allowedVersions": "<2"
+    },
+    {
+      "description": "jupyter-mimetypes stays on 0.2: from 0.3 it requires IPython, which nothing here uses (pyproject.toml).",
+      "matchDatasources": ["pypi"],
+      "matchPackageNames": ["jupyter-mimetypes"],
+      "allowedVersions": "<0.3"
+    },
+    {
       "description": "The notebook library's dependencies are compatibility floors, not pins (docs/dependencies.md).",
       "matchFileNames": ["packages/research-datasets/pyproject.toml"],
       "enabled": false
