@@ -198,14 +198,11 @@ export const archiveError = (code: string | undefined): string | null =>
  */
 const CONFIG_STATES: Readonly<Record<string, Word & { readonly guidance: string }>> = {
   current: { label: '已加载当前设置', tone: 'ok', guidance: '由 Flux 投递到 ConfigMap；更新会随下次投递生效。' },
-  pending: { label: '等着启用', tone: 'unknown', guidance: '生效的配置和要用的不同，等下一次更新。' },
   failed: {
     label: '读取失败',
     tone: 'warn',
     guidance: '按错误码排查 ConfigMap 投递（回退时仍按上次运行设置）；这不代表今天的简报没发出去。',
   },
-  stale: { label: '超过 30 分钟没有更新', tone: 'warn', guidance: '请检查 settings-newsletter 的 Flux 投递。' },
-  pinned: { label: '固定在一个版本', tone: 'unknown', guidance: '符合固定的版本，不跟着新发布走。' },
   unobserved: { label: '没有完整的记录', tone: 'unknown', guidance: '等待下一次上报。' },
 };
 export const configState = (state: string | undefined) =>

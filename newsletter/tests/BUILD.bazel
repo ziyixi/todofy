@@ -36,7 +36,7 @@ _READERS = {
             "test_story_editor.py",
         ],
     },
-    # What the clean-host drill runs in the image to install its settings.
+    # The settings ConfigMap the clean-host drill makes.
     "drill_settings_test": {
         "data": [
             "//newsletter:app.toml",
