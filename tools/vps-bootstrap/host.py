@@ -148,7 +148,7 @@ def migrate(state_root: str | Path, old_paths: dict[str, str], sha: str) -> None
         )
         return
     directory(root / "newsletter", mode=0o755)
-    for name in ("data", "auth", "config"):
+    for name in ("data", "auth"):
         target = real_path(root / "newsletter" / name)
         require(
             not target.exists() or (target.is_dir() and not any(target.iterdir())),

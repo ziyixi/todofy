@@ -242,7 +242,7 @@ CONFIG = {
     ],
 )
 def test_the_configuration_state_is_fleets(change, state):
-    """The cases of fleet/worker/test/newsletter-config.test.ts."""
+    """The cases of fleet/worker/test/report.test.ts."""
     observed = views.config_state({**CONFIG, **change}, "o/r", NOW)
     assert observed.state == state
 

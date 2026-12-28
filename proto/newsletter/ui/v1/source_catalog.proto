@@ -4,7 +4,7 @@
 // Where Newsletter's inputs come from (来源): the content configuration in effect and its history, the discovery
 // directions, the researcher's feed registry, the node budgets and the editorial limits, all from the active
 // content-config bundle and the runs that froze it, with the recent outcome of each source from the runs' feeds
-// artifacts. The registry, the directions and the rules are public (the published content-config branch).
+// artifacts. The registry, the directions and the rules are public (`newsletter/content-config/`).
 syntax = "proto3";
 
 package newsletter.ui.v1;
@@ -49,63 +49,51 @@ message SourceCatalog {
   int32 history_candidate_count = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// The content configuration in effect and its sync: the fields of the observation Fleet and Home show
-// (fleet.telemetry.v1 NewsletterConfigSync, read by Newsletter's monitoring status from the same files) and the state
-// Fleet derives from them, so the console never reports another state for the same observation. Each run freezes the
-// revision in effect when it starts.
+// The content configuration in effect: the fields of the observation Fleet and Home show
+// (fleet.telemetry.v1 NewsletterConfigSync, read by Newsletter's monitoring status from the mounted ConfigMap) and
+// the state Fleet derives from them, so the console never reports another state for the same observation. Each run
+// freezes the revision in effect when it starts.
 message ConfigState {
-  // Fleet's configuration state (fleet/worker/src/limits.ts `configState`), evaluated when the view was read: the
-  // first that applies of FAILED, UNOBSERVED (no attempt, or one in the future), STALE (no attempt for 30 minutes),
-  // UNOBSERVED (no active bundle), PINNED or PENDING (a pin, matched or not), UNOBSERVED (no target), and CURRENT or
-  // PENDING (the target matched or not).
+  reserved 3, 4, 10, 11, 12;
+  reserved "pinned", "wanted_revision", "wanted_digest", "wanted_commit", "pinned_digest";
+
+  // Fleet's configuration state (fleet/worker/src/limits.ts `configState`), evaluated when the view was read: FAILED
+  // when an error or fallback code is present, UNOBSERVED when no active bundle or a future clock is observed, and
+  // CURRENT when the mounted ConfigMap bundle is loaded cleanly.
   enum State {
+    reserved 2, 4, 5;
+    reserved "STATE_PENDING", "STATE_STALE", "STATE_PINNED";
+
     // Never written.
     STATE_UNSPECIFIED = 0;
-    // The active bundle is the last check's target (已是上次检查到的版本).
+    // The mounted ConfigMap bundle is active (已加载当前设置).
     STATE_CURRENT = 1;
-    // The active bundle differs from the last check's target or from the pin (等着启用).
-    STATE_PENDING = 2;
-    // The last check failed (`sync_error_code`) (检查失败).
+    // Reading the ConfigMap failed or fell back (`sync_error_code`) (读取失败).
     STATE_FAILED = 3;
-    // No check for 30 minutes (超过 30 分钟没有检查).
-    STATE_STALE = 4;
-    // The active bundle is the pinned one (固定在一个版本).
-    STATE_PINNED = 5;
     // Not enough was observed to tell (没有完整的记录).
     STATE_UNOBSERVED = 6;
   }
 
-  // The active revision: a commit SHA of the published branch, or `packaged` (the image's baseline); empty when
-  // none is active.
+  // The active revision: the commit SHA of `main` the settings were built from; empty when none is active.
   string active_revision = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The active bundle's digest.
   string active_digest = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // True when the owner pinned a bundle (`pinned_digest`), so syncs do not replace it.
-  bool pinned = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The revision the last successful check fetched (上次检查到的); empty before the first.
-  string wanted_revision = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // When a check was last attempted, a failed one included; absent before the first.
+  // When an observation was last attempted, a failed one included; absent before the first.
   google.protobuf.Timestamp last_sync_attempt_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // When a check last succeeded, even if the active bundle did not change; absent before the first.
+  // When the mounted ConfigMap was last read cleanly; absent before the first.
   google.protobuf.Timestamp last_sync_success_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The last check's `CONFIG_*` error code; empty after a success. `CONFIG_STATUS_UNAVAILABLE` when the status itself
-  // could not be read.
+  // The last observation's `CONFIG_*` error code; empty when reading the ConfigMap cleanly. `CONFIG_STATUS_UNAVAILABLE`
+  // when the status itself could not be read.
   string sync_error_code = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The active revision's public commit page (https); empty for `packaged`.
+  // The active revision's public commit page (https); empty when none is active.
   string revision_url = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The state, as Fleet derives it from these fields.
   State state = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The digest of the bundle the last successful check fetched.
-  string wanted_digest = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The published branch's commit that check resolved.
-  string wanted_commit = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The digest the owner pinned; empty without a pin.
-  string pinned_digest = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // One revision recent runs froze.
 message ConfigRevision {
-  // A commit SHA or `packaged`.
+  // A commit SHA, or `packaged` in runs from when the image carried its own settings.
   string revision = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The first issue date (YYYY-MM-DD) of a run that froze it.
   string first_issue_date = 2 [(google.api.field_behavior) = OUTPUT_ONLY];

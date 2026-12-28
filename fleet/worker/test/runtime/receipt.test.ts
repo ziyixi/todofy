@@ -84,9 +84,6 @@ describe('real workerd SQLite receipt persistence', () => {
     const config = {
       active_revision: '1'.repeat(40),
       active_digest: 'a'.repeat(64),
-      wanted_revision: '2'.repeat(40),
-      wanted_digest: 'b'.repeat(64),
-      wanted_commit: '3'.repeat(40),
       last_attempt_time: NOW,
       error: 'CONFIG_ACTIVATION_FAILED',
     };

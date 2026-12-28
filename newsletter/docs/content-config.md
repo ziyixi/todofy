@@ -1,8 +1,8 @@
 # 内容配置，不重建镜像
 
 内容属于公开的 `ziyixi/todofy` monorepo。`main` 上的 `newsletter/content-config/` 是可编辑源码；GitHub 用已测试的引擎
-校验它，做成带签名的包 `settings-newsletter`，集群里的 Flux 取来写进 `ConfigMap/settings-newsletter`，引擎直接读这份挂载
-（[投递与回退](#投递故障与回退)）。不另建配置仓库或 PyPI 包。配置版本就是 monorepo 的 Git commit SHA，不用手动增加版本号。
+校验它，签名后由集群里的 Flux 送到引擎（[投递与回退](#投递故障与回退)）。不另建配置仓库或 PyPI 包。配置版本就是 monorepo 的
+Git commit SHA，不用手动增加版本号。
 
 ## 日常修改
 
@@ -10,7 +10,7 @@
 2. 开 PR，分支 CI 运行 `//newsletter:settings_check`；合入 `main` 后 [Settings](../../.github/workflows/settings.yml)
    工作流立即发布，不等 main 的 CI。同一提交还改了引擎代码时，等该提交的 CI 发布新镜像后再发布。服务器正在运行的镜像也要读得懂这个包：
    格式变了时先不发布，等能读它的版本上线后由 Deploy state 启动补发；只改数值的照常立即发布。
-3. Flux 每分钟查一次有没有新包，核对签名后写进 ConfigMap，挂载随后自己更新，不用重启引擎，也不用人动手。
+3. Flux 每分钟查一次有没有新包，取来后引擎的挂载自己更新，不用重启引擎，也不用人动手。
 4. 引擎每次新运行开始时读取并校验挂载的设置，所以下一次新触发采用新版本。正在运行的采集、汇编、渲染及重放使用原冻结快照；
    旧邮件、存档和发送账本都不会被重新生成或改写。
 
@@ -18,12 +18,13 @@
 `ghcr.io/ziyixi/todofy-newsletter:service-<monorepo commit>` 镜像进行离线检查，不调用模型、
 笔记或邮件。只有整体 CI 绿色或镜像 job 被跳过时，不把该提交认作已发布引擎。
 代码兼容性以最近通过 CI 的主干为基准：从那次提交到现在，`newsletter/` 下的引擎代码没有变，就用已发布的镜像校验并发布；
-仓库其他目录的提交不影响配置。引擎变了就暂缓，由之后成功的 main CI 重新触发；不会把未发布镜像的提交当成引擎版本。
+仓库其他目录的提交不影响配置。引擎变了就暂缓，等新镜像上线后由 Deploy state 重新启动，每小时的定时运行也会补上；
+不会把未发布镜像的提交当成引擎版本。
 发布前若 `main` 上已有更新的配置，本次不发布，由那次提交自己的运行发布。
 每个包都带有自己的 revision 及其摘要；除这两项外与线上当前的包完全相同时（例如只改了代码的 main 提交），
 不发布新包，服务继续使用原版本。
-发布任务的仓库内置 `GITHUB_TOKEN` 只用于推送和签名这个包；服务器不持有此 token，Flux 匿名拉取公开的包，
-只认 `settings.yml` 在 `main` 上的签名。拉取或核对失败时 ConfigMap 不变，引擎继续用原来那份。
+发布任务的 `GITHUB_TOKEN` 只用来核对 `main` 和推送这个包，签名用这次运行自己的 OIDC 身份；服务器不持有此 token，
+Flux 匿名拉取公开的包，只认 `settings.yml` 在 `main` 上的签名。拉取或核对失败时 ConfigMap 不变，引擎继续用原来那份。
 
 | 文件 | 可修改的内容 |
 | --- | --- |
@@ -251,8 +252,9 @@ Linux Docker 主机运行 `bazel test //newsletter:container_test`：它只挂�
 `NEWSLETTER_CONTENT_CONFIG_DIR`（`/etc/newsletter-settings`）。引擎在启动与每次新运行时校验挂载的
 `bundle.json`（允许 Kubernetes `..data` 指向挂载目录内部的符号链接，拒绝逃出目录的链接）。
 如果 ConfigMap 为空或内容损坏，引擎回退到 SQLite `collection_workflow_snapshots` 中最新一次运行冻结的
-`inputs.content_config`，并输出不含内容的结构化日志与 `CONFIG_FALLBACK_ACTIVE` 错误码；若两者均不可用，
-报 `CONFIG_UNAVAILABLE`。
+`inputs.content_config`，写一行不含内容的日志（`content_config_loaded`，`source` 为 `fallback`），监视接口报
+`CONFIG_FALLBACK_ACTIVE`。两者都不可用时，正在运行的引擎在监视接口报 `CONFIG_UNAVAILABLE`，启动中的引擎以
+`CONTENT_CONFIG_UNAVAILABLE` 停下。
 
 要退回以前的设置，就在 `main` 上还原 `newsletter/content-config/` 的那次改动，和其他修改走同一条路；不在服务器上固定版本或
 手改 ConfigMap，也不回滚数据库。
@@ -279,16 +281,16 @@ editor、send 身份不能读取此接口，monitor 身份不能启动采编、�
 不认识的写成空串。它不并入上面的状态响应：读者会拒绝不认识的字段，平台的状态 API 和 observer 会因此把引擎当作读不到。
 Fleet 把它带在 `newsletter_delivery_overdue` 和每日任务的 `workload_job_failed` 上，Home 的事项不用打开控制台就能看到原因。
 
-## 从 Fleet 与 Home 验收激活
+## 从 Fleet 与 Home 验收投递
 
 Fleet 复用现有 owner 接口 `GET /api/v1/fleetStatus`，配置观察位于
 `report.newsletter.config_sync`，界面的 Newsletter「内容配置」展示相同数据，并单列 Flux 投递任务
 `settings-newsletter-delivery`。
 
 验收一次配置发布时，先确认主机报告为 fresh 且 `settings-newsletter-delivery` 正常，再核对
-`report.newsletter.config_sync` 的 `active_revision` / `active_digest` 与主线一致且 `error` 为空
-（若回退到 SQLite 会显式报 `CONFIG_FALLBACK_ACTIVE`）。
+`report.newsletter.config_sync` 的 `active_revision` 是 Settings 那次发布的提交（包的标签 `settings-newsletter-<commit>`）且
+`error` 为空（若回退到 SQLite 会显式报 `CONFIG_FALLBACK_ACTIVE`）。之后没有改设置的 main 提交不会让它前进。
 
 Home 的 Newsletter 应用详情通过现有 Ops 响应显示配置状态与链接到 Fleet。
 配置读取失败（含回退）会产生可关闭的应用提醒，保持进程健康与每日投递状态各自独立。
-这些只读状态足以验收配置接管，无需进入容器读取状态文件。
+这些只读状态足以确认新设置已送到，不用进容器。

@@ -407,16 +407,16 @@ func TestTheRuntimesAnswerIsOfThisHostAndFresh(t *testing.T) {
 
 func TestTheEnginesConfigurationIsReportedInItsForm(t *testing.T) {
 	station := install(t)
-	revision, commit := strings.Repeat("a", 40), strings.Repeat("c", 40)
+	revision, digest := strings.Repeat("a", 40), strings.Repeat("b", 64)
 	section := func(config any) any {
 		station.Set(engineKey, fakes.With(engine(), "config_sync", config))
 		run(t)
 		return station.last(t)["newsletter"].(fakes.Object)["config_sync"]
 	}
 	sync := section(fakes.Object{
-		"active_revision": revision, "wanted_commit": commit, "pinned_digest": nil, "last_attempt": 1793254787.3939369, "error": nil,
+		"active_revision": revision, "active_digest": digest, "last_attempt": 1793254787.3939369, "error": nil,
 	}).(fakes.Object)
-	if sync["active_revision"] != revision || sync["wanted_commit"] != commit || sync["last_attempt_time"] != "2026-10-29T06:19:47.393Z" ||
+	if sync["active_revision"] != revision || sync["active_digest"] != digest || sync["last_attempt_time"] != "2026-10-29T06:19:47.393Z" ||
 		sync["error"] != nil {
 		t.Errorf("configuration %v", sync)
 	}
