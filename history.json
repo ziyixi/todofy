@@ -483,11 +483,6 @@
 {"checked_at": null, "merged_at": "2026-12-13T11:14:22Z", "source": "11dd7fa1db043c3a8c0ec3637d627eaf5e8e7e18", "units": {"kv-store": "2026-12-13T11:20:00Z", "platform": "2026-12-13T11:21:22Z", "ui": "2026-12-13T11:18:57Z"}},
 {"checked_at": null, "merged_at": "2026-12-13T10:27:56Z", "source": "eed5d452194dbb4269c1059bd8b564e3b4fdff15", "units": {"ui": "2026-12-13T10:31:33Z"}},
 {"checked_at": null, "merged_at": "2026-12-13T09:33:24Z", "source": "4ba5c2462e91256ac96a65e2077b158b82812c09", "units": {"kv-store": "2026-12-13T09:58:00Z", "private": "2026-12-13T09:44:06Z", "ui": "2026-12-13T09:36:50Z", "website": "2026-12-13T10:21:14Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T09:18:49Z", "source": "5ffac6b22f33c12fa7b517e7de7f0b04c2aa9a67", "units": {"platform": "2026-12-13T09:26:06Z", "private": "2026-12-13T09:34:39Z", "ui": "2026-12-13T09:23:58Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T03:36:14Z", "source": "f9fdf2a7dbdb7b0bb23166ebc3ffd645680abfc1", "units": {"codex-gateway": "2026-12-13T03:42:30Z", "platform": "2026-12-13T03:44:18Z", "private": "2026-12-13T03:50:45Z", "ui": "2026-12-13T03:41:20Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T03:14:56Z", "source": "3f664c94dc9b7c0f8e2915aa75faeddea8131925", "units": {"private": "2026-12-13T03:25:38Z", "ui": "2026-12-13T03:18:18Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T02:54:37Z", "source": "93437872ff6b25c69dbeb10eb4b1183f5349ead8", "units": {"ui": "2026-12-13T02:59:17Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T02:32:06Z", "source": "d2618b1fbd089ebfe652375870a9c8803fcd9461", "units": {"codex-gateway": "2026-12-13T02:38:00Z", "dashboard": "2026-12-13T02:41:14Z", "fleet": "2026-12-13T02:37:01Z", "newsletter-console": "2026-12-13T02:40:19Z", "platform": "2026-12-13T02:39:32Z", "private": "2026-12-13T02:47:52Z", "todofy": "2026-12-13T02:39:13Z", "ui": "2026-12-13T02:37:02Z"}},
-{"checked_at": null, "merged_at": "2026-12-13T02:41:38Z", "source": "8f305ea2797faec8f5068fcdbaafe76a99d32358", "units": {"ui": "2026-12-13T02:45:51Z"}}
+{"checked_at": null, "merged_at": "2026-12-13T09:18:49Z", "source": "5ffac6b22f33c12fa7b517e7de7f0b04c2aa9a67", "units": {"platform": "2026-12-13T09:26:06Z", "private": "2026-12-13T09:34:39Z", "ui": "2026-12-13T09:23:58Z"}}
 ]
 }
