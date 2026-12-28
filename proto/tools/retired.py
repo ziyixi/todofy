@@ -32,7 +32,8 @@ file, is an error unless it used that file only for retired fields, methods or m
 a kept service's retired rpc that answered a message of a retired file), and so is a kept field or method of the base
 that uses a retired message: a message is retired with everything that uses it. The files go first, so an entry for a
 method or message of a retired file does nothing.
-Output names elements only. Exit status 0 when every promise holds, 1 otherwise, 2 on bad usage.
+Successful removals are summarized by count. Diagnostics name the affected elements.
+Exit status 0 when every promise holds, 1 otherwise, 2 on bad usage.
 """
 
 from __future__ import annotations
@@ -42,6 +43,8 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+import wire_rules
 
 WIRE_FIELD = "[common.wire.v1.field]"
 
@@ -133,9 +136,14 @@ def reserves_field(message: dict[str, Any], name: str, number: int) -> bool:
     return by_number and name in message.get("reservedName", [])
 
 
-def drop_field(message: dict[str, Any], field: dict[str, Any]) -> None:
-    """Remove a field, with the synthetic oneof of a proto3 `optional` field."""
+def drop_field(owner: str, message: dict[str, Any], field: dict[str, Any]) -> None:
+    """Remove a field together with its generated map entry or synthetic optional oneof."""
     message["field"] = [item for item in message.get("field", []) if item is not field]
+    parent, _, name = field.get("typeName", "").lstrip(".").rpartition(".")
+    if parent == owner and field.get("label") == "LABEL_REPEATED":
+        entry = wire_rules.map_entries(message).get(name)
+        if entry is not None:
+            message["nestedType"].remove(entry)
     if field.get("proto3Optional") and "oneofIndex" in field:
         index = field["oneofIndex"]
         del message["oneofDecl"][index]
@@ -226,7 +234,7 @@ def _drop_fields(retired: dict[str, Any], image: dict[str, Any], removed: list[s
                 f"name or number ({clash[0]['name']} = {clash[0].get('number', 0)})"
             )
         elif match:
-            drop_field(message, match[0])
+            drop_field(owner, message, match[0])
             removed.append(f"field {entry['field']}")
 
 
@@ -358,8 +366,8 @@ def main(argv: list[str]) -> int:
     image, removed, more = without_retired(retired, base)
     problems += more
     paths[3].write_text(json.dumps(image), encoding="utf-8")
-    for line in removed:
-        print(f"retired.json: {line} removed from the base")
+    if removed:
+        print(f"retired.json: removed {len(removed)} entries from the base")
     for line in problems:
         print(line)
     return 1 if problems else 0

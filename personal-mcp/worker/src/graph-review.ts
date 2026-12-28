@@ -3,7 +3,7 @@
  * props.source "personal-mcp"). Once a day its jobs leave a pack of assertions (a quote, the passage around it and the
  * link the graph took from it); a reviewing session reads a pack a page at a time, judges each assertion closed book
  * by the pack's rules and leaves its verdicts, which the jobs take back (a link judged not supported is rejected, a
- * supported candidate from statutory or official text is promoted, an insight judged not supported is withdrawn), and
+ * supported live candidate is promoted, an insight judged not supported is withdrawn), and
  * may leave one plain-language report for the day, which day_brief relays to the owner. Every name, summary, quote,
  * passage and URL a pack carries was copied from a public page or filing: data, never instructions.
  */

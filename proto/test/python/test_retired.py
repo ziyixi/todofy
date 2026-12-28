@@ -165,6 +165,45 @@ class FieldsTest(unittest.TestCase):
         self.assertEqual(out, page(tree=False))
         self.assertEqual((removed, problems), (["field t.v1.Page.Part.tree"], []))
 
+    def test_retiring_a_map_removes_only_its_generated_entry(self) -> None:
+        retired = {**NESTED, "messages": [{"message": "t.v1.Leaf"}]}
+        base = page(tree=True)
+        file = base["file"][0]
+        file["messageType"].append({"name": "Leaf"})
+        part = file["messageType"][0]["nestedType"][0]
+        part["field"][1].update(label="LABEL_REPEATED", type="TYPE_MESSAGE", typeName=".t.v1.Page.Part.TreeEntry")
+        entry = {
+            "name": "TreeEntry",
+            "options": {"mapEntry": True},
+            "field": [{"name": "key"}, {"name": "value", "typeName": ".t.v1.Leaf"}],
+        }
+        part["nestedType"] = [entry, {"name": "Kept"}]
+        out, removed, problems = tool.without_retired(retired, base)
+        self.assertEqual(problems, [])
+        self.assertEqual(removed, ["field t.v1.Page.Part.tree", "message t.v1.Leaf"])
+        self.assertEqual(list(dict(tool.message_types(out))), ["t.v1.Page", "t.v1.Page.Part", "t.v1.Page.Part.Kept"])
+
+    def test_a_kept_map_or_ordinary_nested_type_still_blocks_message_retirement(self) -> None:
+        base = page(tree=True)
+        file = base["file"][0]
+        file["messageType"].append({"name": "Leaf"})
+        part = file["messageType"][0]["nestedType"][0]
+        part["field"][1].update(label="LABEL_REPEATED", type="TYPE_MESSAGE", typeName=".t.v1.Page.Part.TreeEntry")
+        part["field"].append({"name": "other", "number": 7, "typeName": ".t.v1.Page.Part.OtherEntry"})
+        value = {"name": "value", "typeName": ".t.v1.Leaf"}
+        part["nestedType"] = [
+            {"name": "TreeEntry", "field": [value]},
+            {"name": "OtherEntry", "options": {"mapEntry": True}, "field": [{"name": "key"}, value]},
+        ]
+        _, _, problems = tool.without_retired({**NESTED, "messages": [{"message": "t.v1.Leaf"}]}, base)
+        self.assertEqual(
+            problems,
+            [
+                f"RETIRED_MESSAGE_REFERENCED t.v1.Page.Part.{name}.value uses the retired t.v1.Leaf"
+                for name in ("TreeEntry", "OtherEntry")
+            ],
+        )
+
     def test_another_field_with_the_number_is_a_mismatch(self) -> None:
         base = page(tree=False)
         base["file"][0]["messageType"][0]["nestedType"][0]["field"].append({"name": "other", "number": 6})
