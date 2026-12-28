@@ -1,7 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
-{"checked_at": "2026-12-28T23:10:37Z", "merged_at": "2026-12-28T23:06:02Z", "source": "ab0c048a48b9452dcf7748d95e67f2d78a9ccafb", "units": {"api": "2026-12-28T23:13:12Z", "fleet": "2026-12-28T23:12:19Z", "newsletter": "2026-12-28T23:13:54Z", "newsletter-console": "2026-12-28T23:15:11Z", "platform": "2026-12-28T23:13:29Z"}},
+{"checked_at": "2026-12-28T23:10:37Z", "merged_at": "2026-12-28T23:06:02Z", "source": "ab0c048a48b9452dcf7748d95e67f2d78a9ccafb", "units": {"api": "2026-12-28T23:13:12Z", "b1d258fae267e79d": "2026-12-28T23:14:48Z", "c27a5a9b5d99f1e1": "2026-12-28T23:14:48Z", "fleet": "2026-12-28T23:12:19Z", "newsletter": "2026-12-28T23:13:54Z", "newsletter-console": "2026-12-28T23:15:11Z", "platform": "2026-12-28T23:13:29Z"}},
 {"checked_at": "2026-12-28T22:50:12Z", "merged_at": "2026-12-28T22:40:00Z", "source": "6b9878d07f43f5b0b90eea404a17b2c4a3852a38", "units": {"api": "2026-12-28T22:55:16Z", "dashboard": "2026-12-28T22:58:33Z", "fleet": "2026-12-28T22:53:11Z", "newsletter": "2026-12-28T22:54:24Z", "newsletter-console": "2026-12-28T22:57:30Z"}},
 {"checked_at": "2026-12-28T21:23:39Z", "merged_at": "2026-12-28T21:22:39Z", "source": "0e1a9503cd8821bf8231a59b46e864c817d7e641", "units": {"api": "2026-12-28T21:26:19Z", "money": "2026-12-28T21:25:21Z"}},
 {"checked_at": "2026-12-28T18:29:41Z", "merged_at": "2026-12-28T18:28:44Z", "source": "724383c0b9d7f77490dcf48287733aee8d212f85", "units": {"b1d258fae267e79d": "2026-12-28T18:34:11Z"}},
