@@ -297,8 +297,9 @@ required by `CI gate` for builds with private access. It checks out the exact `p
 parent revision, then builds `@private//:private` and tests `@private//:check` from the parent repository. Push the
 private commit before updating the parent gitlink. This check takes any pushed commit, on a branch and on `main`, and
 saves nothing that production reads. The private release, the administration workflow and the private catalogue step
-check out a private commit only when it is already on the private `main`, where Settings puts it right after the merge,
-and otherwise stop with `PRIVATE_CHECKOUT_NOT_ON_MAIN`: see why Settings failed, and run it again. Fork builds without
+check out a private commit only when it is on the private `main`, where Settings puts it right after the merge. They
+wait up to three minutes for it, and then stop with `PRIVATE_CHECKOUT_NOT_ON_MAIN`: see why Settings failed, and run it
+again. A connection to the private repository that hangs is ended after a minute and tried again. Fork builds without
 private access skip this job; public checks use the same public graph without an initialized submodule. On branch pushes the plan job also runs the pinned private
 revision's deny-list over HANDOFF.md and `handoff/`; it prints only path:line and a rule id, and
 a revision without it is skipped.
