@@ -2209,7 +2209,7 @@ def newsroom_config(tmp_path):
     authored = pathlib.Path(__file__).resolve().parents[1] / "content-config"
     snapshot = content_config.build_directory(authored, "a" * 40)
     root = tmp_path / "configuration"
-    content_config.install_snapshot(root, snapshot)
+    sample.place(root, snapshot)
     loaded = content_config.load_active(root)
     assert loaded == snapshot
     return loaded

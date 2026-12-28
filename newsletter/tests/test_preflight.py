@@ -139,7 +139,7 @@ def activate_models(live, *, model, writing_model):
             f"model: {model}\nwriting_model: {writing_model}\nefforts: {{}}\n"
         ),
     }
-    content_config.install_snapshot(
+    sample.place(
         live.content_config_dir, content_config.build_snapshot(files, "a" * 40)
     )
 

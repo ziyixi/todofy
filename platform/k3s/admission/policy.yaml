@@ -70,8 +70,7 @@ spec:
       expression: "['default', 'platform-controller', 'platform-observer']"
     - name: claims
       expression: >-
-        ['kv-store-data', 'newsletter-auth', 'newsletter-data', 'observer-state',
-        'platform-state']
+        ['newsletter-auth', 'newsletter-data', 'observer-state', 'platform-state']
     # Loopback only. None: every listener is reached inside the cluster.
     - name: hostPorts
       expression: '[]'

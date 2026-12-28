@@ -108,32 +108,24 @@ def test_reject_missing_baseline_without_silent_fallback(tmp_path):
 def test_failed_validation_and_failed_write_keep_old_release(
     tmp_path, baseline, monkeypatch
 ):
-    content_config.install_snapshot(tmp_path, baseline)
+    sample.place(tmp_path, baseline)
     newer = content_config.build_snapshot(baseline["files"], "b" * 40)
     invalid = copy.deepcopy(newer)
     invalid["digest"] = "0" * 64
     with pytest.raises(content_config.ContentConfigError):
-        content_config.install_snapshot(tmp_path, invalid)
+        sample.place(tmp_path, invalid)
 
     def fail_write(path, value):
         raise OSError("simulated atomic write failure")
 
     monkeypatch.setattr(content_config, "_atomic_json", fail_write)
     with pytest.raises(OSError, match="simulated atomic write failure"):
-        content_config.install_snapshot(tmp_path, newer)
+        sample.place(tmp_path, newer)
     assert content_config.load_active(tmp_path) == baseline
 
 
-def test_same_version_is_no_write_and_returns_owned_copy(
-    tmp_path, baseline, monkeypatch
-):
-    content_config.install_snapshot(tmp_path, baseline)
-
-    def fail(*args):
-        raise AssertionError("same revision must not be rewritten")
-
-    monkeypatch.setattr(content_config, "_atomic_json", fail)
-    content_config.install_snapshot(tmp_path, baseline)
+def test_the_active_bundle_is_an_owned_copy(tmp_path, baseline):
+    sample.place(tmp_path, baseline)
     loaded = content_config.load_active(tmp_path)
     loaded["files"]["policy/editorial.md"] = "mutated"
     assert content_config.load_active(tmp_path) == baseline
@@ -142,7 +134,7 @@ def test_same_version_is_no_write_and_returns_owned_copy(
 @pytest.mark.parametrize("target", ["root", "escaped_bundle"])
 def test_symlink_escape_is_never_followed(tmp_path, baseline, target):
     root = tmp_path / "config"
-    content_config.install_snapshot(root, baseline)
+    sample.place(root, baseline)
     if target == "root":
         moved = tmp_path / "moved"
         root.rename(moved)
@@ -175,7 +167,7 @@ def test_load_with_fallback_uses_last_frozen_run_when_configmap_unavailable(
     tmp_path, baseline, caplog
 ):
     root = tmp_path / "config"
-    content_config.install_snapshot(root, baseline)
+    sample.place(root, baseline)
     store = newsletter_store.Store(tmp_path / "state.sqlite3", "mock")
     try:
         state = newsletter_workflow_state.WorkflowState(store)
@@ -229,7 +221,7 @@ def test_frozen_run_keeps_whole_config_a_while_next_run_gets_b(
     tmp_path, baseline
 ):
     root = tmp_path / "config"
-    content_config.install_snapshot(root, baseline)
+    sample.place(root, baseline)
     store = newsletter_store.Store(tmp_path / "state.sqlite3", "mock")
     try:
         state = newsletter_workflow_state.WorkflowState(store)
@@ -262,7 +254,7 @@ def test_frozen_run_keeps_whole_config_a_while_next_run_gets_b(
             "templates/edition.html.j2"
         ].replace("THE DAILY BRIEF", "NEXT DAILY BRIEF")
         newer = content_config.build_snapshot(files, "b" * 40)
-        content_config.install_snapshot(root, newer)
+        sample.place(root, newer)
         next_instructions, next_snapshot = pipeline.freeze_workflow(
             settings, state, "2026-09-09"
         )
@@ -308,17 +300,13 @@ def test_the_bundle_names_the_models_of_the_next_run(tmp_path, baseline):
             content_config.MODELS_FILE: "model: models/first\n"
             "writing_model: models/first-writer\nefforts: {}\n",
         }
-        content_config.install_snapshot(
-            root, content_config.build_snapshot(plain, "b" * 40)
-        )
+        sample.place(root, content_config.build_snapshot(plain, "b" * 40))
         _, before = pipeline.freeze_workflow(settings, state, "2026-09-08")
         assert before["inputs"]["model"] == "models/first"
         assert before["inputs"]["writing_model"] == "models/first-writer"
         assert "efforts" not in before["inputs"]
         files = {**baseline["files"], content_config.MODELS_FILE: MODELS}
-        content_config.install_snapshot(
-            root, content_config.build_snapshot(files, "c" * 40)
-        )
+        sample.place(root, content_config.build_snapshot(files, "c" * 40))
         _, after = pipeline.freeze_workflow(settings, state, "2026-09-09")
         assert after["inputs"]["model"] == "gpt-6.2-sol"
         assert after["inputs"]["writing_model"] == "claude-sonnet-5-5"

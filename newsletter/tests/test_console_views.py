@@ -242,13 +242,13 @@ CONFIG = {
     ],
 )
 def test_the_configuration_state_is_fleets(change, state):
-    """The cases of fleet/worker/test/newsletter-config.test.ts."""
+    """The cases of fleet/worker/test/report.test.ts."""
     observed = views.config_state({**CONFIG, **change}, "o/r", NOW)
     assert observed.state == state
 
 
 def test_an_unread_configuration_is_failed_and_none_is_unobserved():
-    unread = dict.fromkeys(CONFIG) | {"error": "CONFIG_STATUS_UNAVAILABLE"}
+    unread = dict.fromkeys(CONFIG) | {"error": "CONFIG_UNAVAILABLE"}
     assert views.config_state(unread, "", NOW).state == STATE.FAILED
     assert views.config_state(None, "", NOW) == catalog_pb.ConfigState(
         state=STATE.UNOBSERVED

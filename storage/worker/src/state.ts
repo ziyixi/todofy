@@ -57,6 +57,7 @@ import {
   type RestoreState,
   type StartedRestore,
 } from './restore.ts';
+import { retiredDue, retiredState, retiredStep } from './retired-copy.ts';
 import { beginScan, repeatDue, runScan, SCAN_STALE_MS, storedScan, type Scan } from './scan.ts';
 import { backupOnly, dueJob, nextAlarm, type Dues, type Job } from './schedule.ts';
 import { Store, type ClientRow, type Connection } from './store.ts';
@@ -412,6 +413,11 @@ export class StorageState extends DurableObject<Env> {
               (app) => provenBackup(drillState(this.ctx.storage.kv), app),
               Date.now(),
             ),
+      // A scan that listed the retired namespace would write its bytes back after it is gone.
+      retired:
+        scanning || this.store.connection() === null || this.env.STORAGE_BACKUPS === undefined
+          ? Infinity
+          : retiredDue(this.ctx.storage),
     };
   }
 
@@ -727,6 +733,11 @@ export class StorageState extends DurableObject<Env> {
         { kv, source: dropboxSource(this.dropbox, VPS_NAMESPACE), bucket: limited('R2', bucket, COPY_BUCKET_MS) },
         now,
       );
+    else if (job === 'retired' && bucket !== undefined)
+      await retiredStep(
+        { kv, sql: this.ctx.storage.sql, bucket: limited('R2', bucket, COPY_BUCKET_MS), dropbox: this.dropbox },
+        now,
+      );
     return null;
   }
 
@@ -853,6 +864,7 @@ export class StorageState extends DurableObject<Env> {
       ...(this.env.CODE_BACKUP_KEY === undefined ? {} : { code: codeState(kv) }),
       ...(this.copies() ? { vpsCopy: copyState(kv) } : {}),
       ...(this.plannedNamespaces().size > 0 ? { retention: retentionState(kv) } : {}),
+      retired: retiredState(kv),
     };
   }
 
