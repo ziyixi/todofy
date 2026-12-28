@@ -99,3 +99,13 @@ export async function settledBox(locator: Locator): Promise<Box> {
   if (seen.settled === null) throw new Error('the box never settled');
   return seen.settled;
 }
+
+/**
+ * Reloads after a window closed. A window has an entry in the history, given back a moment after it closes (ui-kit's
+ * back.ts), and that step back aborts a reload that has begun (`net::ERR_ABORTED`).
+ */
+export async function reloadAfterClosing(page: Page): Promise<void> {
+  const entries = () => (window.history.state as { pcWindows?: number } | null)?.pcWindows ?? 0;
+  await expect.poll(() => page.evaluate(entries)).toBe(0);
+  await page.reload();
+}

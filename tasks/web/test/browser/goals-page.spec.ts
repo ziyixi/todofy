@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test';
+import { reloadAfterClosing } from './kit';
 import { seedGoalsPage } from './goals-fixture';
 import { createResource, readTask, jsonBody } from './seed';
 
@@ -60,7 +61,7 @@ test('native Goals saves definitions, current focus and evidence notes across re
     .fill('Synthetic definition saved through the native editor.');
   await edit.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(edit).toHaveCount(0);
-  await page.reload();
+  await reloadAfterClosing(page);
   await expect(page.getByRole('heading', { name: revisedTitle, exact: true })).toBeVisible();
   await expect(
     page.getByText('Synthetic definition saved through the native editor.', {
@@ -78,7 +79,7 @@ test('native Goals saves definitions, current focus and evidence notes across re
     .fill('Synthetic focus: publish a reproducible example');
   await focus.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(focus).toHaveCount(0);
-  await page.reload();
+  await reloadAfterClosing(page);
   await expect(
     page.getByText('Synthetic focus: publish a reproducible example', {
       exact: true,
@@ -97,7 +98,7 @@ test('native Goals saves definitions, current focus and evidence notes across re
     .fill('https://example.org/synthetic-proof');
   await progress.getByRole('button', { name: 'Save progress', exact: true }).click();
   await expect(progress).toHaveCount(0);
-  await page.reload();
+  await reloadAfterClosing(page);
   const entry = page.locator('.goal-progress-list > li').filter({ hasText: note });
   await expect(entry).toBeVisible();
   await expect(entry.getByRole('link', { name: 'View evidence', exact: true })).toHaveAttribute(
@@ -110,7 +111,7 @@ test('native Goals saves definitions, current focus and evidence notes across re
     .getByRole('button', { name: 'Delete note', exact: true })
     .click();
   await expect(entry).toHaveCount(0);
-  await page.reload();
+  await reloadAfterClosing(page);
   await expect(entry).toHaveCount(0);
   const notes = await jsonBody<WireNotes>(
     await request.get(`/api/tasks/v1/goalProgress?key_result_id=${fixture.selected.id}`),
@@ -287,7 +288,7 @@ test('an outdated goal keeps local edits and takes a fresh etag for an explicit 
   await save.click();
   await expect(edit).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Local revision' })).toBeVisible();
-  await page.reload();
+  await reloadAfterClosing(page);
   await expect(page.getByText('Other changes to keep', { exact: true })).toBeVisible();
 });
 
