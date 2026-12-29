@@ -156,6 +156,13 @@ push to it.
      and its SHA-256 in `MODULE.bazel` together. Run `//platform:apparmor_test` on Linux x86-64.
    - **Checksummed downloads in `MODULE.bazel`** (kubectl, OpenTofu with `.opentofu-version`): check upstream and move
      URL and SHA-256 together.
+   - **Pinned tools outside every manifest**, each with its SHA-256: OSV-Scanner (`tools/dependency-audit/audit.py`; run
+     both versions on the lock files and compare the findings), Lean (`tools/bazel/lean/toolchain.json`; every contract
+     proves again, and one private image carries it), Target Determinator (both workflows that install it, the planner
+     and the private planner's own copy of the version, so it needs a private change) and XcodeGen
+     (`tasks/mac/scripts/build.sh`).
+   - **Image bases in `MODULE.bazel`:** `python:<version>-slim-bookworm`, and for both distroless images the `nonroot`
+     tag. `latest` has another digest and runs as root.
    - **Cloudflare provider:** `infra/versions.tf`, `infra/.terraform.lock.hcl` and the archives in `MODULE.bazel` move
      together, only with a zero-diff infrastructure plan; otherwise leave it on the dashboard.
 6. **Leave the lists clean.** Before the report, list the open pull requests and issues whose author is

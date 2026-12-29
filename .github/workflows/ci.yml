@@ -212,8 +212,8 @@ jobs:
           binary="$RUNNER_TEMP/bazel-tools/target-determinator"
           partial="$binary.partial"
           trap 'rm -f "$partial"' EXIT
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --retry-max-time 90 --connect-timeout 10 --max-time 60 https://github.com/bazel-contrib/target-determinator/releases/download/v0.34.0/target-determinator.linux.amd64 -o "$partial"
-          printf '115e1c63d39e2cd0d0b011c9fadc80f059f021176a4ae0de2232cdd83b1f8011  %s\n' "$partial" | sha256sum --check --status
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --retry-max-time 90 --connect-timeout 10 --max-time 60 https://github.com/bazel-contrib/target-determinator/releases/download/v0.34.1/target-determinator.linux.amd64 -o "$partial"
+          printf '7f3360cf38d43d4d106440e8ce9d394d4b16bde52af11cd010e897394cec439b  %s\n' "$partial" | sha256sum --check --status
           chmod +x "$partial"
           mv -f "$partial" "$binary"
       # Planning analyzes the whole graph (Target Determinator), so it alone saves the downloaded repositories every

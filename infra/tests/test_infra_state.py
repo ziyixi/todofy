@@ -156,7 +156,7 @@ FAKE_TOFU = """\
 named() { base=${1##*/}; base=$(printf %s "${base%%.*}" | tr a-z A-Z); eval "found=\\${$2_$base:-}"; }
 [ "$1" = show ] || [ "$1" = version ] || echo "raw output $TF_VAR_state_passphrase EMAIL"
 case "$1" in
-version) printf '{"terraform_version": "%s"}\\n' "${FAKE_VERSION:-1.13.12}" ;;
+version) printf '{"terraform_version": "%s"}\\n' "${FAKE_VERSION:-1.13.14}" ;;
 init) exit "${FAKE_INIT_EXIT:-0}" ;;
 plan)
   for arg; do case $arg in -out=*) out=${arg#-out=} ;; esac; done

@@ -56,8 +56,8 @@ These backups hold key hashes, labels, namespaces, counts and times: no file con
 holds the [second copies](vps-backup.md#the-second-copy) of the VPS's backups (`vps-copies/`) and, for a short while
 still, those of a removed service (`kv-copies/`). The owner let these go: the temporary job in
 `worker/src/retired-copy.ts` counts them and their namespace folder in Dropbox, reports both as the Ops counters
-`retired_*`, and deletes them once a later change says how much may go. Both are private data. Keep the bucket private and
-keep downloads outside the repository.
+`retired_*`, and deletes both places, never more than was counted before. Both are private data. Keep the bucket private
+and keep downloads outside the repository.
 
 ## Automatic recovery from the second copy
 

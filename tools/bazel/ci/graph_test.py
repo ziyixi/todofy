@@ -431,7 +431,7 @@ def verify(bazel: str, determinator: str) -> dict:
     if capture([bazel, "--version"], Path.cwd()) != "bazel 9.4.0":
         raise RuntimeError("The integration fixture requires Bazel 9.4.0")
     if capture([determinator, "--version"], Path.cwd()) != plan.TD_VERSION:
-        raise RuntimeError("The integration fixture requires Target Determinator v0.34.0")
+        raise RuntimeError("The integration fixture requires Target Determinator v0.34.1")
     with tempfile.TemporaryDirectory(prefix="bazel-root-scope-") as temporary:
         fixture = Fixture(Path(temporary), bazel, determinator)
         fixture.repo.mkdir()
