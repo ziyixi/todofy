@@ -21,6 +21,15 @@ const has = (service: RunningService, code: string) =>
   eventually(async () => expect(await reported(service)).toContain(code));
 const cleared = (service: RunningService, code: string) =>
   eventually(async () => expect(await reported(service)).not.toContain(code));
+/**
+ * Moves the clock a minute at a time until it holds. Each invocation of the Alarm takes one step of one job, so a clock
+ * that moves by hours makes every other job time out and start again before the one waited for has its turn.
+ */
+const byMinutes = (service: RunningService, holds: () => void | Promise<void>) =>
+  eventually(async () => {
+    await service.advanceClock(MINUTE);
+    await holds();
+  });
 
 serviceTest('says that Dropbox is not connected until the owner connects it', async ({ mockHost, start }) => {
   dropbox(mockHost);
@@ -134,18 +143,24 @@ serviceTest(
     });
     await connect(service);
     await cleared(service, 'maintenance_mode');
+    // One plan while the listing answers, whatever else the Alarm does first; the next one is a day away.
+    await byMinutes(service, () => expect(service.output).toContain('"event":"copy_retention"'));
+
     expectCall(listFolder.method).willRepeatedly(replyHttp(500));
-    await eventually(async () => {
-      await service.advanceClock(HOUR + MINUTE);
-      expect(await reported(service)).toContain('copy_retention_failed');
-    });
+    await service.advanceClock(DAY);
+    const failed = (times: number) => () =>
+      expect(service.output.match(/"event":"copy_retention".*"error":"unavailable"/g)).toHaveLength(times);
+    await byMinutes(service, failed(1));
+    await service.advanceClock(HOUR);
+    await byMinutes(service, failed(2));
+    expect(await reported(service)).not.toContain('copy_retention_failed');
+    await service.advanceClock(HOUR);
+    await byMinutes(service, failed(3));
     expect(await causes(service, 'copy_retention_failed')).toEqual(['unavailable']);
 
     expectCall(listFolder.method).willRepeatedly(listFolder.answer);
-    await eventually(async () => {
-      await service.advanceClock(HOUR + MINUTE);
-      expect(await reported(service)).not.toContain('copy_retention_failed');
-    });
+    await service.advanceClock(HOUR);
+    await byMinutes(service, async () => expect(await reported(service)).not.toContain('copy_retention_failed'));
   },
 );
 

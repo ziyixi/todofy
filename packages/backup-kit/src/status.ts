@@ -50,6 +50,7 @@ export interface SecondCopyView {
   readonly backup_time?: string;
   readonly error_code?: string;
   readonly stale?: boolean;
+  readonly missing_file_count?: number;
 }
 
 /** common.backup.v1.BackupVerification: the newest verification that ended. */
@@ -153,6 +154,7 @@ export interface CopyFactsLike {
   readonly copied_at: number | null;
   readonly backup_at: number | null;
   readonly code: string | null;
+  readonly missing?: number;
 }
 
 /** The second copy from @ziyixi/backup-copy's facts and whether it is stale (its `second_copy_stale` warning). */
@@ -163,6 +165,7 @@ export function secondCopyView(copy: CopyFactsLike, stale: boolean): SecondCopyV
     ...(copy.backup_at === null ? {} : { backup_time: wireTime(copy.backup_at) }),
     ...(copy.code === null ? {} : { error_code: copy.code }),
     ...(stale ? { stale } : {}),
+    ...(copy.missing ? { missing_file_count: copy.missing } : {}),
   };
 }
 

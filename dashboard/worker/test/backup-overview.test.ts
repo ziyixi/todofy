@@ -89,6 +89,26 @@ describe("an app's backup facts", () => {
     }
   });
 
+  it('report the files a check of the copy found gone, whatever else the app says of the copy', () => {
+    const missing = signal('second_copy_missing', { copy_missing: 2 });
+    // The check comes before a new copy, so the app names its newest copy beside the warning.
+    expect(appBackup('tasks', doc({ ...FULL.status, signals: [missing] })).backup?.second_copy).toEqual({
+      copy_time: '2026-11-29T06:00:00Z',
+      backup_time: '2026-11-29T05:00:00Z',
+      missing_file_count: 2,
+    });
+    expect(appBackup('tasks', doc({ signals: [missing] })).backup?.second_copy).toEqual({ missing_file_count: 2 });
+    // A warning without its count still says that files are gone.
+    expect(appBackup('tasks', doc({ signals: [signal('second_copy_missing')] })).backup?.second_copy).toEqual({
+      missing_file_count: 1,
+    });
+    const both = [signal('second_copy_failed', { storage_error: 1 }), missing];
+    expect(appBackup('tasks', doc({ signals: both })).backup?.second_copy).toEqual({
+      error_code: 'storage_error',
+      missing_file_count: 2,
+    });
+  });
+
   it('report a failed copy by its code, a stale one, and a failed verification by its counter or its warning', () => {
     const failed = appBackup('watch', doc({ signals: [signal('second_copy_failed', { quota_exceeded: 1 })] }));
     expect(failed.backup?.second_copy).toEqual({ error_code: 'quota_exceeded' });

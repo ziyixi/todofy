@@ -149,6 +149,18 @@ describe('备份 of an app that verifies and copies its backups', () => {
     expect(copy).toHaveTextContent(/^第二副本复制失败：Dropbox 里同名对象内容不同 · 上一份 .* · 过旧$/);
   });
 
+  it('says how many files the last check of the copy found gone, beside when the newest was made', () => {
+    showBoth(
+      reporting(),
+      extra({
+        second_copy: { copy_time: '2026-10-01T12:00:00Z', backup_time: '2026-10-01T11:59:00Z', missing_file_count: 1 },
+      }),
+    );
+    const copy = screen.getByText('第二副本').closest('.fact') as HTMLElement;
+    expect(copy).toHaveTextContent(/^第二副本.+ · 上次核对有 1 个文件缺失或变了$/);
+    expect(copy).not.toHaveTextContent(/失败|过旧/);
+  });
+
   it('has no copy or verification fact before the app reports one, or before the overview answers', () => {
     showBoth(reporting(), extra());
     expect(screen.queryByText(/副本|校验|演练/)).toBeNull();

@@ -8,7 +8,7 @@ import { useBackupOverview, useBackupStatus } from '../api/queries';
 import { BackupExtraFacts, LastBackup } from '../components/AppSections';
 import { unreadWord } from '../components/PageRead';
 import { Facts, Notice, Pill } from '../components/ui';
-import { appBackup, homeBackup, NOT_REPORTED, type BackupState } from '../lib/backup';
+import { appBackup, copyTroubled, homeBackup, NOT_REPORTED, type BackupState } from '../lib/backup';
 import { formatRelative } from '../lib/format';
 import type { Tone } from '../lib/labels';
 import { backupRuns } from '../lib/past';
@@ -232,6 +232,7 @@ export function BackupsView({ registry, ops, now }: { registry: Reg; ops: OpsVie
     [shown, at],
   );
   const attention = shown.filter(({ backup }) => backup.tone === 'warn' || backup.tone === 'danger');
+  const troubled = shown.filter(({ extra }) => copyTroubled(extra?.backup?.second_copy));
   const row = shown.find(({ entry }) => entry.id === picked);
   return (
     <div className="view view-charts">
@@ -246,6 +247,9 @@ export function BackupsView({ registry, ops, now }: { registry: Reg; ops: OpsVie
             name: '过旧或失败',
             value: attention.length === 0 ? '没有' : attention.map(({ entry }) => entry.name).join('、'),
           },
+          ...(troubled.length === 0
+            ? []
+            : [{ name: '第二副本有问题', value: troubled.map(({ entry }) => entry.name).join('、') }]),
           ...unlisted.map(({ why, names }) => ({ name: why, value: `${String(names.length)} 个` })),
         ]}
       />

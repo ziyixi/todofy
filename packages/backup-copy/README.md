@@ -99,7 +99,7 @@ copy's time and its backup's, and the failed job's code or what the pull-back wa
 `second_copy_stale` (the copied backup older than the app's own `backup_stale` bound, or no copy that long after the
 binding came). Without the binding it reports nothing, nor without facts (null or undefined: the app read none).
 `backupHost` reports them with the backup's; Mail Hero joins them itself. `copyStale` says whether `copyOps` reports
-`second_copy_stale`, what an app's backup status shows of its copy.
+`second_copy_stale`, which an app's backup status shows of its copy, as it does `missing` (`missing_file_count`).
 
 `@ziyixi/backup-copy/testing` has the test doubles: an in-memory `FakeBackupObjects` and `MemoryKv` for Node, and a
 Worker module with the entrypoint `BackupObjects` for Miniflare; both create, stat, list and get.

@@ -489,7 +489,10 @@ export function BackupExtraFacts({
   );
 }
 
-/** A second copy in words: a failure or a state other than done first, then when its newest complete copy was made. */
+/**
+ * A second copy in words: a failure or a state other than done first, then when its newest complete copy was made, and
+ * what the last check found gone.
+ */
 function CopyWords({ copy, now }: { copy: SecondCopy; now: Date }) {
   const failed =
     copy.error_code !== undefined && copy.error_code !== '' ? `复制失败：${copyFailureLabel(copy.error_code)}` : null;
@@ -497,6 +500,7 @@ function CopyWords({ copy, now }: { copy: SecondCopy; now: Date }) {
     failed ?? (copy.state !== undefined && copy.state !== 'succeeded' ? (COPY_STATUS[copy.state] ?? copy.state) : null);
   const warn = failed !== null || copy.state === 'failed';
   const copied = copy.copy_time ?? null;
+  const missing = copy.missing_file_count ?? 0;
   return (
     <>
       {state !== null ? <span className={warn ? 'text-warn' : undefined}>{state}</span> : null}
@@ -509,6 +513,7 @@ function CopyWords({ copy, now }: { copy: SecondCopy; now: Date }) {
         '还没有完整的副本'
       ) : null}
       {copy.stale === true ? <span className="text-warn">{copied !== null ? ' · 过旧' : '（已超过时限）'}</span> : null}
+      {missing > 0 ? <span className="text-warn"> · 上次核对有 {missing} 个文件缺失或变了</span> : null}
     </>
   );
 }

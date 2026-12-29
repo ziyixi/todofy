@@ -6,7 +6,7 @@
  * 没有报告, not 正常.
  */
 import type { AppDetail } from '../../../worker/src/api-types.ts';
-import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
+import type { BackupStatus, SecondCopy } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type { Tone } from './labels';
 
 /** The state of an app that reports no backup. */
@@ -43,6 +43,11 @@ export function appBackup(card: AppDetail | undefined): BackupState {
   if (at !== null) return { label: '正常', tone: 'ok', at, note: null };
   return { label: NOT_REPORTED, tone: 'neutral', at: null, note: '这个应用不报告备份。' };
 }
+
+/** A second copy that failed, is too old or lost files: 备份 names its app, and the app's facts say which (CopyWords). */
+export const copyTroubled = (copy: SecondCopy | undefined): boolean =>
+  copy !== undefined &&
+  (Boolean(copy.error_code) || copy.state === 'failed' || copy.stale === true || (copy.missing_file_count ?? 0) > 0);
 
 /**
  * The counters of a backup's verification and second copy (contracts/ops-v1): times as epoch milliseconds, which the

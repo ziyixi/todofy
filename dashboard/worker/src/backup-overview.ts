@@ -2,10 +2,10 @@
  * What the owner API says of each backup Home can see (dashboard.ui.v1 BackupOverview; docs/backup.md "The backup
  * overview"), each as common.backup.v1's BackupStatus: Home's own as its GetBackupStatus answers it, without the
  * restore, and each ops-v1 app's as its last status reported it, through what contracts/ops-v1 names: `last_backup_at`,
- * the second copy's counters `second_copy_at_ms` and `second_copy_backup_at_ms` and warnings `second_copy_failed` and
- * `second_copy_stale`, the verification's counters `backup_verify_at_ms`, `backup_verify_ok` and
- * `backup_verify_backup_at_ms` and warning `backup_verify_failed`. Nothing is inferred: what an app does not report is
- * left out (an app's job `state` too: ops-v1 says it with signals, which the UI reads from the status). Pure
+ * the second copy's counters `second_copy_at_ms` and `second_copy_backup_at_ms` and warnings `second_copy_failed`,
+ * `second_copy_missing` and `second_copy_stale`, the verification's counters `backup_verify_at_ms`, `backup_verify_ok`
+ * and `backup_verify_backup_at_ms` and warning `backup_verify_failed`. Nothing is inferred: what an app does not report
+ * is left out (an app's job `state` too: ops-v1 says it with signals, which the UI reads from the status). Pure
  * functions: the caller reads one status document per ops_v1 entry and HomeState's KV, and calls nothing.
  */
 import { wireTime } from '@ziyixi/backup-kit';
@@ -34,17 +34,21 @@ function lastBackupTime(value: string | null | undefined): string | null {
 
 /** An app's second copy as its status reports it; null when it reports none of it. */
 function appSecondCopy(status: OpsStatus): SecondCopy | null {
-  const failed = status.signals.find((signal) => signal.code === 'second_copy_failed');
-  const stale = status.signals.some((signal) => signal.code === 'second_copy_stale');
+  const signal = (code: string) => status.signals.find((entry) => entry.code === code);
+  const failed = signal('second_copy_failed');
+  const missing = signal('second_copy_missing');
+  const stale = signal('second_copy_stale') !== undefined;
   const copyTime = timeOf(status.counters.second_copy_at_ms);
   const backupTime = copyTime === null ? null : timeOf(status.counters.second_copy_backup_at_ms);
-  if (failed === undefined && !stale && copyTime === null) return null;
+  if (failed === undefined && missing === undefined && !stale && copyTime === null) return null;
   return {
     ...(copyTime === null ? {} : { copy_time: copyTime }),
     ...(backupTime === null ? {} : { backup_time: backupTime }),
     // The metric is the job's code; an app that names none still failed.
     ...(failed === undefined ? {} : { error_code: Object.keys(failed.metrics)[0] ?? 'unknown' }),
     ...(stale ? { stale } : {}),
+    // The metric is how many; a warning without it still says that some are.
+    ...(missing === undefined ? {} : { missing_file_count: missing.metrics.copy_missing ?? 1 }),
   };
 }
 

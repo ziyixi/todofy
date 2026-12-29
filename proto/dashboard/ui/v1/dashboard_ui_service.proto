@@ -620,8 +620,8 @@ message BackupOverview {
 
 // One app's backup as it reports it, in the shape every app's BackupService answers (common.backup.v1): Home's own as
 // its GetBackupStatus answers it without the restore, an ops-v1 app's from its last status (`last_backup_at`, the second
-// copy's counters `second_copy_at_ms` and `second_copy_backup_at_ms` and warnings `second_copy_failed` and
-// `second_copy_stale`, the verification's counters `backup_verify_at_ms`, `backup_verify_ok` and
+// copy's counters `second_copy_at_ms` and `second_copy_backup_at_ms` and warnings `second_copy_failed`,
+// `second_copy_missing` and `second_copy_stale`, the verification's counters `backup_verify_at_ms`, `backup_verify_ok` and
 // `backup_verify_backup_at_ms` and warning `backup_verify_failed`; contracts/ops-v1).
 message AppBackup {
   reserved 3, 4, 5;

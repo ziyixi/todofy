@@ -1167,7 +1167,8 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   those whose status Home does not read (未接入监控, or probed or linked only), are named once with why. Three figures say
   how many have a backup of the last day, a second copy and one that was read back, with the oldest of each. A row opens
   its window: the times in full and why one is missing (已校验，未演练 when a verification passed: the backup was read
-  back, no restore was drilled); an app's page shows the same under 备份.
+  back, no restore was drilled); an app's page shows the same under 备份. The apps whose second copy failed, is too old or
+  lost files are named at the top.
 - **后台任务** (`#/jobs`): every scheduled job the applications declare in their app.toml ([docs/jobs.md](../../docs/jobs.md)),
   by group on one time axis of seven days: each of its last eight runs by how it ended, and the next one. A job that
   runs more often than daily has a band over the days its record no longer holds, so they do not read as not run. The

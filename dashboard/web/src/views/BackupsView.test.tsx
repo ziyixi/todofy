@@ -116,6 +116,7 @@ describe('备份', () => {
     // The overview has Home's own copy (made) and nothing of the apps': theirs say nothing of either.
     const copied = await screen.findByRole('region', { name: '有第二副本' });
     await waitFor(() => expect(copied).toHaveTextContent(/1 \/ \d+ 个应用/));
+    expect(facts()).not.toHaveTextContent('第二副本有问题');
     expect(screen.getByRole('region', { name: '读回来校验过' })).toHaveTextContent(/0 \/ \d+ 个应用/);
     const own = await openBackup(user, '个人控制台');
     expect(within(own).getByText('第二副本')).toBeInTheDocument();
@@ -187,7 +188,12 @@ describe('备份', () => {
             backup: {
               name: 'backupStatus',
               last_backup_time: mail,
-              second_copy: { copy_time: '2026-09-25T03:20:00Z', backup_time: '2026-09-25T03:10:00Z', stale: true },
+              second_copy: {
+                copy_time: '2026-09-25T03:20:00Z',
+                backup_time: '2026-09-25T03:10:00Z',
+                stale: true,
+                missing_file_count: 2,
+              },
               verification: { result: 'passed', end_time: '2026-09-29T04:00:00Z', backup_time: mail },
             },
           },
@@ -221,6 +227,8 @@ describe('备份', () => {
     await waitFor(() =>
       expect(screen.getByRole('region', { name: '有第二副本' })).toHaveTextContent(/1 \/ \d+ 个应用/),
     );
+    // Named without opening a window; an app that copies nothing is no trouble.
+    expect(facts()).toHaveTextContent(/第二副本有问题 邮件 › 收件、邮件 › 摘要(?!、)/);
     const own = await openBackup(user, '邮件 › 收件');
     // Its facts: the last complete backup, then its copy, then its verification.
     expect(
@@ -229,7 +237,7 @@ describe('备份', () => {
         .map((term) => term.textContent),
     ).toEqual(['上次完整备份', '第二副本', '备份校验']);
     expect(fact(own, '第二副本').querySelector('time')).toHaveAttribute('dateTime', '2026-09-25T03:20:00Z');
-    expect(fact(own, '第二副本')).toHaveTextContent(/过旧$/);
+    expect(fact(own, '第二副本')).toHaveTextContent(/ · 过旧 · 上次核对有 2 个文件缺失或变了$/);
     expect(fact(own, '备份校验')).toHaveTextContent(/^备份校验已校验，未演练 · /);
     expect(fact(own, '备份校验')).not.toHaveTextContent('不是最新');
     await user.click(within(own).getByRole('button', { name: '关闭' }));
