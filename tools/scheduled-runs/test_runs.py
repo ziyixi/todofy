@@ -61,7 +61,7 @@ class RunsTest(unittest.TestCase):
         by = f"{run}-{day}-{clock}"
         code, line = self.call(at(day, clock), "begin", run, "--by", by)
         self.assertEqual(code, 0, line)
-        ending = ["end", run, "--by", by, "--result", result, "--note", "note"]
+        ending = ["end", run, "--by", by, "--result", result, "--note", "看过，没有要做的。"]
         self.assertEqual(self.call(at(day, clock) + timedelta(hours=1), *ending)[0], 0)
 
     def check(self, day: str, clock: str) -> list[str]:
@@ -88,8 +88,34 @@ class RunsTest(unittest.TestCase):
         )
         self.assertEqual(self.call(now, "begin", REVIEW, "--by", "a")[0], 0)
         self.assertEqual(self.call(now, "begin", REVIEW, "--by", "b"), (3, "RUN_HELD slot=2026-12-28 by=a"))
-        self.call(now, "end", REVIEW, "--by", "a", "--result", "nothing", "--note", "none open")
+        self.call(now, "end", REVIEW, "--by", "a", "--result", "nothing", "--note", "没有要看的。")
         self.assertEqual(self.call(now, "begin", REVIEW, "--by", "b"), (3, "RUN_DONE_ALREADY slot=2026-12-28"))
+
+    def test_the_owner_can_read_every_note(self) -> None:
+        now = at("2026-12-28", "09:38")
+        self.call(now, "begin", REVIEW, "--by", "a")
+        end = ("end", REVIEW, "--by", "a", "--result", "changed", "--note")
+        for note in ("one new check, todofy#1 merged", "", "查" * (runs.NOTE_MAX + 1)):
+            code, line = self.call(now, *end, note)
+            self.assertEqual((code, line), (1, runs.NOTE_REFUSED))
+        self.assertEqual(self.call(now, *end, "看了 176 条，改对了 3 条。")[0], 0)
+
+    def test_a_woken_run_leaves_a_note_and_takes_no_slot(self) -> None:
+        self.do(FIX, "2026-12-28", "12:06")
+        end = ("end", FIX, "--woken", "--by", "home", "--result", "changed", "--note", "修好了一个报错。")
+        self.assertEqual(self.call(at("2026-12-29", "00:31"), *end), (0, "RUN_ENDED woken result=changed"))
+        record = json.loads((self.folder / FIX / "2026-12-29.woken-003100.json").read_text(encoding="utf-8"))
+        self.assertEqual((record["by"], record["note"]), ("home", "修好了一个报错。"))
+        code, line = self.call(at("2026-12-29", "12:06"), "begin", FIX, "--by", "daily")
+        self.assertEqual((code, line.split()[1]), (0, "slot=2026-12-29"))
+        self.assertIn("last_done=2026-12-28T20:06:00", line)
+
+    def test_the_page_finds_the_table_of_runs(self) -> None:
+        self.call(at("2026-12-28", "09:38"), "begin", REVIEW, "--by", "a")
+        table = json.loads((self.folder / "runs.json").read_text(encoding="utf-8"))
+        self.assertEqual(table["timezone"], "America/Los_Angeles")
+        self.assertEqual({run["id"] for run in table["runs"]}, set(runs.load_runs()[1]))
+        self.assertIn({"id": REVIEW, "schedule": "daily", "at": "09:37"}, table["runs"])
 
     def test_the_next_run_learns_where_the_last_one_began(self) -> None:
         self.do(WEEKLY, "2026-12-28", "14:48", "changed")
@@ -102,7 +128,7 @@ class RunsTest(unittest.TestCase):
         begin = ("begin", "security_recheck", "--by", "m")
         self.assertEqual(self.call(at("2026-12-28", "15:30"), *begin), (3, "RUN_NOT_DUE"))
         self.assertEqual(self.call(at("2027-01-11", "15:30"), *begin)[0], 0)
-        ending = ("end", "security_recheck", "--by", "m", "--result", "changed", "--note", "3 closed")
+        ending = ("end", "security_recheck", "--by", "m", "--result", "changed", "--note", "关掉了三项。")
         self.assertEqual(self.call(at("2027-01-11", "19:00"), *ending), (0, "RUN_ENDED slot=2027-01-04 result=changed"))
         self.assertEqual(self.call(at("2027-01-18", "15:30"), *begin)[1], "RUN_DONE_ALREADY slot=2027-01-04")
 
@@ -174,7 +200,7 @@ class RunsTest(unittest.TestCase):
     def test_refusals_carry_a_code(self) -> None:
         now = at("2026-12-28", "09:38")
         self.assertEqual(self.call(now, "begin", "unknown", "--by", "a"), (1, "RUN_UNKNOWN"))
-        ending = ("end", REVIEW, "--by", "a", "--result", "nothing", "--note", "n")
+        ending = ("end", REVIEW, "--by", "a", "--result", "nothing", "--note", "没有要做的。")
         self.assertEqual(self.call(now, *ending), (1, "RUN_NOT_BEGUN"))
         (self.folder / "settings.json").unlink()
         self.assertEqual(self.call(now, "check", "--by", "a"), (1, "SETTINGS_MISSING"))
@@ -189,7 +215,7 @@ class RunsTest(unittest.TestCase):
         self.assertEqual((code, [line.partition(":")[0] for line in lines]), (1, ["LIMITS_NOT_SET"]))
 
     def end_record(self, result: str) -> dict[str, Any]:
-        ending = ("end", FIX, "--by", "a", "--result", result, "--note", "n")
+        ending = ("end", FIX, "--by", "a", "--result", result, "--note", "没有要做的。")
         self.assertEqual(self.call(at("2027-01-04", "17:00"), *ending)[0], 0)
         record: dict[str, Any] = json.loads((self.folder / FIX / "2027-01-04.json").read_text(encoding="utf-8"))
         return record
