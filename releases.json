@@ -171,25 +171,25 @@
       "kind": "private",
       "private_units": {
         "b1d258fae267e79d": {
-          "action": "released",
-          "desired": "dec3830a8b793746e591c94cbf32f7719268c61c",
-          "reason": "changed",
+          "action": "unchanged",
+          "desired": "2cdaf8509530ed68aafdef0b6af3c48ff3caef0f",
+          "reason": "unchanged",
           "run_id": "52434462129",
           "source": "dec3830a8b793746e591c94cbf32f7719268c61c",
           "verified_at": "2026-12-29T02:44:58Z"
         },
         "c034e5e1c379cbd6": {
-          "action": "released",
-          "desired": "dec3830a8b793746e591c94cbf32f7719268c61c",
-          "reason": "changed",
+          "action": "unchanged",
+          "desired": "2cdaf8509530ed68aafdef0b6af3c48ff3caef0f",
+          "reason": "unchanged",
           "run_id": "52434462129",
           "source": "dec3830a8b793746e591c94cbf32f7719268c61c",
           "verified_at": "2026-12-29T02:44:58Z"
         },
         "c27a5a9b5d99f1e1": {
-          "action": "released",
-          "desired": "dec3830a8b793746e591c94cbf32f7719268c61c",
-          "reason": "changed",
+          "action": "unchanged",
+          "desired": "2cdaf8509530ed68aafdef0b6af3c48ff3caef0f",
+          "reason": "unchanged",
           "run_id": "52434462129",
           "source": "dec3830a8b793746e591c94cbf32f7719268c61c",
           "verified_at": "2026-12-29T02:44:58Z"
@@ -201,16 +201,10 @@
           "conclusion": "success"
         }
       },
-      "released_source": "aa07c5fff5f6e3e7267d989cbf6634bdfd1216c3",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/52434462129",
-      "source": "aa07c5fff5f6e3e7267d989cbf6634bdfd1216c3",
-      "unverified": {
-        "created_at": "2026-12-29T02:48:18Z",
-        "run_id": 52435908389,
-        "source": "8c644c411cb2a5bf4e4d98d085186e9188230734",
-        "state": "in_progress"
-      },
-      "verified_at": "2026-12-29T02:52:29Z"
+      "released_source": "8c644c411cb2a5bf4e4d98d085186e9188230734",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/52435908389",
+      "source": "8c644c411cb2a5bf4e4d98d085186e9188230734",
+      "verified_at": "2026-12-29T02:58:25Z"
     },
     "recall": {
       "kind": "worker",
