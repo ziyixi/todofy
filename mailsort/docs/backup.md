@@ -114,7 +114,7 @@ The newest complete backup, scheduled or manual, also goes to Dropbox, through S
 - **New account.** Before its first copy the object looks for a copy the bucket lacks
   ([pull-back](../../packages/backup-copy/README.md#pull-back)) and puts the newest complete one back into the empty
   bucket, so the restore below finds it. Until Storage has restored itself and is connected to Dropbox it tries again
-  every hour, and `second_copy_failed` names what it waits for.
+  every five minutes on its first day, then every hour, and `second_copy_failed` names what it waits for.
 - **Older copies.** Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) says which
   copies stay. For an older one, download its `backups/<job start>/` into a bucket and restore as below.
 

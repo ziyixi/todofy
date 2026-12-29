@@ -46,7 +46,7 @@ Tool versions and workspace dependencies come from the root locks and Bazel modu
 ## 2. Configuration and observations
 
 Home has one SQLite-backed Durable Object, HomeState instance `home-v1`, static assets and a half-hour cron. Its one D1
-database (`DB`) holds the ops policy and the private apps' cards (§13). Its R2 bucket, `home-backups` (`BACKUPS`), holds HomeState's
+database (`DB`) holds the ops policy and the private apps' cards (§13) and when Home last finished a round (§14). Its R2 bucket, `home-backups` (`BACKUPS`), holds HomeState's
 own backups. Ops bindings address each producer's named entrypoint; Home binds no Tasks entry that creates tasks. The website relay has a separate WebsiteSync contract, Personal MCP a read-only AssistantRecords (§6.1) and the trace
 store a read-only TracesApi (§6.2). Fleet projects
 VPS observations; Home does not command a VPS or use business APIs to infer success.
@@ -77,28 +77,28 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 | State | Contents and bound |
 | --- | --- |
 | `state` documents | Latest per-source observations, usage/discovery/probes/drift, GitHub Actions (§4.1), digest, request log and revision; each JSON row at most 65,536 characters |
-| `canary_runs` | At most one active run; one scheduled and three manual starts per UTC day; history retained 60 days, with indexed active/latest lookups |
+| `canary_runs` | At most one active run; per UTC day one scheduled start, three manual ones and three of the operation `canary_run` (§12); history retained 60 days, with indexed active/latest lookups |
 | `item_since` | First observation of active reminder conditions; inactive keys are removed |
 | `attention_occurrences` | At most 256 reminder-control records, with occurrence identity, etag and disposition |
 | `website_sync_requests` | Permanent indexed UUID receipts, answers bounded to 4,096 characters; uncertainty must never expire into another dispatch |
 | `ops_items`, `ops_audit` | The incident inbox (§11): at most 1,024 items, recovered closed and harmless ones and audit rows kept as long as the policy says (§13) |
 | `ops_runs`, `ops_requests`, `ops_fix_locks` | The guardrails (§14): the operation ledger kept as long as the audit (each run with its dispatch by the operation queue, §15); 1,024 request ids for two days; one repair lock per item |
+| `passkeys`, `passkey_challenges` | The owner's passkeys and the challenges of their ceremonies (§18), never backed up |
 | `usage_days`, `usage_windows` | The usage history (§20): each quota line's UTC days for 400 days; at most 16 windows of expected usage, kept 35 days after their end |
 | `status_days` | The status history (§21): one row per UTC day with every entry's level at each half-hour tick, kept 90 days |
 
-HomeState's Alarm prunes the inbox, the guardrails, the usage history (§20) and the status history (§21), backs every table up daily into
+HomeState's Alarm prunes the inbox, the guardrails, the usage history (§20) and the status history (§21), backs its tables up daily into
 `home-backups`, checks the newest backup while a `backup_verify` runs, copies the newest complete backup into Dropbox
-through Storage's `BackupObjects`, runs a restore, wakes the repair run (§14) and runs the operation queue (§15), in bounded steps
+through Storage's `BackupObjects`, runs a restore and the monthly restore drill's calls, wakes the repair run (§14), runs
+the operation queue (§15) and goes on with a configuration check (§7), in bounded steps
 through the same serialized chain; it arms itself for whichever is due first, and a tick arms a lost one (and one
-armed later than that). The KV holds only the backup's, a verification's, the second copy's and a restore's own
-state. While a restore is unfinished, every call but GetBackupStatus and RestoreBackup is refused (`RESTORE_RUNNING`)
+armed later than that). The KV holds only the backup's, a verification's, the second copy's, a restore's and the restore
+drill's own state, and the settings HomeState accepted last (§13). While a restore is unfinished, every call but GetBackupStatus and RestoreBackup is refused (`RESTORE_RUNNING`)
 and ticks do nothing. Details and hazards are in [backup](backup.md).
 
 Ordinary successful mutation answers retain the newest 16 request IDs for 24 hours. Method/input identity prevents
 reusing a UUID for a different action. Website dispatch receipts use their separate permanent table, including an
-uncertain first result. Restarts retain these identities; no page read silently starts another operation. A switch of
-the Cloudflare plan keeps only the plan it chose: its answer is the whole Cloudflare view, too large for the log, so a
-repeat answers the view as it is then.
+uncertain first result. Restarts retain these identities; no page read silently starts another operation.
 
 Ticks, refreshes and mutations run through one in-memory promise chain. Read-only views use the same serialized
 state boundary. Each decision receives an explicit clock; cron uses scheduled time and bypassed local requests may
@@ -106,7 +106,7 @@ use `DEV_NOW`. A cron retry within ten minutes of a completed tick is skipped.
 
 ## 4. Tick and source reads
 
-A tick polls due statuses/probes, updates usage, reads a few GitHub Actions workflows in turn and every failing one (§4.1), the merges of one watched path (§4.2) and one read of the production ledger (§4.4), advances
+A tick polls due statuses/probes, updates usage, reads a few GitHub Actions workflows in turn and every failing one (§4.1), the merges of one watched path (§4.2) and one read of the production ledger (§4.4), asks one service which settings it refuses (§13), advances
 the canary, updates the digest, goes through the inbox by the cards (§11) and prunes bounded history. It never calls R2: only the Alarm backs HomeState up. Each Ops request has a ten-second timeout; GraphQL has fifteen seconds. `outboundPerTick()` derives
 the ceiling from the registry, including bounded drift work; runtime tests enforce it.
 
@@ -139,7 +139,7 @@ only; the GitHub secret `DASHBOARD_GITHUB_ACTIONS_TOKEN`, [setup](setup.md)) and
 `ACTIONS_READS_PER_TICK` (six) GETs of GitHub's REST API: the latest runs on `main` (listed without a status filter,
 whose listing GitHub fills 25 minutes or more late; Home keeps the completed ones) of the workflow Home read
 least recently (or the workflows' states, below), then the failing ones again, then more workflows in turn with the
-reads left, so the whole list is read every few ticks (three with fourteen workflows and none failing). Which workflows those are comes from the list of every workflow of both
+reads left, so the whole list is read every few ticks (three with thirteen workflows and none failing). Which workflows those are comes from the list of every workflow of both
 repositories, [`config/github-workflows.toml`](../../config/github-workflows.toml) (rule WORKFLOW): the entries with
 `watch = "home"`, bundled as [`actions-workflows.json`](../worker/src/actions-workflows.json) by
 `.github/scripts/github_workflows.py`, whose test fails when the list and the workflow files or the bundled copy differ.
@@ -155,8 +155,9 @@ most `ACTIONS_JOB_READS_MAX` (two) a tick; so a tick makes at most
 leaves them unknown until the workflow's next read. Only the runs GitHub starts by itself (`push`,
 `schedule`, `workflow_run`) count, and a run of theirs that someone dispatches is neither a failure nor a recovery; an
 entry with `events` (the private operations: `schedule`) is read for that event's runs only. The one exception is a
-dispatch by a workflow's own job token (`github-actions[bot]`): the reconcile check that Deploy starts after
-an apply that changed something, which no person starts and which shows the account converged. Of an answer, read up to
+dispatch by a workflow's own job token (`github-actions[bot]`), which no person starts: the reconcile check that Deploy
+starts after an apply that changed something, which shows the account converged, and the scheduled workflow that Deploy
+starts when GitHub skipped its schedule (`redispatch_hours`). Of an answer, read up to
 1 MiB (up to 30 recent runs to look past skipped reconcile triggers) without following redirects, Home keeps per workflow its id, the
 newest decisive run's id, its conclusion code and time, while it failed when the failures began, when GitHub last
 started one of its runs (any conclusion) and when Home first read it, and of a failed run how many jobs failed and the
@@ -193,12 +194,13 @@ than its `overdue_hours` raises one `actions_schedule_missed` warning (`workflow
 hours late on this repository and drops some, so the bounds are at least a day. Once every workflow's runs were read,
 the tick's read in turn lists the repository's workflows every six hours instead, keeping only which of the list's
 public workflows that run by themselves are not `active` (or not listed): while one is, the digest has one
-`actions_workflow_disabled` warning (`workflows_disabled`), until a later listing finds them all enabled. The private
+`actions_workflow_disabled` warning (`workflows_disabled`), until a later listing finds them all enabled; a private
+workflow that the newest private receipt (below) shows disabled counts too. The private
 repository's scheduled workflows are not read (the token reads this repository only): what Home knows of their last runs
 is what the newest private release receipt in the ledger (§4.4) says, as old as that release. So one counts as overdue,
 here and on 发布, only when a receipt written after its bound had passed still names the older run; when its bound
 passes after the newest receipt was written, 发布 shows it as unknown and nothing is raised. The weekly
-[branch hygiene](../../docs/branch-hygiene.md) run checks their last runs. A failed read
+[branch hygiene](../../docs/branch-hygiene.md) run reads the last run of the private branch cleanup alone. A failed read
 (an HTTP error, a rate limit, a timeout, an oversized or malformed answer) waits a tick, then twice as long each time up to 12 hours, and at least as long as a rate limit asks; from the
 second in a row the digest has one `actions_unavailable` warning (`consecutive_failures`, `http_status`, `rate_limited`)
 until a read succeeds. Without the token nothing is read or reported (`not_configured`), and what an earlier token read
@@ -240,8 +242,8 @@ verified), `variables.json` (each Actions variable against `config/github-variab
 releases of the last two weeks, below). A tick makes at most one more GET with the same token and repository
 (`RELEASES_CALLS_PER_TICK`, in `outboundPerTick()`, [`release-ledger.ts`](../worker/src/release-ledger.ts)): the raw
 blob of the first of those files whose blob the branch's tree lists anew (`checks.json` first), else the branch's tree
-once its last read is twenty minutes old. Ticks alone would show a change within one to five ticks (up to two hours
-behind a branch Deploy writes every few minutes), so opening 发布 reads first when the tree's last read is over two
+once its last read is twenty minutes old. Ticks alone would show a change only some ticks later (one reads the
+tree, each later one a changed file), so a page that shows releases reads first when the tree's last read is over two
 minutes old (`LEDGER_VIEW_FRESH_MS`): the tree, then each file whose blob changed, at most `RELEASES_CALLS_PER_VIEW`
 (six) GETs in that request, outside the tick's budget. Of an answer, read up to
 512 KiB without following redirects, Home keeps per file its blob SHA and, of its content, commit SHAs, run ids parsed
@@ -252,8 +254,9 @@ kept as `missing`; a failed read, or a file not in the ledger's format, waits as
 It is information, never a warning: no item comes from it (a failed release fails its CI run, `actions_ci_failed`, and
 the ledger's own failure is `actions_deploy_state_failed`) but a private workflow's overdue run (§4.1). GetReleasesView ([`releases-view.ts`](../worker/src/releases-view.ts))
 judges each unit against the desired state Deploy releases toward and, in a ledger written while CI still deployed, main's
-newest decided CI run: **stuck** when its deploy job there failed and it still runs another commit, or a newer receipt
-failed; **converging** while a newer receipt is in progress, the desired state's verdict is `due` (Deploy releases it
+newest decided CI run: **stuck** when its deploy job there failed and it still runs another commit, a newer receipt
+failed, or the desired state's verdict is `failed` (Deploy failed to release that commit and waits before it tries
+again); **converging** while a newer receipt is in progress, the desired state's verdict is `due` (Deploy releases it
 until it runs that commit), or its deploy job succeeded and the ledger still names an older commit; **unknown** without a
 verified release; **in sync** otherwise (a unit the run did not select keeps its release; `held` by an owner's hold
 counts as in sync). Deploy judges `due` when it writes `desired.json`, before its own releases and the private lane
@@ -293,7 +296,8 @@ Mail Hero creates a pre-parsed synthetic event, so it does not cover source forw
 raw storage or MIME parsing. It never creates real Tasks work or enters real-mail reports/counters.
 
 There is at most one active run. Scheduled identity is `canary-YYYY-MM-DD`; the first due tick starts it after
-`CANARY_UTC_HOUR`. Manual starts are limited to three per UTC day and use unique run IDs. Start requires fresh
+`CANARY_UTC_HOUR`. Manual starts are limited to three per UTC day, those of the operation `canary_run` (§12) to three
+more, and use unique run IDs. Start requires fresh
 producer/consumer capability evidence. Mail Hero is idempotent per run ID; every retry keeps it.
 
 | Phase | Progress | At the two-hour deadline |
@@ -310,12 +314,14 @@ is invented. Re-enabling permits the day's scheduled run if none exists.
 ### 5.5 Digest
 
 The digest is Home's list of the current conditions that cost the owner something, now or later (their cards' `loss`); it is never sent anywhere (Home sends no mail,
-§5.6). Each tick and refresh
+§5.6). Each tick, refresh, change of a usage window and completed configuration check
 rebuilds it from the stored observations. Items are deduplicated by source/code and
 sorted by loss (what is missed now first), source and code; `since` comes from producer evidence or the first active observation. Codes,
 numbers and times are the only content. `tick_stale` reports Home's own stopped ticks; `backup_stale` and
 `backup_failed` report its own backup, `backup_verify_failed` its last failed verification, and
-`second_copy_failed` and `second_copy_stale` its second copy ([backup](backup.md)); the `actions_*` warnings
+`second_copy_failed`, `second_copy_missing` and `second_copy_stale` its second copy, `restore_drill_failed` and
+`restore_drill_stale` its monthly restore drill, and `maintenance_mode` an older backup that waits for the owner
+([backup](backup.md)); the `actions_*` warnings
 report GitHub Actions on `main` (§4.1). `capability_unreported` (one per source, metrics `backup_unreported_hours`,
 `second_copy_unreported_hours`, `restore_drill_unreported_days`) reports a capability an app declares in its app.toml
 `[platform]` whose evidence a fresh status has not reported for longer than its deadline: a backup 26 hours, a second
@@ -360,8 +366,8 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | App record | GetAppRecord: an app's catalog operations with their latest runs, and its items in any state (§19) |
 | Backup overview | GetBackupOverview answers Home's own backup and each ops-v1 app's as its last stored status reported it, each as common.backup.v1's BackupStatus: one entry per app, no app call; refused while a restore is unfinished ([backup](backup.md#the-backup-overview)) |
 | Job overview | GetJobOverview answers every scheduled job the applications declare ([docs/jobs.md](../../docs/jobs.md)), each with the record its application's last stored status held and Home's own: no app call; refused while a restore is unfinished |
-| Releases and the overview | GetReleasesView and GetReleaseHistory (§4.4) and GetSystemOverview (§22) answer from what HomeState stored; only opening 发布 may read the ledger first |
-| The assistant's records | GetSchedulesView: one call to Personal MCP, no object call, nothing kept (§6.1) |
+| Releases and the overview | GetReleasesView and GetReleaseHistory (§4.4) and GetSystemOverview (§22) answer from what HomeState stored; the first two may read the ledger first |
+| The assistant's records | GetSchedulesView and QueryTaskText: one call to Personal MCP each, no object call, nothing kept (§6.1) |
 | Requests | GetRequestCounts, ListRequests and GetRequestWork (one call to the trace store each): no object call, nothing kept (§6.2) |
 
 The ordinary-view regression budgets are documented separately from larger stress cases and platform limits:
@@ -577,7 +583,8 @@ service failure, canary transitions, digest items, reminder control, drift and w
 
 Publication uses the tested archive through the shared main-only release pipeline, with existing hostname,
 credentials, ordering and reconcile gates. A local check or branch build is not production verification; dated
-records are in [verification.md](verification.md), and active work/release acceptance is in root HANDOFF.
+records are in [verification.md](verification.md), and active work/release acceptance is in the
+[handoff files](../../HANDOFF.md).
 
 ## 11. Incident inbox
 
@@ -642,7 +649,7 @@ that keeps coming back before a run looked into it. A closed item opens again wh
 harmless one when the error changed or its time is over; once the error had gone away, either only after it stood as
 long as its card says again, also when a harmless one's time ends during that wait. Each opening starts anew: the last
 report, note and rest go. A shelved item is new again when its time is over, and at once when the error changed and an
-allowance is almost used up or another job failed. An error that another item's operation was expected to cause is
+allowance is almost used up, another job failed or what Home observes itself turned critical. An error that another item's operation was expected to cause is
 linked to that item for as long. At 1,024 rows the oldest recovered item closed more than 30 days ago makes room;
 without one a new error waits.
 
@@ -773,8 +780,9 @@ the commit. Another service's signal `setting_refused` opens the same item under
 `listSettings` for them, one service a tick (`worker/src/refused-settings.ts`). The workflow writes the row
 `private_signals` beside it from the same commit, which Home reads, keeps and reports alike; one item names both. It
 holds the private apps' [cards](../../docs/service-catalog.md#signals) (`worker/src/private-signals.ts`), which join the
-registry's own in HomeState and in the registry a page asks for. The table holds nothing else and has no backup: the
-repository holds it, and the hourly run writes it again. A Home release carries neither.
+registry's own in HomeState and in the registry a page asks for. Beside these settings the table holds only
+the two rows about Home's rounds (§14), and it has no backup: the repository holds the settings, and the hourly run
+writes them again. A Home release carries neither.
 
 **Reading.** One compact JSON object with sorted keys (`ops`, `policy`, optional `prompts`, `reserved_apps`, `sha256`,
 `status`, `version`), at most 256 KiB (`OPS_POLICY_MAX_BYTES`), exactly as the generator serializes it: any other spacing,
@@ -959,8 +967,8 @@ failed, was refused or lost, and `pending` until then.
 at most one of Home's operations (a refresh costs what an owner refresh does): `queueOutboundPerAlarm()`, within the
 tick's own bound (`MAX_OUTBOUND_PER_TICK`), of them `queueWorkerCallsPerAlarm()` into other Workers, within
 `MAX_WORKER_CALLS` (30: Cloudflare runs at most 32 Workers for one request). The rest waits for the next Alarm. An
-Alarm runs the queue only when no step of the backup, its verification or its second copy is due and no restore is
-unfinished, so its calls share an invocation with none of theirs (a verification's start reads only Home's state).
+Alarm runs the queue only when no step of the backup, its verification or its second copy, no call of the restore drill
+and no wake of the repair run is due and no restore is unfinished, so its calls share an invocation with none of theirs (a verification's start reads only Home's state).
 A tick runs none of it, so `outboundPerTick()` is unchanged; it only arms the Alarm for a run waiting before the one
 armed, so no accepted run waits for the next day's backup. A restore ends every run the
 backup holds unfinished `lost` (`restored`): the lost store may have sent or ended it since. The workerd suite runs the

@@ -19,7 +19,7 @@ step、投递和写入结束后才返回，进程随后收到 SIGTERM。新进�
 写入前先登记活动。已登记的活动自然完成并写回原账本，后续 step 暂停。采编 DAG 可能跨多个 step，排空不要求整期跑完：
 queued 任务与已冻结输入、原 run/event/request key 保留，重启后按原状态继续。
 
-在途同时看活动账本和实际的 submitting/running 账本：活动、运行中刊期、workflow attempt、采集和邮件 submitting。
+在途同时看活动账本和实际的 submitting/running 账本：活动、运行中刊期、workflow attempt 和邮件 submitting。
 扫描、存档的导入和发送、模型等待和本地渲染由外围活动覆盖。`newsletter admin status` 只读业务账本，不含活动，
 不能代替它（见[维护说明](maintenance.md)）。
 

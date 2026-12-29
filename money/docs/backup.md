@@ -23,7 +23,7 @@ newest 30 complete backups stay
 ## Second copy
 
 After each backup the Alarm copies it into the Dropbox namespace `money-copies` through Storage's `BackupObjects`
-(binding `BACKUP_COPIES`), and Storage keeps the newest seven
+(binding `BACKUP_COPIES`), and Storage keeps the newest seven and the one a restore drill proved
 ([second copies](../../docs/backup-second-copies.md)). On a new account the object first looks there for a copy its own
 bucket lacks and puts the newest one back.
 

@@ -63,17 +63,18 @@ passed drill proved, and deletes older and abandoned ones there; nothing in Drop
 again from the same part, a minute later, waiting twice as long each time up to 6 hours; without a commit it looks again
 daily. Storage's own backups (`backups/`, `latest.json`) share the bucket and never see these keys.
 
-Ops reports `vps_copy_age_hours` (hours since the newest copy completed) and the warning `vps_copy_stale` (metric
+Ops reports `vps_copy_age_hours` (hours since the newest copy completed) and the signal `vps_copy_stale` (metric
 `has_copy`) once a newer backup has waited 3 days for its copy. Both need the VPS backup key and the bucket.
 
 ## Restore
 
 **A new server restores itself.** The VPS installer (`tools/vps-bootstrap/install.py`) runs `platform restore`
-once, before any workload starts, as a Job made from this CronJob's own pod (image, derived key, volumes): when
+before any workload starts, as a Job made from this CronJob's own pod (image, derived key, volumes): when
 Newsletter's database is absent, it lists `vps-copies`, takes the newest `backups/<time>/` whose manifest is there,
 downloads the manifest and that database's parts (each checked by size and SHA-256), rebuilds the database next to its
 place and moves it in. A database that is there is never read or replaced; with no backup recorded the service starts
-empty; a WAL or journal without its database, or any failure, stops the install.
+empty; a WAL or journal without its database, or any other failure, stops the install. While Storage does not answer or
+refuses the listing, as before the owner connects Dropbox there, the installer tries again for up to an hour.
 
 **By hand**, download the newest complete `backups/<time>/` folder of `/namespaces/vps-copies/` from the Dropbox App folder, then
 on any machine with the repository (both folders as absolute paths):

@@ -127,8 +127,8 @@ edit 2, a delete 2 (the purge index), a list with nothing due 0, an import 2 per
 
 `proto/links/ui/v1` (`link.proto`, `errors.proto`, `links_ui_service.proto`), AIP-style, served by the shared transcoder
 (`proto/ts/http-transcoder.ts`) under `/_/api/v1/` and called by the launcher through the shared client; errors are
-`google.rpc.Status` with the reasons of `links.ui.v1.ErrorReason` and `common.errors.v1.CommonReason`, in the domain
-`s.ziyixi.science`. The resource is `links/{link}`:
+`google.rpc.Status` with the reasons of `links.ui.v1.ErrorReason` and `common.errors.v1.CommonReason` and a restore's
+`RESTORE_RUNNING` (`common.backup.v1`), in the domain `s.ziyixi.science`. The resource is `links/{link}`:
 
 | rpc | HTTP | Notes |
 | --- | --- | --- |

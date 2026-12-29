@@ -82,4 +82,4 @@ Content-Type: application/json
 
 健康检查通过只说明服务可以接收任务，不证明后续模型额度充足、来源可读或邮件一定送达。真实验收见[接入指南](live-acceptance.md)。
 
-当前 k3s 配置只提供集群内的 `http://newsletter:8080`；集群的 Tunnel 对外只转发引擎的控制台只读路径 `/api/newsletter/v1/`（见[控制台](console.md)），不代理采编接口；GitHub Actions 也没有采编或发信入口。定时路径是集群内的 `newsletter-daily` CronJob，由 [app.toml](../app.toml) 的 `[[jobs]]` 与 `[deployment]` 生成，和引擎、配置同步的清单在一起（[platform/k3s/newsletter](../../platform/k3s/newsletter/)），不手改。
+当前 k3s 配置只提供集群内的 `http://newsletter:8080`；集群的 Tunnel 对外只转发引擎的控制台只读路径 `/api/newsletter/v1/`（见[控制台](console.md)），不代理采编接口；GitHub Actions 也没有采编或发信入口。定时路径是集群内的 `newsletter-daily` CronJob，由 [app.toml](../app.toml) 的 `[[jobs]]` 与 `[deployment]` 生成，和引擎的清单在一起（[platform/k3s/newsletter](../../platform/k3s/newsletter/)），不手改。

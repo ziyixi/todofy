@@ -107,5 +107,6 @@ gh workflow run private-admin.yml --ref main -f operation=k3s-apply -f manifests
 To move to another Flux version, run that version's `flux install --export
 --components=source-controller,kustomize-controller` over `gotk-components.yaml`, put the two images' digests in
 `controllers/kustomization.yaml` and the CLI's version and checksum in
-[`deploy-flux`](../../.github/actions/deploy-flux/action.yml), and apply `controllers` as above.
+[`deploy-flux`](../../.github/actions/deploy-flux/action.yml) and the
+[settings workflow](../../.github/workflows/settings.yml), and apply `controllers` as above.
 `//platform/tests/flux:test_flux` holds the rendered result to what this page says.

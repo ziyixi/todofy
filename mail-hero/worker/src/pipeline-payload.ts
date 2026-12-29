@@ -35,6 +35,11 @@ const optional = <K extends string, V>(name: K, value: V | null | undefined): { 
 /** An address as the event carries it. The parsed record comes back from R2, where a record an earlier parser stored
  * may lack a name. */
 const eventAddress = (a: { address: string; name?: string }) => ({ address: a.address, name: a.name ?? '' });
+/** Whether an entry of To is `own`. One that the parser could not read has no address, only its whole text as name. */
+function isOwn(entry: { address: string; name: string }, own: string): boolean {
+  const address = own.toLowerCase();
+  return entry.address.toLowerCase() === address || (!entry.address && entry.name.toLowerCase().includes(address));
+}
 /** What one event is built from. */
 interface PayloadInput {
   eventID: string;
@@ -74,13 +79,7 @@ export function buildPayload(input: PayloadInput): string {
     message: {
       id: messageID,
       from: parsed.from.map(eventAddress),
-      to: parsed.to
-        .filter(
-          (a) =>
-            a.address.toLowerCase() !== address.toLowerCase() &&
-            a.address.toLowerCase() !== currentAddress.toLowerCase(),
-        )
-        .map(eventAddress),
+      to: parsed.to.map(eventAddress).filter((to) => !isOwn(to, address) && !isOwn(to, currentAddress)),
       subject: parsed.subject,
       ...optional('sentAt', parsed.sent_at),
       ...optional('rfcMessageId', parsed.rfc_message_id),

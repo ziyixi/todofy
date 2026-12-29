@@ -173,8 +173,8 @@ owner. The owner reviews details via `inbox_list` and records decisions (`approv
 is marked `done` by whoever finds it so, in the end by the
 [weekly upkeep](../../docs/scheduled-runs.md#state-and-suggestions). Automation callers authenticated via
 `AUTOMATION_ACCESS_SERVICE_TOKENS` are confined by the Worker to `run_report`, `inbox_*` (with `inbox_resolve` limited
-to `triaged` / `done`), `graph_review_*`, and read-only `cloud_status` / `cloud_app_status`, and are refused on
-`/owner/restore` and all personal data tools.
+to `triaged` / `done`), `graph_review_*`, `graph_reading_*`, and read-only `cloud_status` / `cloud_app_status`, and
+are refused on `/owner/restore` and all personal data tools.
 
 ## The assistant's records
 
@@ -192,7 +192,7 @@ with its own audience and the same Managed OAuth redirect allowlist described in
 
 | Connection | Host var | Who may connect | Tools |
 | --- | --- | --- | --- |
-| main | `PUBLIC_HOST` | the owner (plus optional `AUTOMATION_ACCESS_SERVICE_TOKENS` confined to `run_report`, `inbox_*`, `graph_review_*`, `cloud_status`, `cloud_app_status`) | the tools above |
+| main | `PUBLIC_HOST` | the owner (plus optional `AUTOMATION_ACCESS_SERVICE_TOKENS` confined to `run_report`, `inbox_*`, `graph_review_*`, `graph_reading_*`, `cloud_status`, `cloud_app_status`) | the tools above |
 | the repair run's, `/ops` | `OPS_HOST` | the owner or an Access service token listed in `OPS_ACCESS_SERVICE_TOKENS` | `ops_overview`, `ops_items_list`, `ops_item_get`, `ops_fix_list`, `ops_fix_report` ([`ops-agent-tools.ts`](../worker/src/ops-agent-tools.ts)), `schedule_finish` |
 | the owner's, `/ops-owner` | `OPS_OWNER_HOST` | the owner | `ops_brief`, `ops_item_get`, `ops_decide`, `ops_command` ([`ops-owner-tools.ts`](../worker/src/ops-owner-tools.ts)), `schedule_finish` ([the assistant's records](assistant-records.md)) |
 

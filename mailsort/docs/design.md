@@ -12,7 +12,8 @@ bucket `mailsort-backups`, which a restore loads into an empty object ([backup a
 native model; its VPS Codex executor has no Gmail credentials, saved jobs or autonomous scheduler.
 
 Three named entrypoints have no public route: `Ops` for Home (§7), `MailTiers`, which gives Mail Hero's inbox the tier
-beside each letter, and `MailsortUiApi`, the page's API for programs the owner gave a key ([api](../../api/README.md)).
+beside each letter and its status a count of the mail Gmail received since a time, and `MailsortUiApi`, the page's
+API for programs the owner gave a key ([api](../../api/README.md)).
 
 `state.ts` owns API dispatch and Alarm lifecycle. `store.ts` owns the schema, tables and retention on
 `@ziyixi/worker-kit/store`'s `MeteredStore` (the row meter, meta, the recent errors and the AIP-155 request log);
@@ -244,12 +245,14 @@ leaves other settings usable. Unsaved prompt text stays while Mailsort is open, 
 browser asks before the page goes (Safari on an iPhone does not). In 撤销's own range a day without a time is the whole
 day at either end.
 
-Home's private Ops binding exposes fresh mode/auth/pending counts and selected-provider warnings; Claude budget warnings
-apply only while Claude is selected. For seven days after the owner saves the prompt it carries `prompt_changed` (info,
-`age_seconds`). It also reports the last backup's age and time, `backup_stale` (3 days) and
+Home's private Ops binding exposes fresh mode/auth/pending counts and selected-provider warnings; `claude_spend_limit`
+applies only while Claude is selected. For seven days after the owner saves the prompt it carries `prompt_changed`
+(`age_seconds`). It also reports the last backup's age and time, `backup_stale` (3 days) and
 `backup_failed`, and the signals of the [second copy](backup.md#second-copy) and the
-[restore drill](backup.md#restore-drill), each with its card in `app.toml`. A failing provider's signal carries what the Router said:
-`rpc_code`, `http_status`, its reason and `age_hours` since the first failure in a row (`model-error.ts`). With
+[restore drill](backup.md#restore-drill), each with its card in the shared plugin that reports it
+([`backup`](../../packages/backup-kit/plugin.toml), [`second_copy`](../../packages/backup-copy/plugin.toml)). A
+failing provider's signal carries what the Router said: `rpc_code`, `http_status`, its reason and `age_hours` since
+the first failure in a row (`model-error.ts`). With
 capability `op_catalog` it runs Home's `backup_now` (ops.catalog.v1, `op-runs.ts`): the daily backup's job for one run,
 kept apart from the 30 scheduled copies, with the pipeline waiting while it copies
 ([backup](backup.md#manual-backups-backup_now)). The owner's mode changes only in the settings.
