@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Builds Tasks.app (Release, unsigned) into tasks/mac/build/Tasks.app: generated sources, then the Xcode project from
-# project.yml (XcodeGen, pinned below and fetched once), then xcodebuild. `--test` also runs the unit tests.
+# project.yml (XcodeGen, fetched once: pinned version and checksum below), then xcodebuild. `--test` also runs the unit
+# tests.
 # Build number: the commit count of HEAD (Sparkle compares it); version: VERSION's major.minor and that count.
 set -euo pipefail
 mac="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="$(cd "$mac/../.." && pwd)"
 xcodegen_version=2.49.1
+xcodegen_sha256=85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
 test=false
 [ "${1:-}" = "--test" ] && test=true
 
@@ -18,6 +20,7 @@ if [ -z "$xcodegen" ]; then
     mkdir -p "$cache"
     curl -fsSL -o "$cache/xcodegen.zip" \
       "https://github.com/yonaskolb/XcodeGen/releases/download/$xcodegen_version/xcodegen.zip"
+    echo "$xcodegen_sha256  $cache/xcodegen.zip" | shasum -a 256 -c - >/dev/null
     (cd "$cache" && unzip -q -o xcodegen.zip && rm xcodegen.zip)
   fi
   xcodegen="$cache/xcodegen/bin/xcodegen"
