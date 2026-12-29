@@ -20,9 +20,10 @@ def observer():
 
 
 class BootstrapBoundaries(unittest.TestCase):
-    def test_the_platforms_accounts_only_read_and_these_are_all_their_grants(self):
+    def test_the_platforms_accounts_only_read_and_these_are_all_the_bootstrap_grants_them(self):
+        """The observer's cluster-wide list comes with Flux's objects (../flux/test_flux.py)."""
         grants, bound = {}, set()
-        for item in (*documents("rbac.yaml"), *documents("../observer-discovery/rbac.yaml")):
+        for item in documents("rbac.yaml"):
             where = item["metadata"].get("namespace")
             if item["kind"] in {"Role", "ClusterRole"}:
                 self.assertFalse(any("nonResourceURLs" in rule for rule in item["rules"]))
@@ -55,12 +56,6 @@ class BootstrapBoundaries(unittest.TestCase):
                     ("metrics.k8s.io", "pods", "list"),
                 },
                 ("ClusterRole", None, "personal-cloud-observer-nodes"): {("", "nodes", "get", "list")},
-                ("ClusterRole", None, "personal-cloud-observer-discovery"): {
-                    ("apps", "deployments", "list"),
-                    ("batch", "cronjobs", "list"),
-                    ("", "pods", "list"),
-                    ("metrics.k8s.io", "pods", "list"),
-                },
             },
         )
         controller, reader = (("ServiceAccount", namespace, "platform-" + name) for name in ("controller", "observer"))
@@ -70,7 +65,6 @@ class BootstrapBoundaries(unittest.TestCase):
                 ("RoleBinding", namespace, "Role", "platform-controller", controller),
                 ("RoleBinding", namespace, "Role", "platform-observer", reader),
                 ("ClusterRoleBinding", None, "ClusterRole", "personal-cloud-observer-nodes", reader),
-                ("ClusterRoleBinding", None, "ClusterRole", "personal-cloud-observer-discovery", reader),
             },
         )
 
@@ -145,9 +139,7 @@ class BootstrapBoundaries(unittest.TestCase):
             "newsletter-data": "newsletter/data",
             "newsletter-auth": "newsletter/auth",
         }
-        # The claim of a service that is gone stays until its data is proven elsewhere; an apply of the releases then
-        # deletes it (../../flux/README.md).
-        self.assertEqual(set(claims), set(expected) | {"kv-store-data"})
+        self.assertEqual(set(claims), set(expected))
         self.assertEqual(len(volumes), 4)
         for name, directory in expected.items():
             claim = claims[name]
@@ -163,11 +155,6 @@ class BootstrapBoundaries(unittest.TestCase):
                 {"path": "/srv/todofy/" + directory, "type": "Directory"},
             )
             self.assertEqual(spec["accessModes"], ["ReadWriteOnce"])
-        kv_claim = claims["kv-store-data"]
-        self.assertEqual(kv_claim["metadata"]["namespace"], "personal-cloud")
-        self.assertEqual(kv_claim["spec"]["storageClassName"], "local-path")
-        self.assertEqual(kv_claim["spec"]["accessModes"], ["ReadWriteOnce"])
-        self.assertNotIn("volumeName", kv_claim["spec"])
 
     def test_containers_bound_their_resources_and_declare_writable_scratch_mounts(self):
         for manifest in sorted((ROOT / "k3s").glob("*/*.yaml")):

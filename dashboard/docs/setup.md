@@ -8,7 +8,7 @@ Production acceptance is recorded separately in the [handoff files](../../HANDOF
 `dashboard/wrangler.toml` is the production source: Worker `home`, its Custom Domain, static assets, SQLite
 HomeState binding, named service bindings and half-hour cron. Production has no `[env.*]`, `keep_vars` or local
 bypass. Its one D1 database, `home` (`DB`), holds only the settings pushed without a release
-([design §13](design.md#13-ops-policy)); its one R2 bucket, `home-backups`, holds HomeState's daily backups
+([design §13](design.md#13-ops-policy)) and when Home last finished a round ([§14](design.md#14-guardrails)); its one R2 bucket, `home-backups`, holds HomeState's daily backups
 ([backup and restore](backup.md)). Its state and receipts live in HomeState, instance `home-v1`.
 
 Application bindings and public hosts must agree with each producer's manifest/configuration. The registry,

@@ -47,8 +47,8 @@ The assistant pushes; the app never asks. Personal MCP passes a call to the `Led
   exact fixed-point integer micros (`10^-6` scale) for share/unit count and unit price, zero float drift. Because the
   finance app only exposes current share counts rather than daily holding history, daily runs submit single-day
   snapshots (`start_day = end_day = today`). Ingestion rejects multi-day ranges that carry only a single day or would
-  drop previously stored days (`range_would_drop_days`), empty `account_ending` when an account name has multiple known
-  endings (`ambiguous_account`), positive share/unit counts with zero unit price (`unpriced_holding`; Personal MCP can
+  drop previously stored days (`range_would_drop_days`), empty `account_ending` when an account name has a known
+  ending (`ambiguous_account`), positive share/unit counts with zero unit price (`unpriced_holding`; Personal MCP can
   derive unit price from optional total position `value` before sending), and 100× unit-count anomalies
   (`unit_count_anomaly`, such as short-term Treasury bill face-value vs 100-unit quotes). Such a day is refused whole
   like any other, and the assistant hands it over once more without that one security: it never changes a unit count, and

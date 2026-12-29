@@ -47,6 +47,10 @@ IDs in a resource name (`namedIds`), the fields an `update_mask` names (`namedFi
 for a stranger's page or file, and where its redirects may lead: a public host name over `https:` (or `http:` where the
 caller allows it), never one of the owner's own.
 
+`@ziyixi/worker-kit/task-input` (`src/task-input.ts`): what an app gives a task it creates from text it does not trust.
+`inertMarkdown` writes the text as Markdown that makes no link, `cut` and `cutEscaped` shorten it without half a character
+or half an escape, and `uuid5` names the request after its source, so a repeat is the same one. Tasks and Flows use it.
+
 `createFrontDoor(options)` returns the Worker's fetch handler (`src/front-door.ts`, module comment for the full order):
 
 - the app's pre-login routes (`beforeLogin`), then `GET /health`;
@@ -108,11 +112,12 @@ to.
 
 ## Users
 
-`owner-service`: Home (two services in one `api` list), Mail Hero, Todofy's gateway, Money, Books, Piano, Programs, the
-Newsletter console and the component library's site. The front door directly: Mailsort, Watch and Recall. The store:
-Mailsort, Watch, Recall, Money, Books, Piano and Programs (only Mailsort and Recall keep recent errors). Links, Tasks,
-Fleet, Model Router, Storage, Personal MCP and the Workers without a page of the owner's answer different route shapes and
-keep their own front doors; their stores and error answers differ too, as does Home's store.
+`owner-service`: Home (two services in one `api` list), Mail Hero, Todofy's gateway, Money, Books, Piano, Programs,
+Memory, Flows, the Newsletter console and the component library's site. The front door directly: Mailsort, Watch and
+Recall. The store: Mailsort, Watch, Recall, Money, Books, Piano, Programs, Memory and Flows (only Mailsort and Recall keep
+recent errors). Links, Tasks, Fleet, Model Router, Storage, Personal MCP and the Workers without a page of the owner's
+answer different route shapes and keep their own front doors; their stores and error answers differ too, as does Home's
+store.
 
 ## Checks
 

@@ -187,9 +187,11 @@ advancing the cursor.
 - **A new archive root for the same feed** (the owner connects another Dropbox app or account). recall writes every
   line again, and every blob it still holds; a text its retention window already moved out of Cloudflare is in the
   earlier root only, so the new root has its line without its blob. Keep the earlier root (and its copies).
-- **A new feed** (recall's store reset). The old archive stays as it is, readable and complete up to its `synced_seq`;
-  the new feed is written into a new archive root (for Dropbox: a new app, whose folder is new). Records present in both
-  are the same records (same ids), so a reader of both deduplicates by `id` and `seq` within each.
+- **A new feed** (recall's store reset). Connected to the old archive's folder, the new store takes that feed over,
+  reads its records back and goes on writing there. Otherwise the old archive stays as it is, readable and complete up
+  to its `synced_seq`; the new feed is written into a new archive root (for Dropbox: a new app, whose folder is new).
+  Records present in both are the same records (same ids), so a reader of both deduplicates by `id` and `seq` within
+  each.
 - **Pruning (not built).** recall keeps every tombstone in v1. If it ever drops old ones, it will raise `oldest_seq`; a
   consumer below it gets 410 and starts again.
 

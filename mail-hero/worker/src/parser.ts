@@ -216,6 +216,15 @@ function inspectMIME(bytes: Uint8Array): void {
   }
   walk(0, bytes.length, 0);
 }
+/** A name and one plain bracketed address. */
+const NAME_ADDRESS = /^([^<>]*)<([^\s<>@"]+@[^\s<>@"]+)>$/;
+/** From 4.2.2 on, postal-mime names no address when the name holds an unquoted `@` (`a@x.org via Docs <d@y.org>`): it
+ * leaves the address empty and the whole text as the name. The bracketed address is the sender, as RFC 5322 and mail
+ * programs read it, so it is taken from there; any text less plain than that keeps its empty address. */
+function mailbox(address: string, name: string): Address {
+  const [, words, bracketed] = (!address && NAME_ADDRESS.exec(name.trim())) || [];
+  return bracketed ? { address: bracketed, name: words?.trim() ?? '' } : { address, name };
+}
 function addresses(items: unknown): Address[] {
   const result: Address[] = [];
   const list: readonly unknown[] = Array.isArray(items) ? items : items ? [items] : [];
@@ -224,7 +233,7 @@ function addresses(items: unknown): Address[] {
       if ('group' in item) result.push(...addresses(item.group));
       else if ('address' in item && typeof item.address === 'string') {
         const name = 'name' in item ? item.name : undefined;
-        result.push({ address: item.address, name: typeof name === 'string' ? name : '' });
+        result.push(mailbox(item.address, typeof name === 'string' ? name : ''));
       }
     }
   }

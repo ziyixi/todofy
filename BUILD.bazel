@@ -121,7 +121,6 @@ AUDIT_ROOTS = [
     "//packages/backup-copy",
     "//packages/backup-kit",
     "//packages/edge-auth",
-    "//packages/go-access",
     "//packages/go-jobkit",
     "//packages/go-service",
     "//packages/go-tracing",

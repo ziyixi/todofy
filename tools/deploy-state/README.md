@@ -153,7 +153,7 @@ every Deploy release reads what to run.
     operator-installed resources. After separate maintenance, use the explicit CI dispatch for a fresh release
     or the [existing restart procedure](../../docs/ci-cd.md). A dispatch takes the latest selected source
     and requires fresh verification even if the program is identical. Platform always follows its normal
-    release path because it also updates access and synchronizes a Secret.
+    release path: it also carries the cluster's tunnel, the backup and K3s's own upgrade.
 - **The releases** (`release_plan`, written with `--github-output`): for each unit that is `due` or `unknown`,
   `<unit>_deploy=true` and `<unit>_source` (the desired commit).
   - A Worker also gets `<unit>_run`, the run that kept the Worker archive CI built for that commit's tree (a `main` run
@@ -161,13 +161,11 @@ every Deploy release reads what to run.
     `forward_only` and `require_ci_success`, after the units it binds, the `ui` canary and the VPS releases of
     `ci_jobs.VPS_WAITS`.
   - A VPS unit gets `<unit>_image`, its pinned image (`DEPLOY_IMAGE_UNPINNED <unit>` releases nothing while it is
-    missing), and `platform` also `platform_gitlink`, the private commit its source pins, for the observer access and
-    tunnel secret that precede it. Deploy hands the release to Flux ([flux-release](../flux-release/README.md)), each
-    unit by itself. While `VPS_DEPLOY_ENABLED` is not `true`, the record
+    missing). Deploy hands the release to Flux ([flux-release](../flux-release/README.md)), each unit by itself. While `VPS_DEPLOY_ENABLED` is not `true`, the record
     prints `DEPLOY_VPS_DISABLED <unit>` and releases nothing there.
   - The website gets only the flag: Deploy asks for a Website release unless one is queued or running.
   - The private application gets only the flag too: Deploy starts the private lane on `main` (job `Start the private
-    lane`, after this run's own private release lock users) unless a lane run is queued or running there
+    lane`) unless a lane run is queued or running there
     (`PRIVATE_LANE_IN_FLIGHT runs=<n>`, then `PRIVATE_LANE_STARTED`). A lane run that failed counts like a failed
     release job: `failures` takes the newest failed lane run of the desired commit (once per run), and the same backoff
     applies.

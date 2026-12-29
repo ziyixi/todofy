@@ -302,7 +302,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | `books-convert` | VPS | 无 | — | — | — |
 | `codex-gateway` | VPS | 无：只存 Codex 登录，丢了重新登录即可；卷 `newsletter-auth` | — | — | — |
 | `newsletter` | VPS | 有；卷 `newsletter-data` | VPS 作业 `platform-backup` | Storage 的 R2 桶（`vps-copies/`） | Storage 每月 |
-| `platform` | VPS | 无：只存每日备份的进度和观测上报的序号，丢了下次运行即重建；卷 `kv-store-data`、`observer-state`、`platform-state` | — | — | — |
+| `platform` | VPS | 无：只存每日备份的进度和观测上报的序号，丢了下次运行即重建；卷 `observer-state`、`platform-state` | — | — | — |
 
 换服务器或账户后由 owner 重新做的凭据（不进 vault）：
 
@@ -330,6 +330,7 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 | 书架、练琴 | [每日 DO 备份](../books/docs/backup.md)（[练琴](../piano/docs/backup.md)），最近 30 份，清单写明 owner 的每个原文件，第二副本也有；空对象自动拉回并恢复。书的正文由转换器从原文件重新转出，传到一半的文件要重传 |
 | 钱的流向 | [每日 DO 备份](../money/docs/backup.md)，最近 30 份；空对象自动拉回并恢复，之后的每日交账补上备份以后的几天 |
 | 记忆 | [每日 DO 备份](../memory/docs/backup.md)，最近 30 份；空对象自动拉回并恢复，每条记忆的改动历史也在 |
+| 自动化 | [每日 DO 备份](../flows/docs/design.md)，最近 30 份；空对象自动拉回并恢复，每次运行和每一步的记录也在；恢复后变化从恢复时刻起算，不补说以前的 |
 | 程序入口 | [每日 DO 备份](../api/docs/backup.md)，最近 30 份；空对象自动拉回并恢复，程序恢复为停用，调用记录不备份 |
 | 请求追踪 | [每日索引备份](../traces/docs/storage.md)：近两周的明细在库里，更早的每天一个归档文件（保留一年），备份清单写明每个文件；新账户的空对象自动拉回第二副本并恢复 |
 | Storage | [每日 R2 备份](../storage/docs/backup.md)与 Dropbox 第二副本 `storage-copies`（不含凭据）：空账户先在控制台重新连接 Dropbox，随后自动拉回并恢复配额、层级、历史用量和回收站批次 |
@@ -345,8 +346,8 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
    第一天每 5 分钟、之后每小时再试一次，不会放弃，期间不写新副本，Home 报 `second_copy_failed`（`storage_not_connected` 等）。
    第一天内连接的，几分钟后桶里没有的最新完整副本自动拉回（同样的键，清单最后写，没有 `latest.json` 时补上指向它的一份；
    [拉回](backup-second-copies.md#pull-back-on-a-new-account)）。Recall 则在连接自己的 Dropbox 应用目录后直接从存档恢复。
-3. 所有带第二副本的 Cloudflare 应用（书架、钱的流向、练琴、记忆、程序入口、请求追踪、Links、Tasks、Todofy、Home、Mailsort、
-   Personal MCP、Watch、Mail Hero、Storage）拉回后都会在空库/空对象上自己恢复，不用逐个手动启动恢复：晚连接几天也一样，
+3. 所有带第二副本的 Cloudflare 应用（书架、钱的流向、练琴、记忆、自动化、程序入口、请求追踪、Links、Tasks、Todofy、Home、
+   Mailsort、Personal MCP、Watch、Mail Hero、Storage）拉回后都会在空库/空对象上自己恢复，不用逐个手动启动恢复：晚连接几天也一样，
    只要这期间没有往空的应用里强行写入。已有数据时，Home 报 `maintenance_mode`（`store_not_empty`），按该应用的备份手册用一次调用换回旧备份。
    程序入口恢复后每个程序都是停用的，在它的页面上重新启用还要用的，原来的钥匙照旧有效。
 4. 仅需离线恢复或恢复历史快照时，再按各应用手册（含 [Mail Hero 手册](../mail-hero/docs/native-backup.md#第二副本)）手动下载和指定

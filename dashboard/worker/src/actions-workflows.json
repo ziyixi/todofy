@@ -92,10 +92,6 @@
         "* / * receipt only": [
           15
         ],
-        "* / Release pinned private sources": [
-          45,
-          200
-        ],
         "Compare the infrastructure again": [
           5
         ],

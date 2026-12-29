@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { reloadAfterClosing } from './kit';
 import { addDays, readFocus, stubPlanning, tasksToday, type SeedTask } from './planning-stub';
 import { readTask } from './seed';
 
@@ -207,6 +208,6 @@ test('a saved Waiting flag clears from task details, and the task returns to Pla
   const saved = await readTask(request, 'leave-waiting');
   expect(saved.planning_flags).toEqual(['onhold']);
   expect(saved.stage).toBe('monthly');
-  await page.reload();
+  await reloadAfterClosing(page);
   await expect(month.locator('[data-outcome-id="leave-waiting"]')).toBeVisible();
 });

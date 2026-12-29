@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).absolute().parents[2]
 sys.path.insert(0, str(ROOT / "tools/service-catalog"))
 
-from catalog import DOMAINS  # noqa: E402
+from catalog import DOMAINS  # noqa: E402 - found through the path above
 
 APPS_TS = ROOT / "packages/ui-shell/src/apps.ts"
 ICONS_TS = ROOT / "packages/ui-shell/src/icon-paths.ts"

@@ -139,7 +139,7 @@ def at(text: str) -> str:
 
 
 def epoch(text: str) -> float:
-    """A UTC time as the journal, the archive and the config sync write it."""
+    """A UTC time as the journal and the archive write it."""
     return (
         datetime.datetime.fromisoformat(text)
         .replace(tzinfo=datetime.UTC)
@@ -591,7 +591,7 @@ def bundle() -> Payload:
 def install_config(root: pathlib.Path) -> Payload:
     """The active bundle in ConfigMap layout (bundle.json)."""
     snapshot = bundle()
-    content_config.install_snapshot(root, snapshot)
+    content.place(root, snapshot)
     return snapshot
 
 

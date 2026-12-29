@@ -25,8 +25,14 @@ def template() -> str:
     return (SAMPLE / TEMPLATE).read_text(encoding="utf-8")
 
 
+def place(root: pathlib.Path, value: types.Payload) -> None:
+    """Put a bundle where the engine reads it, as Flux does in production."""
+    root.mkdir(parents=True, mode=0o700, exist_ok=True)
+    content_config.write_snapshot(root / content_config.BUNDLE_FILE, value)
+
+
 def install(root: pathlib.Path) -> types.Payload:
     """Activate the sample in one configuration directory."""
     value = snapshot()
-    content_config.install_snapshot(root, value)
+    place(root, value)
     return value
