@@ -3,18 +3,18 @@
   "window_tokens": 70,
   "lines": {
     "source": {
-      "dashboard": 106,
-      "fleet": 31,
-      "links": 22,
+      "dashboard": 78,
+      "fleet": 21,
+      "links": 5,
       "mail-hero": 41,
-      "mailsort": 91,
+      "mailsort": 82,
       "model-router": 8,
-      "newsletter-console": 31,
+      "newsletter-console": 21,
       "packages/owner-client": 6,
       "personal-mcp": 5,
       "proto": 7,
       "recall": 30,
-      "storage": 47,
+      "storage": 45,
       "tasks": 19,
       "todofy": 74,
       "watch": 76
@@ -24,17 +24,16 @@
       "fleet": 30,
       "links": 116,
       "mail-hero": 5,
-      "mailsort": 226,
+      "mailsort": 186,
       "model-router": 40,
       "newsletter-console": 33,
       "packages/owner-client": 13,
-      "personal-mcp": 36,
-      "proto": 7,
-      "recall": 209,
+      "personal-mcp": 35,
+      "recall": 208,
       "storage": 195,
-      "tasks": 45,
+      "tasks": 35,
       "todofy": 9,
-      "watch": 203
+      "watch": 199
     }
   }
 }

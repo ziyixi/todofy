@@ -21,7 +21,8 @@ newest 30 complete backups stay ([retention contract](../../contracts/backup-ret
 ## Second copy
 
 After each backup the Alarm copies it into the Dropbox namespace `piano-copies` through Storage's `BackupObjects` (binding
-`BACKUP_COPIES`), the owner's files once each. Storage keeps the newest seven backups and the files they name
+`BACKUP_COPIES`), the owner's files once each. Storage keeps the newest seven backups, the one a restore
+drill proved, and the files they name
 ([second copies](../../docs/backup-second-copies.md)).
 
 ## Drill

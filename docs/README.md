@@ -57,6 +57,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Recall | [Design](../recall/docs/design.md), [AGENTS](../recall/AGENTS.md) | [README](../recall/README.md), [Mobile](../recall/docs/mobile.md), [verification](../recall/docs/verification.md) |
 | Books | [Design](../books/docs/design.md), [AGENTS](../books/AGENTS.md) | [README](../books/README.md), [backup](../books/docs/backup.md); the [converter](../books-convert/README.md) on the VPS |
 | 程序入口 | [Design](../api/docs/design.md), [AGENTS](../api/AGENTS.md) | [README](../api/README.md), [backup](../api/docs/backup.md) |
+| 自动化 | [Design](../flows/docs/design.md), [AGENTS](../flows/AGENTS.md) | [README](../flows/README.md) |
 | Memory | [Design](../memory/docs/design.md), [how an assistant finds it](../memory/docs/experiment.md), [AGENTS](../memory/AGENTS.md) | [README](../memory/README.md), [backup](../memory/docs/backup.md) |
 | Piano | [Design](../piano/docs/design.md), [AGENTS](../piano/AGENTS.md) | [README](../piano/README.md), [backup](../piano/docs/backup.md) |
 | Money | [Design](../money/docs/design.md), [AGENTS](../money/AGENTS.md) | [README](../money/README.md), [backup](../money/docs/backup.md) |

@@ -1,7 +1,7 @@
 import { dragTask } from './drag';
 import { seedTask, jsonBody, type WireTask, type WireTaskList, type WireCatalogItem } from './seed';
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { expectTime, fillTime, selectValue } from './kit';
+import { expectTime, fillTime, reloadAfterClosing, selectValue } from './kit';
 
 test('retrying Quick Add after a lost response keeps one persisted task', async ({ page, request }) => {
   const title = 'Synthetic retry keeps one task';
@@ -43,7 +43,7 @@ test('a task link opens once, and closing a dialog returns focus to its opener',
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   expect(new URL(page.url()).searchParams.has('task')).toBe(false);
-  await page.reload();
+  await reloadAfterClosing(page);
   const open = page
     .locator('.task-row')
     .filter({ has: page.getByText(task.title, { exact: true }) })
@@ -116,7 +116,7 @@ test('quick add, edit, complete and reopen persist through page reload', async (
     .click();
   await dialog.getByRole('button', { name: 'Add task', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await page.reload();
+  await reloadAfterClosing(page);
   await page.getByRole('button').filter({ hasText: 'Synthetic task for the weekly review' }).first().click();
   const details = page.getByRole('dialog', { name: 'Task details' });
   await expect(

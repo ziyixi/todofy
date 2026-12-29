@@ -2,12 +2,12 @@
 
 A-tier state (data nothing can regenerate) gets a second copy outside R2: each app's newest backup, written through
 Storage's [`BackupObjects`](../storage/README.md#backupobjects) entrypoint into the app's own Dropbox namespace. Tasks,
-Personal MCP, the links app, Mailsort, Watch, Money, Books, Piano, Programs, Memory, Traces, Todofy and Home copy theirs with the shared
-[`@ziyixi/backup-copy`](../packages/backup-copy/README.md), calling BackupObjects over JS RPC. Mail Hero copies its snapshots with the
-shared library too. Every namespace but the private application's keeps only the newest seven backups and the one a
-restore drill proved: a [rolling retention](#rolling-retention) retires older ones with no approval per run (owner
-2026-12-14), and Mail Hero's also the object files no kept snapshot names, so the copy does not keep mail Mail Hero's
-own retention deletes.
+Personal MCP, the links app, Mailsort, Watch, Money, Books, Piano, Programs, Memory, Flows, Traces, Todofy and Home
+copy theirs with the shared [`@ziyixi/backup-copy`](../packages/backup-copy/README.md), calling BackupObjects over JS
+RPC. Mail Hero copies its snapshots with the shared library too. Every namespace but the private application's keeps
+only the newest seven backups and the one a restore drill proved: a [rolling retention](#rolling-retention) retires
+older ones with no approval per run (owner 2026-12-14), and Mail Hero's also the object files no kept snapshot names,
+so the copy does not keep mail Mail Hero's own retention deletes.
 This page describes the layout and estimates how many Storage and Durable Objects requests a day the copies add, against the
 1,000,000 Durable Objects requests a billing period includes. It uses only counts that follow from the code; a live
 size is a named placeholder, to be read from the newest manifest (its parts), from a `backup_now` or `backup_verify`
@@ -100,7 +100,7 @@ The copying app runs the copy from its own Alarm: each step is one Alarm invocat
 of the app's own object, and creates at most `K` = 10 objects or 32 MiB of them (at least one), so `O` objects take `⌈O
 / K⌉` steps. The invocation that starts a copy's job calls nothing: the apps on the shared
 [host](../packages/backup-kit/README.md#the-whole-backup-backuphost) start it in the one that finishes the backup, Mail
-Hero and Money in one of its own right after it (`J` = 1 for those two, else 0). Mail Hero's coordinator takes a copy
+Hero in one of its own right after it (`J` = 1 for it, else 0). Mail Hero's coordinator takes a copy
 step only in an Alarm invocation with no job and no maintenance pass due, and Todofy's only in one without a summary or
 run step, so a copy step never takes the place of due work: a job, snapshot or summary that comes due during a step
 waits at most for that one step. A step reads the manifest from the app's bucket once, and each object once when it
@@ -170,11 +170,11 @@ manifest; an empty table writes no part.
 
 Storage keeps its own second copy in `storage-copies` (without Dropbox credentials) alongside its R2 backup so a fresh
 account restores Storage state automatically after Dropbox is reconnected; Model Router's request log is B tier and is
-not copied. The private application and Newsletter are not Workers and do not reach `BackupObjects`.
+not copied. Newsletter is not a Worker and does not reach `BackupObjects`.
 
 ## The daily estimate
 
-The thirteen copied apps besides Mail Hero hold about 140 tables together (December 2026). While each fits one step,
+The fourteen copied apps besides Mail Hero hold about 140 tables together (December 2026). While each fits one step,
 their whole backups are about 155 objects a day; with a step per `K` objects and the check of the last copy that is
 under 300 Durable Objects requests a day, about 1% of the 1,000,000 / 30 ≈ 33,333 a day a 30-day billing period allows.
 A bigger table adds one part per further step, so these apps stay in the hundreds a day unless a table grows by orders

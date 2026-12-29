@@ -11,11 +11,21 @@ that is suspended or stuck holds no other.
 
 | Directory | Contents |
 | --- | --- |
-| [`controllers/`](controllers/kustomization.yaml) | The two controllers from `flux install --export` ([gotk-components.yaml](controllers/gotk-components.yaml), never edited by hand), the patches on it, and [access.yaml](controllers/access.yaml), every grant they hold |
+| [`controllers/`](controllers/kustomization.yaml) | The two controllers from `flux install --export` ([gotk-components.yaml](controllers/gotk-components.yaml), never edited by hand), the patches on it, [access.yaml](controllers/access.yaml), every grant they hold, and [observer.yaml](controllers/observer.yaml), what Fleet's observer may list outside its own namespace |
 | [`releases/`](releases/kustomization.yaml) | One `OCIRepository` (where a service's artifact is and who must have attested it) and one `Kustomization` (as whom and where it is applied) for each service, and the [K3s upgrade](#k3s) |
 
-Settings that a private application reads at run time come the same way, from the private repository's `main` instead of
-an artifact; their objects and grants are in that repository (`private/k3s/flux`).
+## Private applications
+
+The private application's cluster part is released the same way. The [Private lane](../../docs/ci-cd.md#private-lane)
+pushes its images and its manifests as signed OCI artifacts into one private package, Flux takes only what the private
+release on `main` signed, and a restricted ServiceAccount applies it. A release opens no session to the cluster: its job
+waits for the receipt that the [status API](../go/status/README.md) reads from Flux. Settings that a private application
+reads at run time come from the private repository's `main` instead of an artifact.
+
+The objects and the grants are in that repository (`private/k3s/flux`). Only Private administration applies them, and
+that apply also installs the read-only pull credential. What is not a release stays with
+[Private operations](../../docs/ci-cd.md#private-checks): an application's own Secrets, checks and drills, under a right
+that is bound namespace by namespace and never cluster-wide.
 
 ## Newsletter settings artifact
 
@@ -33,7 +43,8 @@ This source accepts the settings workflow on main alone. It cannot replace a ser
 Upstream's install makes kustomize-controller a cluster administrator. Here neither controller holds a cluster-wide
 grant: both watch `flux-system` alone, and kustomize-controller applies a release only as the ServiceAccount its
 `Kustomization` names (`flux-impersonation`), which holds the few kinds its own namespace needs. Fleet's observer may
-list the sources and `Kustomization`s (`flux-observer`). Adding a service in
+list the sources and `Kustomization`s (`flux-observer`), and in every namespace the Deployments, CronJobs, Pods and what
+they use ([observer.yaml](controllers/observer.yaml)); it reads no Secret or log and writes nothing. Adding a service in
 another namespace adds its ServiceAccount, Role and binding to `access.yaml`.
 
 A service artifact counts only with a Sigstore attestation of `.github/workflows/deploy.yml` on `main`, the one
@@ -96,5 +107,6 @@ gh workflow run private-admin.yml --ref main -f operation=k3s-apply -f manifests
 To move to another Flux version, run that version's `flux install --export
 --components=source-controller,kustomize-controller` over `gotk-components.yaml`, put the two images' digests in
 `controllers/kustomization.yaml` and the CLI's version and checksum in
-[`deploy-flux`](../../.github/actions/deploy-flux/action.yml), and apply `controllers` as above.
+[`deploy-flux`](../../.github/actions/deploy-flux/action.yml) and the
+[settings workflow](../../.github/workflows/settings.yml), and apply `controllers` as above.
 `//platform/tests/flux:test_flux` holds the rendered result to what this page says.

@@ -286,9 +286,9 @@ scripts and styles there; Fleet, Model Router and Storage answer everything `no-
 Where each app takes it from:
 
 - **`packages/worker-kit/src/owner-service.ts`**: Home, the Newsletter console, the component gallery, Money, Books,
-  Piano, Programs, Mail Hero and Todofy's gateway. They answer their own host only and verify every path of it but
-  `/health` and the paths of other programs, which bring a credential of their own (Todofy's hooks hosts are not the
-  owner's: each route there has its caller's credential).
+  Piano, Programs, Memory, Flows, Mail Hero and Todofy's gateway. They answer their own host only and verify every path
+  of it but `/health` and the paths of other programs, which bring a credential of their own (Todofy's hooks hosts are not
+  the owner's: each route there has its caller's credential).
 - **`createOwnerAppAuth` in the app**: Mailsort, Watch and Recall (`worker/src/auth.ts`, behind the same front door,
   `packages/worker-kit/src/front-door.ts`), Links (`worker/src/auth.ts`), Fleet, Model Router and Storage
   (`worker/src/http.ts`).
@@ -304,11 +304,11 @@ Where each app takes it from:
   token-source setting therefore never enables cookie authentication. It serves three connections, one host each
   (`worker/src/connections.ts`): the main one (`mcp`) keeps the defaults (`audienceMatch` `member`) and optionally
   accepts listed automation service tokens (`AUTOMATION_ACCESS_SERVICE_TOKENS`), which the Worker confines to the
-  narrow maintenance server (`run_report`, `inbox_*`, `graph_review_*`, `cloud_status`, `cloud_app_status`) and refuses
-  on `/owner/restore`; the two operations connections (`mcp-ops`, `mcp-owner`) verify against their own Access
-  application's audience with `audienceMatch: 'exact'`, so a token of one is refused on the other, and only the agent's
-  connection (`mcp-ops`) passes `serviceTokens` (`OPS_ACCESS_SERVICE_TOKENS`): a listed service token authenticates as
-  the owner's machine identity there and nowhere else (#37, #38).
+  narrow maintenance server (`run_report`, `inbox_*`, `graph_review_*`, `graph_reading_*`, `cloud_status`,
+  `cloud_app_status`) and refuses on `/owner/restore`; the two operations connections (`mcp-ops`, `mcp-owner`) verify
+  against their own Access application's audience with `audienceMatch: 'exact'`, so a token of one is refused on the
+  other, and only the agent's connection (`mcp-ops`) passes `serviceTokens` (`OPS_ACCESS_SERVICE_TOKENS`): a listed
+  service token authenticates as the owner's machine identity there and nowhere else (#37, #38).
 
 Failure mapping of the apps behind the shared front door and of Links: a google.rpc.Status body whose ErrorInfo reason
 is one of these, with each app's own message:

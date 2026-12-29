@@ -98,7 +98,8 @@ since included.
   second copy and the last restore with its evidence counts as `objects`; GetServiceStatus embeds it as `backup`.
 - Home's tile (ops-v1): the counter `backup_age_seconds` and `last_backup_at`; `backup_stale` (no complete
   backup, scheduled or manual, for 3 days, counted from the first step while there is none) and `backup_failed`
-  (warning: the last job failed, and no job has succeeded since). Both have their cards in `app.toml`.
+  (the last job failed, and no job has succeeded since). Both have their cards in the kit's
+  [`plugin.toml`](../../packages/backup-kit/plugin.toml).
 
 ## Second copy
 
@@ -253,7 +254,7 @@ Once the store's first complete backup exists, its Alarm starts a drill of the n
 `drill_timeout` after 6 hours). It is this same restore in the object `restore-drill-own`, which the Worker never addresses,
 with the settling above on real rows; it writes nothing into the evidence bucket but reads and checks every file's copy, and a
 copy that is gone or differs fails it (`evidence_mismatch`). Its end empties the scratch. Ops reports
-`restore_drill_age_hours` once one passed and two warnings, `restore_drill_failed` and `restore_drill_stale` (no passed drill
+`restore_drill_age_hours` once one passed and two signals, `restore_drill_failed` and `restore_drill_stale` (no passed drill
 for 35 days), as `app.toml` declares (`[platform.restore_drill] by = "self"`).
 
 ## Tested

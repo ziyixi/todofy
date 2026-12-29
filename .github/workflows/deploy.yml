@@ -7,16 +7,17 @@ name: Deploy
 # first applies infra/ when that changed or a reconcile found drift, unless the plan would remove something (job
 # `infra-deploy`), so that a new application finds its resources; then it releases each unit that does not run what it
 # should, forward only from the desired commit: a Worker through the shared Worker release recipe from the archive CI
-# built for that commit, a VPS service by publishing its attested manifests, which Flux takes
-# (platform/flux/README.md), and following its Pods to them, the website through its own workflow. Each waits for the units it binds, every Worker for the `ui` canary, Model Router for the Codex gateway,
-# the platform for Fleet, Model Router and its cluster operations, Newsletter for Model Router, and Newsletter console
-# for Newsletter. A failed release (its Workers went back) waits 1, 2, 4 … hours, at most a day, before the next run
-# (after every CI run on main, and hourly) tries the same commit again, and every run fails while it waits; a newer
-# commit releases at once. Home waits for its private source's release, which the private lane does first; while the
-# private application runs an older commit than main's newest green one, Deploy starts the private lane (a failed lane
-# run waits out the same backoff). A release that falls into a busy time of its unit (config/deploy.toml: Personal MCP,
-# around the assistant's task times) changes nothing and waits: job `resume` has Deploy started again when that time
-# ends, and a dispatch with through_busy_times does not wait (docs/ci-cd.md#busy-times). Each run on main also
+# built for that commit, a VPS service by publishing its attested manifests, which Flux takes (platform/flux/README.md),
+# and following its Pods to them, the website through its own workflow. Each waits for the units it binds, every Worker
+# for the `ui` canary, Model Router for the Codex gateway, the platform for Fleet and Model Router, Newsletter for Model
+# Router, and Newsletter console for Newsletter. No job holds a login to the cluster: Flux's own objects and grants are
+# Private administration's. A failed release (its Workers went back) waits 1, 2, 4 … hours, at most a day, before the
+# next run (after every CI run on main, and hourly) tries the same commit again, and every run fails while it waits; a
+# newer commit releases at once. Home waits for its private source's release, which the private lane does first; while
+# the private application runs an older commit than main's newest green one, Deploy starts the private lane (a failed
+# lane run waits out the same backoff). A release that falls into a busy time of its unit (config/deploy.toml: Personal
+# MCP, around the assistant's task times) changes nothing and waits: job `resume` has Deploy started again when that
+# time ends, and a dispatch with through_busy_times does not wait (docs/ci-cd.md#busy-times). Each run on main also
 # dispatches the listed workflows whose schedule GitHub skipped, and starts the runs again that GitHub gave no machine
 # (job `schedules`). Any other branch only reads and prints.
 on:
@@ -108,9 +109,7 @@ jobs:
       failed: ${{ steps.record.outputs.failed }}
       # The Workers without a verified release so far, `|<unit>|<unit>|`: a failed first release holds no other Worker.
       unreleased: ${{ steps.record.outputs.unreleased }}
-      # The VPS units (desired.py release_plan): whether each releases, from which commit and with which image, and the
-      # private commit the platform unit's cluster operations run from.
-      platform_gitlink: ${{ steps.record.outputs.platform_gitlink }}
+      # The VPS units (desired.py release_plan): whether each releases, from which commit and with which image.
       # BEGIN service-catalog vps-outputs
       books_convert_deploy: ${{ steps.record.outputs.books_convert_deploy }}
       books_convert_source: ${{ steps.record.outputs.books_convert_source }}
@@ -1032,84 +1031,19 @@ jobs:
 
   # The VPS releases, written by hand: each `<unit>-deploy` publishes its commit's manifests with their image digest as
   # an artifact this workflow attests, Flux takes it (platform/flux/README.md), and the job records the release once the
-  # cluster runs it. The platform unit first applies its two cluster operations through the private entry point pinned
-  # by that commit, one after the other: both take the private release lock, and the Private lane's admit counts them
-  # (private_lane.LOCK_JOBS).
-  observer-access:
-    name: Observer workload access
-    needs: [record]
-    if: >-
-      ${{ !cancelled()
-      && needs.record.result == 'success'
-      && github.repository == 'ziyixi/todofy'
-      && github.ref == 'refs/heads/main'
-      && needs.record.outputs.platform_deploy == 'true' }}
-    permissions:
-      contents: read
-      checks: read # the private release reads the commit's checks
-      packages: write # publishes the private images
-      deployments: write # records the private release
-      id-token: write # the cluster identity of the protected private publisher
-    uses: ./.github/workflows/private-release.yml
-    with:
-      revision: ${{ needs.record.outputs.platform_gitlink }}
-      source: ${{ needs.record.outputs.platform_source }}
-      operation: k3s-apply
-      manifests: platform/k3s/observer-discovery
-    # A cluster-only operation: no infrastructure secret or deploy setting reaches its runner.
-    secrets:
-      private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
-      PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
-      PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-      K3S_ACCESS_CLIENT_ID: ${{ secrets.K3S_ACCESS_CLIENT_ID }}
-      K3S_ACCESS_CLIENT_SECRET: ${{ secrets.K3S_ACCESS_CLIENT_SECRET }}
-      K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
-
-  services-tunnel-secret:
-    name: Data-plane tunnel secret sync
-    needs: [record, observer-access]
-    if: >-
-      ${{ !cancelled()
-      && needs.record.result == 'success'
-      && needs.observer-access.result == 'success'
-      && github.repository == 'ziyixi/todofy'
-      && github.ref == 'refs/heads/main'
-      && needs.record.outputs.platform_deploy == 'true' }}
-    permissions:
-      contents: read
-      checks: read # the private release reads the commit's checks
-      packages: write # publishes the private images
-      deployments: write # records the private release
-      id-token: write # the cluster identity of the protected private publisher
-    uses: ./.github/workflows/private-release.yml
-    with:
-      revision: ${{ needs.record.outputs.platform_gitlink }}
-      source: ${{ needs.record.outputs.platform_source }}
-      operation: k3s-sync-services-tunnel
-    # Reads only the active tunnel token via Cloudflare API and writes Secret/platform-services-tunnel alone.
-    secrets:
-      private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
-      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-      PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
-      PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-      K3S_ACCESS_CLIENT_ID: ${{ secrets.K3S_ACCESS_CLIENT_ID }}
-      K3S_ACCESS_CLIENT_SECRET: ${{ secrets.K3S_ACCESS_CLIENT_SECRET }}
-      K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
-
+  # cluster runs it. No job here logs in to the cluster.
   # The runtime's status API answers for every VPS release, and its release also carries the cluster's tunnel, the daily
   # backup and K3s's own upgrade (platform/k3s/platform/).
   platform-deploy:
     name: platform deploy
-    needs: [record, fleet-deploy, model-router-deploy, observer-access, services-tunnel-secret]
+    needs: [record, fleet-deploy, model-router-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.platform_deploy == 'true'
       && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy == 'false')
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false')
-      && needs.observer-access.result == 'success'
-      && needs.services-tunnel-secret.result == 'success' }}
+      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: production
@@ -1281,11 +1215,10 @@ jobs:
 
   # The private application runs what the private lane last settled. While that is older than main's newest green
   # commit, this starts the lane (the only path that releases it) on main, unless a lane run is already queued or
-  # running there; the lane works from the newest green commit itself. It waits for this run's own private release
-  # lock users (the platform release's cluster operations), so the lane's admit does not defer behind them.
+  # running there; the lane works from the newest green commit itself.
   private-deploy:
     name: Start the private lane
-    needs: [record, services-tunnel-secret]
+    needs: [record]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'

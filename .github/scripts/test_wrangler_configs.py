@@ -69,8 +69,8 @@ def release_source() -> str:
 # Worker/config identity comes from the per-app catalog; hosts remain Wrangler-owned.
 sys.path.insert(0, str(REPO / "tools" / "cloud-release"))
 sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
-import release_unit  # noqa: E402
-from catalog import load_catalog  # noqa: E402
+import release_unit  # noqa: E402 - found through the paths above
+from catalog import load_catalog  # noqa: E402 - as above
 
 PRODUCTION = load_catalog(REPO).worker_configs()
 # Home's read-only entrypoint for the app switcher's private rows, which every owner page's Worker binds

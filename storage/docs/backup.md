@@ -26,7 +26,7 @@ binding to another app; "Infra apply" creates the bucket (`infra/storage.tf`).
   `EXCLUDED_TABLES` in `backup.ts` names a table a backup must leave out (none today), and `SECRET_METADATA_KEYS` the
   metadata rows it leaves out: the Dropbox connection with its refresh token, a pending authorization and the
   cursor-signing key. Left out as well: SQLite's own tables and Cloudflare's `_cf_*` tables, among them the KV, which
-  holds only the Alarm jobs' own state, the times of the VPS, KV and code backups, and the count of refused keys. The
+  holds only the Alarm jobs' own state, the times of the VPS and code backups, and the count of refused keys. The
   Alarm is not data: a restored store sets its own.
 - **Layout.** Each job writes under its own prefix, named after the second it started:
   `backups/<job start>/tables/<table>/<n>.ndjson.gz` (one JSON array of the row's columns per line; a blob as
@@ -56,8 +56,8 @@ These backups hold key hashes, labels, namespaces, counts and times: no file con
 holds the [second copies](vps-backup.md#the-second-copy) of the VPS's backups (`vps-copies/`) and, for a short while
 still, those of a removed service (`kv-copies/`). The owner let these go: the temporary job in
 `worker/src/retired-copy.ts` counts them and their namespace folder in Dropbox, reports both as the Ops counters
-`retired_*`, and deletes them once a later change says how much may go. Both are private data. Keep the bucket private and
-keep downloads outside the repository.
+`retired_*`, and deletes both places, never more than was counted before. Both are private data. Keep the bucket private
+and keep downloads outside the repository.
 
 ## Automatic recovery from the second copy
 
@@ -146,7 +146,8 @@ format, schema version, table, primary key or column this release does not have)
 
 - **Dropbox.** The backup holds no connection: applications get `NOT_CONFIGURED` until the owner connects again in
   step 4. Their keys work as before: the backup holds every key's hash. On a new account the apps'
-  [pull-back](../../docs/backup-second-copies.md#pull-back-on-a-new-account) tries again every hour until then.
+  [pull-back](../../docs/backup-second-copies.md#pull-back-on-a-new-account) tries again every five minutes on their
+  first day, then every hour, until then.
   Reconnecting forgets the restored scan, as any new connection does; the namespace totals and tiers stay until the next
   scan sets the totals again.
 - **Continuations.** A new object signs list continuations with a new key, so a continuation from before the restore

@@ -1,6 +1,6 @@
 {
   "public": {
-    "(root)": 7,
+    "(root)": 4,
     ".github": 3,
     "codex-gateway": 7,
     "config": 1,
@@ -42,7 +42,7 @@
     "tools": 1,
     "tools/ai": 1,
     "tools/backup-restore": 3,
-    "tools/bazel": 32,
+    "tools/bazel": 30,
     "tools/bundle-size": 2,
     "tools/cf-guard": 3,
     "tools/clock-reads": 1,

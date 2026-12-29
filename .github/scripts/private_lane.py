@@ -13,11 +13,9 @@ deploy, Home's private catalogue differs from the released one or the dispatch f
 it, and `settle` checks that every step it needed did so. A dispatch on another ref is a rehearsal: the same logic for
 that ref's commit, releasing and deploying nothing.
 
-The release runs through Private release, whose `private-production` concurrency group the Deploy workflow's two
-callers (LOCK_JOBS: Observer workload access and Data-plane tunnel secret sync, before a VPS release) and Private
-operations share. GitHub keeps one running and one waiting entry per group and cancels the waiting one when another
-arrives, so admit defers a needed release (`busy`) while something else holds or waits for it: a Private operations run
-in flight, or a Deploy run in flight on main that has reached either of those jobs.
+The release runs through Private release, whose `private-production` concurrency group Private operations shares.
+GitHub keeps one running and one waiting entry per group and cancels the waiting one when another arrives, so admit
+defers a needed release (`busy`) while a Private operations run in flight holds or waits for it.
 `source` is the same choice of source for Private operations and Private administration. Both note
 (PRIVATE_LANE_QUEUED, `queued`) when main's head pins another private commit than the source's: a newer pin that waits
 behind this run for its own CI on main, so a log that releases an older pin says which one comes next.
@@ -57,12 +55,6 @@ GREEN_RUNS = 50
 
 CI_WORKFLOW = ".github/workflows/ci.yml"
 OPS_WORKFLOW = "private-ops.yml"
-# Deploy's jobs that take the private release lock (through Private release), each listed once its needs have finished;
-# the reusable workflow's own job is listed under it as "<name> / <job>". The second needs the first, so the two never
-# compete for the group's one pending entry (test_private_release_workflow.py holds this to deploy.yml's
-# private-release.yml callers).
-LOCK_JOBS = ("Observer workload access", "Data-plane tunnel secret sync")
-LOCK_WORKFLOW = "deploy.yml"  # the workflow whose runs call LOCK_JOBS
 MAIN = "refs/heads/main"
 # The states of a run that may hold or wait for the private release lock; each is read on its own, so a re-run of an
 # old run counts as much as a new one. RUNS is the page read per workflow and state.
@@ -297,39 +289,10 @@ def active_runs(
     return list(found.values())
 
 
-def lock_job_waiting(api: private_source.Api, repository: str, run_id: int) -> bool:
-    """Whether run `run_id` has reached one of LOCK_JOBS (or the reusable workflow's job under one) and that job has not
-    completed: it holds or waits for the private release lock. Every page is read until such a job or the end; a run
-    with more than JOB_PAGES pages of jobs fails closed."""
-    for page in range(1, JOB_PAGES + 1):
-        path = f"/repos/{repository}/actions/runs/{run_id}/jobs?filter=latest&per_page={JOBS_PER_PAGE}&page={page}"
-        jobs = _list(_get(api, path), "jobs")
-        for job in jobs[:JOBS_PER_PAGE]:
-            name = job.get("name")
-            if not isinstance(name, str):
-                raise Refused(UNAVAILABLE)
-            if lock_job(name) and job.get("status") != "completed":
-                return True
-        if len(jobs) < JOBS_PER_PAGE:
-            return False
-    raise Refused(UNAVAILABLE)
-
-
-def lock_job(name: str) -> bool:
-    """Whether a listed job's name is one of LOCK_JOBS or the reusable workflow's job under one."""
-    return any(name == lock or name.startswith(lock + " / ") for lock in LOCK_JOBS)
-
-
 def lock_busy(api: private_source.Api, repository: str) -> bool:
-    """Whether something holds or waits for the private release lock: a Private operations run in flight, or a Deploy
-    run in flight on main (any event) that has reached one of its LOCK_JOBS. A Deploy run short of those jobs is not: a
-    release that starts first holds the lock, and Deploy's lock jobs then queue behind it. Once they are listed, one of
-    them already holds or waits for the lock, and a release arriving then would replace (cancel) a waiting one."""
-    if active_runs(api, repository, OPS_WORKFLOW):
-        return True
-    return any(
-        lock_job_waiting(api, repository, run["id"]) for run in active_runs(api, repository, LOCK_WORKFLOW, "main")
-    )
+    """Whether something holds or waits for the private release lock: a Private operations run in flight. A release
+    arriving then would replace (cancel) a waiting one."""
+    return bool(active_runs(api, repository, OPS_WORKFLOW))
 
 
 def job_succeeded(api: private_source.Api, repository: str, run_id: int, name: str) -> bool:

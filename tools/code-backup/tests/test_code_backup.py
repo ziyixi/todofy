@@ -28,10 +28,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parents[2] / "packages" / "py-jobkit" / "src"))
 
-import backup  # noqa: E402
-import github_export  # noqa: E402
-import restore  # noqa: E402
-from jobkit import JobError, Response, StorageObjects  # noqa: E402
+import backup  # noqa: E402 - found through the paths above
+import github_export  # noqa: E402 - as above
+import restore  # noqa: E402 - as above
+from jobkit import JobError, Response, StorageObjects  # noqa: E402 - as above
 
 # Two days before a month and a year end: the runs of the next days look for the newest manifest across it.
 NOW = dt.datetime(2026, 12, 30, 10, 47, tzinfo=dt.UTC)

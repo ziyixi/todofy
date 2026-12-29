@@ -3264,12 +3264,12 @@ exec "$SYNTHETIC_GIT" "$@"
     def test_private_operations_remain_a_separate_recovery_entry_point(self):
         inputs = self.workflow["on"]["workflow_dispatch"]["inputs"]
         self.assertNotIn("private_operation", inputs)
-        # CI releases nothing; Deploy applies the cluster-only operations before a VPS rollout.
+        # CI and Deploy run no private operation.
         callers = {
             path.name: [name for name, job in workflow_data(path)["jobs"].items() if job.get("uses") == RELEASE]
             for path in (ROOT / ".github/workflows/ci.yml", ROOT / ".github/workflows/deploy.yml")
         }
-        self.assertEqual(callers, {"ci.yml": [], "deploy.yml": ["observer-access", "services-tunnel-secret"]})
+        self.assertEqual(callers, {"ci.yml": [], "deploy.yml": []})
 
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")
         # Dispatch, plus one monthly schedule that runs restore-check only (asserted with the operate job below).
@@ -3389,13 +3389,7 @@ exec "$SYNTHETIC_GIT" "$@"
         self,
     ):
         for name, job in self.jobs.items():
-            if name in ("observer-access", "services-tunnel-secret"):
-                self.assertEqual(job["permissions"]["id-token"], "write")
-                self.assertEqual(job["uses"], "./.github/workflows/private-release.yml")
-                self.assertNotIn("steps", job)
-                self.assertIn("github.ref == 'refs/heads/main'", job["if"])
-                self.assertIn("needs.gate.result == 'success'", job["if"])
-            elif name == "recall-extension-release":
+            if name == "recall-extension-release":
                 # Signs the extension zips' build provenance only (test_release_probes.py).
                 self.assertEqual(job["permissions"]["id-token"], "write")
                 self.assertEqual(
@@ -3454,7 +3448,9 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertNotIn("KUBECONFIG", environment)
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")
         choices = operations["on"]["workflow_dispatch"]["inputs"]["operation"]["options"]
-        self.assertTrue({"k3s-check", "k3s-plan", "k3s-apply", "k3s-cutover"} <= set(choices))
+        self.assertTrue(
+            {"k3s-check", "k3s-plan", "k3s-apply", "k3s-cutover", "k3s-sync-services-tunnel"} <= set(choices)
+        )
         self.assertTrue({"unit-02-infra-plan", "unit-02-infra-apply", "sync-02"} <= set(choices))
         self.assertNotIn("unit-02-release", choices)
         self.assertTrue({"unit-01-infra-plan", "unit-01-infra-apply", "sync-01"} <= set(choices))

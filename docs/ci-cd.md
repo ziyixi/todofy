@@ -12,13 +12,13 @@ credentials, production locks, deployment ordering and live verification.
 | --- | --- | --- |
 | [CI and deploy](../.github/workflows/ci.yml) | Every push; manual dispatch with `app` | Selected checks and artifacts; on `main`, the selected VPS images and the bootstrap bundle, the recipe's check-only preflights and the Recall extension. It releases no Worker, website or VPS service |
 | [Worker release](../.github/workflows/worker-release.yml) | Called by Deploy, by CI (check-only preflights), by reconcile and by the Private lane | One Worker's locked publication, verification and receipt |
-| [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Private Bazel: called by CI and by the Private lane. Private release: called by Deploy (the cluster-only operations before a VPS release), by the Private lane and by Private operations | Check and publish the pinned private source |
+| [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Private Bazel: called by CI and by the Private lane. Private release: called by the Private lane and by Private operations | Check and publish the pinned private source |
 | [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` (one Deploy started dispatches it itself) and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS (a new service without a release on record is named, not waited for) and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
 | [Settings](../.github/workflows/settings.yml) | When a `main` commit changes `model-router/settings/`, `newsletter/content-config/` or the `private` pin; when Deploy state records another Router or Newsletter release; hourly; manual | Writes Model Router's monthly budget and Home's ops policy / private error cards into D1, validates and publishes Newsletter's editorial settings as a signed Flux OCI artifact (`settings-newsletter`, readable by both the tested and running Newsletter images), and moves private `main` forward to the pinned commit. It does not wait for main's CI and releases nothing: branch CI checked them ([Settings](#settings)) |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
 | [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the chosen administrator directory (the private release scope, such as a new application's namespace, the private settings Flux takes from that repository, or [Flux](../platform/flux/README.md)'s `platform/flux/controllers` and `platform/flux/releases`), and the break-glass `k3s-restart` of one declared workload (Newsletter or the Codex gateway). The synthetic delivery checks verify signatures and a delayed image pull on disposable objects |
-| [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; when Deploy finds the private application behind; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
+| [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; when Deploy finds the private application behind; daily; manual | The only path that releases the private application, its cluster part through [Flux](../platform/flux/README.md#private-applications); redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)). Its other jobs keep the browsers' Ubuntu packages in the Actions cache for CI |
 | [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile and Infra apply run on `main` that did not skip (one that a job's token started is recorded with the next: GitHub sends no event for it); every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and Infra apply results, Deploy's newest apply, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml`; starts Settings when the version of Model Router or Newsletter that reads its settings changed ([Desired and observed state](#desired-and-observed-state)) |
@@ -88,8 +88,9 @@ GitHub's own.
 | Apply a held infrastructure change (delete, replace, forget, a vanished object) | Infra apply: `expect` from the Infrastructure summary of Personal cloud reconcile (it also prints the `gh workflow run` command with `expect` alone, to run only while `main` is still the summary's `Source`); `confirm_destructive` only for a reviewed delete, replace or forget; then reconcile `check` |
 | Complete a Worker receipt | Personal cloud reconcile, `record` with `record_app` and `record_deployment_id` |
 | Operate the private application | Private operations, choose `operation` |
+| Renew the cluster Tunnel's token | Private operations `k3s-sync-services-tunnel`, once Cloudflare holds the new token ([infra](../infra/README.md)) |
 | Change cluster-wide k3s access (the release scope, a new application's namespace) | Edit the private release scope's directory, pin it, then Private administration `k3s-plan` and `k3s-apply` |
-| Install or change Flux, or add a service it releases | Edit [platform/flux](../platform/flux/README.md), then Private administration `k3s-plan` and `k3s-apply` with `manifests` naming the directory |
+| Install or change Flux, add a service it releases, or change what the VPS observer may list | Edit [platform/flux](../platform/flux/README.md), then Private administration `k3s-plan` and `k3s-apply` with `manifests` naming the directory |
 | Rehearse the private lane on a branch | Private lane dispatched on that branch, optionally with `force_home`; nothing releases or deploys |
 | Repeat a private lane run | Dispatch Private lane on `main`, or `Re-run all jobs`; never `Re-run failed jobs`. A run that deferred its release (`busy`) is replayed by the next Deploy run (hourly), which starts the lane while the private application runs an older commit than main's newest green one, or by the lane's daily run (15:23 UTC) |
 | Update the website from Notion now | Home's 立即同步 |
@@ -412,15 +413,15 @@ Production secrets, credentials and private deployment outputs remain protected.
 Scheduled Personal cloud reconcile runs (and the one after each settled or deferred Private lane run) compare the live
 private sources with the pinned gitlink (or its newest settled release).
 
-Before each platform release, Deploy's observer access job first checks and applies the canonical read-only
-discovery grants through native Actions, from the release's own commit and its private pin; then the data-plane tunnel secret sync writes the tunnel's token. Both run
-through Private release, one after the other, so that while a release holds the `private-production` lock neither
-replaces the other as its one pending entry. The platform release waits for both and for the Fleet consumer, so a new
-observer does not arrive before its receiver or access is ready. A refused access plan preserves the running version.
+No job of Deploy holds a login to the cluster: every VPS service, and the private application's cluster part, arrives
+as a signed bundle that [Flux](../platform/flux/README.md) fetches. What a release cannot bring, because it is a right or
+a key, is applied by hand: cluster-wide grants, the VPS observer's list access included, by Private administration, and
+the cluster Tunnel's token by Private operations `k3s-sync-services-tunnel`.
 
 The private application is released only in the [Private lane](#private-lane), after CI. CI checks the pinned private
-source (Private Bazel) and releases nothing; Deploy grants the observer access a VPS release needs, but releases nothing
-private itself, not even after a dispatch of `all`; Private operations `release` publishes the private application again on demand.
+source (Private Bazel) and releases nothing; Deploy starts the lane while the private application is behind and releases
+nothing private itself, not even after a dispatch of `all`; Private operations `release` publishes the private
+application again on demand.
 Both paths give the publisher the same release inputs so it can recognize an unchanged version.
 Branch checks never deploy.
 
@@ -432,9 +433,8 @@ before the source's checkout or any private action runs `.github/scripts/private
 still be on `main` (`PRIVATE_SOURCE_NOT_ON_MAIN`) and be the newest released parent or descend from it
 (`PRIVATE_SOURCE_SUPERSEDED`); it prints `PRIVATE_SOURCE_FORWARD`. The Private lane's release passes its source and
 true; Private operations passes the newest green commit and requires the check for `release`, the one operation that
-writes a private release record; Deploy's two callers (Observer workload access and Data-plane tunnel secret sync) pass
-the platform release's source and no forward check. So a release that waited for the lock, or a re-run of an old run, never
-puts an older pin back.
+writes a private release record. So a release that waited for the lock, or a re-run of an old run, never puts an older
+pin back.
 
 Private operations and Private administration run on the newest commit on `main`'s history, up to the dispatched one,
 whose own newest completed CI run on `main` (push or dispatch, among the 50 newest runs) succeeded, with that
@@ -445,11 +445,12 @@ green source instead of failing the private entry point's own CI check.
 Actions prints each step's env, `with` and `run` text in the public log and masks only secrets, so every value the
 private release reads (its deploy settings `PRIVATE_DEPLOY_VARS` and the cluster CA `K3S_CLUSTER_CA` among them) is a
 `production` secret, never a repository variable; a test keeps every variable a workflow reads on a reviewed list of
-public switches. `release` refuses to start without either setting (`PRIVATE_DEPLOY_VARS_MISSING`,
-`K3S_CLUSTER_CA_MISSING`); deploy settings meant to be empty are `{}`.
-The jobs that reach the Kubernetes API (the four private release callers and Private administration) also pass the
-API transport's own Access token, `K3S_ACCESS_CLIENT_ID` and `K3S_ACCESS_CLIENT_SECRET` (optional: while both are empty
-the transport presents `PLATFORM_ACCESS_*`); the VPS deploy and the reconcile, which reach only the runtime API, do not.
+public switches. `release` refuses to start without the deploy settings (`PRIVATE_DEPLOY_VARS_MISSING`); settings meant
+to be empty are `{}`.
+The jobs that reach the Kubernetes API (Private operations, for everything but an ordinary `release`, and Private
+administration) also pass the API transport's own Access token, `K3S_ACCESS_CLIENT_ID` and `K3S_ACCESS_CLIENT_SECRET`
+(optional: while both are empty the transport presents `PLATFORM_ACCESS_*`). The Private lane, the VPS deploy and the
+reconcile reach only the runtime API and do not.
 
 The private release's own output stays in a runner file too; the public log gets fixed codes only, among them the
 deduplicated `PRIVATE_DIAGNOSTIC=<phase>,<source>,<code>` notices of `tools/bazel/ci/private_diagnostics.py`. A
@@ -476,8 +477,8 @@ line, as JSON string values and as `name = "value"` settings, become `***`; the 
 of the step has a name the tool treats as secret). The job's last steps seal it under the same key and upload only the
 ciphertext as the artifact `private-failure-logs-<operation>-<attempt>`, kept 3 days; the private repository's
 `ci/failure_logs.py` opens it. A run that times out or is cancelled keeps nothing. The same holds for every caller of
-the private release (the Private lane, Private operations and Deploy's cluster-only steps) and for Private
-administration, whose job does the same in its own steps.
+the private release (the Private lane and Private operations) and for Private administration, whose job does the same in
+its own steps.
 
 Home's release and resource reconciliation generate their private catalogue from
 the newest released private source on the selected source's history: the private commit of the newest successful
@@ -589,28 +590,28 @@ release_required=<b> attempt=<n>`:
 
 - `superseded`: the source is no longer on `main`'s history.
 - `ci_not_green`: the newest completed CI run at the source did not succeed.
-- `busy`: a release is needed while something holds or waits for the private release lock: a Private operations run
-  is queued, waiting, pending, requested or in progress, or a Deploy run in flight on `main` has reached its `Observer
-  workload access` or `Data-plane tunnel secret sync` job (listed and not completed; `private_lane.LOCK_JOBS`). A
-  Deploy run that has not reached those jobs does not hold the lane back. It is `admit`'s only deferral.
+- `busy`: a release is needed while something else holds or waits for the private release lock, which is a Private
+  operations run that is queued, waiting, pending, requested or in progress. Deploy never takes that lock. It is
+  `admit`'s only deferral.
 - `ready`: go. A run whose plan selected no release is not held by a busy lock, so Home's redeploy is not either.
 
-On `ready`, the lane's `Private deploy` runs Private release with the source and its gitlink, only on `main`, only
-when the plan selected a release (or a deferred one is owed, below) and only in the attempt `admit` decided in. Once it
+On `ready`, the lane's `Private deploy` runs Private release with the source and its gitlink, only on `main`, only when
+the plan selected a release (or a deferred one is owed, below) and only in the attempt `admit` decided in. Once it
 holds the private release lock it first requires the source to still be on `main` and forward of the newest release
 (`require_forward`, see [Private checks](#private-checks)); a release refused there fails `Private lane settled`, and
-the next lane run releases from its own newest green source. A verified release then records what each private
-application runs on the private repository's own `deploy-state` branch (its last step, `Record the release on the
-private ledger`, which holds that repository's write deploy key `TODOFY_PRIVATE_LEDGER_KEY`; the release step
-reads the workflows' last states with it; `PRIVATE_LEDGER_PUBLISHED <commit>`, `PRIVATE_LEDGER_UNCHANGED`,
-`PRIVATE_LEDGER_NO_DOCUMENT` when the release left none, or `PRIVATE_LEDGER_UNCONFIGURED` without the key), so the
-per-application details stay private while this repository's ledger names only the private unit's commit and state.
-`home` then compares Home's inputs against R: the gitlink when this run released it, otherwise the newest released
-private commit. Home is redeployed (`home-artifact`, then the lane's `Dashboard deploy` through the Worker release
-recipe with `forward_only`) for one of the reasons below. The recipe requires CI to have succeeded at the source and the
-source to be on `main`; when Home's newest verified release is from a newer commit (Deploy's `Dashboard deploy` of a
-later commit), the deploy is superseded (`release_superseded`) and changes nothing, and the next lane run compares
-Home's private inputs again:
+the next lane run releases from its own newest green source. The release publishes images and signed manifest bundles,
+[Flux](../platform/flux/README.md#private-applications) puts them on the cluster, and the job waits for the receipt
+that says so. A verified release then records what each private application runs on the private repository's own
+`deploy-state` branch (its last step, `Record the release on the private ledger`, which holds that repository's write
+deploy key `TODOFY_PRIVATE_LEDGER_KEY`; the release step reads the workflows' last states with it;
+`PRIVATE_LEDGER_PUBLISHED <commit>`, `PRIVATE_LEDGER_UNCHANGED`, `PRIVATE_LEDGER_NO_DOCUMENT` when the release left
+none, or `PRIVATE_LEDGER_UNCONFIGURED` without the key), so the per-application details stay private while this
+repository's ledger names only the private unit's commit and state. `home` then compares Home's inputs against R: the
+gitlink when this run released it, otherwise the newest released private commit. Home is redeployed (`home-artifact`,
+then the lane's `Dashboard deploy` through the Worker release recipe with `forward_only`) for one of the reasons below.
+The recipe requires CI to have succeeded at the source and the source to be on `main`; when Home's newest verified
+release is from a newer commit (Deploy's `Dashboard deploy` of a later commit), the deploy is superseded
+(`release_superseded`) and changes nothing, and the next lane run compares Home's private inputs again:
 
 - `owed`: a CI run on `main` after the commit of Home's receipt and up to the source (of the 30 newest, by the
   checked-out history) ran `Defer Home to the private lane`. Home also counts as owed when the 30 newest runs do not
@@ -663,12 +664,10 @@ keeps the registration of the private source that is actually running (its ops p
 redeploys Home (`owed` or `digest`); if only Home's deploy failed, the same dispatch finds nothing to release and
 redeploys Home.
 
-**Residual overlap.** `admit` defers only while a Deploy run on `main` has reached one of its two jobs that take the
-private release lock (`Observer workload access`, then `Data-plane tunnel secret sync`), or a Private operations run
-is in flight. Any other Deploy job, a VPS release included, can run while the lane's private
-release rolls out; the two are not serialized. A Private operations release that lands between `admit` and the lane's
-release can make the in-lock forward check refuse the lane's older source; that run fails `Private lane settled` and
-the next run settles.
+**Residual overlap.** `admit` defers only while a Private operations run is in flight. A Deploy run, its VPS releases
+included, can overlap the lane's private release; the two are not serialized. A Private operations release that lands
+between `admit` and the lane's release can make the in-lock forward check refuse the lane's older source; that run
+fails `Private lane settled` and the next run settles.
 
 ### Reconciliation follows the lane
 
@@ -862,8 +861,7 @@ exact-SHA green run already did. Private Bazel on `main` then runs verified: it 
 moved only forward) and does not repeat the private tests, the compiled ops policy check or the
 private Workers' binding check. It plans nothing either, since only the Private lane reads whether the release inputs
 changed: the lane's call passes `release: true` and gets that comparison alone. This is the one change on the private side; `sha` mode restores exact-SHA-only private
-verification. The private release, Home's private publication, observer access and production verification run as
-before.
+verification. The private release, Home's private publication and production verification run as before.
 
 The repository variable `CI_REUSE_MODE` is the switch. Unset (or `tree`) means the rules above. `sha` turns tree
 reuse off and restores the exact-SHA rule exactly: main plans the whole cumulative diff and reuses only an exact-SHA
@@ -995,18 +993,18 @@ it.
   For the three services outside Platform, only a revision-only rebuild with matching manifests, app declaration
   and runtime configuration can leave the running image in place. Changed Secret references count as changes.
   Use an explicit dispatch or the existing maintenance restart after rotating an installed Secret.
-  Platform still runs its access and Secret synchronization. The unit's job checks that `main`'s CI passed at the source and that no newer verified release superseded it, pushes and attests
+  Platform's release always runs, since it also carries the cluster's Tunnel, the backup and the K3s upgrade. The unit's
+  job checks that `main`'s CI passed at the source and that no newer verified release superseded it, pushes and attests
   the service's manifests at that commit, and waits until the cluster runs them; then it records the verified receipt
   ([flux-release](../tools/flux-release/README.md)). Nothing outside calls into the cluster to release, and Flux takes
-  only what Deploy on `main` attested. The platform release follows Fleet, Model Router, the observer access and the
-  tunnel secret; Newsletter's follows Model Router, the Codex gateway's follows Fleet, and `books-convert`'s
-  follows Books. Each service has its own lock (`<unit>-production`) and holds no other. While
-  `VPS_DEPLOY_ENABLED` is not `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and releases nothing there.
+  only what Deploy on `main` attested. The platform release follows Fleet and Model Router; Newsletter's follows Model
+  Router, the Codex gateway's follows Fleet, and `books-convert`'s follows Books. Each service has its own lock
+  (`<unit>-production`) and holds no other. While `VPS_DEPLOY_ENABLED` is not `true`, the record prints
+  `DEPLOY_VPS_DISABLED <unit>` and releases nothing there.
 - The website runs its own release workflow, which Deploy asks for unless one is already queued or running.
 - The private application (`private`) should run the newest folded green commit and runs the one the
-  [Private lane](#private-lane) last settled. While it is behind, Deploy starts the lane on `main`, after its own VPS
-  release's private lock users, unless a lane run is queued or running; the lane picks its own
-  source.
+  [Private lane](#private-lane) last settled. While it is behind, Deploy starts the lane on `main`, unless a lane run
+  is queued or running; the lane picks its own source.
 
 A variable whose live value differs from the file fails the run (`DEPLOY_STATE_VARIABLE_DRIFT <NAME>`) after it is
 recorded. `.github/scripts/test_deploy_state_workflow.py` holds the file to exactly the variables the workflows read and
