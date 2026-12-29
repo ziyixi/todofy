@@ -46,6 +46,7 @@ INGEST_DAILY_BYTE_LIMIT = "268435456"
 INGEST_SENDER_POLICY = "observe"
 # contracts/ops-v1 status() returns https://<PUBLIC_HOST>/ as ui_url; the same host as the route.
 PUBLIC_HOST = "mail-hero.ziyixi.science"
+ACCESS_AGENT_TOKENS = "738d066e25162b1b656557f6732ae91a.access"
 
 [[d1_databases]]
 binding = "DB"

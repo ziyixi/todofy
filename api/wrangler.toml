@@ -154,3 +154,4 @@ props = { access = "read-write" }
 PUBLIC_HOST = "api.ziyixi.science"
 ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"
 ACCESS_AUDIENCE = "cabc211bfe8ff956edaccada886597b668937c49c38eba2d2dbe5daf3e40cee1"
+ACCESS_AGENT_TOKENS = "738d066e25162b1b656557f6732ae91a.access"

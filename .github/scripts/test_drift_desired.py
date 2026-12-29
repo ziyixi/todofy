@@ -187,6 +187,7 @@ class DesiredState(unittest.TestCase):
         self.assertEqual(
             {(name, b["type"]) for name, b in bindings.items() if b["source"] == "config"},
             {
+                ("ACCESS_AGENT_TOKENS", "plain_text"),
                 ("ACCESS_AUDIENCE", "plain_text"),
                 ("ACCESS_ISSUER", "plain_text"),
                 ("ASSETS", "assets"),
