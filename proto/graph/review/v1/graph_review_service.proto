@@ -410,7 +410,7 @@ message ReviewSource {
   string canonical_url = 4 [(google.api.field_behavior) = REQUIRED];
   // When the graph first saw the document.
   google.protobuf.Timestamp first_observed_time = 5 [(google.api.field_behavior) = OPTIONAL];
-  // When the document came out; absent when it does not say, and for an insight.
+  // When the document came out, never after first_observed_time; absent when it does not say, and for an insight.
   google.protobuf.Timestamp publish_time = 6 [(google.api.field_behavior) = OPTIONAL];
 }
 
