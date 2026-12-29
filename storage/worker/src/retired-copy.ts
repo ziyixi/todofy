@@ -2,10 +2,10 @@
  * The backups that a removed service left behind: the namespace `kv-copies` in Dropbox and the prefix `kv-copies/` of
  * the backup bucket, which nothing writes, reads or prunes any more. The owner let both go on 2026-12-26.
  *
- * Temporary, in two steps. First the Alarm's `retired` job counts what each place holds, and Ops reports it (counters
- * `retired_*`). Then a change puts those counts into LET_GO, and the job deletes both places, exactly these two and
- * only while neither holds more than was let go; it counts again, and forgets the namespace once both are empty. The
- * change after that takes this file out.
+ * Temporary, in two steps. First the Alarm's `retired` job counted what each place holds, and Ops reports it (counters
+ * `retired_*`). Those counts are in LET_GO now, and the job deletes both places, exactly these two and only while
+ * neither holds more than was let go; it counts again, and forgets the namespace once both are empty. The next change
+ * takes this file out.
  *
  * It looks only while Storage still knows the namespace (its `namespaces` row), so a store that never held one does
  * nothing. Logs and counters carry counts only.
@@ -33,8 +33,11 @@ export interface Places {
   readonly bucket: Held;
   readonly folder: Held;
 }
-/** What the owner let go, as counted before; null: only count. */
-export const LET_GO: Places | null = null;
+/** What the owner let go, as the job counted it on 2026-12-28; null: only count. */
+export const LET_GO: Places | null = {
+  bucket: { files: 65, bytes: 75_377_467 },
+  folder: { files: 83, bytes: 98_187_743 },
+};
 
 export interface RetiredState {
   /** The LET_GO this was done for, as JSON: another one is another run. */
