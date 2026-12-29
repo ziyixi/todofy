@@ -459,8 +459,6 @@
 {"checked_at": null, "merged_at": "2026-12-14T08:42:39Z", "source": "36055b85e90007a8b1391a0983db5e44c040a308", "units": {"codex-gateway": "2026-12-14T09:02:01Z", "kv-store": "2026-12-14T09:00:49Z", "platform": "2026-12-14T09:03:29Z", "ui": "2026-12-14T08:59:59Z"}},
 {"checked_at": null, "merged_at": "2026-12-14T08:41:10Z", "source": "ac4f49d19d0ff4a4648e0a1c576fa29f213e8fe7", "units": {"private": "2026-12-14T08:50:15Z", "ui": "2026-12-14T08:45:20Z"}},
 {"checked_at": null, "merged_at": "2026-12-14T08:18:46Z", "source": "70b4b3fd06c3823ab843a1e4a31bfceddab19a6c", "units": {"private": "2026-12-14T08:36:35Z", "ui": "2026-12-14T08:22:31Z"}},
-{"checked_at": null, "merged_at": "2026-12-14T07:49:29Z", "source": "5f35caecc8d56bf32a20a68d86ee8dac65ec4505", "units": {"dashboard": "2026-12-14T08:16:40Z", "mail-hero": "2026-12-14T07:58:18Z", "personal-mcp": "2026-12-14T08:00:15Z", "private": "2026-12-14T08:13:30Z", "todofy": "2026-12-14T07:58:19Z", "ui": "2026-12-14T07:57:26Z", "watch": "2026-12-14T07:59:13Z"}},
-{"checked_at": null, "merged_at": "2026-12-14T06:50:12Z", "source": "ef28fd52068c9618bb70a8c64e271296cb8570f4", "units": {"newsletter-console": "2026-12-14T06:55:32Z", "todofy": "2026-12-14T06:55:47Z", "ui": "2026-12-14T06:54:47Z"}},
-{"checked_at": null, "merged_at": "2026-12-14T06:24:48Z", "source": "fa2807d23c6937fd35af62da81b03a0880dd2db7", "units": {"dashboard": "2026-12-14T06:47:44Z", "private": "2026-12-14T06:44:41Z", "storage": "2026-12-14T06:33:29Z", "ui": "2026-12-14T06:32:42Z"}}
+{"checked_at": null, "merged_at": "2026-12-14T07:49:29Z", "source": "5f35caecc8d56bf32a20a68d86ee8dac65ec4505", "units": {"dashboard": "2026-12-14T08:16:40Z", "mail-hero": "2026-12-14T07:58:18Z", "personal-mcp": "2026-12-14T08:00:15Z", "private": "2026-12-14T08:13:30Z", "todofy": "2026-12-14T07:58:19Z", "ui": "2026-12-14T07:57:26Z", "watch": "2026-12-14T07:59:13Z"}}
 ]
 }
