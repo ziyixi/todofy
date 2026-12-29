@@ -29,7 +29,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Code backup](../.github/workflows/code-backup.yml) | Daily; manual; a push that changes the backup only rehearses it | Backs up both code repositories into Dropbox through Storage, then restores and checks what it wrote ([code-backup](../tools/code-backup/README.md)) |
 | [Tasks Mac app](../.github/workflows/tasks-mac.yml) | Every push that changes its inputs; manual | Builds and tests the Mac app when it differs from the one already built; on `main` signs it and publishes it as a GitHub Release with its update feed ([Tasks Mac](../tasks/mac/README.md)) |
 | [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason; the private repository runs the same script itself ([Branch hygiene](branch-hygiene.md#finished-branches)) |
-| [Open pull request](../.github/workflows/open-pull-request.yml) | Dispatched by `tools/pull-request/open_pr.py` | Opens a pushed branch's pull request as the machine account ([Opening a pull request](#opening-a-pull-request)) |
+| [Open pull request](../.github/workflows/open-pull-request.yml) | Dispatched by `tools/pull-request/open_pr.py`; a pull request opened with the owner's sign-in | Opens a pushed branch's pull request as the machine account ([Opening a pull request](#opening-a-pull-request)) |
 | [Secrets sync](../.github/workflows/secrets-sync.yml) | Hourly; when `config/github-secrets.toml` or the tool changes on `main`; manual with `mode` | Copies each changed 1Password item into its Actions secret, puts back a secret changed or deleted on GitHub, deletes retired ones; fails on any of those hand changes and on a secret the file does not name ([Secrets from 1Password](#secrets-from-1password)) |
 
 Every workflow of both repositories has an entry in [`config/github-workflows.toml`](../config/github-workflows.toml):
@@ -915,6 +915,14 @@ Work by agents carries the name of the machine account `ziyixi-robot`, not the o
   It starts the Open pull request workflow, which holds the machine account's token, and prints the number and address
   once the pull request is there. Pushing, editing the text (`gh api -X PATCH`), checks and the merge stay as they are:
   CI runs on the push and does not look at who opened a pull request.
+
+  One opened with the owner's sign-in all the same, by an agent that forgot or by the owner's own click, is handed over
+  within a minute: the same workflow closes it, opens another from the branch with the same title, text and draft state,
+  and leaves the new number in a comment on the old one. Go on with the new one; the branch and its checks are untouched.
+  If GitHub refuses the new one, the old one opens again and the run is red.
+
+  Who pressed merge shows only on the pull request's page, not on the commit. It stays the sign-in the agent works with:
+  merging as the machine account would need a token that may also change workflow files.
 - **The branch's commits**, which the squash lists as co-authors, and which land unchanged on the private `main`. Their
   author is `ziyixi-robot <374104749+ziyixi-robot@users.noreply.github.com>`. The owner's Mac sets it for every checkout
   of the two repositories and the cloud sessions' environment sets it as `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`;

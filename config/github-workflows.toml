@@ -197,7 +197,7 @@ watch = "dispatch"
 file = "open-pull-request.yml"
 repository = "public"
 name = "open_pull_request"
-purpose = "Opens an agent's pull request as the machine account, so that main's commits carry that name; without it they carry the owner's."
+purpose = "Opens an agent's pull request as the machine account, also one opened with the owner's sign-in, so that main's commits carry that name."
 schedule = []
 watch = "dispatch"
 

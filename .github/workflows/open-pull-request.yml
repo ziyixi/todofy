@@ -2,8 +2,9 @@ name: Open pull request
 
 # Opens a branch's pull request as the machine account, because the squash commit's author is whoever opened the pull
 # request (docs/ci-cd.md#opening-a-pull-request). Agents start it with tools/pull-request/open_pr.py; they push, edit,
-# check and merge with their own sign-in as before, and never hold this token. The branch and the text are public the
-# moment they are pushed or opened, so the log may show them.
+# check and merge with their own sign-in as before, and never hold this token. A pull request that was opened with the
+# owner's sign-in all the same is handed over: closed, and opened again from the same branch with the same text. The
+# branch and the text are public the moment they are pushed or opened, so the log may show them.
 on:
   workflow_dispatch:
     inputs:
@@ -18,23 +19,55 @@ on:
       body:
         description: The pull request's description
         type: string
-        required: true
+        default: ''
       draft:
         description: Open it as a draft
         type: boolean
         default: false
+      replaces:
+        description: The number of the branch's open pull request to close first
+        type: string
+        default: ''
+  pull_request:
+    types: [opened]
 
 permissions: {}
 
 # Two requests for one branch take turns: GitHub refuses the second while the first's pull request is open.
 concurrency:
-  group: open-pull-request-${{ inputs.branch }}
+  group: open-pull-request-${{ github.event_name }}-${{ inputs.branch || github.head_ref }}
   cancel-in-progress: false
 
 jobs:
+  hand-over:
+    name: Hand over a pull request of the owner's sign-in
+    # Only from this repository's own branches: a fork's pull request keeps its author.
+    if: >-
+      github.event_name == 'pull_request'
+      && github.base_ref == 'main'
+      && github.event.pull_request.user.login == github.repository_owner
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # starts this workflow on main, whose other job holds the token
+    steps:
+      - name: Ask for the same pull request by the machine account
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          REPLACES: ${{ github.event.pull_request.number }}
+        run: |
+          jq -n '{ref: "main", inputs: {branch: env.BRANCH, title: env.TITLE, body: env.BODY, draft: env.DRAFT,
+              replaces: env.REPLACES}}' |
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/open-pull-request.yml/dispatches" --input -
+
   open:
     name: Open the pull request
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The token is a production secret; `deployment: false` records no deployment, so the release receipts never see
@@ -50,7 +83,25 @@ jobs:
           TITLE: ${{ inputs.title }}
           BODY: ${{ inputs.body }}
           DRAFT: ${{ inputs.draft }}
-        # The owner's prefix keeps `head` to this repository's own branches.
+          REPLACES: ${{ inputs.replaces }}
+        # The owner's prefix keeps `head` to this repository's own branches. GitHub allows one open pull request per
+        # branch, so the replaced one closes first and opens again when the new one is refused.
         run: |
-          gh api -X POST "repos/$GITHUB_REPOSITORY/pulls" -f base=main -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" \
-            -f title="$TITLE" -f body="$BODY" -F draft="$DRAFT" --jq .html_url
+          pulls="repos/$GITHUB_REPOSITORY/pulls"
+          if [ -n "$REPLACES" ]; then
+            if [ "$(gh api "$pulls/$REPLACES" --jq '.state + " " + .head.ref')" != "open $BRANCH" ]; then
+              echo "PULL_REQUEST_KEPT number=$REPLACES: no open pull request of this branch"
+              exit 0
+            fi
+            gh api -X PATCH "$pulls/$REPLACES" -f state=closed --silent
+          fi
+          if ! url="$(gh api -X POST "$pulls" -f base=main -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" \
+            -f title="$TITLE" -f body="$BODY" -F draft="$DRAFT" --jq .html_url)"; then
+            if [ -n "$REPLACES" ]; then gh api -X PATCH "$pulls/$REPLACES" -f state=open --silent; fi
+            exit 1
+          fi
+          echo "$url"
+          if [ -n "$REPLACES" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$REPLACES/comments" --silent \
+              -f body="Go on in $url: the same branch and text, opened by the machine account so that the commit on \`main\` carries its name. Next time open it with \`tools/pull-request/open_pr.py\` (docs/ci-cd.md, \"Opening a pull request\")."
+          fi
