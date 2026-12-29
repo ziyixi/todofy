@@ -24,8 +24,10 @@ import plan
 
 Release = dict[str, str]
 
-# Git with a time limit and retries.
+# Git with a time limit. One short attempt: the lookups that fetch share REUSE_BUDGET_SECONDS, and go on without a
+# commit that did not come.
 GIT_REMOTE = Path(__file__).absolute().parents[3] / ".github/scripts/git_remote.py"
+GIT_REMOTE_LIMITS = ("--attempts", "1", "--limit", "10")
 # Sleeps between the three attempts of one read.
 GET_RETRY_DELAYS = (2, 5)
 REQUEST_TIMEOUT = 20
@@ -622,7 +624,7 @@ def fetch_pull_head(number: int, head: str) -> bool:
     if present():
         return True
     fetch = ("fetch", "--no-tags", "--no-write-fetch-head", "--quiet", "origin", f"refs/pull/{number}/head")
-    subprocess.run([sys.executable, str(GIT_REMOTE), *fetch], capture_output=True, check=False)
+    subprocess.run([sys.executable, str(GIT_REMOTE), *GIT_REMOTE_LIMITS, *fetch], capture_output=True, check=False)
     return present()
 
 

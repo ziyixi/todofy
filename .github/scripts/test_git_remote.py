@@ -1,8 +1,8 @@
-"""Every Git command of the workflows that uses the network has a time limit and retries (rule WORKFLOW).
+"""Every Git command of this repository's workflows that uses the network has a time limit and retries (rule WORKFLOW).
 
 git_remote.py gives them both: its own tests run it on a stand-in `git`. The rest looks for a network command beside it:
-in the text of every workflow, composite action and shell script of .github, and in the lists of the Python programs
-there and in tools/bazel/ci, which the workflows run.
+in the text of every workflow, composite action and shell script of .github, in its Python programs, and in those of
+tools/bazel/ci that a workflow names. The private repository's own programs are not read here.
 """
 
 import ast
@@ -20,61 +20,125 @@ import git_remote
 
 ROOT = Path(__file__).absolute().parents[2]
 NETWORK = ("clone", "fetch", "ls-remote", "pull", "push")
-COMMAND = re.compile(
-    r"(?<![\w.-])git(?:\s+(?:-[cC]\s+\S+|--?[a-z][\w.-]*(?:=\S+)?))*"
-    rf"\s+(?:{'|'.join(NETWORK)}|remote\s+update|submodule\s+update)\b(?P<arguments>[^\n]*)"
+# Of these only `git remote update` and `git submodule update` use it.
+WITH_UPDATE = ("remote", "submodule")
+WORDS = rf"(?:{'|'.join(NETWORK)}|(?:{'|'.join(WITH_UPDATE)})\s+update)"
+VALUE = r"""(?:"[^"]*"|'[^']*'|[^\s"'])+"""
+SHELL = re.compile(
+    rf"(?<![\w.\"'-])git(?:\s+(?:-[cC]\s+{VALUE}|--?[a-z]{VALUE}))*\s+{WORDS}(?![\w-])(?P<arguments>[^\n]*)"
 )
-# A repository on the runner's own disk: no network.
-LOCAL = re.compile(r"\s\.\.?/")
+# Python in a workflow's text: `["git", "-C", path, "fetch", …]`.
+LISTED = re.compile(rf"""["']git["']\s*,[^\]\n]*?["'](?:{"|".join(NETWORK)})["'][^\]\n]*""")
+# The command's repository lies on the runner's own disk: no network.
+LOCAL = re.compile(r"(?:\s+-\S+)*\s+\.\.?/")
 FIX = "write `python3 .github/scripts/git_remote.py <arguments>` (in Python: git_remote.run)"
 
 
 def shell_commands(text: str) -> list[str]:
     """The network commands in shell text, without the comments."""
-    lines = (line for line in text.replace("\\\n", " ").splitlines() if not line.lstrip().startswith("#"))
-    found = (match for line in lines for match in COMMAND.finditer(line))
-    return [" ".join(match[0].split()) for match in found if not LOCAL.search(match["arguments"])]
+    lines = [line for line in text.replace("\\\n", " ").splitlines() if not line.lstrip().startswith("#")]
+    found = [match[0] for line in lines for match in SHELL.finditer(line) if not LOCAL.match(match["arguments"])]
+    found += [match[0] for line in lines for match in LISTED.finditer(line)]
+    return [" ".join(command.split()) for command in found]
+
+
+def is_git(node: ast.AST) -> bool:
+    """`"git"`, or a name for it: `git`, `self.git`, `_git` and, in a list, `*git`."""
+    if isinstance(node, ast.Starred):
+        return is_git(node.value)
+    name = node.value if isinstance(node, ast.Constant) else getattr(node, "attr", getattr(node, "id", None))
+    return isinstance(name, str) and name.lstrip("_") == "git"
+
+
+def uses_network(arguments: list[ast.expr]) -> bool:
+    """Whether what follows `git` names such a command: the first word that is no option nor an option's value."""
+    words = [item.value if isinstance(item, ast.Constant) else None for item in arguments]
+    while words and (words[0] is None or str(words[0]).startswith("-")):
+        words = words[2 if words[0] in ("-c", "-C") else 1 :]
+    return bool(words) and (words[0] in NETWORK or (words[0] in WITH_UPDATE and words[1:2] == ["update"]))
 
 
 def python_commands(text: str) -> list[str]:
-    """The lists in a Python program that are such a command: `["git", "fetch", …]`, or with another start."""
-    return [
-        ast.unparse(node)
-        for node in ast.walk(ast.parse(text))
-        if isinstance(node, ast.List)
-        and any(isinstance(item, ast.Constant) and item.value in NETWORK for item in node.elts)
-        and re.search(r"\bgit\b", ast.unparse(node))
-    ]
+    """The network commands in a Python program: `["git", "fetch", …]`, a tuple of it, or a call `git("fetch", …)`."""
+    found = []
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.List | ast.Tuple):
+            command = node.elts
+        elif isinstance(node, ast.Call):
+            command = [node.func, *node.args]
+        else:
+            continue
+        if command and is_git(command[0]) and uses_network(command[1:]):
+            found.append(ast.unparse(node))
+    return found
 
 
 class EveryNetworkCommandTest(unittest.TestCase):
     def test_no_workflow_or_script_uses_the_network_without_a_limit(self) -> None:
-        found = []
-        for path in sorted(path for folder in (".github", "tools/bazel/ci") for path in (ROOT / folder).rglob("*")):
-            if path.suffix in (".yml", ".yaml", ".sh"):
-                commands = shell_commands(path.read_text(encoding="utf-8"))
-            elif path.suffix == ".py" and not path.name.startswith("test_"):
-                commands = python_commands(path.read_text(encoding="utf-8"))
-            else:
-                continue
+        shell = {
+            path: path.read_text(encoding="utf-8")
+            for path in sorted((ROOT / ".github").rglob("*"))
+            if path.suffix in (".yml", ".yaml", ".sh")
+        }
+        workflows = "\n".join(shell.values())
+        programs = [path for path in sorted((ROOT / ".github").rglob("*.py")) if not path.name.startswith("test_")]
+        named = [path for path in sorted((ROOT / "tools/bazel/ci").glob("*.py")) if path.name in workflows]
+        self.assertIn("releases.py", [path.name for path in named])
+        found = [f"{path.relative_to(ROOT)}: {command}" for path in shell for command in shell_commands(shell[path])]
+        for path in [*programs, *named]:
+            commands = python_commands(path.read_text(encoding="utf-8"))
             found += [f"{path.relative_to(ROOT)}: {command}" for command in commands]
         self.assertFalse(found, f"no time limit and no retry (rule WORKFLOW); {FIX}:\n" + "\n".join(found))
 
-    def test_what_counts_as_a_network_command(self) -> None:
-        for text, commands in (
-            ("  git fetch origin main\n", ["git fetch origin main"]),
-            ('  if ! git -C a -c b=c --no-pager push "$x"; then\n', ['git -C a -c b=c --no-pager push "$x"; then']),
-            ("  git fetch \\\n    --quiet origin\n", ["git fetch --quiet origin"]),
-            ("  timeout 60 git ls-remote origin\n", ["git ls-remote origin"]),
-            ("  # git fetch would hang\n  git log origin/main\n  limited fetch\n", []),
-            ("  python3 .github/scripts/git_remote.py fetch origin main\n", []),
-            ("  git -C private fetch --quiet ../.private-baseline main\n", []),
+    def test_a_network_command_in_shell_is_found(self) -> None:
+        for text in (
+            "git fetch origin main",
+            'if ! git -C a -c b=c --no-pager push "$x"; then',
+            'git -c "http.extraheader=AUTHORIZATION: basic $T" fetch origin',
+            "git -c http.extraheader='AUTHORIZATION: basic' ls-remote origin",
+            "timeout 60 git ls-remote origin",
+            "git clone https://example.invalid/a ./dest",
+            "git fetch origin main > ../out.log",
+            "git push origin x && ./deploy.sh",
+            "git submodule update --init",
+            'subprocess.run(["git", "fetch", "origin"], check=True)',
+            "subprocess.run(['git', '-C', path, 'push'], check=True)",
         ):
             with self.subTest(text=text):
-                self.assertEqual(shell_commands(text), commands)
-        self.assertEqual(python_commands('run(["git", "fetch", "origin"])'), ["['git', 'fetch', 'origin']"])
-        self.assertEqual(python_commands('run([*git, "push"])'), ["[*git, 'push']"])
-        self.assertEqual(python_commands('events = ["push", "schedule"]\nrun(["git", "log"])'), [])
+                self.assertEqual(len(shell_commands(f"  {text}\n")), 1)
+        self.assertEqual(shell_commands("  git fetch \\\n    --quiet origin\n"), ["git fetch --quiet origin"])
+
+    def test_other_shell_is_left_alone(self) -> None:
+        for text in (
+            "# git fetch would hang",
+            "git log origin/main",
+            "git fetch-pack",
+            "git submodule status",
+            "limited fetch origin",
+            "python3 .github/scripts/git_remote.py fetch origin main",
+            "git -C private -c protocol.file.allow=always fetch --quiet --no-tags ../.private-baseline main",
+            'subprocess.run(["git", "log"]); events = ["push"]',
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(shell_commands(f"  {text}\n"), [])
+
+    def test_a_network_command_in_python_is_found_and_nothing_else(self) -> None:
+        for text, count in (
+            ('run(["git", "fetch", "origin"])', 1),
+            ('run([*git, "push"])', 1),
+            ('run(["git", "-C", str(root), "-c", "a=b", "--no-pager", "clone", url])', 1),
+            ('command = ("git", "pull")', 1),
+            ('git("ls-remote", "origin")', 1),
+            ('self._git("fetch")', 1),
+            ('run(["git", "submodule", "update"])', 1),
+            ('git_remote.run("-C", str(root), "fetch", "origin")', 0),
+            ('run(["git", "stash", "push"])', 0),
+            ('run(["git", "remote", "get-url", "push"])', 0),
+            ('run(["docker", "push", "git/x"])', 0),
+            ('events = ["push", "schedule"]', 0),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(len(python_commands(text)), count)
 
 
 class GitRemoteTest(unittest.TestCase):
@@ -121,17 +185,22 @@ class GitRemoteTest(unittest.TestCase):
                 result, calls, _ = self.ask()
                 self.assertEqual((result.returncode, calls), (128, 1))
 
-    def test_a_silent_remote_is_asked_again(self) -> None:
-        self.answers("exec sleep 60", "echo whole")
+    def test_a_silent_remote_is_asked_again_and_nothing_of_the_attempt_goes_on(self) -> None:
+        # As Git does, it waits for a transport of its own, which holds the output open.
+        self.answers(f"echo connecting >&2; sleep 60 & echo $! > {self.folder}/transport; wait", "echo whole")
         begin = time.monotonic()
         result, calls, _ = self.ask(limit=0.5)
         self.assertEqual((result.returncode, result.stdout, calls), (0, "whole\n", 2))
-        self.assertLess(time.monotonic() - begin, 30)
+        self.assertLess(time.monotonic() - begin, git_remote.GRACE)
+        transport = (self.folder / "transport").read_text().strip()
+        state = subprocess.run(["ps", "-o", "stat=", "-p", transport], capture_output=True, text=True, check=False)
+        self.assertIn(state.stdout.strip()[:1], ("", "Z"))
 
     def test_a_remote_that_stays_silent_fails_with_the_status_of_timeout(self) -> None:
-        self.answers(*["exec sleep 60"] * 3)
+        self.answers(*["echo connecting >&2; exec sleep 60"] * 3)
         result, calls, _ = self.ask(limit=0.5)
-        self.assertEqual((result.returncode, result.stderr, calls), (124, "no answer in 0.5 seconds\n", 3))
+        self.assertEqual((result.returncode, calls), (124, 3))
+        self.assertEqual(result.stderr, "connecting\nno answer in 0.5 seconds\n")
 
     def test_a_git_that_does_not_end_when_asked_is_killed(self) -> None:
         self.answers("trap '' TERM; while :; do sleep 0.1; done", "echo whole")
@@ -140,14 +209,20 @@ class GitRemoteTest(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, calls), (0, "whole\n", 2))
 
     def test_the_command_line_runs_git_and_ends_as_it_does(self) -> None:
+        def command(*arguments: str) -> subprocess.CompletedProcess[str]:
+            program = [sys.executable, git_remote.__file__, *arguments]
+            return subprocess.run(program, capture_output=True, text=True, check=False)
+
         self.answers("echo out; echo err >&2; exit 0")
-        result = subprocess.run(
-            [sys.executable, git_remote.__file__, "fetch", "origin"], capture_output=True, text=True, check=False
-        )
+        result = command("fetch", "--quiet", "origin", "--limit")
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "out\n", "err\n"))
+        self.assertEqual((self.folder / "calls").read_text(), "fetch --quiet origin --limit\n")
         self.answers('echo "couldn\'t find remote ref" >&2; exit 128')
-        ended = subprocess.run([sys.executable, git_remote.__file__, "fetch"], capture_output=True, check=False)
-        self.assertEqual(ended.returncode, 128)
+        self.assertEqual(command("fetch").returncode, 128)
+        # One attempt of its own length, for a step that can do without the answer.
+        self.answers("exec sleep 60", "exit 0")
+        result = command("--attempts", "1", "--limit", "0.5", "fetch", "origin")
+        self.assertEqual((result.returncode, result.stderr), (124, "no answer in 0.5 seconds\n"))
 
 
 if __name__ == "__main__":

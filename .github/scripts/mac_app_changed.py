@@ -26,6 +26,7 @@ import argparse
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from collections.abc import Mapping
 from fnmatch import fnmatch
@@ -105,9 +106,9 @@ def decide(root: Path, environment: Mapping[str, str]) -> tuple[bool, str]:
 def release_commit(root: Path) -> str:
     """The commit that the release of this checkout's build names, or nothing when main's newest app differs."""
     git = ["git", "-C", str(root)]
-    git_remote.run(
-        "-C", str(root), "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"
-    ).check_returncode()
+    fetched = git_remote.run("-C", str(root), "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main")
+    sys.stderr.write(fetched.stderr)
+    fetched.check_returncode()
     built, newest = subprocess.check_output([*git, "rev-parse", "HEAD", "origin/main"], text=True).split()
     if not subprocess.check_output([*git, "diff", "--name-only", built, newest, "--", ".github/workflows"]):
         return built
