@@ -73,6 +73,12 @@ test("two service bindings: Storage's BackupObjects and Home's switcher rows", (
 });
 
 // W2: the AUD of the Access application "watch" (infra/README.md "Adding an app" step 4), never the placeholder.
-varsCase({ config, values, INJECTED, host: HOST, names: ['ACCESS_AUDIENCE', 'ACCESS_ISSUER', 'PUBLIC_HOST'] });
+varsCase({
+  config,
+  values,
+  INJECTED,
+  host: HOST,
+  names: ['ACCESS_AGENT_TOKENS', 'ACCESS_AUDIENCE', 'ACCESS_ISSUER', 'PUBLIC_HOST'],
+});
 
 compatibilityDateCase({ APP, config });

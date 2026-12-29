@@ -111,3 +111,4 @@ ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"
 # apply" and read as in infra/README.md "Adding an app" step 4; its application id is in infra/ids.tf. "Infra drift"
 # compares this value with the application's every day.
 ACCESS_AUDIENCE = "faa4baa704bba09670265053427cb88ba1047384cbc849b15dc7d3a732e3b576"
+ACCESS_AGENT_TOKENS = "738d066e25162b1b656557f6732ae91a.access"

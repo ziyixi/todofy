@@ -87,3 +87,4 @@ ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"
 # every day. The machine routes' Bypass application has its own AUD, which nothing checks: the Worker checks their
 # tokens itself.
 ACCESS_AUDIENCE = "6ebe1c2a23c8c54e49d4ea7c2c3d014d72b2835d8b045df00a12107d049bc8b1"
+ACCESS_AGENT_TOKENS = "738d066e25162b1b656557f6732ae91a.access"

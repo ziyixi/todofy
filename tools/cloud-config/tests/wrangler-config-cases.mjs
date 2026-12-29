@@ -99,6 +99,11 @@ export function varsCase({ config, values, INJECTED, host, names, optional = [] 
     assert.match(config.vars.ACCESS_ISSUER, ISSUER);
     assert.match(config.vars.ACCESS_AUDIENCE, /^[0-9a-f]{64}$/);
     assert.notEqual(config.vars.ACCESS_AUDIENCE, '0'.repeat(64), "the AUD of the app's Access application");
+    assert.match(
+      config.vars.ACCESS_AGENT_TOKENS,
+      /^[0-9a-f]{32}\.access$/,
+      "the owner's agent alone, by its public name",
+    );
     for (const { name } of INJECTED) assert.ok(!declared.includes(name), name);
     for (const name of ['ACCESS_OWNER', 'ACCESS_OWNER_ALIASES', 'CSRF_SIGNING_KEY'])
       assert.ok(!declared.includes(name), name);

@@ -74,7 +74,7 @@ varsCase({
   values,
   INJECTED,
   host: HOST,
-  names: ['ACCESS_AUDIENCE', 'ACCESS_ISSUER', 'PUBLIC_HOST'],
+  names: ['ACCESS_AGENT_TOKENS', 'ACCESS_AUDIENCE', 'ACCESS_ISSUER', 'PUBLIC_HOST'],
 });
 
 devConfigCase({ APP, read, config, absent: ['ai', 'services', 'routes', 'account_id'] });
