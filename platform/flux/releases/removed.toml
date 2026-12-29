@@ -1,3 +1,2 @@
 # What the next apply of this directory deletes from the cluster (../README.md, "Removing a service"). Drop an entry in
 # the next change after its apply.
-"PersistentVolumeClaim/kv-store-data" = "the shared storage service is gone and its texts are proven elsewhere: its files go too"

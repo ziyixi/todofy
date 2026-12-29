@@ -321,9 +321,7 @@ object; a lower bound); with restore drills on, `drill_<app>_age_hours`
 (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`,
 and with the bucket too, `vps_copy_age_hours`;
 with the code backup key, `code_backup_age_hours` and `code_drill_age_hours`; while Storage plans rolling retention,
-`copy_retention_retired` (the copies the newest plans retired). For now also `retired_bucket_files`,
-`retired_bucket_bytes`, `retired_folder_files` and `retired_folder_bytes`: what a removed service's old backups still hold
-([backups](docs/backup.md)). `restore_trash` is described with the manifest cleanup
+`copy_retention_retired` (the copies the newest plans retired). `restore_trash` is described with the manifest cleanup
 below.
 
 The operation `scan_sizes` (no target, no until) starts the object scan, or joins a running one, at most once a UTC day;
