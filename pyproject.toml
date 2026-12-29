@@ -16,7 +16,7 @@ private = ["duckdb==2.0.1", "google-colab-cli==0.8.1"]
 notebook = [
   "catboost==1.2.10",
   "clarabel==0.11.1",
-  "cvxpy==1.9.4",
+  "cvxpy==1.10.0",
   "flax==0.12.12",
   "jax[tpu]==0.12.1",
   "lightgbm==4.7.0",
@@ -40,19 +40,21 @@ package = false
 required-version = "==0.14.0"
 constraint-dependencies = [
   "cryptography==51.0.1",
-  "fastapi==0.168.3",
+  "fastapi==0.168.5",
   "httpx==0.29.0",
   "jinja2==3.1.6",
   "jsonschema==4.26.0",
+  # From 0.3 it requires IPython (11 more packages), which nothing here uses. The Colab CLI brings it in.
+  "jupyter-mimetypes==0.2.0",
   "mypy==2.5.0",
   "numpy==2.5.5",
-  "openai-codex==0.179.0",
+  "openai-codex==0.180.0",
   "opentelemetry-sdk==1.46.2",
   "pandas==3.1.2",
   "pillow==13.0.0",
   "protobuf==7.37.1",
-  "pyarrow==26.0.1",
-  # From 2.0 it brings a model runtime and page-layout models that the converter does not use.
+  "pyarrow==27.0.0",
+  # From 2.0 (still so in 2.3) it brings a model runtime and page-layout models that the converter does not use.
   "pymupdf==1.28.2",
   "pytest==9.2.0",
   "pytest-asyncio==1.5.0",
@@ -61,8 +63,8 @@ constraint-dependencies = [
   "PyJWT==2.15.1",
   "ruff==0.17.8",
   "shellcheck-py==0.12.0.1",
-  "types-protobuf==7.37.0.20261218",
-  "types-pyyaml==6.0.12.20261217",
+  "types-protobuf==7.37.0.20261223",
+  "types-pyyaml==6.0.12.20261223",
   "uvicorn==0.58.0",
   "zizmor==1.33.1",
   "ziyixi-protos==0.1.0.dev7",

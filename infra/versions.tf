@@ -5,8 +5,9 @@ terraform {
   required_providers {
     cloudflare = {
       # registry.opentofu.org/cloudflare/cloudflare, pinned to an exact version with hashes for
-      # darwin_arm64 and linux_amd64 in .terraform.lock.hcl. 5.25.0, not 5.26.0: 5.26.0 has open DNS
-      # regressions (provider issues #7387, #7396). Upgrade only deliberately, with a zero-diff plan.
+      # darwin_arm64 and linux_amd64 in .terraform.lock.hcl. Upgrade only deliberately, with a zero-diff
+      # plan. That plan is what 5.30.0 waits for: no workflow plans an unmerged branch against production,
+      # and Deploy applies in-place changes by itself. The DNS regressions of 5.26.0 are fixed upstream.
       source  = "cloudflare/cloudflare"
       version = "5.25.0"
     }

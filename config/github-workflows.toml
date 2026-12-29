@@ -194,6 +194,14 @@ schedule = []
 watch = "dispatch"
 
 [[workflow]]
+file = "open-pull-request.yml"
+repository = "public"
+name = "open_pull_request"
+purpose = "Opens an agent's pull request as the machine account, so that main's commits carry that name; without it they carry the owner's."
+schedule = []
+watch = "dispatch"
+
+[[workflow]]
 file = "website-release.yml"
 repository = "public"
 name = "website_release"

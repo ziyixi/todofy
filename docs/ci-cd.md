@@ -29,6 +29,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Code backup](../.github/workflows/code-backup.yml) | Daily; manual; a push that changes the backup only rehearses it | Backs up both code repositories into Dropbox through Storage, then restores and checks what it wrote ([code-backup](../tools/code-backup/README.md)) |
 | [Tasks Mac app](../.github/workflows/tasks-mac.yml) | Every push that changes its inputs; manual | Builds and tests the Mac app when it differs from the one already built; on `main` signs it and publishes it as a GitHub Release with its update feed ([Tasks Mac](../tasks/mac/README.md)) |
 | [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason; the private repository runs the same script itself ([Branch hygiene](branch-hygiene.md#finished-branches)) |
+| [Open pull request](../.github/workflows/open-pull-request.yml) | Dispatched by `tools/pull-request/open_pr.py` | Opens a pushed branch's pull request as the machine account ([Opening a pull request](#opening-a-pull-request)) |
 | [Secrets sync](../.github/workflows/secrets-sync.yml) | Hourly; when `config/github-secrets.toml` or the tool changes on `main`; manual with `mode` | Copies each changed 1Password item into its Actions secret, puts back a secret changed or deleted on GitHub, deletes retired ones; fails on any of those hand changes and on a secret the file does not name ([Secrets from 1Password](#secrets-from-1password)) |
 
 Every workflow of both repositories has an entry in [`config/github-workflows.toml`](../config/github-workflows.toml):
@@ -76,6 +77,7 @@ GitHub's own.
 | Change, add or remove an Actions secret | Change its 1Password item (`python3 tools/github-secrets/put.py set <NAME>`), never GitHub; add or retire the name in `config/github-secrets.toml` ([Secrets from 1Password](#secrets-from-1password)) |
 | Add, remove or reschedule a workflow | Edit its entry in `config/github-workflows.toml` in the same change, then `python3 .github/scripts/github_workflows.py` to regenerate Home's copy |
 | Change an Actions variable (a switch) | Change it on GitHub and in `config/github-variables.toml` together; Deploy state fails until both agree |
+| Open a pull request | `python3 tools/pull-request/open_pr.py --title <title> --body-file <file>` ([Opening a pull request](#opening-a-pull-request)) |
 | Merge a green branch after `main` moved | `python3 tools/bazel/ci/merge_ready.py <head>`: merge now, or take `main` in once first ([Merging a green branch](#merging-a-green-branch)) |
 | Land a private change | Push its branch, pin its head in a public PR and merge that: Settings moves the private `main` ([A private change](#a-private-change)) |
 | Turn off main's tree reuse | repository variable `CI_REUSE_MODE=sha` (main then reuses only an exact-SHA green branch run; delete the variable to turn tree reuse back on, [Checked artifacts](#checked-artifacts)) |
@@ -898,6 +900,28 @@ Website's separate release workflow reads and validates the current public conte
 that snapshot explicitly; an unconfigured build cannot silently produce an empty production site. No-change checks
 skip publication. Artifact verification, live route/identity verification, release records and rollback remain in
 that workflow. Its component code SHA follows the source/build closure declared by Bazel.
+
+## Opening a pull request
+
+Work by agents carries the name of the machine account `ziyixi-robot`, not the owner's. Two things decide that:
+
+- **The commit on `main`.** A squash merge names whoever opened the pull request as the author, whatever the branch's
+  commits say and whoever merges. So no agent opens one with its own sign-in, which is the owner's:
+
+  ```sh
+  python3 tools/pull-request/open_pr.py --title "Say what the change does" --body-file body.md   # --draft while unfinished
+  ```
+
+  It starts the Open pull request workflow, which holds the machine account's token, and prints the number and address
+  once the pull request is there. Pushing, editing the text (`gh api -X PATCH`), checks and the merge stay as they are:
+  CI runs on the push and does not look at who opened a pull request.
+- **The branch's commits**, which the squash lists as co-authors, and which land unchanged on the private `main`. Their
+  author is `ziyixi-robot <374104749+ziyixi-robot@users.noreply.github.com>`. The owner's Mac sets it for every checkout
+  of the two repositories and the cloud sessions' environment sets it as `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`;
+  elsewhere set `author.name` and `author.email` with `git config`. Leave the committer alone: a cloud session's
+  signature belongs to it.
+
+Commits by GitHub Actions and Renovate keep those bots' names.
 
 ## Merging a green branch
 

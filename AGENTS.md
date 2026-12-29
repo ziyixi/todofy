@@ -64,6 +64,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   卡住、停下时改自己那一节，做完拿掉。定时运行和一个小 PR 就做完的事不用记。
 - 进行中的工作就是开着的 PR：尽早推送并开 PR（没做完就开 draft，分支 CI 不部署），说明里写已完成、待完成、合并顺序、
   实测证据与上线后检查，写到没有聊天记录的人也能接手；合并后它就是记录，不再另写交接文件。
+- PR 只用 `python3 tools/pull-request/open_pr.py --title <标题> --body-file <文件>` 开，不用自己的登录开：主线提交的作者是开 PR 的账号，
+  要显示为 `ziyixi-robot` 而不是 owner。分支提交的作者也是它，[写法](docs/ci-cd.md#opening-a-pull-request)。
 - 合并后仍开着的事（等 owner、等自然运行验收、有意留下的）才在 `handoff/<slug>.md` 写一份笔记：slug 用泛称，开头写
   `Updated:`、`Area:` 与 `Check:`（机器探针、`agent: <看什么>`，或只有 owner 能做的 `owner: <最小动作>`）。谁看到它做完就删掉，
   在那个 PR 里写看到了什么；每周文档整理运行 `tools/handoff/handoff_reap.py --apply` 删掉探针已通过的 [规则 HANDOFF]。
