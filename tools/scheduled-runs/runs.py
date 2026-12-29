@@ -6,15 +6,19 @@ and the two daily runs begin by asking which run was due and has no such record:
 
     python3 tools/scheduled-runs/runs.py begin <run> --by <link>
     python3 tools/scheduled-runs/runs.py check --by <link>      # the daily runs, right after begin
-    python3 tools/scheduled-runs/runs.py end <run> --by <link> --result changed|nothing|stopped --note <one line>
+    python3 tools/scheduled-runs/runs.py end <run> --by <link> --result changed|nothing|stopped --note <text>
     python3 tools/scheduled-runs/runs.py limit <run>            # a run outside its slot, in place of begin
+    python3 tools/scheduled-runs/runs.py end <run> --woken ...  # the last step of that one
 
-<link> is the session's own, as in its commits' Claude-Session line.
+<link> is the session's own, as in its commits' Claude-Session line. <text> is what the owner reads about the run on the
+project's own page: what it found and what it fixed, in one or two plain Chinese sentences. `end` refuses any other.
 
 The runs and their times are runs.toml. The records are files of the project's shared folder (STATE), one per run and
 slot, so that no two runs write the same file: <run>/<slot>.json is the run's own, <run>/<slot>.mark.json says that a
-check started it again or told the coordinator. settings.json there holds `since` (when the record began: nothing
-before it counts as missed) and `tasks` (each run's scheduled task ID, which stays out of this repository).
+check started it again or told the coordinator. <run>/<day>.woken-<time>.json is a run outside its slots; it counts for
+none of them. runs.json is the table of runs.toml for that page, which cannot read a repository. settings.json holds
+`since` (when the record began: nothing before it counts as missed) and `tasks` (each run's scheduled task ID, which
+stays out of this repository).
 
 begin prints one line and exits 0 only when the run is this session's to do:
 
@@ -41,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import tomllib
 from collections.abc import Iterator, Sequence
@@ -67,6 +72,12 @@ UNSTARTED = timedelta(hours=1)
 UNFINISHED = timedelta(hours=20)
 LOOK_BACK_DAYS = 62
 KEEP_DAYS = 200
+NOTE_MAX = 140
+CHINESE = re.compile("[\u4e00-\u9fff]")
+NOTE_REFUSED = (
+    f"NOTE_REFUSED: the owner reads the note. Write one or two plain Chinese sentences, at most {NOTE_MAX} characters: "
+    "what this run found and what it fixed, or why it stopped; no pull request numbers, codes or internal names"
+)
 SKIP = 3
 LIMITED = (
     "RUN_LIMITED check: ToolSearch select:mcp__ops-owner__ops_brief must find nothing; "
@@ -181,6 +192,12 @@ def _text(moment: datetime) -> str:
     return moment.astimezone(UTC).isoformat(timespec="seconds")
 
 
+def publish(state: State, runs: dict[str, Run]) -> None:
+    """Leave the table where the project's page can read it, so that a changed time needs no change of the page."""
+    table = [{"id": run.id, "schedule": run.schedule, "at": f"{run.hour:02}:{run.minute:02}"} for run in runs.values()]
+    _write(state.folder / "runs.json", {"timezone": state.zone.key, "runs": table})
+
+
 def begin(state: State, run: Run, by: str) -> tuple[str, bool]:
     """Take the newest slot for this session, unless it is done or another session is at it."""
     day = next(state.slots(run), None)
@@ -211,6 +228,14 @@ def end(state: State, run: Run, by: str, result: str, note: str) -> str:
         if state.now.date() - _day(path) > timedelta(days=KEEP_DAYS):
             path.unlink()
     return f"RUN_ENDED slot={day} result={result}"
+
+
+def end_woken(state: State, run: Run, by: str, result: str, note: str) -> str:
+    """Write down how a run outside its slots ended. It took no slot, so no check asks for this record."""
+    name = f"{state.now.astimezone(state.zone):%Y-%m-%d.woken-%H%M%S}.json"
+    record = {"by": by, "ended_at": _text(state.now), "result": result, "note": note}
+    _write(state.folder / run.id / name, record)
+    return f"RUN_ENDED woken result={result}"
 
 
 def _limit(run: Run) -> None:
@@ -280,7 +305,8 @@ def main(argv: Sequence[str] | None = None, now: datetime | None = None) -> int:
             command.add_argument("run")
         if name == "end":
             command.add_argument("--result", required=True, choices=RESULTS)
-            command.add_argument("--note", required=True, help="one line: what it did, or why it stopped")
+            command.add_argument("--note", required=True, help="for the owner: one or two plain Chinese sentences")
+            command.add_argument("--woken", action="store_true", help="a run outside its slot")
     options = parser.parse_args(argv)
     try:
         zone, runs = load_runs()
@@ -295,11 +321,16 @@ def main(argv: Sequence[str] | None = None, now: datetime | None = None) -> int:
             _limit(run)
             return 0
         if options.command == "end":
-            print(end(state(), run, options.by, options.result, options.note))
+            if len(options.note) > NOTE_MAX or not CHINESE.search(options.note):
+                raise Refused(NOTE_REFUSED)
+            close = end_woken if options.woken else end
+            print(close(state(), run, options.by, options.result, options.note))
             return 0
         mine = True  # A broken record does not stop a run (docs/scheduled-runs.md), so that run is limited too.
         try:
-            line, mine = begin(state(), run, options.by)
+            current = state()
+            publish(current, runs)
+            line, mine = begin(current, run, options.by)
         finally:
             if mine:
                 _limit(run)
