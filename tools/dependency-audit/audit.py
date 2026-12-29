@@ -35,10 +35,10 @@ from typing import Any
 REPO = Path(__file__).resolve().parents[2]
 BASELINE = Path(__file__).with_name("known.json")
 LOCKFILES = ("pnpm-lock.yaml", "uv.lock", "go.mod")
-# OSV-Scanner's Linux amd64 release binary, released 2026-11-09; the digest is its release's osv-scanner_SHA256SUMS
+# OSV-Scanner's Linux amd64 release binary, released 2026-12-22; the digest is its release's osv-scanner_SHA256SUMS
 # entry, checked against the downloaded bytes.
-SCANNER_VERSION = "v2.7.1"
-SCANNER_SHA256 = "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"
+SCANNER_VERSION = "v2.8.1"
+SCANNER_SHA256 = "57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f"
 SCANNER_URL = f"https://github.com/google/osv-scanner/releases/download/{SCANNER_VERSION}/osv-scanner_linux_amd64"
 SCANNER_MAX_BYTES = 256 * 1024 * 1024
 # OSV-Scanner exits 0 without findings and 1 with some; anything else is a failed scan.
