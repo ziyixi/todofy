@@ -198,8 +198,9 @@ Sensitive outputs are private bootstrap inputs and never part of the public summ
 2. After the change reaches `main`, Deploy creates the resources and then releases the Worker. Until the Access
    application's audience is recorded, the app answers every owner request as unavailable.
 3. In a second change, record what now exists in `config/resources.toml`: the apply's summary (and every later
-   reconcile's) prints the new application's id and AUD (`record in config/resources.toml ...`). Record the namespace
-   too, empty `FIRST_DEPLOY_PENDING` and run `tools/cloud-config/generate.py`.
+   reconcile's) prints the new application's id and AUD (`record in config/resources.toml ...`), and the ids of the
+   owner agent's policies after they were made anew. Record the namespace too, empty `FIRST_DEPLOY_PENDING` and run
+   `tools/cloud-config/generate.py`.
 4. Require the matching reconcile, resource-registration and provider-readback checks. An Access redirect alone does
    not prove the Worker's AUD or an authenticated business call works.
 

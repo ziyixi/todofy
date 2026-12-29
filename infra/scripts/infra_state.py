@@ -958,6 +958,7 @@ def client_digest_notices(plan_json: Any, repo: Path = REPO) -> list[str]:
 
 OWNER_APPLICATION = re.compile(r'cloudflare_zero_trust_access_application\.owner\["([a-z0-9-]+)"\]')
 APPLICATION_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+AGENT_POLICY = re.compile(r'cloudflare_zero_trust_access_policy\.owner_agent\["[a-z0-9-]+"\]')
 
 
 def read_access_records(repo: Path = REPO) -> tuple[dict[str, str], dict[str, str]]:
@@ -997,6 +998,29 @@ def access_app_notices(plan_json: Any, repo: Path = REPO) -> list[str]:
     return notices
 
 
+def agent_policy_notices(plan_json: Any, repo: Path = REPO) -> list[str]:
+    """What to record in config/resources.toml for the owner agent's policies "Infra apply" created: each one's id
+    (public, as access_policy_ids are), once the state holds it, where the file lacks it or holds another. The
+    applications declared outside this repository admit the agent by these ids."""
+    if tomllib is None:
+        return []
+    recorded = load_resources(repo).get("managed_ids", {})
+    notices = []
+    for item in (plan_json or {}).get("resource_changes") or []:
+        address = str(item.get("address", ""))
+        after = (item.get("change") or {}).get("after")
+        object_id = after.get("id") if isinstance(after, dict) else None
+        if (
+            AGENT_POLICY.fullmatch(address)
+            and isinstance(object_id, str)
+            and APPLICATION_ID.fullmatch(object_id)
+            and recorded.get(address) != object_id
+        ):
+            # json.dumps quotes the address as TOML does: its own quotes escaped.
+            notices.append(f'record in config/resources.toml [managed_ids]: {json.dumps(address)} = "{object_id}"')
+    return notices
+
+
 def database_notices(plan_json: Any, repo: Path = REPO) -> list[str]:
     """What to record in config/resources.toml for a D1 database "Infra apply" created: its id (public, as every
     wrangler.toml names its own), once the state holds it, where the file lacks it or holds another."""
@@ -1012,9 +1036,10 @@ def database_notices(plan_json: Any, repo: Path = REPO) -> list[str]:
 
 
 def record_notices(plan_json: Any, env: dict[str, str]) -> None:
-    """Prints client_digest_notices(), access_app_notices() and database_notices(), also into the job summary."""
-    for notice in client_digest_notices(plan_json) + access_app_notices(plan_json) + database_notices(plan_json):
-        report(f"infra_state: {notice}\n", env)
+    """Prints what each of these found to record, also into the job summary."""
+    for notices in (client_digest_notices, access_app_notices, agent_policy_notices, database_notices):
+        for notice in notices(plan_json):
+            report(f"infra_state: {notice}\n", env)
 
 
 def check_outputs(plan_json: Any, env: dict[str, str], repo: Path = REPO) -> list[str]:
