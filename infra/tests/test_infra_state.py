@@ -16,6 +16,7 @@ import shlex
 import stat
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -1000,6 +1001,38 @@ class Outputs(InfraTestCase):
         with synthetic_configs(), mock.patch.object(infra_state, "read_access_records", lambda repo=None: ({}, {})):
             self.assertEqual(infra_state.access_app_notices(created), [])
             self.assertEqual(infra_state.access_app_notices(odd), [])
+
+    def test_a_created_agent_policys_id_to_record_is_printed_until_recorded(self):
+        policy = 'cloudflare_zero_trust_access_policy.owner_agent["claude"]'
+        policy_id = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+        document = plan_at([(policy, ["no-op"], False), (ADDRESSES[0], ["no-op"], False)])
+        for change in document["resource_changes"]:
+            change["change"]["after"]["id"] = policy_id
+        notice = (
+            "record in config/resources.toml [managed_ids]: "
+            f'"cloudflare_zero_trust_access_policy.owner_agent[\\"claude\\"]" = "{policy_id}"'
+        )
+        # The line is what the file takes: read as TOML it names the address.
+        self.assertEqual(tomllib.loads(notice.split("]: ", 1)[1]), {policy: policy_id})
+        for recorded, notices in (
+            ({}, [notice]),
+            ({policy: "f" * 8 + policy_id[8:]}, [notice]),
+            ({policy: policy_id}, []),
+        ):
+            with (
+                self.subTest(recorded=recorded),
+                mock.patch.object(
+                    infra_state, "load_resources", lambda repo=None, value=recorded: {"managed_ids": value}
+                ),
+            ):
+                self.assertEqual(infra_state.agent_policy_notices(document), notices)
+        # Before the apply a created policy has no id yet, and nothing but a well-formed id is ever printed.
+        created = plan_at([(policy, ["create"], False)])
+        odd = plan_at([(policy, ["no-op"], False)])
+        odd["resource_changes"][0]["change"]["after"]["id"] = "not-an-id"
+        with mock.patch.object(infra_state, "load_resources", lambda repo=None: {}):
+            self.assertEqual(infra_state.agent_policy_notices(created), [])
+            self.assertEqual(infra_state.agent_policy_notices(odd), [])
 
     def test_a_machine_applications_aud_to_record_is_printed_until_recorded(self):
         new_aud = "c" * 64
