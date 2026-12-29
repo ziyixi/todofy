@@ -72,6 +72,29 @@ test('a page of messages gets the tiers of Mailsort and the sentences of Todofy,
   assert.deepEqual(asked.url.searchParams.getAll('names'), [`mailItems/${EVENT}`]);
 });
 
+test('an address in the name of a sender is not the sender', async () => {
+  const env = environment(),
+    api = await session(env),
+    target = await endpoint(api);
+  const senders = [
+    ['writer@example.org via Docs <docs@example.com>', 'docs@example.com'],
+    ['<boss@example.org> <other@example.com>', 'other@example.com'],
+    ['boss@example.org, Sales <other@example.com>', 'other@example.com'],
+    ['One <one@example.org>, Two <two@example.org>', 'one@example.org'],
+    ['one@example.org, two@example.org', 'one@example.org'],
+    // The parser found no address: its text is no sender either.
+    ['boss@example.org (old) <>', null],
+  ];
+  const ids = [];
+  for (const [from] of senders) ids.push(await letter(env, target, from));
+  const asked = neighbours(env);
+  assert.equal((await annotate(api, ids)).status, 200);
+  assert.deepEqual(
+    asked.letters.map(({ key, sender }) => [key, sender]),
+    senders.flatMap(([, sender], index) => (sender === null ? [] : [[ids[index], sender]])),
+  );
+});
+
 test('a neighbour that fails or is not bound leaves its half unknown', async () => {
   const env = environment(),
     api = await session(env),
