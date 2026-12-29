@@ -155,6 +155,10 @@ describe('the owner-app preset with real Access tokens', () => {
     ])
       expect(await check(withToken(refused, url), listed)).toBe('invalid_token/not_owner');
     expect(await check(withToken(await token(), url), listed)).toBe('ok/owner@example.com/false');
+    // Without an owner the agent does not become the only one let in: the login is not configured, and says so.
+    const ownerless = { ...listed, ACCESS_OWNER: ' ', ACCESS_OWNER_ALIASES: '' };
+    expect(await check(withToken(await program('agent.access'), url), ownerless)).toBe('not_configured/-');
+    expect(auth.problems(ownerless)).toEqual(['access_owner']);
   });
 
   it('fails closed without its settings, and an enabled bypass never stands in for a token outside loopback', async () => {

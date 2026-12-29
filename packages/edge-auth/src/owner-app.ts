@@ -40,7 +40,9 @@ export function ownerAppPolicy(settings: OwnerAppSettings): AccessPolicy {
     audience: settings.ACCESS_AUDIENCE,
     owner: settings.ACCESS_OWNER,
     aliases: settings.ACCESS_OWNER_ALIASES,
-    serviceTokens: settings.ACCESS_AGENT_TOKENS,
+    // Only beside an owner: a policy without one that lists a token is a machine-only one (SPEC.md §3), and a Worker that
+    // lost its owner setting must refuse everybody and say so.
+    serviceTokens: (settings.ACCESS_OWNER ?? '').trim() === '' ? undefined : settings.ACCESS_AGENT_TOKENS,
     emailMatch: 'case-insensitive',
     nbfLeewaySeconds: OWNER_APP_NBF_LEEWAY_SECONDS,
     tokenSource: { emptyHeader: 'use-cookie', cookie: 'last' },

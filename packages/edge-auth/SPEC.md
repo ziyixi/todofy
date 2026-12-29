@@ -277,7 +277,7 @@ is on), never a value.
 | `emailMatch` | `case-insensitive` |
 | `nbfLeewaySeconds` | 60 |
 | `tokenSource` | `use-cookie`, `last` |
-| `serviceTokens` | `ACCESS_AGENT_TOKENS`: the owner's agent; none when the variable is unset |
+| `serviceTokens` | `ACCESS_AGENT_TOKENS`: the owner's agent; none when the variable or the owner is unset |
 | `jwks` TTL / cooldown | 600,000 / 60,000 ms |
 | `devBypass` | `DEV_AUTH_BYPASS === 'true'`, `loopback-http`, `asciiLowerCase(owner)`, `refuse` |
 | `allowedOrigins` | `https://<PUBLIC_HOST>` (+ the request origin when bypassed) |
