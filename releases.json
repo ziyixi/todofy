@@ -172,24 +172,24 @@
       "private_units": {
         "b1d258fae267e79d": {
           "action": "released",
-          "desired": "e3092faf43630d4f6692fd85e4b99328d1a980e4",
+          "desired": "8bd977d91a7c542a01ac67a7c6d45a4a758fa707",
           "reason": "changed",
-          "run_id": "52447604967",
-          "source": "e3092faf43630d4f6692fd85e4b99328d1a980e4",
-          "verified_at": "2026-12-29T04:24:07Z"
+          "run_id": "52469553306",
+          "source": "8bd977d91a7c542a01ac67a7c6d45a4a758fa707",
+          "verified_at": "2026-12-29T07:10:37Z"
         },
         "c034e5e1c379cbd6": {
           "action": "released",
-          "desired": "e3092faf43630d4f6692fd85e4b99328d1a980e4",
+          "desired": "8bd977d91a7c542a01ac67a7c6d45a4a758fa707",
           "reason": "changed",
-          "run_id": "52447604967",
-          "source": "e3092faf43630d4f6692fd85e4b99328d1a980e4",
-          "verified_at": "2026-12-29T04:24:07Z"
+          "run_id": "52469553306",
+          "source": "8bd977d91a7c542a01ac67a7c6d45a4a758fa707",
+          "verified_at": "2026-12-29T07:10:37Z"
         },
         "c27a5a9b5d99f1e1": {
-          "action": "released",
-          "desired": "e3092faf43630d4f6692fd85e4b99328d1a980e4",
-          "reason": "changed",
+          "action": "unchanged",
+          "desired": "8bd977d91a7c542a01ac67a7c6d45a4a758fa707",
+          "reason": "unchanged",
           "run_id": "52447604967",
           "source": "e3092faf43630d4f6692fd85e4b99328d1a980e4",
           "verified_at": "2026-12-29T04:24:07Z"
@@ -197,11 +197,11 @@
       },
       "private_workflows": {
         "3b683bd32d68e25a": {
-          "at": "2026-12-22T04:03:52Z",
+          "at": "2026-12-29T04:44:16Z",
           "conclusion": "success"
         }
       },
-      "released_source": "f222a5a0745b8686df4904d4657740d2b9839fb8",
+      "released_source": "7eb1fa0d3732214b9e9b490e40d59809e036bd36",
       "run": "https://github.com/ziyixi/todofy/actions/runs/52447604967",
       "source": "f222a5a0745b8686df4904d4657740d2b9839fb8",
       "unverified": {
