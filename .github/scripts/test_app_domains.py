@@ -14,8 +14,8 @@ from pathlib import Path
 
 REPO = Path(__file__).absolute().parents[2]
 sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
-import catalog  # noqa: E402
-import domains  # noqa: E402
+import catalog  # noqa: E402 - found through the path above
+import domains  # noqa: E402 - as above
 
 
 def proto_services() -> set[str]:

@@ -923,10 +923,10 @@ def release_plan(
     A Worker releases its archive (`_run`, the run holding it; one that expired stays due and is reported), and Home
     also gets `dashboard_gitlink`, the private commit its source pins (the workflow leaves Home to the private lane
     while that commit is not released). A VPS unit releases its recorded image (`<unit>_image`, attach_images) only
-    while VPS_SWITCH is `true` (`vps_enabled`), and the platform unit also gets `platform_gitlink` (the private commit
-    its cluster operations run from). The website has nothing to download, and the private application's `_deploy`
-    starts the private lane, which releases from main's newest green commit. `infra/` is applied from that commit too,
-    not from the older one that changed it last: the plan also compares every Worker's configuration of its checkout."""
+    while VPS_SWITCH is `true` (`vps_enabled`). The website has nothing to download, and the private application's
+    `_deploy` starts the private lane, which releases from main's newest green commit. `infra/` is applied from that
+    commit too, not from the older one that changed it last: the plan also compares every Worker's configuration of its
+    checkout."""
     outputs: dict[str, str] = {f"{output_key(unit)}_image": "" for unit in VPS_UNITS}
     events: list[str] = []
     for unit in sorted(units):
@@ -949,8 +949,6 @@ def release_plan(
             else:
                 go = True
                 outputs[key + "_image"] = entry["image"]
-                if unit == "platform":
-                    outputs["platform_gitlink"] = private_gitlink(api, repository, commit_tree(api, repository, source))
         elif wanted and kind in {"website", "private", "infra"}:
             go = True
             source = desired["green"]["source"] if kind == "infra" else source
@@ -975,7 +973,6 @@ def release_plan(
     ]
     outputs["unreleased"] = f"|{'|'.join(first)}|" if first else ""
     outputs.setdefault(output_key(HOME) + "_gitlink", "")
-    outputs.setdefault("platform_gitlink", "")
     return outputs, events
 
 

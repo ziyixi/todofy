@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { kitSelect, pick } from './kit';
+import { kitSelect, pick, reloadAfterClosing } from './kit';
 import { seedTask, type SeededResource, readTask } from './seed';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 1000 } });
@@ -450,7 +450,7 @@ test('Date and Deadline explain accepted input in task details and contextual ch
   saved = await readTask(request, task.id);
   expect(saved.deadline).toBe('2030-04-30');
   expect(saved.due_date).toBe('2030-04-16');
-  await page.reload();
+  await reloadAfterClosing(page);
   await row
     .getByRole('button', {
       name: `More actions for ${task.title}`,

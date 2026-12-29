@@ -13,8 +13,9 @@ from collections.abc import Callable, Mapping
 
 from api import Reader
 
-# These services only reference the operator-installed resources. Platform also synchronizes a Secret and
-# applies observer permissions, so that release always runs. A new service defaults to the same conservative path.
+# These services only reference the operator-installed resources. The platform's release also carries the cluster's
+# tunnel, the backup and K3s's own upgrade, so every commit that selects it is released and checked. A new service
+# defaults to the same conservative path.
 BUILD_INFO = {
     "books-convert": "opt/books-convert/build-info.json",
     "codex-gateway": "opt/codex-gateway/app/codex_gateway/build-info.json",

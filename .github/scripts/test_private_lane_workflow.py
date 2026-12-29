@@ -194,7 +194,7 @@ class Workflow(unittest.TestCase):
                 "source": {},
                 "plan": self.ci["jobs"]["private"]["permissions"],
                 "admit": {"contents": "read", "actions": "read"},
-                # Exactly Private release's permissions, which Deploy's Observer workload access declares too.
+                # Exactly Private release's permissions.
                 "release": publisher["permissions"],
                 "home": {"contents": "read"},
                 "home-artifact": {"contents": "read"},
@@ -206,7 +206,6 @@ class Workflow(unittest.TestCase):
             },
         )
         self.assertEqual(self.jobs["plan"]["permissions"], {"contents": "read"})
-        self.assertEqual(self.jobs["release"]["permissions"], self.deploy["jobs"]["observer-access"]["permissions"])
         self.assertEqual(
             self.jobs["release"]["permissions"],
             {"contents": "read", "checks": "read", "packages": "write", "deployments": "write", "id-token": "write"},
@@ -669,12 +668,10 @@ class Workflow(unittest.TestCase):
         self.assertNotIn("PRIVATE_RECOVERY_SECRETS", release["secrets"])
         self.assertTrue((transport | {"FLEET_REPORT_HMAC_KEY"}).isdisjoint(release["secrets"]))
         self.assertNotIn("through_busy_times", release["with"])
-        observer = self.deploy["jobs"]["observer-access"]["secrets"]
-        self.assertEqual(set(observer), required | transport)
-        self.assertEqual({key: release["secrets"][key] for key in required}, {key: observer[key] for key in required})
         self.assertEqual(len(release["secrets"]), 8)
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")["jobs"]["operate"]["secrets"]
         self.assertEqual(set(operations), set(declared))
+        self.assertEqual({key: release["secrets"][key] for key in required}, {key: operations[key] for key in required})
         self.assertEqual(
             operations["PRIVATE_RECOVERY_SECRETS"],
             "${{ ("

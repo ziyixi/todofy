@@ -143,6 +143,17 @@ describe('an empty store', () => {
   });
 });
 
+it("lets the restore drill's scratch start again with the tables it loaded, as after a restart in the middle", () => {
+  const { store, bucket } = account(new FakeBackupObjects());
+  store.storage.sql.exec('CREATE TABLE drill_t0 (c0, c1)');
+  const again = ownBackup(store.storage, {
+    bucket: bucket.bucket,
+    copies: new FakeBackupObjects(),
+    connected: () => false,
+  });
+  expect(again.standing()).toBe('open');
+});
+
 describe('a look that fails', () => {
   it('stays shut however long Dropbox does not answer, and goes on when it does', async () => {
     const copies = new FakeBackupObjects();

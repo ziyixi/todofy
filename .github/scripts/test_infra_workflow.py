@@ -243,9 +243,7 @@ class Automatic(unittest.TestCase):
                 self.assertNotIn(name, self.code)
 
     def test_no_other_job_of_deploy_names_the_infrastructure_token(self):
-        rest = self.code.replace(self.apply, "")
-        users = [job for job in re.split(r"\n(?=  [a-z][a-z-]*:\n)", rest) if "secrets.CF_API_TOKEN" in job]
-        self.assertEqual([job.split(":", 1)[0].strip() for job in users], ["services-tunnel-secret"])
+        self.assertNotIn("secrets.CF_API_TOKEN", self.code.replace(self.apply, ""))
 
     def test_actions_are_pinned_and_match_the_reconciles_infra_job(self):
         infra_job = code(RECONCILE.read_text()).split("\n  infra:\n", 1)[1].split("\n  workers:\n", 1)[0]

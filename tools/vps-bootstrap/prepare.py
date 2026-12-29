@@ -66,7 +66,6 @@ def foundation(root: Path, profile: dict) -> dict:
     for name in (
         "namespace.yaml",
         "rbac.yaml",
-        "../observer-discovery/rbac.yaml",
         "storage.yaml",
         "../admission/policy.yaml",
         "../admission/binding.yaml",

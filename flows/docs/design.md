@@ -62,7 +62,7 @@ steps:
 
 - B `page_changed.yaml`：`start.list: watch.ListChanges`，`every: 5m`，`subject: ${item.name}`，`from: <T>`
   （切换时刻，见第八节），`skip: ${item.shadow == true}`。步骤：`watch.GetWatch(name=${item.name | parent})` → 分支：`notify_policy == "none"`
-  记一笔；没有 `intent`（这个页面关心什么）或上下文被截断，直接建任务，不问模型；其余 `ask: worth-a-look`
+  记一笔；没有 `intent`（这个页面关心什么），或上下文被截断、取不到，直接建任务，不问模型；其余 `ask: worth-a-look`
   （关心什么、页面名、前后文字），问不到时当作「说不准」→ 值得或说不准建任务，不值得就 `record` 写下理由。
   任务里只有网页的名字和 Watch 链接：变化摘要和模型的理由留在运行页，校验不让它们进任务（`watch/AGENTS.md` 的同一条规则）；
   名字里带着被监视的网址时改写成「监视 <id>」。
@@ -89,12 +89,12 @@ steps:
 ## 五、引擎
 
 一个 Durable Object `FlowsState`（`flows-v1`，绑定 `FLOWS`），SQLite 存 flows（暂停、上次列表时间）、runs、run_steps，
-一个闹钟：清理 → 到点的列表 → 到点的运行（并行但有上限）→ 备份一步 → 定下次。照 `books/worker/src/{state,chores,store}.ts`
+一个闹钟：清理 → 到点的列表 → 到点的运行（一次最多四个，逐个走）→ 备份一步 → 定下次。照 `books/worker/src/{state,chores,store}.ts`
 和 `packages/worker-kit`、`backup-kit`、`worker-jobs` 写。
 
 - **触发**：不加事件合同，Watch 不改。每 5 分钟列一次，没见过的名字开一次运行，唯一键是（流程，subject）。
-  `ListChanges` 用 `parent: watches/-`、`filter: state = NEW`；它的 `start_time` 比的是**发现**时间，不是确认时间，所以每次要往回多看
-  一段（至少两天），再按「是否见过」和确认时间 ≥ T 过滤，不能只从上次的时刻往后列。一次最多翻 10 页、500 条还没看过的变化。
+  `ListChanges` 用 `parent: watches/-`、`filter: state = NEW`；它的 `start_time` 比的是**发现**时间，不是确认时间，所以不传它，
+  每次都从最新的列起，再按「是否见过」和确认时间 ≥ T 过滤，不能只从上次的时刻往后列。一次最多翻 10 页、500 条还没看过的变化。
   比 400 天更早的变化和故障不再开始运行，因为那时的运行记录已经清掉，「是否见过」答不出来。
 - **两种调用**：书架和 Watch 用绑定的 `fetch`（`proto/ts/http-client.ts`，照 `api/worker/src/call.ts`）；Tasks 是 WorkerEntrypoint
   的 `TASKS.createInboxTask`（`proto/tasks/inbox/v1/task_inbox.proto`），错误码 `invalid_input`、`daily_limit`、`unavailable`。
@@ -104,13 +104,13 @@ steps:
   恢复备份之后，变化从恢复时刻起算，免得再报一遍；故障照常报，因为恢复前刚开始的故障可能还没报过，宁可重复一次也不漏。
 - **先等备份**：空库在恢复完成以前不接活也不列表；存储服务还没连上 Dropbox 时也等，最多一周。先写进去一行，备份就回不来了。
 - **重试**：每步 15 秒起翻倍，最长 1 小时一次，直到 `at_most`（不写是 6 小时，最多一天；两条监视流程写一天）；对方明确拒绝（4xx）就结束为失败，可在页面上重试。
-  每次绑定调用都套 `limited(...)`（等 todofy#1132 合并，它也管住读回答正文的时间）。
+  每次绑定调用都有时限：`fetch` 套 `limited(...)`，它也管住读回答正文的时间；Tasks 套 `within(...)`。
 - **模型**：`ai-kit` 的 `ask(env.MODEL_ROUTER, feature, …)`，两个提示词 `flows/worker/ai/{paper-summary,worth-a-look}.prompt`，
   默认模型 `claude-haiku-5-5`（`effort: low`），白名单同时允许 `openai/gpt-6-luna`。B 在模型 10 分钟内问不到、或额度用完时，照旧直接建任务。
-- **钱**：`model-router/settings/budget.json` 加 `"flows": {"cap_usd": 1, "inflight": 2, "per_call_usd": 0.02}`，一期从哪天开始
-  也只写在那里；每条流程自己的 `model_usd_per_30_days` 按最近 30 天的标价算，到了就不问模型、照旧做下去。还要改
+- **钱**：`model-router/settings/budget.json` 里是 `"flows": {"cap_usd": 1, "inflight": 2, "per_call_usd": 0.02}`，一期从哪天开始
+  也只写在那里；每条流程自己的 `model_usd_per_30_days` 按最近 30 天的标价算，到了就不问模型、照旧做下去。它作为调用方还登记在
   `model-router/worker/src/{index,catalog,ops-catalog}.ts`、`packages/model-router-client/src/caller-models.json`，
-  跑 `//model-router:check`（含 Lean 证明）。
+  改了就跑 `//model-router:check`（含 Lean 证明）。
 - 同样的输入在运行中、或十分钟内刚跑过，再启动就回答同一次运行。Tasks 每个来源每天最多 20 条，超了第二天再建。
 
 ## 六、助理、手机、程序

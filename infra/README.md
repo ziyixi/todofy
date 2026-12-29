@@ -49,6 +49,11 @@ application audiences, and those applications list only the data-plane host. The
 status) and the Kubernetes API use the same Tunnel, each rule with its own application's audience. When
 the cluster's connector is down, the owner's separate SSH connector is the way in.
 
+The Tunnel's token is a Secret in the cluster that no release writes: the installer puts it on a new host. After it
+was renewed at Cloudflare, run Private operations `k3s-sync-services-tunnel`, which reads the new token and writes the
+Secret only when it differs; the connector takes it when its Pods next start. A replaced Tunnel cuts off that way to
+the cluster as well, so then the Secret is written on the host.
+
 The optional legacy Mail Hero backup Access app is frozen for existing accounts; new accounts omit it and use
 Worker-native backups. Its historical machine policy and token are not managed here. Shared owner policies can
 also serve applications outside the repository, so changing their identity rules needs explicit review.
