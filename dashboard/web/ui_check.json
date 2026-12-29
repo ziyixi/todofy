@@ -3856,7 +3856,11 @@
             "backup": {
               "name": "backupStatus",
               "last_backup_time": "2026-09-29T02:10:00Z",
-              "second_copy": { "copy_time": "2026-09-29T03:20:00Z", "backup_time": "2026-09-29T02:10:00Z" },
+              "second_copy": {
+                "copy_time": "2026-09-29T03:20:00Z",
+                "backup_time": "2026-09-29T02:10:00Z",
+                "missing_file_count": 1
+              },
               "verification": {
                 "result": "passed",
                 "end_time": "2026-09-24T08:00:00Z",

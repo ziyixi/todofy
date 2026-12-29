@@ -53,7 +53,7 @@ it('adds the restore, the second copy and the verification only when the app has
   expect(verificationView({ finished_at: NOW, backup_at: NOW, code: 'part_missing' })?.result).toBe('failed');
 });
 
-it('names every second copy state and keeps a failure code and staleness', () => {
+it('names every second copy state and keeps a failure code, staleness and the files found gone', () => {
   expect(secondCopyView({ status: 'not_configured', copied_at: null, backup_at: null, code: null }, false)).toEqual({
     state: 'not_configured',
   });
@@ -62,6 +62,9 @@ it('names every second copy state and keeps a failure code and staleness', () =>
     error_code: 'quota_exceeded',
     stale: true,
   });
+  const copied = { status: 'ok', copied_at: NOW, backup_at: NOW, code: null } as const;
+  expect(secondCopyView({ ...copied, missing: 2 }, false)).toMatchObject({ state: 'succeeded', missing_file_count: 2 });
+  expect(secondCopyView({ ...copied, missing: 0 }, false)).not.toHaveProperty('missing_file_count');
   for (const status of ['waiting', 'copying'] as const) {
     expect(secondCopyView({ status, copied_at: null, backup_at: null, code: null }, false).state).toBe(status);
   }

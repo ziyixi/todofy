@@ -185,6 +185,12 @@ message SecondCopy {
   // The backup the newest complete copy holds completed longer ago than the app's bound, or there is no copy that
   // long after the copy found its binding (ops-v1 `second_copy_stale`).
   bool stale = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Files the last check of a complete copy found gone or changed, until a later check finds none (ops-v1
+  // `second_copy_missing`); 0 otherwise. The check comes before a new copy, so `copy_time` may name a newer one.
+  int32 missing_file_count = 6 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
 }
 
 // The newest verification that ended: it read a backup back and checked every part against its manifest.

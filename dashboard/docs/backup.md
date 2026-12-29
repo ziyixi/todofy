@@ -147,13 +147,13 @@ OpsStatus: `body: 'ops_v1'`), in the registry's order, each with its `backup` in
 (common.backup.v1's BackupStatus): its last complete backup, its second copy and its newest verification; 备份 gives
 each of them a card. An app's come from its last stored status (contracts/ops-v1: `last_backup_at`, the counters
 `second_copy_at_ms`, `second_copy_backup_at_ms`, `backup_verify_at_ms`, `backup_verify_ok` and
-`backup_verify_backup_at_ms`, the warnings `second_copy_failed`, `second_copy_stale` and `backup_verify_failed`), with
-the time Home read it; what an app does not report is left out, never guessed (its job `state` too: ops-v1 reports the
-job as signals, which the pages read from the status). Home's is its own GetBackupStatus without the restore. It reads
-one stored status per app and the KV and calls no app; it is refused while a restore is unfinished. 备份 and each app's
-page show the copy (its time, or why there is none: 未配置, 等待复制, 正在复制, a failure's code in words, 过旧) and the
-verification (已校验，未演练 or 校验未通过, with when) beside the last complete backup, and nothing for what is left
-out.
+`backup_verify_backup_at_ms`, the warnings `second_copy_failed`, `second_copy_missing`, `second_copy_stale` and
+`backup_verify_failed`), with the time Home read it; what an app does not report is left out, never guessed (its job
+`state` too: ops-v1 reports the job as signals, which the pages read from the status). Home's is its own
+GetBackupStatus without the restore. It reads one stored status per app and the KV and calls no app; it is refused while
+a restore is unfinished. 备份 and each app's page show the copy (its time, or why there is none: 未配置, 等待复制,
+正在复制, a failure's code in words, 过旧; and how many files the last check found gone or changed) and the verification
+(已校验，未演练 or 校验未通过, with when) beside the last complete backup, and nothing for what is left out.
 
 ## A recent mistake
 
