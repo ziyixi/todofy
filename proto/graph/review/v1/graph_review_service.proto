@@ -410,6 +410,8 @@ message ReviewSource {
   string canonical_url = 4 [(google.api.field_behavior) = REQUIRED];
   // When the graph first saw the document.
   google.protobuf.Timestamp first_observed_time = 5 [(google.api.field_behavior) = OPTIONAL];
+  // When the document came out, never after first_observed_time; absent when it does not say, and for an insight.
+  google.protobuf.Timestamp publish_time = 6 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // A thing as the judge sees it.
@@ -558,7 +560,7 @@ message InsightEvidence {
   string canonical_url = 5 [(google.api.field_behavior) = REQUIRED];
   // Its source's reliability: A_STATUTORY, B_OFFICIAL, C_PRACTITIONER, D_MEDIA or E_UNVERIFIED.
   string reliability_grade = 6 [(google.api.field_behavior) = REQUIRED];
-  // The Pacific day the graph first saw the document (YYYY-MM-DD); may be empty.
+  // The day the document came out, or the graph first saw it when it does not say (YYYY-MM-DD, UTC); may be empty.
   string document_day = 7 [(google.api.field_behavior) = REQUIRED];
 }
 
