@@ -73,9 +73,10 @@ that checks out `ziyixi/todofy` and `ziyixi/todofy-private` (mounted as `private
 its record ([begin, check, end](scheduled-runs.md#begin-check-end), run `dependency_upgrade`) and follows this section.
 **Steps 1 to 3 and 6 to 8 are for every run; steps 4 and 5 only for the month's first one** (`begin` answers
 `first_this_month=yes`; a missed first Monday moves them to the next run). Its standing authorization: create
-`claude/deps-*` branches in both repositories, push fix commits to Renovate's branches, open pull requests, squash-merge
-any dependency pull request once its head commit's checks are green (when `main` moved, as
-[Merging a green branch](ci-cd.md#merging-a-green-branch) says), close Renovate's pull requests and issues, and revert a merged upgrade.
+`claude/deps-*` branches in both repositories, push fix commits to Renovate's branches, open pull requests
+([with the command](ci-cd.md#opening-a-pull-request)), squash-merge any dependency pull request once its head commit's
+checks are green (when `main` moved, as [Merging a green branch](ci-cd.md#merging-a-green-branch) says), close
+Renovate's pull requests and issues, and revert a merged upgrade.
 It never asks anyone; it waits for checks with pull request activity or a scheduled check-in, never a sleep loop. An
 item it cannot finish stays on the Dependency Dashboard for the next month, not as an open pull request (step 6).
 
