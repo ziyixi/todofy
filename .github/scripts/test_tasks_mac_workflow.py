@@ -150,7 +150,9 @@ class DownloadedToolTest(unittest.TestCase):
         self.scripts.mkdir(parents=True)
         (self.root / "repository/proto").mkdir()
         for name in ("build.sh", "generate.sh"):
-            shutil.copy(ROOT / "tasks/mac/scripts" / name, self.scripts / name)
+            # Bazel's staged copy keeps no executable bit.
+            (self.scripts / name).write_text((ROOT / "tasks/mac/scripts" / name).read_text())
+            (self.scripts / name).chmod(0o755)
         self.tools({"curl": CURL, "npm": NPM, "unzip": RAN, "python3": RAN})
 
     def tools(self, programs: dict[str, str]) -> None:
