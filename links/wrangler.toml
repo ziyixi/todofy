@@ -103,3 +103,4 @@ PUBLIC_HOST = "s.ziyixi.science"
 ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"
 # AUD tag of the path-scoped Access application "links" (s.ziyixi.science/_/* and the exact s.ziyixi.science/_).
 ACCESS_AUDIENCE = "cc7072526c75d5250e9e0ba274d795c632dee4554a707c41ce8fae26ebf5b0d1"
+ACCESS_AGENT_TOKENS = "738d066e25162b1b656557f6732ae91a.access"

@@ -12,8 +12,10 @@ import { pageRows, type MessageQuery } from './api-messages.ts';
 
 /** How long a neighbour may take before the answer goes out without it; app.toml says the same. */
 const NEIGHBOUR_MS = 3_000;
-/** The first address of a From text: `Name <a@b.c>`, or the bare address. */
-const ADDRESS = /<([^<>\s]+@[^<>\s]+)>|([^<>\s,"]+@[^<>\s,"]+)/;
+/** The first sender's address in a From text as pipeline-parse.ts writes it: `Name <a@b.c>`, or the bare address without
+ * a name, several joined by a comma. A name may hold addresses too (`x@y.z via Docs <a@b.c>`), so brackets count only
+ * where a sender ends, and a bare address only in a text without brackets. */
+const SENDER = /<([^<>\s@]+@[^<>\s@]+)>(?:, |$)|^([^<>\s,@]+@[^<>\s,@]+)(?:, [^<>]*)?$/;
 
 type Letter = { id: string; from_text: string | null; received_at: string; event_id: string | null };
 const LETTERS = `SELECT m.id,m.from_text,m.received_at,
@@ -40,7 +42,7 @@ const soon = <T>(binding: string, answer: Promise<T>): Promise<T | null> =>
 async function tiersOf(env: Env, letters: readonly Letter[]): Promise<Map<string, TierMatch>> {
   if (env.TIERS === undefined) throw new Error('unbound');
   const asked = letters.flatMap(({ id, from_text: from, received_at: at }) => {
-    const found = ADDRESS.exec(from ?? '');
+    const found = SENDER.exec(from ?? '');
     const sender = found?.[1] ?? found?.[2];
     return sender === undefined ? [] : [{ key: id, sender, receive_time: at }];
   });

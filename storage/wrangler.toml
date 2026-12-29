@@ -70,3 +70,4 @@ BACKUP_ROLLING_RETENTION = '["api-copies","books-copies","code-copies","flows-co
 # Monthly restore drills (docs/restore-drill.md): each copy above but the private one, and Storage's own backup, is
 # restored into a scratch Durable Object and checked against its manifest. Anything but "on" stops them.
 RESTORE_DRILLS = "on"
+ACCESS_AGENT_TOKENS = "738d066e25162b1b656557f6732ae91a.access"

@@ -94,6 +94,7 @@ test('the Durable Object, its settings database, its backup bucket, the Ops serv
 test('account, route, Access and the canary hour', () => {
   const { vars } = config;
   assert.deepEqual(Object.keys(vars).sort(), [
+    'ACCESS_AGENT_TOKENS',
     'ACCESS_AUDIENCE',
     'ACCESS_ISSUER',
     'ACCOUNT_ID',

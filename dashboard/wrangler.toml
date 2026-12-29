@@ -230,3 +230,4 @@ CANARY_UTC_HOUR = "16"
 # This repository (config/cloud.toml): Home reads its workflows' latest runs on main (worker/src/github-actions.ts), with
 # the optional read-only Worker secret GITHUB_ACTIONS_TOKEN (the GitHub secret DASHBOARD_GITHUB_ACTIONS_TOKEN).
 GITHUB_REPOSITORY = "ziyixi/todofy"
+ACCESS_AGENT_TOKENS = "738d066e25162b1b656557f6732ae91a.access"

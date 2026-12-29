@@ -71,3 +71,4 @@ ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"
 # Provider-assigned Access audience, generated from config/resources.toml.
 ACCESS_AUDIENCE = "205e46e84c7d7ee7d2c2e4b1fa65b9268ff66487e077d71f11c2c9cee7c9decf"
 CODEX_EXECUTOR_ORIGIN = "https://platform-services.ziyixi.science"
+ACCESS_AGENT_TOKENS = "738d066e25162b1b656557f6732ae91a.access"

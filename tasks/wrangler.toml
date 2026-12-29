@@ -71,3 +71,4 @@ ACCESS_AUDIENCE = "8c191368e27dd57284cb03fafb1aee15abca24864ee2f5df5335655dfb08e
 # The Mac app's Access service token (infra/access.tf tasks_mac): its client ID, an identifier; the secret stays on
 # the Mac. Only listed client IDs pass the Worker's own check (edge-auth SPEC #38).
 ACCESS_SERVICE_TOKENS = "6f50943d97fceae13c1702c9edf45599.access"
+ACCESS_AGENT_TOKENS = "738d066e25162b1b656557f6732ae91a.access"

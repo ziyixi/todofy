@@ -74,6 +74,7 @@ test('it runs beside the core: one account, one date, one owner host, and the co
 test('vars: only the static ones; nothing injected, personal or for development', () => {
   const { vars } = config;
   assert.deepEqual(Object.keys(vars).sort(), [
+    'ACCESS_AGENT_TOKENS',
     'ACCESS_AUDIENCE',
     'ACCESS_ISSUER',
     'PUBLIC_HOST',

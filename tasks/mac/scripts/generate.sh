@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Generates the Mac app's API types (proto/tools/gen_swift.py over tasks.ui.v1 and todofy.mail.v1) and design tokens (gen_tokens.py over
 # packages/ui-tokens and the web's styles.css) into Sources/TasksKit/Generated. Neither is committed (root AGENTS).
-# buf is the repository's pinned version (pnpm-workspace.yaml catalog); it is fetched once into the user cache.
+# buf is the repository's pinned version (pnpm-workspace.yaml catalog); it is fetched once into the user cache, and only
+# the package that pnpm-lock.yaml names is run.
 set -euo pipefail
 mac="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="$(cd "$mac/../.." && pwd)"
@@ -21,7 +22,13 @@ if [ -z "$buf" ]; then
   cache="${XDG_CACHE_HOME:-$HOME/.cache}/tasks-mac/buf-$version-$platform"
   if [ ! -x "$cache/package/bin/buf" ]; then
     mkdir -p "$cache"
-    (cd "$cache" && npm pack --silent "@bufbuild/buf-$platform@$version" >/dev/null && tar -xzf ./*.tgz && rm -f ./*.tgz)
+    rm -f "$cache"/*.tgz
+    (cd "$cache" && npm pack --silent "@bufbuild/buf-$platform@$version" >/dev/null)
+    entry="/^  '@bufbuild\/buf-$platform@$version':\$/"
+    locked="$(sed -n "$entry{n;s/.*{integrity: \([^,}]*\)}.*/\1/p;}" "$repo/pnpm-lock.yaml")"
+    fetched="sha512-$(openssl dgst -sha512 -binary "$cache"/*.tgz | openssl base64 -A)"
+    [ "$fetched" = "$locked" ] || { echo "buf-$platform@$version is not the package in pnpm-lock.yaml" >&2; exit 1; }
+    (cd "$cache" && tar -xzf ./*.tgz && rm -f ./*.tgz)
   fi
   buf="$cache/package/bin/buf"
 fi
