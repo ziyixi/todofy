@@ -104,11 +104,12 @@ exception described [below](#internal-model-router-changes); other APIs retain n
    A retired rpc (`methods`, by service and name) is absent from its service, and a service whose every rpc is retired
    goes with them. A retired top-level message or enum (`messages`) is absent from the head, and no kept field or rpc of the
    base uses it (`RETIRED_MESSAGE_REFERENCED`): a message is retired together with everything that uses it. A kept
-   file may import a retired package or file only for retired fields; the base drops that import with them. It then
-   removes exactly the listed elements from the base, so their deletion is the base's state and every other difference
-   is checked as before; an element the base no longer has is left alone. Once every base CI compares with is newer
-   than the deletion (the first green run on `main` after it), an entry does nothing and may be removed; the `reserved`
-   lines stay. Release selection follows the candidate and baseline Bazel graphs, including removed dependencies.
+   file may import a retired package or file only for retired fields, methods or messages; the base drops that import
+   with them. It then removes exactly the listed elements from the base, so their deletion is the base's state and every
+   other difference is checked as before; an element the base no longer has is left alone. Once every base CI compares
+   with is newer than the deletion (the first green run on `main` after it), an entry does nothing and may be removed;
+   the `reserved` lines stay. Release selection follows the candidate and baseline Bazel graphs, including removed
+   dependencies.
 
 ## Layout
 
@@ -495,7 +496,7 @@ recommendation-v1, mail-received-v1 and every app's UI API follow the same patte
 - A chart over a list counts under the list's own filter: a `:summarize` method beside the list with the same `filter`
   and a `time_zone` (an IANA name; empty is UTC), whose days are that zone's (`ts/time-zone.ts` groups rows by local day
   in SQLite). It answers only the days that have rows, and where the days start.
-- Counts end in `_count` (AIP-141: `card_count`, `created_task_count`, `liked_last_week_count`).
+- Counts end in `_count` (AIP-141: `failed_count`, `visit_count`, `planned_task_count`).
 - An app's own backup (its daily job, second copy, newest verification and the restores into its store) is not part of
   its UI API: the app serves the shared `common.backup.v1.BackupService` (`common/backup/v1/`, a mixin like Google's
   Locations and Operations) beside it, through a second transcoder on the same host and gates, so

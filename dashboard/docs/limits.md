@@ -70,7 +70,7 @@ The UI labels this a straight-line estimate.
 - `outboundPerTick()` derives the allowed call count from registered statuses/probes, the canary,
   bounded drift steps and the GitHub reads (`ACTIONS_CALLS_PER_TICK` (8), `CHANGES_CALLS_PER_TICK` and
   `RELEASES_CALLS_PER_TICK`) and one service's refused settings
-  (`SETTINGS_CALLS_PER_TICK`); the digest makes no call. Opening 发布 may read the
+  (`SETTINGS_CALLS_PER_TICK`); the digest makes no call. A page that shows releases may read the
   production ledger itself, at most `RELEASES_CALLS_PER_VIEW` (6) GETs and only when its last read is two minutes old. The
   registry check holds it within `MAX_OUTBOUND_PER_TICK` (80) and an owner refresh within `MAX_OUTBOUND_PER_REFRESH`
   (48), the private catalog's probes included; the public registry's tests keep room in both for the largest private

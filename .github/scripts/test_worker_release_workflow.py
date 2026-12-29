@@ -138,7 +138,7 @@ class WorkerReleaseWorkflow(unittest.TestCase):
         self.assertEqual(callers, {"home-deploy": {**callers.get("home-deploy", {}), "require_ci_success": "true"}})
         self.assertEqual((ROOT / ".github/workflows/private-deploy.yml").read_text().count("require_ci_success"), 1)
         # Every Deploy release through the recipe asks too, and moves only forward (the website and the VPS units
-        # have no Worker archive; the cluster operations call the private publisher).
+        # have no Worker archive).
         deploy = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"]
         releases = {
             name: job["with"]

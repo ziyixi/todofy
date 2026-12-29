@@ -16,8 +16,9 @@ What each program may do exists nowhere else. The layers are the shared ones
 ## Second copy and drill
 
 After each backup the Alarm copies it into the Dropbox namespace `api-copies` through Storage's `BackupObjects` (binding
-`BACKUP_COPIES`), which keeps the newest seven ([second copies](../../docs/backup-second-copies.md)). Storage restores the
-newest copy every month into a scratch database and checks it
+`BACKUP_COPIES`), which keeps the newest seven and the one a restore drill proved
+([second copies](../../docs/backup-second-copies.md)). Storage restores the newest copy every month into a scratch
+database and checks it
 ([restore drills](../../storage/docs/restore-drill.md)); `worker/test/runtime/owner.test.ts` restores one into the app's
 real tables.
 

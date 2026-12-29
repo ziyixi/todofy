@@ -101,7 +101,7 @@ def layer(name: str, content: bytes, mode: int = 0o444) -> bytes:
 
 def files(source: str, unit: str, *, app: str = "1", **directories: str) -> dict[str, object]:
     """GitHub's answers for what a release brings besides the image; each identity is one digit, repeated."""
-    held = {unit: "1", "observer-discovery": "1", "admission": source[-1], "another": source[-1]} | directories
+    held = {unit: "1", "admission": source[-1], "another": source[-1]} | directories
     return {
         f"{BASE}/contents/platform/k3s?ref={source}": [
             {"name": name, "type": "dir", "sha": identity * 40} for name, identity in held.items()
@@ -197,7 +197,7 @@ class ImageContent(unittest.TestCase):
             with self.assertRaisesRegex(same_content.ContentError, "SAME_CONTENT_FILES_UNREADABLE"):
                 self.compare(old, new, answers)
 
-    def test_a_platform_release_always_synchronizes_its_secret_even_when_the_images_match(self):
+    def test_a_platform_release_always_runs_even_when_the_images_match(self):
         old, new = self.image(S1), self.image(S2)
         self.assertFalse(self.compare(old, new, unit="platform"))
         self.assertEqual(self.registry.asked, [])

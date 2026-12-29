@@ -22,7 +22,7 @@ binding may only read Tasks; a `read-write` one may also write; both also have t
 `todofy.mail.v1`, passed on as for the page, since programs call Tasks through such a binding
 ([programs](../../tools/programs/README.md)); an `mcp` one may call only the methods Personal MCP's
 tools use (`worker/src/binding-access.ts`, kept equal to those calls by a CI test); other bindings are rejected.
-An app creates tasks through `TaskInbox` (自动化 today): it binds it under its
+An app creates tasks through `TaskInbox` (自动化 and a private application today): it binds it under its
 own Worker's name, or `private-app` for a private application. Tasks lists no callers, so a new one changes nothing
 here; `.github/scripts/ops_bindings.py` holds every config to its own name.
 The tools that Tasks declares for the assistant ([assistant/tools.toml](../assistant/tools.toml)) reach the Worker
@@ -465,7 +465,7 @@ never in D1 or a backup): the app reports at launch and every half hour, and a r
 release (`appcast.xml` on the `tasks-mac-appcast` release) at most hourly. Each report while the app's build is below
 the feed's adds the time since the one before, at most an hour (a Mac that slept adds nothing), and the count starts
 again when the build rose or caught up. The status reports the builds and the report's age as counters and
-`mac_app_behind` (warning) after six hours behind, for Home's ops items; seven days without a report and it says
+`mac_app_behind` after six hours behind, for Home's ops items; seven days without a report and it says
 nothing of the app.
 
 `TaskInbox` (`inbox.ts`) creates one task with up to 30 subtasks per call in one D1 batch with its receipt, at most 20

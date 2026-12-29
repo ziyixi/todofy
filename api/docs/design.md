@@ -117,7 +117,7 @@ One SQLite-backed Durable Object, `ApiState` ("api-v1"):
 | `programs` | Name, grant, digest of the key, whether it is stopped | yes |
 | `calls` | Which program called which method, when, how long, the status or the refusal; never a parameter | no |
 | `answers` | The answer to a change under its `Idempotency-Key`, for a day | no |
-| `meta` | The schema's version and the backup's times | its own row stays out |
+| `meta` | The schema's version | it stays out |
 
 A new version of the schema is a list of statements added in `worker/src/store.ts`.
 

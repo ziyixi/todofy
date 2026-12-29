@@ -1,4 +1,5 @@
 import { chromium, expect, test, type Page } from '@playwright/test';
+import { reloadAfterClosing } from './kit';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -194,7 +195,7 @@ test.describe('launchQueue', () => {
     // The launch that loaded this window was skipped above: one dialog, not a second one after closing.
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
-    await page.reload();
+    await reloadAfterClosing(page);
     await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });

@@ -51,7 +51,7 @@ Todofy 和 Mailsort 在各自设置页读取 Router 的目录，保存模型和�
 未配置的选项不可新选；当前选择暂不可用时仍显示出来并说明原因。新增 provider 不切换既有默认值。
 每个调用方只能用自己名单里的模型（`packages/model-router-client/src/caller-models.json`，`catalog.ts` 读它），目录也只列
 这些：Mailsort 与 Todofy 是除 GPT-6 Astra 与 Codex 的 Sol 6.2 之外的文本模型，书架是 OpenAI API 的三个和 Claude 的 Haiku 与 Sonnet，
-自动化只用 `openai/gpt-6-luna`，Newsletter 机器凭据是 Codex 与 Claude 文本模型，私有调用方是各自的表；新加的路由要写进
+自动化是 Claude Haiku 5.5 与 `openai/gpt-6-luna`，Newsletter 机器凭据是 Codex 与 Claude 文本模型，私有调用方是各自的表；新加的路由要写进
 名单才对它们可用。除 owner 控制台外，调用方不能要 `xhigh`/`max` 推理强度（目录里也不列），显式的 `max_output_tokens`
 不能超过 32000；违反时答 `PERMISSION_DENIED`（`MODEL_NOT_ALLOWED`），什么都不登记。
 Newsletter 的短会话可用 Codex 或 Claude（见下节）；其他 provider 没有会话实现。
@@ -124,7 +124,7 @@ D1 或正文桶 15 秒没有回答，就当这次没读到、没存上（`worker
 合同证明的上界依赖两条 Router 自己能核对的前提，在结算时检查（`budget.ts` 的 `callOverBound` 与 `premiseReport`）：
 普通调用（经 DO 或私有无状态路由）结算后的估价超过调用方的 `per_call_usd`，或私有批处理结算后的估价超过它请求记录里
 一直占着的预留，就在 D1 `budget_breaches`（迁移 0009，每期每个调用方每种一行，按请求元数据的期限清理）记一笔。
-Ops 状态报计数 `budget_calls_over_bound_cycle`、`budget_batches_over_reservation_cycle`，任一大于 0 时报 warning
+Ops 状态报计数 `budget_calls_over_bound_cycle`、`budget_batches_over_reservation_cycle`，任一大于 0 时报信号
 `budget_premise_broken`：调用的那条在本期最大估价仍高于当前 `per_call_usd` 时一直在（调高 budget.json 后预算检查
 重新核对总和），批处理的那条在最后一次后保留 7 天。它只是证据，不拒绝任何调用；读失败时不报计数也不报警。
 赠送 API credit 可用于 Responses，与 Codex 订阅额度独立；达到上述限制或耗尽 credit 返回
