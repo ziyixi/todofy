@@ -12,9 +12,9 @@
   "infra_apply": {
     "conclusion": "success",
     "event": "workflow_dispatch",
-    "finished_at": "2026-12-26T23:02:23Z",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/52021921419",
-    "source": "8e2182e1b9c3c86017280a840912ef03fa64f0a6"
+    "finished_at": "2026-12-29T06:37:37Z",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/52465516938",
+    "source": "f222a5a0745b8686df4904d4657740d2b9839fb8"
   },
   "infra_auto_apply": {
     "conclusion": "success",
