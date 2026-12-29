@@ -76,7 +76,7 @@ function codex({ mockHost, mockRoute }: ServiceTestContext) {
   onCall(mockHost(ISSUER, 'GET', '/cdn-cgi/access/certs')).willByDefault(said(KEYS));
   const rpc = (method: string) => mockHost(CODEX, 'POST', `/${method}`);
   const says = (method: string, result: unknown) => onCall(rpc(method)).willByDefault(said({ result }));
-  says('initialize', { userAgent: 'synthetic/0.179.0 (test)' });
+  says('initialize', { userAgent: 'synthetic/0.180.0 (test)' });
   says('account/read', { requiresOpenaiAuth: true, account: { type: 'chatgpt', email: null, planType: 'plus' } });
   onCall(rpc('skills/list')).willByDefault(
     reply(({ body }) => {
@@ -90,7 +90,7 @@ function codex({ mockHost, mockRoute }: ServiceTestContext) {
       const thread = {
         id: 'thread',
         sessionId: 'thread',
-        cliVersion: '0.179.0',
+        cliVersion: '0.180.0',
         createdAt: 1,
         updatedAt: 1,
         cwd,
