@@ -171,25 +171,25 @@
       "kind": "private",
       "private_units": {
         "b1d258fae267e79d": {
-          "action": "released",
+          "action": "unchanged",
           "desired": "57cbfb4816b1e43ee80bbd56923dfd96eca03fe6",
-          "reason": "changed",
+          "reason": "unchanged",
           "run_id": "52441593036",
           "source": "57cbfb4816b1e43ee80bbd56923dfd96eca03fe6",
           "verified_at": "2026-12-29T03:37:10Z"
         },
         "c034e5e1c379cbd6": {
-          "action": "released",
+          "action": "unchanged",
           "desired": "57cbfb4816b1e43ee80bbd56923dfd96eca03fe6",
-          "reason": "changed",
+          "reason": "unchanged",
           "run_id": "52441593036",
           "source": "57cbfb4816b1e43ee80bbd56923dfd96eca03fe6",
           "verified_at": "2026-12-29T03:37:10Z"
         },
         "c27a5a9b5d99f1e1": {
-          "action": "released",
+          "action": "unchanged",
           "desired": "57cbfb4816b1e43ee80bbd56923dfd96eca03fe6",
-          "reason": "changed",
+          "reason": "unchanged",
           "run_id": "52441593036",
           "source": "57cbfb4816b1e43ee80bbd56923dfd96eca03fe6",
           "verified_at": "2026-12-29T03:37:10Z"
@@ -201,16 +201,10 @@
           "conclusion": "success"
         }
       },
-      "released_source": "0208a7b0169fcb75ae104864f206ea2e0ca05fe5",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/52441722569",
-      "source": "9a22a72b7193c3425d5e17183e3632aa42e2a631",
-      "unverified": {
-        "created_at": "2026-12-29T03:49:18Z",
-        "run_id": 52443903531,
-        "source": "5a1aa3fd17b1597ec0a233888b19dc3ce7748d11",
-        "state": "in_progress"
-      },
-      "verified_at": "2026-12-29T03:47:23Z"
+      "released_source": "5a1aa3fd17b1597ec0a233888b19dc3ce7748d11",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/52443903531",
+      "source": "5a1aa3fd17b1597ec0a233888b19dc3ce7748d11",
+      "verified_at": "2026-12-29T03:55:09Z"
     },
     "recall": {
       "kind": "worker",
