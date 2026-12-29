@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DAY, HOUR, rangeSpan } from '@ziyixi/ui-charts';
 import type { RequestRecord, UsageBucket } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
 import { namingOf } from './drawings';
@@ -134,6 +134,14 @@ describe('one line for each record', () => {
     app: 'todofy',
     started_at: iso(day, hour),
     ...more,
+  });
+
+  // A day of another year than today's is written with its year.
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('stands under its day, whose number counts every call of the day', () => {

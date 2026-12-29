@@ -75,10 +75,11 @@ py_test(
     deps = [":drill_shards"],
 )
 
-# The same drill's jobs that run the services' tests at another time (`python3 tools/bazel/ci/clocks.py 23:58+45d`).
+# The same drill's jobs that run tests at another time (`python3 tools/bazel/ci/clocks.py 23:58+45d <family>`).
 py_library(
     name = "clocks",
     srcs = ["clocks.py"],
+    data = ["clock.c"],
     imports = ["."],
     deps = [":planner"],
 )

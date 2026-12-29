@@ -401,8 +401,8 @@ export const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0
 
 /** Waits until `check` holds, at most `ms` of real time (withRetry pauses 800 ms before its repeat). */
 export async function until(check: () => boolean, ms = 3000): Promise<void> {
-  const end = Date.now() + ms;
-  while (!check() && Date.now() < end) await settle();
+  const end = performance.now() + ms;
+  while (!check() && performance.now() < end) await settle();
   expect(check(), document.body.textContent ?? '').toBe(true);
 }
 

@@ -13,9 +13,9 @@ name: New account drill
 # The full form runs all of the tests, weekly and on demand (on a branch too, by dispatching it there); Home reports a
 # failed run on main. Its plan job groups them as CI does (tools/bazel/ci/drill_shards.py over plan.target_groups:
 # workerd, Node and browser leaves in their shards); each group runs in its own job on the plan job's rebuild, applied
-# from its patch and checked against the plan's digests. Beside them the tests that start whole services run at other
-# times of the day and weeks ahead. The gate passes only when those did and every planned group did, or no test reads a
-# changed file.
+# from its patch and checked against the plan's digests. Beside them every test that can read a clock runs at other times
+# of the day and weeks ahead. The gate passes only when those did and every planned group did, or no test reads a changed
+# file.
 on:
   workflow_call:
     inputs:
@@ -199,21 +199,36 @@ jobs:
           BAZEL_GROUP: ${{ matrix.group }}
         run: python3 tools/bazel/ci/run.py --plan "$RUNNER_TEMP/account-drill/plan.json" --group "$BAZEL_GROUP" --keep-going
 
-  # The tests that start whole services, as if it were another time (rule TEST-CLOCK, tools/bazel/ci/clocks.py).
+  # Every test that can read a clock, as if it were another time (rule TEST-CLOCK, tools/bazel/ci/clocks.py).
   # They run on this commit itself, not on the rebuild: this is the weekly run because it is the one that only tests.
   clocks:
-    name: Services at ${{ matrix.time }} UTC
+    name: Clock at ${{ matrix.time }} UTC (${{ matrix.tests }})
     if: ${{ !inputs.quick }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       # As for the groups above, nobody waits for these.
-      max-parallel: 2
+      max-parallel: 3
       matrix:
         # Before and after the daily backups, the reports and midnight; every other one 45 days ahead, so a date that
         # runs out is found weeks before it does.
+        tests: [services]
         time: ['03:15', '08:15+45d', '12:00', '16:40+45d', '21:06', '23:58+45d']
+        # The unit and page tests: once while it is still the day before in Pacific time, once weeks ahead at the end of
+        # the UTC day.
+        include:
+          - { tests: python, time: '05:30' }
+          - { tests: python, time: '23:58+45d' }
+          - { tests: node, time: '05:30' }
+          - { tests: node, time: '23:58+45d' }
+          - { tests: workerd, time: '05:30' }
+          - { tests: workerd, time: '23:58+45d' }
+          - { tests: browser, time: '05:30' }
+          - { tests: browser, time: '23:58+45d' }
+    env:
+      # The CI family whose action cache holds what these tests are built from.
+      CACHE_FAMILY: ${{ matrix.tests == 'services' && 'workerd' || matrix.tests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -237,15 +252,25 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/personal-cloud-bazel/actions
-          key: bazel-9.4.0-${{ runner.os }}-workerd-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ steps.cache-bucket.outputs.week }}-workerd-1
+          key: bazel-9.4.0-${{ runner.os }}-${{ env.CACHE_FAMILY }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ steps.cache-bucket.outputs.week }}-${{ env.CACHE_FAMILY }}
           restore-keys: |
-            bazel-9.4.0-${{ runner.os }}-workerd-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ steps.cache-bucket.outputs.week }}-
-            bazel-9.4.0-${{ runner.os }}-workerd-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
-            bazel-9.4.0-${{ runner.os }}-workerd-
-      - name: Run the services' tests at this time
+            bazel-9.4.0-${{ runner.os }}-${{ env.CACHE_FAMILY }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ steps.cache-bucket.outputs.week }}-
+            bazel-9.4.0-${{ runner.os }}-${{ env.CACHE_FAMILY }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
+            bazel-9.4.0-${{ runner.os }}-${{ env.CACHE_FAMILY }}-
+      # The page tests of the browser extension start WebKit too.
+      - name: Prepare the isolated browser environment
+        if: matrix.tests == 'browser'
+        timeout-minutes: 10
+        uses: ./.github/actions/browser-packages
+        with:
+          browsers: chromium-webkit
+          disk-cache: ~/.cache/personal-cloud-bazel/actions
+          keep: false
+      - name: Run these tests at this time
         env:
-          CLOCK: ${{ matrix.time }}
-        run: python3 tools/bazel/ci/clocks.py "$CLOCK"
+          TIME: ${{ matrix.time }}
+          TESTS: ${{ matrix.tests }}
+        run: python3 tools/bazel/ci/clocks.py "$TIME" "$TESTS"
 
   # Home reads the run's conclusion: no test of the rebuild to run is a pass, and any planned group or other time that
   # did not pass is a failure. The quick form has one job, whose result is the call's.

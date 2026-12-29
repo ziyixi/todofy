@@ -1012,6 +1012,14 @@ describe('records by day', () => {
   const at = (day: number, hour = 0, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
   const series = [{ name: '送到', colour: 1 }, { name: '没送到' }] as const;
 
+  // A day of another year than today's is written with its year.
+  beforeEach(() => {
+    vi.useFakeTimers({ now: at(9), toFake: ['Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('gives every day from the first record to today, the ones left out as none', () => {
     const days = [
       { day: '2026-12-02', values: [3, 1] },

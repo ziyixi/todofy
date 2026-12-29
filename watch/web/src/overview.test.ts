@@ -4,7 +4,7 @@ import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { ActivitySchema, ReadActivity_Method } from '@ziyixi/proto/watch/ui/v1/activity_pb';
 import { Change_State, Change_SuppressionReason } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { FailureReason, Watch_NotifyPolicy, Watch_PauseReason, Watch_State } from '@ziyixi/proto/watch/ui/v1/watch_pb';
-import { expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { historyOf } from './activity.ts';
 import { button, change, FakeServer, mount, NOW, settle, until, watch } from './test/fakeServer.ts';
 import { readingCells } from './views/windows.ts';
@@ -14,6 +14,14 @@ const HOURS = 29 * 24 + 1;
 const last = (value: number) => Array.from({ length: HOURS }, (_, hour) => (hour === HOURS - 1 ? value : 0));
 
 const hour = (hoursAgo: number, counts: object) => ({ hourOffset: HOURS - 1 - hoursAgo, ...counts });
+
+// A day of another year than today's is written with its year.
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function server(): FakeServer {
   const fake = new FakeServer(

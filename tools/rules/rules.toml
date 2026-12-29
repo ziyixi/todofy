@@ -128,10 +128,10 @@ fix = "Fix the finding, or put `# shellcheck disable=SCxxxx # why` above a delib
 
 [[rule]]
 id = "TEST-CLOCK"
-rule = "测试在一天里的任何时刻、在往后几周里跑，结果都一样：日期由测试自己给定，或从现在推出来，不写会过期的日期，也不靠跑的那个钟点。每周在六个时刻、其中三个拨到 45 天后，跑公开仓库所有 Worker 的故障测试和重建演练。"
+rule = "测试在一天里的任何时刻、在往后几周里跑，结果都一样：日期由测试自己给定，或从现在推出来，不写会过期的日期，也不靠跑的那个钟点。每周换时刻跑一遍公开仓库的测试，一半拨到 45 天后：所有 Worker 的故障测试和重建演练六个时刻，单元测试和网页测试两个。"
 config = [".github/workflows/account-drill.yml", "tools/service-kit/testing/src/time-of-day.ts"]
 check = ["tools/bazel/ci/clocks.py", ".github/scripts/test_account_drill_workflow.py"]
-fix = "Run it alone at that time: bazel test --test_env=SERVICE_TEST_TIME=23:58+45d <target>. Then fix the clock in the test, or reckon its dates from now (untilUtc goes to a time of the day); docs/service-kit.md, \"Any time of the day\"."
+fix = "Run it alone at that time: bazel test --test_env=SERVICE_TEST_TIME=23:58+45d <fault test>, or python3 tools/bazel/ci/clocks.py 23:58+45d <unit or page test>. Then fix the clock in the test, or reckon its dates from now (untilUtc goes to a time of the day); docs/service-kit.md, \"Any time of the day\"."
 
 [[rule]]
 id = "DEPENDENCIES"
