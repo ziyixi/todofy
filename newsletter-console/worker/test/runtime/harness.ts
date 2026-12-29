@@ -51,7 +51,7 @@ export async function startHarness(jwks: unknown, options: HarnessOptions = {}):
           name: 'newsletter-console',
           modules: true,
           script,
-          compatibilityDate: '2026-12-16',
+          compatibilityDate: '2026-12-17',
           compatibilityFlags: ['nodejs_compat'],
           bindings: vars,
           serviceBindings: { ASSETS: () => new Response('no page here', { status: 404 }) },

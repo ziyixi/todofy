@@ -28,7 +28,7 @@ import { BACKUP_FILES, PLATFORM, rowText, type Tables } from './state.ts';
 
 const DRIVER = 'rebuild-driver';
 const OUTBOUND = 'rebuild-outbound';
-const COMPATIBILITY_DATE = '2026-12-16';
+const COMPATIBILITY_DATE = '2026-12-17';
 /** What the Workers' own development mode takes for the owner's own machine. */
 export const ORIGIN = 'http://127.0.0.1';
 /** The clock moves this far at a time, so what runs once a second gets its turn. */
