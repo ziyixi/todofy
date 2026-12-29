@@ -1800,7 +1800,8 @@ exec "$SYNTHETIC_GIT" "$@"
                 stale = stale / "test_attempts/attempt_1.log"
                 stale.parent.mkdir(parents=True)
                 stale.write_text("synthetic stale attempt log\n")
-                os.utime(stale, (time.time() - 3600, time.time() - 3600))
+                before = stale.stat().st_mtime - 3600
+                os.utime(stale, (before, before))
                 script, environment = self.with_short_deadline(self.private_step(job, name))
                 started = time.monotonic()
                 result, combined, calls = self.run_private_step(

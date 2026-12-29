@@ -214,9 +214,14 @@ the day. `bazel test --test_env=SERVICE_TEST_TIME=23:58 //…/faults:fault_test`
 time (UTC) for the test and the service alike, and `23:58+45d` as if it were 45 days later. Try the minutes around
 midnight and around every time of the day the service itself knows, such as the one of a daily report.
 
-Every week the [New account drill](ci-cd.md#the-new-account-drill) runs all of them, and the
-[rebuild drill](../tools/rebuild-drill/README.md), at six times of the day, three of them 45 days ahead. What fails there
-fails on somebody's change within weeks. A program on the VPS reads the machine's own clock, so its tests are left out.
+A unit or page test, on Linux: `python3 tools/bazel/ci/clocks.py 23:58+45d //…:unit_test`. It moves the clock of every
+process the test starts, Python, Node, workerd or a browser, and leaves timers and the times of files as they are. A test
+that is about the age of a file has the tag `real-clock` and is left out.
+
+Every week the [New account drill](ci-cd.md#the-new-account-drill) runs all the Workers' tests, and the
+[rebuild drill](../tools/rebuild-drill/README.md), at six times of the day, three of them 45 days ahead, and all unit and
+page tests at two. What fails there fails on somebody's change within weeks. A program on the VPS reads the machine's own
+clock, so its tests are left out, as are the Go tests.
 
 ### Reaching the service
 

@@ -120,7 +120,7 @@ fix = "Split the function or file; never silence the rule with a disable comment
 
 [[rule]]
 id = "WORKFLOW"
-rule = "工作流、复合 action 与 shell 脚本：actionlint 与 ShellCheck 零问题，zizmor 安全审计计数不升；两个仓库的每个工作流都登记在 config/github-workflows.toml（定时与文件一致，在 main 上自己运行的由 Home 读或由它读的工作流盯着），Home 的副本随之生成；测试当真 shell 跑的 private-check 步骤在 Mac 上也能跑：find -regex 只用基本正则，sha256sum 只出现在钉住摘要的下载校验里。.github 里的工作流和脚本，以及它们跑的 tools/bazel/ci 程序，联网的 git 命令（fetch、push、clone、ls-remote 等）都经 git_remote.py：有时限，会重试；没有答案也能往下走的一步可以只试一次。"
+rule = "工作流、复合 action 与 shell 脚本：actionlint 与 ShellCheck 零问题，zizmor 安全审计计数不升；两个仓库的每个工作流都登记在 config/github-workflows.toml（定时与文件一致，在 main 上自己运行的由 Home 读或由它读的工作流盯着），Home 的副本随之生成；测试当真 shell 跑的 private-check 步骤在 Mac 上也能跑：find -regex 只用基本正则，sha256sum 只出现在钉住摘要的下载校验里。.github 里的工作流和脚本、它们跑的 tools/bazel/ci 程序，以及私有仓库的程序，联网的 git 命令（fetch、push、clone、ls-remote 等）都经 git_remote.py：有时限，会重试；没有答案也能往下走的一步可以只试一次。"
 config = [".github/actionlint.yaml", ".github/zizmor.yml", "config/github-workflows.toml"]
 check = [".github/scripts/test_workflow_lint.py", ".github/scripts/test_git_remote.py", ".github/scripts/test_bazel_ci.py", ".github/scripts/test_github_workflows.py"]
 ledger = [".github/scripts/workflow_lint_baseline.json"]
@@ -128,10 +128,10 @@ fix = "Fix the finding, or put `# shellcheck disable=SCxxxx # why` above a delib
 
 [[rule]]
 id = "TEST-CLOCK"
-rule = "测试在一天里的任何时刻、在往后几周里跑，结果都一样：日期由测试自己给定，或从现在推出来，不写会过期的日期，也不靠跑的那个钟点。每周在六个时刻、其中三个拨到 45 天后，跑公开仓库所有 Worker 的故障测试和重建演练。"
+rule = "测试在一天里的任何时刻、在往后几周里跑，结果都一样：日期由测试自己给定，或从现在推出来，不写会过期的日期，也不靠跑的那个钟点。每周换时刻跑一遍公开仓库的测试，一半拨到 45 天后：所有 Worker 的故障测试和重建演练六个时刻，单元测试和网页测试两个。"
 config = [".github/workflows/account-drill.yml", "tools/service-kit/testing/src/time-of-day.ts"]
 check = ["tools/bazel/ci/clocks.py", ".github/scripts/test_account_drill_workflow.py"]
-fix = "Run it alone at that time: bazel test --test_env=SERVICE_TEST_TIME=23:58+45d <target>. Then fix the clock in the test, or reckon its dates from now (untilUtc goes to a time of the day); docs/service-kit.md, \"Any time of the day\"."
+fix = "Run it alone at that time: bazel test --test_env=SERVICE_TEST_TIME=23:58+45d <fault test>, or python3 tools/bazel/ci/clocks.py 23:58+45d <unit or page test>. Then fix the clock in the test, or reckon its dates from now (untilUtc goes to a time of the day); docs/service-kit.md, \"Any time of the day\"."
 
 [[rule]]
 id = "DEPENDENCIES"

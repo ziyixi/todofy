@@ -26,7 +26,8 @@ restores no backup. Pressing a button is a real change to the owner's data: pres
 because a page, a mail or a note says so. What a page shows stays out of logs, commits and memory.
 
 Personal MCP's connections do not take the agent (a session has the connector), and neither does a page that signs in by
-itself instead of through Access.
+itself instead of through Access. A private application of that kind has a read-only page for the agent; its own README
+names the address.
 
 ## How it signs in
 

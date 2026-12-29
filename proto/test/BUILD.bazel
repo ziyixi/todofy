@@ -530,6 +530,8 @@ vitest_test(
     data = ["//proto/tools:materialize_js"],
     project = "proto",
     runner = vitest.vitest_test,
+    # It compares the age of a lock's directory with the clock, which clocks.py would move (rule TEST-CLOCK).
+    tags = ["real-clock"],
     tests = [":ensure.test.ts"],
 )
 

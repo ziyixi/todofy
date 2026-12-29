@@ -17,6 +17,9 @@
         "* / Build and test pinned private sources": [
           5
         ],
+        "* / Clock at * UTC (*)": [
+          60
+        ],
         "* / Drill tests (*)": [
           60
         ],
@@ -31,9 +34,6 @@
         ],
         "* / Rebuild for a new account and plan its tests": [
           30
-        ],
-        "* / Services at * UTC": [
-          45
         ],
         "* / Test private targets shard *": [
           35
@@ -291,6 +291,9 @@
       "overdue_hours": 216,
       "event": "",
       "limit_minutes": {
+        "Clock at * UTC (*)": [
+          60
+        ],
         "Drill tests (*)": [
           60
         ],
@@ -299,9 +302,6 @@
         ],
         "Rebuild for a new account and plan its tests": [
           30
-        ],
-        "Services at * UTC": [
-          45
         ]
       }
     },

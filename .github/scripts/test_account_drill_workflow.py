@@ -4,7 +4,8 @@ branch run's quick form runs the Python group in the job that rebuilt.
 account-drill.yml's plan job rebuilds the checkout (tools/cloud-bootstrap/account_drill.py) and plans the tests with
 tools/bazel/ci/drill_shards.py (its own unit tests prove the coverage check and the digests); one job per group then
 applies that rebuild and runs the group with run.py, and the gate turns the jobs' results into the run's conclusion,
-which Home reads. The same weekly run starts every public Worker at other times than now (rule TEST-CLOCK).
+which Home reads. The same weekly run runs every public test that can read a clock at other times than now (rule
+TEST-CLOCK).
 """
 
 import os
@@ -145,24 +146,39 @@ class AccountDrillWorkflow(unittest.TestCase):
         )
         self.assertEqual(names[-1], "Run this group's tests")
 
-    def test_the_weekly_run_starts_every_service_at_other_times_and_weeks_ahead(self):
+    def test_the_weekly_run_tests_at_other_times_and_weeks_ahead(self):
         """Rule TEST-CLOCK: tools/bazel/ci/clocks.py finds the tests; its own test holds the times it takes."""
         clocks = self.jobs["clocks"]
         self.assertNotIn("needs", clocks)
         self.assertEqual(clocks["strategy"]["fail-fast"], "false")
-        self.assertEqual(clocks["name"], "Services at ${{ matrix.time }} UTC")
-        times = [
-            re.fullmatch(r"(\d\d):(\d\d)(?:\+(\d+)d)?", time).groups() for time in clocks["strategy"]["matrix"]["time"]
-        ]
+        self.assertEqual(clocks["name"], "Clock at ${{ matrix.time }} UTC (${{ matrix.tests }})")
+        matrix = clocks["strategy"]["matrix"]
+        self.assertEqual(matrix["tests"], ["services"])
+        units = {}
+        for entry in matrix["include"]:
+            units.setdefault(entry["tests"], []).append(entry["time"])
+        self.assertEqual(set(units), {"python", "node", "workerd", "browser"})
+        at = re.compile(r"(\d\d):(\d\d)(?:\+(\d+)d)?")
+
+        times = [at.fullmatch(time).groups() for time in matrix["time"]]
         minutes = sorted(60 * int(hour) + int(minute) for hour, minute, _ in times)
         gaps = [after - before for before, after in zip(minutes, [*minutes[1:], minutes[0] + 1440], strict=True)]
         # No time of the day is far from one that is tried, some are tried weeks ahead, and one crosses midnight.
         self.assertLessEqual(max(gaps), 6 * 60)
         self.assertGreaterEqual(sum(days is not None and int(days) >= 42 for *_, days in times), 3)
         self.assertGreaterEqual(minutes[-1], 1440 - 5)
+        for family, named in units.items():
+            with self.subTest(family=family):
+                (early, _, today), (late, minute, days) = (at.fullmatch(time).groups() for time in named)
+                # Until 08:00 UTC it is another day in Pacific time.
+                self.assertTrue(int(early) < 7 and today is None)
+                self.assertTrue((late, minute) == ("23", "58") and int(days) >= 42)
+
+        browser = step(clocks, "Prepare the isolated browser environment")
+        self.assertEqual((browser["if"], browser["with"]["keep"]), ("matrix.tests == 'browser'", "false"))
         run = clocks["steps"][-1]
-        self.assertEqual(run["env"], {"CLOCK": "${{ matrix.time }}"})
-        self.assertEqual(run["run"], 'python3 tools/bazel/ci/clocks.py "$CLOCK"')
+        self.assertEqual(run["env"], {"TIME": "${{ matrix.time }}", "TESTS": "${{ matrix.tests }}"})
+        self.assertEqual(run["run"], 'python3 tools/bazel/ci/clocks.py "$TIME" "$TESTS"')
 
     def test_group_jobs_restore_mains_cache_of_their_own_family_and_nothing_saves(self):
         """The same keys as CI's check groups, so each job starts from main's entry for its family; the synthetic
@@ -181,10 +197,14 @@ class AccountDrillWorkflow(unittest.TestCase):
         # The quick form's job is the Python group's.
         python = str(restores(checks)).replace("${{ matrix.cache }}", "python").replace("${{ matrix.group }}", "python")
         self.assertEqual(str(restores(self.jobs["plan"])), python)
-        workerd = (
-            str(restores(checks)).replace("${{ matrix.cache }}", "workerd").replace("${{ matrix.group }}", "workerd-1")
+        # Tests at another time are built from what their family's are; the services' tests are workerd's.
+        family = "${{ env.CACHE_FAMILY }}"
+        other = str(restores(checks)).replace("${{ matrix.cache }}", family).replace("${{ matrix.group }}", family)
+        self.assertEqual(str(restores(self.jobs["clocks"])), other)
+        self.assertEqual(
+            self.jobs["clocks"]["env"],
+            {"CACHE_FAMILY": "${{ matrix.tests == 'services' && 'workerd' || matrix.tests }}"},
         )
-        self.assertEqual(str(restores(self.jobs["clocks"])), workerd)
         for job in ("plan", "tests", "clocks"):
             self.assertEqual(
                 step(self.jobs[job], "Cache bucket (UTC ISO week)")["run"],

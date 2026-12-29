@@ -87,6 +87,17 @@ py_library(
     deps = ["@python_deps//pyyaml"],
 )
 
+# A Git command that uses the network (rule WORKFLOW): git_remote.py runs one with a time limit and retries, and
+# git_commands.py finds the others. The private checkout's release programs and its own check use both.
+py_library(
+    name = "git_remote",
+    srcs = [
+        "git_commands.py",
+        "git_remote.py",
+    ],
+    imports = ["."],
+)
+
 # Both checkouts inspect their own release commands using this detector.
 py_library(
     name = "rollout_audit",
