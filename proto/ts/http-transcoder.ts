@@ -16,7 +16,8 @@
  *    the body;
  * 2. calls `authorize` before reading anything else, so the app's CSRF and Origin checks (packages/edge-auth)
  *    stay in front of every mutation. Authentication itself (Cloudflare Access) runs in the app before
- *    `handle`, for every path;
+ *    `handle`, for every path. A method marked EFFECT_PAGE_ONLY that is not a GET is refused first (OWNER_ONLY) when that
+ *    login is a program's (signed-in-program.ts), unless `ownProgram` names it: such a method is the owner's in person;
  * 3. builds the request message: the body (JSON, `application/json`, at most `maxBodyBytes`, UTF-8; `*` or
  *    one field), the path variables and, unless the body is `*`, query parameters (`a.b=1`, repeated keys for
  *    repeated fields; form encoding, so `+` is a space; a malformed or non-UTF-8 escape is refused, as in a
@@ -36,8 +37,8 @@
  *
  * Errors: a handler throws an RpcError; the transcoder's own reasons (TRANSCODER_REASONS, values of
  * common.errors.v1.CommonReason) are BAD_REQUEST (INVALID_ARGUMENT), METHOD_NOT_ALLOWED (UNIMPLEMENTED, sent
- * as 405) and INTERNAL, and an app answers NOT_FOUND for a path no route has. Anything else thrown (a bug, an
- * answer the wire profile refuses to write) goes through `onUnexpected`, default INTERNAL (500): an app maps
+ * as 405), OWNER_ONLY (PERMISSION_DENIED) and INTERNAL, and an app answers NOT_FOUND for a path no route has.
+ * Anything else thrown (a bug, an answer the wire profile refuses to write) goes through `onUnexpected`, default INTERNAL (500): an app maps
  * only the failures it knows to be transient (a storage call) to UNAVAILABLE itself, so a deterministic bug
  * is never answered as "repeat the request". Error messages are fixed English text: nothing from the request
  * (no field name, value or path) is echoed back.
@@ -55,6 +56,7 @@ import {
 } from '@bufbuild/protobuf';
 import type { GenService, GenServiceMethods } from '@bufbuild/protobuf/codegenv2';
 import { reflect, type ReflectMessage } from '@bufbuild/protobuf/reflect';
+import { Effect, effect } from './common/effect/v1/effect_pb.ts';
 import { FieldMaskError, parseFieldMask, updatePaths } from './field-mask.ts';
 import { field_behavior, FieldBehavior } from './google/api/field_behavior_pb.ts';
 import { field_info, FieldInfo_Format } from './google/api/field_info_pb.ts';
@@ -69,6 +71,7 @@ import {
 import { httpBindings, isTextField, resolveField, type HttpBinding, type HttpMethod } from './http-rule.ts';
 import { readCapped } from './read-capped.ts';
 import { Code, RpcError, statusBody, type StatusOptions } from './rpc-status.ts';
+import { signedInProgram } from './signed-in-program.ts';
 import { fromWire, prepareWire, toWire, WireJsonError } from './wire-json.ts';
 
 /** A matched route, as `authorize` and the result see it. */
@@ -88,6 +91,8 @@ export interface TranscoderOptions<C> {
   readonly maxBodyBytes: number;
   /** Runs after the route matched and before the body is read; throws an RpcError to refuse. */
   readonly authorize: (request: Request, route: RouteInfo, context: C) => void | Promise<void>;
+  /** Whether a program that is signed in is the app's own client, which may call what is otherwise the owner's in person. */
+  readonly ownProgram?: (program: string, context: C) => boolean;
   /** The user-facing message of a reason (google.rpc.LocalizedMessage), if the API has one. */
   readonly localize?: (reason: string) => StatusOptions['localized'];
   /** Maps anything thrown that is not an RpcError (default: INTERNAL, a bug; never a retryable reason). */
@@ -142,6 +147,7 @@ export const TRANSCODER_REASONS = {
   badRequest: 'BAD_REQUEST',
   notFound: 'NOT_FOUND',
   methodNotAllowed: 'METHOD_NOT_ALLOWED',
+  ownerOnly: 'OWNER_ONLY',
   internal: 'INTERNAL',
 } as const;
 
@@ -506,6 +512,7 @@ export class HttpTranscoder<S extends GenServiceMethods, C> {
       safe: match.route.httpMethod === 'GET',
     };
     try {
+      this.#refusePrograms(request, route, context);
       await this.#options.authorize(request, route, context);
       const input = await this.#decode(match.route, request, url, match.bindings);
       const handler = (
@@ -529,6 +536,18 @@ export class HttpTranscoder<S extends GenServiceMethods, C> {
             new RpcError(Code.INTERNAL, TRANSCODER_REASONS.internal, 'internal error'));
       return { response: this.errorResponse(error, requestId, head), route, error };
     }
+  }
+
+  /** Throws OWNER_ONLY for a change that is the owner's in person when a program's login asks for it. */
+  #refusePrograms(request: Request, route: RouteInfo, context: C): void {
+    if (route.safe || getOption(route.method, effect) !== Effect.PAGE_ONLY) return;
+    const program = signedInProgram(request.headers);
+    if (program === null || this.#options.ownProgram?.(program, context) === true) return;
+    throw new RpcError(
+      Code.PERMISSION_DENIED,
+      TRANSCODER_REASONS.ownerOnly,
+      'only the owner in person may call this method',
+    );
   }
 
   async #decode(route: HttpBinding, request: Request, url: URL, bindings: Bindings): Promise<Message> {

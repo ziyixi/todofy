@@ -25,7 +25,7 @@ import queue
 import re
 import threading
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 import jwt
 
@@ -40,11 +40,6 @@ ISSUER = re.compile(r"https://[a-z0-9][a-z0-9-]*\.cloudflareaccess\.com")
 AUDIENCE = re.compile(r"[0-9a-f]{64}")
 # config/resources.toml access_client_digests: the SHA-256 of a service token's client ID, in lowercase hex.
 CLIENT_DIGEST = re.compile(r"[0-9a-f]{64}")
-# The claims each caller's assertion must carry besides the registered ones.
-SHAPE_CLAIMS: dict[str, tuple[str, ...]] = {
-    "service": ("common_name", "sub"),
-    "identity": ("sub", "email"),
-}
 
 
 class InvalidAccessTokenError(Exception):
@@ -90,8 +85,8 @@ def _text(value: Any) -> bool:
 
 
 class AccessVerifier:
-    """One fixed issuer, audience and caller shape (for a service token, optionally one client), and PyJWT's cached,
-    rotating JWKS client."""
+    """One fixed issuer, audience and caller shape, and PyJWT's cached, rotating JWKS client. A client digest names one
+    service token: the only one of `service`, and the program `identity` admits beside a person (the owner's agent)."""
 
     def __init__(
         self,
@@ -106,10 +101,10 @@ class AccessVerifier:
             raise ValueError("Invalid Access issuer")
         if not isinstance(audience, str) or not AUDIENCE.fullmatch(audience):
             raise ValueError("Invalid Access audience")
-        if caller not in SHAPE_CLAIMS:
+        if caller not in get_args(Caller):
             raise ValueError("Invalid Access caller")
         if client_digest is not None and (
-            caller != "service" or not isinstance(client_digest, str) or not CLIENT_DIGEST.fullmatch(client_digest)
+            not isinstance(client_digest, str) or not CLIENT_DIGEST.fullmatch(client_digest)
         ):
             raise ValueError("Invalid Access client digest")
         self.issuer, self.audience, self.caller = issuer, audience, caller
@@ -144,7 +139,7 @@ class AccessVerifier:
                         "exp",
                         "iat",
                         "type",
-                        *SHAPE_CLAIMS[self.caller],
+                        "sub",
                     ]
                 },
             )
@@ -156,22 +151,22 @@ class AccessVerifier:
             raise InvalidAccessTokenError from None
 
     def _shaped(self, claims: dict[str, Any]) -> bool:
-        if self.caller == "service":
-            # A service token has a client name and no subject; with a client digest, exactly that token's name.
-            return claims["sub"] == "" and _text(claims["common_name"]) and self._client(claims["common_name"])
+        name = claims.get("common_name")
         # A login has a subject and an email; a client name means a service token.
-        return _text(claims["sub"]) and _text(claims["email"]) and not claims.get("common_name")
-
-    def _client(self, name: str) -> bool:
-        if self.client_digest is None:
+        if self.caller == "identity" and _text(claims["sub"]) and _text(claims.get("email")) and not name:
             return True
+        # A service token has a client name and no subject; with a client digest, exactly that token's name.
+        if claims["sub"] != "" or not _text(name):
+            return False
+        if self.client_digest is None:
+            return self.caller == "service"
         return hmac.compare_digest(hashlib.sha256(name.encode()).hexdigest(), self.client_digest)
 
 
 def policy_verifier(path: Path, *, caller: Caller) -> AccessVerifier | None:
-    """The verifier of a policy file an image baked (JSON with `access_issuer` and `access_audience`, and for a service
-    token optionally `access_client_digest`, at most 1 KiB); None when the file is absent, too large or not a policy a
-    verifier accepts."""
+    """The verifier of a policy file an image baked (JSON with `access_issuer` and `access_audience`, optionally
+    `access_client_digest`, at most 1 KiB); None when the file is absent, too large or not a policy a verifier
+    accepts."""
     try:
         with path.open("rb") as stream:
             body = stream.read(MAX_POLICY_BYTES + 1)

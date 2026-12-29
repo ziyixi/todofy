@@ -76,6 +76,8 @@ export async function startHarness(
     push?: (request: Request) => Response | Promise<Response>;
     /** ACCESS_SERVICE_TOKENS, the Mac app's listed client IDs; unset, so no service token is admitted, by default. */
     serviceTokens?: string;
+    /** ACCESS_AGENT_TOKENS, the owner's agent; unset by default. */
+    agentTokens?: string;
   } = {},
 ) {
   const temp = await mkdtemp(join(tmpdir(), 'tasks-d1-'));
@@ -109,6 +111,7 @@ export async function startHarness(
             ...(options.build ? { BUILD_SHA: options.build } : {}),
             ...(options.tree ? { BUILD_TREE: options.tree } : {}),
             ...(options.serviceTokens ? { ACCESS_SERVICE_TOKENS: options.serviceTokens } : {}),
+            ...(options.agentTokens ? { ACCESS_AGENT_TOKENS: options.agentTokens } : {}),
           },
           outboundService: (request: Request) => {
             if (options.jwks && request.url === 'https://synthetic.cloudflareaccess.com/cdn-cgi/access/certs')

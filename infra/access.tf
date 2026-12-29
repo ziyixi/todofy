@@ -117,17 +117,76 @@ resource "cloudflare_zero_trust_access_application" "owner" {
 
   # The shared GitHub owner policy: a GitHub login of the owner's address (the shared email policy stays declared above
   # for the applications outside this repository); Tasks also admits its Mac app's own service token, and Personal MCP
-  # admits its narrow unattended automation service token (below).
+  # admits its narrow unattended automation service token. Every page but Personal MCP's admits the owner's agent (below).
   policies = concat(
     [
       { id = cloudflare_zero_trust_access_policy.github_owner.id, precedence = 1 },
     ],
     each.key == "tasks" ? [{ id = cloudflare_zero_trust_access_policy.tasks_mac.id, precedence = 2 }] : [],
     each.key == "personal-mcp" ? [{ id = cloudflare_zero_trust_access_policy.personal_mcp_automation.id, precedence = 2 }] : [],
+    each.key == "personal-mcp" ? [] : [
+      for index, network in keys(local.owner_agent_networks) :
+      { id = cloudflare_zero_trust_access_policy.owner_agent[network].id, precedence = 3 + index }
+    ],
   )
 
   lifecycle {
     prevent_destroy = true
+  }
+}
+
+# The owner's agent: the owner's Claude in the cloud, which opens the owner's pages without the owner's login. Access
+# admits its token on every owner application but Personal MCP's (which it reaches as a connector), and only from the
+# networks its requests come from; the Workers accept it only while its client ID stands in ACCESS_AGENT_TOKENS, and refuse
+# it what only the owner does in person (packages/edge-auth/SPEC.md section 5.4). Its credentials leave only through the
+# encrypted one-time handoff (owner_agent_bootstrap). To stop it at once, disable or delete the token in Zero Trust: Access
+# checks a service token on every request.
+locals {
+  # The published outbound addresses of Claude's own infrastructure (platform.claude.com, "IP addresses"), which every
+  # user of Claude shares: a second lock beside the token, never the only one. A requirement holds for all of its rules
+  # together, so each network has a policy of its own.
+  owner_agent_networks = {
+    "claude"   = "160.79.104.0/21"
+    "claude-2" = "153.61.208.0/20"
+  }
+}
+
+resource "cloudflare_zero_trust_access_service_token" "owner_agent" {
+  account_id = var.account_id
+  name       = "Owner agent"
+  duration   = "forever"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_zero_trust_access_policy" "owner_agent" {
+  for_each = local.owner_agent_networks
+
+  account_id = var.account_id
+  name       = "Owner agent from ${each.value}"
+  decision   = "non_identity"
+  include = [{ service_token = {
+    token_id = cloudflare_zero_trust_access_service_token.owner_agent.id
+  } }]
+  require = [{ ip = { ip = each.value } }]
+  # The agent sends its token with every request, so a login it was given need not last.
+  session_duration = "1h"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# Never print this output. The private exporter encrypts it to a one-time owner certificate.
+output "owner_agent_bootstrap" {
+  sensitive = true
+  value = {
+    client_id     = cloudflare_zero_trust_access_service_token.owner_agent.client_id
+    client_secret = cloudflare_zero_trust_access_service_token.owner_agent.client_secret
+    app_id        = cloudflare_zero_trust_access_application.owner["home"].id
+    audience      = cloudflare_zero_trust_access_application.owner["home"].aud
   }
 }
 

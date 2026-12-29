@@ -12,6 +12,7 @@ import {
   MethodOptionsSchema,
   type FileDescriptorProto,
 } from '@bufbuild/protobuf/wkt';
+import { BackupService } from '../ts/common/backup/v1/backup_service_pb.ts';
 import { CommonReasonSchema } from '../ts/common/errors/v1/errors_pb.ts';
 import { file_google_api_annotations, http } from '../ts/google/api/annotations_pb.ts';
 import { HttpRuleSchema } from '../ts/google/api/http_pb.ts';
@@ -116,6 +117,66 @@ describe('the app hooks', () => {
       (await mapped.handle(new Request('https://api.example.com/v1/shelves/s1/books/b1'), { user: 'u' }))?.error
         ?.reason,
     ).toBe('UNAVAILABLE');
+  });
+});
+
+describe("what is the owner's in person (EFFECT_PAGE_ONLY)", () => {
+  const status = () => Promise.resolve(create(BackupService.method.getBackupStatus.output));
+  const authorize = vi.fn();
+  const api = new HttpTranscoder<ShapeOf<typeof BackupService>, { readonly own: string }>(
+    BackupService,
+    { getBackupStatus: status, restoreBackup: status },
+    {
+      domain: 'a.example.com',
+      maxBodyBytes: 1024,
+      authorize,
+      ownProgram: (program, { own }) => program === own,
+    },
+  );
+  const jwt = (claims: object) => `e30.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.c2ln`;
+  const PERSON = jwt({ email: 'owner@example.com', sub: 'u1', note: '主人~~~???' });
+  const PROGRAM = jwt({ common_name: 'agent.access', sub: '' });
+  const restore = async (headers: Record<string, string>, own = '') => {
+    const request = new Request('https://a.example.com/api/v1/backupStatus:restoreBackup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: '{}',
+    });
+    const result = await api.handle(request, { own });
+    return result?.error?.reason ?? result?.response.status;
+  };
+
+  test("a program's login is refused before anything else, wherever the assertion is", async () => {
+    authorize.mockClear();
+    for (const headers of [
+      { 'cf-access-jwt-assertion': PROGRAM },
+      { 'cf-access-jwt-assertion': PROGRAM, cookie: `CF_Authorization=${PERSON}` },
+      { cookie: `a=b; CF_Authorization=${PERSON}; CF_Authorization=${PROGRAM}` },
+      { 'cf-access-jwt-assertion': jwt({ sub: '' }) },
+    ])
+      expect(await restore(headers)).toBe('OWNER_ONLY');
+    expect(authorize).not.toHaveBeenCalled();
+  });
+
+  test('a person, a call without a login and a program of the app itself pass', async () => {
+    expect(await restore({ 'cf-access-jwt-assertion': PERSON })).toBe(200);
+    expect(await restore({ 'cf-access-jwt-assertion': '', cookie: `CF_Authorization=${PERSON}` })).toBe(200);
+    expect(await restore({})).toBe(200);
+    expect(await restore({ cookie: 'CF_Authorization=local-development' })).toBe(200);
+    expect(await restore({ 'cf-access-jwt-assertion': PROGRAM }, 'agent.access')).toBe(200);
+  });
+
+  test('a program reads, and changes what is not marked so', async () => {
+    const login = { 'cf-access-jwt-assertion': PROGRAM };
+    const read = new Request('https://a.example.com/api/v1/backupStatus', { headers: login });
+    expect((await api.handle(read, { own: '' }))?.response.status).toBe(200);
+    const books = new HttpTranscoder(BookService, handlers(), {
+      domain: 'a.example.com',
+      maxBodyBytes: 1024,
+      authorize: () => undefined,
+    });
+    const archive = post(JSON.stringify({ request_id: UUID }), { 'content-type': 'application/json', ...login });
+    expect((await books.handle(archive, { user: 'u' }))?.response.status).toBe(200);
   });
 });
 

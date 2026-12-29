@@ -31,6 +31,8 @@ What they keep true (infra/README.md):
 """
 
 import importlib.util
+import ipaddress
+import json
 import os
 import re
 import sys
@@ -713,6 +715,36 @@ class MatchesTheApps(unittest.TestCase):
         self.assertIn("sensitive = true", handoff)
         self.assertIn('cloudflare_zero_trust_access_application.owner["tasks"].aud', handoff)
         self.assertNotIn("client_", (INFRA / "outputs.tf").read_text())
+
+    def test_the_owner_agent_opens_every_page_from_its_networks_and_no_connection(self):
+        """The owner agent's service token is admitted on every owner application but Personal MCP's, by one policy for
+        each network its requests come from, which never admits another token or another address."""
+        code = (INFRA / "access.tf").read_text()
+        application, connections, policy = (
+            matched(
+                rf'resource "cloudflare_zero_trust_access_{kind} \{{(.*?)^\}}', code, re.DOTALL | re.MULTILINE
+            ).group(1)
+            for kind in ('application" "owner"', 'application" "personal_mcp_ops"', 'policy" "owner_agent"')
+        )
+        self.assertIn(
+            'each.key == "personal-mcp" ? [] : [\n'
+            "      for index, network in keys(local.owner_agent_networks) :\n"
+            "      { id = cloudflare_zero_trust_access_policy.owner_agent[network].id, precedence = 3 + index }\n"
+            "    ],\n",
+            application,
+        )
+        self.assertEqual(code.count("access_policy.owner_agent["), 1)
+        self.assertNotIn("owner_agent", connections)
+        self.assertIn("for_each = local.owner_agent_networks", policy)
+        self.assertIn('decision   = "non_identity"', policy)
+        self.assertEqual(policy.count("token_id"), 1)
+        self.assertIn("token_id = cloudflare_zero_trust_access_service_token.owner_agent.id", policy)
+        self.assertIn("require = [{ ip = { ip = each.value } }]", policy)
+        # A narrow network each: a rule for every address would leave the token as the only lock.
+        for network in hcl_map(code, "owner_agent_networks").values():
+            self.assertGreaterEqual(ipaddress.ip_network(json.loads(network)).prefixlen, 16)
+        handoff = matched(r'^output "owner_agent_bootstrap" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE).group(1)
+        self.assertIn("sensitive = true", handoff)
 
     def test_k3s_transport_has_its_own_access_identity_and_preserves_http_routes(self):
         """The Kubernetes API's TCP route is gated by its own application (its own token's policy first, the deployment

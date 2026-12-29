@@ -1474,6 +1474,7 @@ class ApplyCommand(InfraTestCase):
                 "platform_services_bootstrap",
                 "codex_gateway_bootstrap",
                 "k3s_api_bootstrap",
+                "owner_agent_bootstrap",
                 "personal_mcp_automation_bootstrap",
                 "personal_mcp_ops_bootstrap",
                 "tasks_mac_bootstrap",

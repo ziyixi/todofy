@@ -76,6 +76,7 @@ describe('the owner-app preset with real Access tokens', () => {
     ACCESS_AUDIENCE: AUDIENCE,
     ACCESS_OWNER: ' Owner@Example.com ',
     ACCESS_OWNER_ALIASES: 'Owner.Alias@Example.net',
+    ACCESS_AGENT_TOKENS: undefined as string | undefined,
     DEV_AUTH_BYPASS: undefined as string | undefined,
     PUBLIC_HOST: 'app.example.test',
   };
@@ -133,12 +134,27 @@ describe('the owner-app preset with real Access tokens', () => {
       [withToken(await token({ nbf: NOW + 61 }), url), 'invalid_token/not_yet_valid'],
       [withToken(await token({ iat: NOW + 60 }), url), 'invalid_token/not_yet_valid'],
       [withToken(await token({ email: 'someone@example.com' }), url), 'invalid_token/not_owner'],
-      // The preset lists no service token: a machine's token is no owner.
+      // Without ACCESS_AGENT_TOKENS a machine's token is no owner.
       [withToken(await token({ email: undefined, common_name: 'synthetic.access' }), url), 'invalid_token/not_owner'],
     ];
     for (const [request, expected] of refused) expect(await check(request), expected).toBe(expected);
     // Within the 60 s leeway the owner's token is current.
     expect(await check(withToken(await token({ nbf: NOW + 60 }), url))).toBe('ok/owner@example.com/false');
+  });
+
+  it("lets the owner's agent in by its listed client ID, and no other program", async () => {
+    const listed = { ...deployed, ACCESS_AGENT_TOKENS: 'agent.access, spare.access' };
+    const program = (common_name: string, claims: Record<string, unknown> = {}) =>
+      token({ email: undefined, sub: '', common_name, ...claims });
+    expect(await check(withToken(await program('agent.access'), url), listed)).toBe('ok/owner@example.com/false');
+    expect(await check(withToken(await program('spare.access'), url), listed)).toBe('ok/owner@example.com/false');
+    for (const refused of [
+      await program('other.access'),
+      await program(''),
+      await program('agent.access', { email: 'someone@example.com', sub: 'synthetic-user' }),
+    ])
+      expect(await check(withToken(refused, url), listed)).toBe('invalid_token/not_owner');
+    expect(await check(withToken(await token(), url), listed)).toBe('ok/owner@example.com/false');
   });
 
   it('fails closed without its settings, and an enabled bypass never stands in for a token outside loopback', async () => {
@@ -167,6 +183,7 @@ describe('the owner-app preset with real Access tokens', () => {
       [{ ACCESS_AUDIENCE: '' }, ['access_audience']],
       [{ ACCESS_OWNER: ' ' }, ['access_owner']],
       [{ ACCESS_OWNER_ALIASES: 'not an address' }, ['access_owner_aliases']],
+      [{ ACCESS_AGENT_TOKENS: 'not a token' }, ['access_agent_tokens']],
       [{ DEV_AUTH_BYPASS: 'true' }, ['dev_auth_bypass']],
       [{ ACCESS_ISSUER: '', ACCESS_AUDIENCE: '' }, ['access_issuer', 'access_audience']],
     ];

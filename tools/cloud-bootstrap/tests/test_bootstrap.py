@@ -916,6 +916,19 @@ class Cloud(unittest.TestCase):
         self.assertIsNone(digests({"sensitive": False}, recorded, True))
         self.assertNotIn("access_client_digests", exported())
 
+    def test_the_owner_agents_client_id_is_exported_without_its_secret(self):
+        """The Workers list the owner agent by its client ID (config/resources.toml owner_agent_client_id)."""
+        agent, before = "e" * 32 + ".access", "f" * 32 + ".access"
+        output = {"owner_agent_bootstrap": {"value": {"client_id": agent, "client_secret": "synthetic-hidden"}}}
+        recorded = {**RECORDED, "owner_agent_client_id": before}
+        result = exported(output, recorded=recorded)
+        self.assertEqual(result["owner_agent_client_id"], agent)
+        self.assertNotIn("synthetic-hidden", json.dumps(result))
+        # Unknown before the apply: an extension keeps the recorded one, a fresh account has none.
+        unknown = {"owner_agent_bootstrap": {"sensitive": True}}
+        self.assertEqual(exported(unknown, recorded=recorded, fresh=False)["owner_agent_client_id"], before)
+        self.assertNotIn("owner_agent_client_id", exported(unknown, recorded=recorded, fresh=True))
+
     def test_adoption_matches_every_declared_application_bucket(self):
         storage = (ROOT / "infra/storage.tf").read_text()
         # The string-to-string entries of this one map use TOML-compatible assignments.

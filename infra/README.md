@@ -13,6 +13,7 @@ Current resource identities are in `config/resources.toml`; application membersh
 | The apps' machine Access apps (Fleet's receipt, Recall, Storage, the entry for programs, book conversion, Router's inference) | `access.tf` |
 | Personal MCP's two operations connections, the operations agent's service token and the unattended runner's | `access.tf` |
 | The Tasks Mac app's service token, admitted on the Tasks owner app | `access.tf` |
+| The owner agent's service token, admitted from its networks on every owner app but Personal MCP | `access.tf` |
 | Selected GitHub and email-PIN identity providers (the apps here allow GitHub only) | `identity.tf` |
 | Exact Mail Hero receiving-address rule | `mail-routing.tf`; enabled after its Worker exists |
 | The cluster's Tunnel, its CNAMEs and the machine Access apps | `platform.tf` |

@@ -88,6 +88,20 @@ class VerifyTests(unittest.TestCase):
         # Without a digest, any service token of the application (the behaviour before one is recorded).
         fx.verifier(caller="service").verify(fx.assertion(caller="service", common_name="another-client.access"))
 
+    def test_a_client_digest_admits_that_one_program_beside_a_login(self):
+        both = fx.verifier(caller="identity", client_digest=fx.client_digest())
+        both.verify(fx.assertion())
+        both.verify(fx.assertion(caller="service"))
+        for name, token in {
+            "another token": fx.assertion(caller="service", common_name="another-client.access"),
+            "a token with a subject": fx.assertion(caller="service", sub="someone"),
+            "a login without an address": fx.assertion(drop=("email",)),
+        }.items():
+            with self.subTest(case=name), self.assertRaises(access.InvalidAccessTokenError):
+                both.verify(token)
+        with self.assertRaises(access.InvalidAccessTokenError):
+            fx.verifier(caller="identity").verify(fx.assertion(caller="service"))
+
     def test_unreachable_keys_are_not_a_refusal(self):
         with self.assertRaises(access.AccessKeysUnavailableError):
             fx.verifier(down=True).verify(fx.assertion())
@@ -166,7 +180,7 @@ class VerifyTests(unittest.TestCase):
             (fx.client_digest()[:63], "service"),
             ("", "service"),
             (64, "service"),
-            (fx.client_digest(), "identity"),
+            ("", "identity"),
         ):
             with (
                 self.subTest(digest=digest, caller=caller),
@@ -209,8 +223,7 @@ class PolicyFileTests(unittest.TestCase):
         self.path.write_text(json.dumps(policy))
         verifier = access.policy_verifier(self.path, caller="service")
         self.assertEqual(verifier.client_digest, fx.client_digest())
-        # A digest the verifier refuses, or one beside a login's policy, is no policy at all.
-        self.assertIsNone(access.policy_verifier(self.path, caller="identity"))
+        # A digest the verifier refuses is no policy at all.
         self.path.write_text(json.dumps({**policy, "access_client_digest": "z" * 64}))
         self.assertIsNone(access.policy_verifier(self.path, caller="service"))
 

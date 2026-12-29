@@ -3,7 +3,7 @@ import { STRICT_CSP, accessRelogin, withPrivateHeaders } from '@ziyixi/edge-auth
 import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
 import { TasksUiService } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
-import { authenticate, checkCsrf } from './auth.ts';
+import { authenticate, checkCsrf, isMacApp } from './auth.ts';
 import { handlers, type ApiContext } from './api.ts';
 import { checkRestored } from './gate.ts';
 import { mailRequest } from './mail-proxy.ts';
@@ -14,6 +14,8 @@ import { BUILD_HEADER, UNKNOWN_ROUTE } from '../../shared/build.ts';
 export const api = new HttpTranscoder(TasksUiService, handlers, {
   domain: 'tasks.ziyixi.science',
   maxBodyBytes: 65536,
+  // The Mac app reports itself (UpdateMacApp), which the owner's agent does not.
+  ownProgram: (program, { env }) => isMacApp(program, env),
   async authorize(request, route, context) {
     if (context.methods !== null && !context.methods.has(route.method.name))
       throw new RpcError(Code.PERMISSION_DENIED, 'FORBIDDEN', 'This Tasks service operation is not permitted');

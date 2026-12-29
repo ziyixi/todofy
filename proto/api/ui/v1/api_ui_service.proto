@@ -11,8 +11,9 @@
 //
 // Authentication, in front of the transcoder (packages/edge-auth): the page and this API are behind Cloudflare Access, and
 // every route needs the owner's Access JWT; every method other than GET also needs the same-origin Origin header, a custom
-// CSRF header and a JSON body. The paths programs call (/call, /openapi, /directory) are outside Access and answer to a
-// program's key alone, which opens nothing here.
+// CSRF header and a JSON body. The methods that change a program or its key are EFFECT_PAGE_ONLY: the login of the owner's
+// agent opens the page and cannot call them. The paths programs call (/call, /openapi, /directory) are outside Access and
+// answer to a program's key alone, which opens nothing here.
 //
 // buf lint. The methods that answer a resource carry two `buf:lint:ignore` lines: RPC_RESPONSE_STANDARD_NAME and
 // RPC_REQUEST_RESPONSE_UNIQUE, which the AIPs contradict (a standard method answers the resource itself, so one message
@@ -23,6 +24,7 @@ syntax = "proto3";
 package api.ui.v1;
 
 import "api/ui/v1/program.proto";
+import "common/effect/v1/effect.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
@@ -65,6 +67,7 @@ service ApiUiService {
       post: "/api/v1/programs"
       body: "program"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "program";
   }
 
@@ -76,6 +79,7 @@ service ApiUiService {
       patch: "/api/v1/{program.name=programs/*}"
       body: "program"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "program,update_mask";
   }
 
@@ -87,6 +91,7 @@ service ApiUiService {
       post: "/api/v1/{name=programs/*}:rotateKey"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name";
   }
 
@@ -95,6 +100,7 @@ service ApiUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeleteProgram(DeleteProgramRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/v1/{name=programs/*}"};
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name";
   }
 
