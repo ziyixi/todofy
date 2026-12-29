@@ -342,7 +342,8 @@ jobs:
             # The branch of a merged head is gone; one that cannot be fetched is left out.
             read -ra heads <<< "$MERGED"
             for head in "${heads[@]}"; do
-              if git fetch --quiet --no-tags --no-write-fetch-head origin "$head" > /dev/null 2>&1; then
+              if python3 .github/scripts/git_remote.py fetch --quiet --no-tags --no-write-fetch-head origin "$head" \
+                > /dev/null 2>&1; then
                 narrower+=(--merged-head "$head")
               fi
             done

@@ -11,7 +11,10 @@ py_library(
         "repository_cache.py",
         "run.py",
     ],
-    data = ["test_durations.json"],
+    data = [
+        "test_durations.json",
+        "//.github/scripts:git_remote.py",
+    ],
     imports = ["."],
     # The Deploy workflow replays CI's release selection from the plans green runs uploaded.
     visibility = ["//tools/deploy-state:__subpackages__"],
@@ -39,6 +42,7 @@ test_suite(
     tests = [
         ":branch_slots_test",
         ":browser_host_test",
+        ":clocks_test",
         ":drill_shards_test",
         ":merge_ready_test",
         ":metrics_test",
@@ -69,6 +73,22 @@ py_test(
     legacy_create_init = False,
     main = "test_drill_shards.py",
     deps = [":drill_shards"],
+)
+
+# The same drill's jobs that run the services' tests at another time (`python3 tools/bazel/ci/clocks.py 23:58+45d`).
+py_library(
+    name = "clocks",
+    srcs = ["clocks.py"],
+    imports = ["."],
+    deps = [":planner"],
+)
+
+py_test(
+    name = "clocks_test",
+    srcs = ["test_clocks.py"],
+    legacy_create_init = False,
+    main = "test_clocks.py",
+    deps = [":clocks"],
 )
 
 # Agent tool (`python3 tools/bazel/ci/merge_ready.py <head>`): whether a green branch merges onto a main that moved

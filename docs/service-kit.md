@@ -206,9 +206,19 @@ counts anew from one byte to the next (the timeouts of `httpx` and `urllib`), ca
 trickling one for ever. In a Worker, `AbortSignal.timeout` handed to `fetch` covers the body too, and so do `limited` and
 `outbound` of `@ziyixi/worker-kit`; `within` around a `fetch` does not.
 
-A test must pass at any time of the day. `bazel test --test_env=SERVICE_TEST_TIME=23:58 //…/faults:fault_test` runs a
-Worker's tests as if it were that time (UTC) for the test and the service alike. Try the minutes around midnight and
-around every time of the day the service itself knows, such as the one of a daily report.
+### Any time of the day
+
+A test must pass at any time of the day, and in the weeks to come (rule TEST-CLOCK). Let it fix its clock, or reckon its
+dates from now: a row dated by hand is one day older than the service keeps it, and `untilUtc('12:00')` goes to a time of
+the day. `bazel test --test_env=SERVICE_TEST_TIME=23:58 //…/faults:fault_test` runs a Worker's tests as if it were that
+time (UTC) for the test and the service alike, and `23:58+45d` as if it were 45 days later. Try the minutes around
+midnight and around every time of the day the service itself knows, such as the one of a daily report.
+
+Every week the [New account drill](ci-cd.md#the-new-account-drill) runs all of them, and the
+[rebuild drill](../tools/rebuild-drill/README.md), at six times of the day, three of them 45 days ahead. What fails there
+fails on somebody's change within weeks. A program on the VPS reads the machine's own clock, so its tests are left out.
+
+### Reaching the service
 
 `service.client(Api)` calls the public address. `service.client(Api, { binding: { entrypoint: 'Inference', props } })`
 comes in over another Worker's service binding, with the `props` that binding carries, and `service.call({ entrypoint:

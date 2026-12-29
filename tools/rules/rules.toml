@@ -73,18 +73,11 @@ fix = "Add package_lint() (shared packages) or scripts_lint() (deploy and tool d
 
 [[rule]]
 id = "LINT-TS"
-rule = "ESLint 规则只在 tools/config/eslint.mjs 的预设里；警告也算失败；旧问题冻结在各包的 eslint-suppressions.json。Worker 代码不把一个请求的 Promise 存在模块或工厂作用域给别的请求等（house/no-shared-promise），也不在非测试代码里把 new McpServer 的 version 写死为字面量（house/no-hardcoded-mcp-version）。"
-config = ["tools/config/eslint.mjs", "tools/config/shared-promise.mjs", "tools/config/mcp-version.mjs"]
+rule = "TS/JS 的排版只由 Prettier（根 .prettierrc.yaml）决定；ESLint 规则只在 tools/config/eslint.mjs 的预设里，警告也算失败，旧问题冻结在各包的 eslint-suppressions.json。Worker 代码不把一个请求的 Promise 存在模块或工厂作用域给别的请求等（house/no-shared-promise），也不在非测试代码里把 new McpServer 的 version 写死为字面量（house/no-hardcoded-mcp-version）。"
+config = [".prettierrc.yaml", ".prettierignore", "tools/config/eslint.mjs", "tools/config/shared-promise.mjs", "tools/config/mcp-version.mjs"]
 check = ["tools/bazel/lint/run-eslint.mjs"]
 ledger = ["**/eslint-suppressions.json"]
-fix = "Fix what ESLint reports (`bazel run //<pkg>:lint` lists it); for a shared promise, keep the settled value and let each request make its own promise; for McpServer version, pass BUILD_SHA (or another dynamic build ID); after fixing old findings: ESLINT_SUPPRESSIONS=prune bazel run //<pkg>:lint"
-
-[[rule]]
-id = "FORMAT-TS"
-rule = "TS/JS 的排版只由 Prettier（根 .prettierrc.yaml）决定，每个 lint 测试都检查。"
-config = [".prettierrc.yaml", ".prettierignore"]
-check = ["tools/bazel/lint/run-eslint.mjs"]
-fix = "pnpm format (or PRETTIER=write bazel run //<pkg>:lint)"
+fix = "Layout: pnpm format (or PRETTIER=write bazel run //<pkg>:lint). Fix what ESLint reports (`bazel run //<pkg>:lint` lists it); for a shared promise, keep the settled value and let each request make its own promise; for McpServer version, pass BUILD_SHA (or another dynamic build ID); after fixing old findings: ESLINT_SUPPRESSIONS=prune bazel run //<pkg>:lint"
 
 [[rule]]
 id = "CSS"
@@ -127,11 +120,18 @@ fix = "Split the function or file; never silence the rule with a disable comment
 
 [[rule]]
 id = "WORKFLOW"
-rule = "工作流、复合 action 与 shell 脚本：actionlint 与 ShellCheck 零问题，zizmor 安全审计计数不升；两个仓库的每个工作流都登记在 config/github-workflows.toml（定时与文件一致，在 main 上自己运行的由 Home 读或由它读的工作流盯着），Home 的副本随之生成；测试当真 shell 跑的 private-check 步骤在 Mac 上也能跑：find -regex 只用基本正则，sha256sum 只出现在钉住摘要的下载校验里。"
+rule = "工作流、复合 action 与 shell 脚本：actionlint 与 ShellCheck 零问题，zizmor 安全审计计数不升；两个仓库的每个工作流都登记在 config/github-workflows.toml（定时与文件一致，在 main 上自己运行的由 Home 读或由它读的工作流盯着），Home 的副本随之生成；测试当真 shell 跑的 private-check 步骤在 Mac 上也能跑：find -regex 只用基本正则，sha256sum 只出现在钉住摘要的下载校验里。.github 里的工作流和脚本，以及它们跑的 tools/bazel/ci 程序，联网的 git 命令（fetch、push、clone、ls-remote 等）都经 git_remote.py：有时限，会重试；没有答案也能往下走的一步可以只试一次。"
 config = [".github/actionlint.yaml", ".github/zizmor.yml", "config/github-workflows.toml"]
-check = [".github/scripts/test_workflow_lint.py", ".github/scripts/test_bazel_ci.py", ".github/scripts/test_github_workflows.py"]
+check = [".github/scripts/test_workflow_lint.py", ".github/scripts/test_git_remote.py", ".github/scripts/test_bazel_ci.py", ".github/scripts/test_github_workflows.py"]
 ledger = [".github/scripts/workflow_lint_baseline.json"]
-fix = "Fix the finding, or put `# shellcheck disable=SCxxxx # why` above a deliberate line; after fixing old zizmor findings: python3 .github/scripts/test_workflow_lint.py --write-baseline. A new, removed or rescheduled workflow: edit its entry in config/github-workflows.toml, then python3 .github/scripts/github_workflows.py. In a private-check step, write find -regex as a basic regular expression ([0-9][0-9]*, not [0-9]+; no find -E or -regextype) and compute a digest with python3's hashlib, not sha256sum."
+fix = "Fix the finding, or put `# shellcheck disable=SCxxxx # why` above a deliberate line; after fixing old zizmor findings: python3 .github/scripts/test_workflow_lint.py --write-baseline. A new, removed or rescheduled workflow: edit its entry in config/github-workflows.toml, then python3 .github/scripts/github_workflows.py. In a private-check step, write find -regex as a basic regular expression ([0-9][0-9]*, not [0-9]+; no find -E or -regextype) and compute a digest with python3's hashlib, not sha256sum. A git command that uses the network: python3 .github/scripts/git_remote.py <its arguments>."
+
+[[rule]]
+id = "TEST-CLOCK"
+rule = "测试在一天里的任何时刻、在往后几周里跑，结果都一样：日期由测试自己给定，或从现在推出来，不写会过期的日期，也不靠跑的那个钟点。每周在六个时刻、其中三个拨到 45 天后，跑公开仓库所有 Worker 的故障测试和重建演练。"
+config = [".github/workflows/account-drill.yml", "tools/service-kit/testing/src/time-of-day.ts"]
+check = ["tools/bazel/ci/clocks.py", ".github/scripts/test_account_drill_workflow.py"]
+fix = "Run it alone at that time: bazel test --test_env=SERVICE_TEST_TIME=23:58+45d <target>. Then fix the clock in the test, or reckon its dates from now (untilUtc goes to a time of the day); docs/service-kit.md, \"Any time of the day\"."
 
 [[rule]]
 id = "DEPENDENCIES"

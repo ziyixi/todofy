@@ -76,8 +76,9 @@ text and channel, updates an earlier checkpoint, subscribes again and receives t
 - `src/drill.test.ts`: the phases and the comparison. `REBUILD_ONLY=money,links` (`--test_env`) looks at these apps only.
   `REBUILD_WORKERS=storage,home,money` limits the Workers started. Keep Storage and, for Worker apps, Home.
   `SERVICE_TEST_TIME=19:30` lets the old account begin at that time (UTC): the new one then starts at 22:30 and passes
-  midnight, with its daily chores, before Dropbox is connected. The recorded connection time must fall within
-  the callback window on each account. The Worker shim applies the initial clock offset once.
+  midnight, with its daily chores, before Dropbox is connected. `19:30+45d` is 45 days later; every week the
+  [New account drill](../../docs/ci-cd.md#the-new-account-drill) runs this at six times. The recorded connection time
+  must fall within the callback window on each account. The Worker shim applies the initial clock offset once.
 - `src/cloud.ts` runs the account, `src/dropbox.ts` answers as Dropbox, `src/outside.ts` routes each synthetic origin
   to its loopback services and `src/state.ts` reads what an account holds.
 - `defs.bzl`: `rebuild_drill`, the drill over a list of Workers and app files. The private repository runs it with the

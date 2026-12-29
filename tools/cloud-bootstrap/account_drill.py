@@ -43,7 +43,7 @@ from typing import Any
 
 DEFAULT_CHECKOUT = Path(os.environ.get("BUILD_WORKSPACE_DIRECTORY") or Path(__file__).resolve().parents[2])
 
-IDENTITY = re.compile(r"[0-9a-f]{32}|[0-9a-f]{64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+IDENTITY = re.compile(r"[0-9a-f]{32}(?:\.access)?|[0-9a-f]{64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 # The two files .github/scripts/check_regeneration.py keeps, each for its reason (a legacy object of the adopted
 # account that a new account does not have).
 KEPT = ("infra/access.tf", "infra/scripts/infra_state.py")
@@ -279,6 +279,8 @@ def applied(plan: dict[str, Any]) -> dict[str, Any]:
                 for name in changes["d1_database_ids"]["after_unknown"]
             }
         },
+        # A handoff output, of which the inventory keeps the client ID alone.
+        "owner_agent_bootstrap": {"value": {"client_id": synthetic("0" * 32, "owner_agent") + ".access"}},
     }
     return plan
 
