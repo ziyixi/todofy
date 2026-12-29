@@ -4,9 +4,11 @@ import { field, isOwnerHost } from '../session.mjs';
 
 test('the agent is named to the hosts of the zone only', () => {
   const named = (url) => isOwnerHost(url, 'example.com');
-  for (const url of ['https://home.example.com/', 'https://a.b.example.com/x?y=1']) assert.equal(named(url), true);
+  for (const url of ['https://home.example.com/', 'https://a.b.example.com/x?y=1', 'wss://home.example.com/ws'])
+    assert.equal(named(url), true, url);
   for (const url of [
     'http://home.example.com/',
+    'ws://home.example.com/ws',
     'https://example.com/',
     'https://home.example.com.other.test/',
     'https://notexample.com/',

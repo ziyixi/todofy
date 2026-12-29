@@ -38,7 +38,8 @@ names the address.
 | Its secret | 1Password, and the cloud environment's network secrets, whose proxy adds `CF-Access-Client-Secret` to requests to the owner's hosts after they left the session; no session can read it |
 
 Every request carries both, so nothing depends on a cookie. The pages' service workers are blocked: they would send
-requests without the name.
+requests without the name. The session's network carries no WebSocket, so a page that opens one gets a silent stand-in:
+it shows what it loads, but nothing arrives live. Load it again to see what is new.
 
 **It ended at a login.** The session's environment has no such network secret (it applies to a session within a minute),
 the application has no agent policy, or the token was stopped. `curl -sI -H 'CF-Access-Client-Id: <id>' <url>` tells the

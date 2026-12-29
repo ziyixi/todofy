@@ -18,10 +18,10 @@ export function field(toml, name) {
   return new RegExp(`^${name} = "([^"]+)"$`, 'm').exec(top)?.[1] ?? null;
 }
 
-/** Whether a request goes to one of the owner's hosts, over HTTPS. */
+/** Whether a request or a WebSocket goes to one of the owner's hosts, encrypted. */
 export function isOwnerHost(url, zone) {
   const { protocol, hostname } = new URL(url);
-  return protocol === 'https:' && hostname.endsWith(`.${zone}`);
+  return ['https:', 'wss:'].includes(protocol) && hostname.endsWith(`.${zone}`);
 }
 
 /**
@@ -40,6 +40,12 @@ export async function ownerBrowser({ width = 1440, height = 900 } = {}) {
   await context.route(
     (url) => isOwnerHost(url, zone),
     (route) => route.continue({ headers: { ...route.request().headers(), 'cf-access-client-id': agent } }),
+  );
+  // The session's network carries no WebSocket, and a page that lost its own may cover itself with a notice. It gets one
+  // that stays open and silent, so it shows what it loads; what changes later needs a reload.
+  await context.routeWebSocket(
+    (url) => isOwnerHost(url, zone),
+    () => undefined,
   );
   const page = await context.newPage();
   return { context, page, letIn: () => isOwnerHost(page.url(), zone), close: () => browser.close() };
