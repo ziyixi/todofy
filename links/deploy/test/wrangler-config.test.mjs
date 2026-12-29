@@ -143,6 +143,12 @@ test('the daily backup: the private bucket links-backups and one SQLite Durable 
 });
 
 // The AUD of the Access app "links".
-varsCase({ config, values, INJECTED, host: HOST, names: ['ACCESS_AUDIENCE', 'ACCESS_ISSUER', 'PUBLIC_HOST'] });
+varsCase({
+  config,
+  values,
+  INJECTED,
+  host: HOST,
+  names: ['ACCESS_AGENT_TOKENS', 'ACCESS_AUDIENCE', 'ACCESS_ISSUER', 'PUBLIC_HOST'],
+});
 
 compatibilityDateCase({ APP, config });

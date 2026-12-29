@@ -72,7 +72,15 @@ test("the console stores nothing: Newsletter's SQLite database is the record", (
 });
 
 test('public vars match the profile, and an activated AUD must be the recorded real identity', () => {
-  const keys = ['ACCESS_ISSUER', 'FLEET_URL', 'HOME_URL', 'MODEL_ROUTER_URL', 'NEWSLETTER_ORIGIN', 'PUBLIC_HOST'];
+  const keys = [
+    'ACCESS_AGENT_TOKENS',
+    'ACCESS_ISSUER',
+    'FLEET_URL',
+    'HOME_URL',
+    'MODEL_ROUTER_URL',
+    'NEWSLETTER_ORIGIN',
+    'PUBLIC_HOST',
+  ];
   if (config.vars.ACCESS_AUDIENCE !== undefined) keys.push('ACCESS_AUDIENCE');
   assert.deepEqual(Object.keys(config.vars).sort(), keys.sort());
   assert.equal(config.vars.PUBLIC_HOST, `news.${profile.zone}`);

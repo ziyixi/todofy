@@ -56,7 +56,7 @@ test('Fleet owns only its SQLite observation object, with no scheduled or busine
 });
 
 test('public vars match the profile, and an activated AUD must be the recorded real identity', () => {
-  const keys = ['ACCESS_ISSUER', 'HOST_EPOCH', 'HOST_KEY', 'NEWSLETTER_URL', 'PUBLIC_HOST'];
+  const keys = ['ACCESS_AGENT_TOKENS', 'ACCESS_ISSUER', 'HOST_EPOCH', 'HOST_KEY', 'NEWSLETTER_URL', 'PUBLIC_HOST'];
   if (config.vars.ACCESS_AUDIENCE !== undefined) keys.push('ACCESS_AUDIENCE');
   assert.deepEqual(Object.keys(config.vars).sort(), keys.sort());
   assert.equal(config.vars.PUBLIC_HOST, profile.platform_hostname);

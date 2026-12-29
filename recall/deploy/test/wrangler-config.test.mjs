@@ -56,7 +56,13 @@ test('no secret is declared required: the machine tokens live in RecallState, an
   for (const name of OWNER_ONLY_SECRETS) assert.ok(!values.includes(name), name);
 });
 
-varsCase({ config, values, INJECTED, host: HOST, names: ['ACCESS_AUDIENCE', 'ACCESS_ISSUER', 'PUBLIC_HOST'] });
+varsCase({
+  config,
+  values,
+  INJECTED,
+  host: HOST,
+  names: ['ACCESS_AGENT_TOKENS', 'ACCESS_AUDIENCE', 'ACCESS_ISSUER', 'PUBLIC_HOST'],
+});
 
 devConfigCase({ APP, read, config, absent: ['routes', 'account_id'] });
 compatibilityDateCase({ APP, config });
