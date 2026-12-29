@@ -91,7 +91,8 @@ export interface TranscoderOptions<C> {
   readonly maxBodyBytes: number;
   /** Runs after the route matched and before the body is read; throws an RpcError to refuse. */
   readonly authorize: (request: Request, route: RouteInfo, context: C) => void | Promise<void>;
-  /** Whether a program that is signed in is the app's own client, which may call what is otherwise the owner's in person. */
+  /** Whether a signed-in program (its client ID, never '') is the app's own client, which may call what is otherwise the
+   * owner's in person. */
   readonly ownProgram?: (program: string, context: C) => boolean;
   /** The user-facing message of a reason (google.rpc.LocalizedMessage), if the API has one. */
   readonly localize?: (reason: string) => StatusOptions['localized'];
@@ -542,7 +543,7 @@ export class HttpTranscoder<S extends GenServiceMethods, C> {
   #refusePrograms(request: Request, route: RouteInfo, context: C): void {
     if (route.safe || getOption(route.method, effect) !== Effect.PAGE_ONLY) return;
     const program = signedInProgram(request.headers);
-    if (program === null || this.#options.ownProgram?.(program, context) === true) return;
+    if (program === null || (program !== '' && this.#options.ownProgram?.(program, context) === true)) return;
     throw new RpcError(
       Code.PERMISSION_DENIED,
       TRANSCODER_REASONS.ownerOnly,

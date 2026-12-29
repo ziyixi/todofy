@@ -11,7 +11,7 @@ export function authenticate(request: Request, env: Env) {
 }
 /** Whether a signed-in program is the Tasks Mac app: the owner's own client, not the owner's agent. */
 export function isMacApp(program: string, env: Env): boolean {
-  return (env.ACCESS_SERVICE_TOKENS ?? '').split(',').some((listed) => listed.trim() === program && program !== '');
+  return (env.ACCESS_SERVICE_TOKENS ?? '').split(',').some((listed) => listed.trim() === program);
 }
 export async function checkCsrf(request: Request, env: Env, bypassed: boolean): Promise<void> {
   const result = await verifyCsrf(request, {
