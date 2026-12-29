@@ -6,7 +6,8 @@
 GitHub now and then refuses one such command, or leaves it without an answer: Git itself then waits until the job's own
 limit. Here an attempt ends after a minute, and three are made, 10 to 20 seconds apart, as actions/checkout spaces them.
 A ref that the remote does not have is an answer, so it ends the command at once. Only the last attempt's output is
-printed, and the exit status is its own (124 when it ran out of time, as timeout(1) says it).
+printed, and the exit status is its own (124 when it ran out of time, as timeout(1) says it). Its own two options come
+first; all that follows is Git's, options before the command included.
 
 .github/scripts/test_git_remote.py keeps the network commands of this repository's workflows here. The private checkout
 has the same limits in its own step, beside the key.
@@ -14,7 +15,7 @@ has the same limits in its own step, beside the key.
 Standard library only.
 """
 
-import argparse
+import contextlib
 import os
 import random
 import signal
@@ -33,7 +34,8 @@ MISSING = ("not our ref", "couldn't find remote ref")
 
 def attempt(command: Sequence[str], limit: float) -> subprocess.CompletedProcess[str]:
     """One run of `command`. After `limit` seconds it and the programs it started are asked to end, so that Git removes
-    its lock files, and then killed: Git's own transport would otherwise go on, and hold the output open."""
+    its lock files, and then killed: Git's own transport would otherwise go on, and hold the output open. An interrupt
+    from the keyboard does not reach them in their group, so it kills them as well."""
     with subprocess.Popen(
         command,
         stdout=subprocess.PIPE,
@@ -43,16 +45,21 @@ def attempt(command: Sequence[str], limit: float) -> subprocess.CompletedProcess
         process_group=0,
     ) as process:
         try:
-            out, err = process.communicate(timeout=limit)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGTERM)
+            try:
+                out, err = process.communicate(timeout=limit)
+                return subprocess.CompletedProcess(command, process.returncode, out, err)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGTERM)
             try:
                 out, err = process.communicate(timeout=GRACE)
             except subprocess.TimeoutExpired:
                 os.killpg(process.pid, signal.SIGKILL)
                 out, err = process.communicate()
-            return subprocess.CompletedProcess(command, TIMED_OUT, out, f"{err}no answer in {limit:g} seconds\n")
-        return subprocess.CompletedProcess(command, process.returncode, out, err)
+        except BaseException:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            raise
+        return subprocess.CompletedProcess(command, TIMED_OUT, out, f"{err}no answer in {limit:g} seconds\n")
 
 
 def run(
@@ -68,13 +75,15 @@ def run(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument("--attempts", type=int, choices=range(1, 6), default=ATTEMPTS)
-    parser.add_argument("--limit", type=float, default=LIMIT, help="seconds for one attempt")
-    parser.add_argument("command", help="fetch, push, …")
-    parser.add_argument("arguments", nargs=argparse.REMAINDER)
-    given = parser.parse_args()
-    result = run(given.command, *given.arguments, attempts=given.attempts, limit=given.limit)
+    arguments = sys.argv[1:]
+    attempts, limit = ATTEMPTS, LIMIT
+    while arguments[:1] in (["--attempts"], ["--limit"]):
+        option, value, *arguments = arguments
+        if option == "--attempts":
+            attempts = int(value)
+        else:
+            limit = float(value)
+    result = run(*arguments, attempts=attempts, limit=limit)
     sys.stdout.write(result.stdout)
     sys.stderr.write(result.stderr)
     return result.returncode

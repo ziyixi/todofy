@@ -1,6 +1,6 @@
-"""Every Git command of this repository's workflows that uses the network has a time limit and retries (rule WORKFLOW).
+"""A Git command that uses the network has a time limit, and retries where the step needs its answer (rule WORKFLOW).
 
-git_remote.py gives them both: its own tests run it on a stand-in `git`. The rest looks for a network command beside it:
+git_remote.py gives it both: its own tests run it on a stand-in `git`. The rest looks for a network command beside it:
 in the text of every workflow, composite action and shell script of .github, in its Python programs, and in those of
 tools/bazel/ci that a workflow names. The private repository's own programs are not read here.
 """
@@ -8,6 +8,7 @@ tools/bazel/ci that a workflow names. The private repository's own programs are 
 import ast
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -24,9 +25,9 @@ NETWORK = ("clone", "fetch", "ls-remote", "pull", "push")
 WITH_UPDATE = ("remote", "submodule")
 WORDS = rf"(?:{'|'.join(NETWORK)}|(?:{'|'.join(WITH_UPDATE)})\s+update)"
 VALUE = r"""(?:"[^"]*"|'[^']*'|[^\s"'])+"""
-SHELL = re.compile(
-    rf"(?<![\w.\"'-])git(?:\s+(?:-[cC]\s+{VALUE}|--?[a-z]{VALUE}))*\s+{WORDS}(?![\w-])(?P<arguments>[^\n]*)"
-)
+# An option of Git itself: `-C <folder>`, `-c <setting>`, `--no-pager`, `$options`, `"${options[@]}"`.
+OPTION = rf"""(?:-[cC]\s+{VALUE}|--?[a-z]{VALUE}|"\$[^"]*"|\$\S+)"""
+SHELL = re.compile(rf"(?<![\w.-])git(?:\s+{OPTION})*\s+{WORDS}(?![\w-])(?P<arguments>[^\n]*)")
 # Python in a workflow's text: `["git", "-C", path, "fetch", …]`.
 LISTED = re.compile(rf"""["']git["']\s*,[^\]\n]*?["'](?:{"|".join(NETWORK)})["'][^\]\n]*""")
 # The command's repository lies on the runner's own disk: no network.
@@ -47,7 +48,7 @@ def is_git(node: ast.AST) -> bool:
     if isinstance(node, ast.Starred):
         return is_git(node.value)
     name = node.value if isinstance(node, ast.Constant) else getattr(node, "attr", getattr(node, "id", None))
-    return isinstance(name, str) and name.lstrip("_") == "git"
+    return isinstance(name, str) and name.lstrip("_").lower() == "git"
 
 
 def uses_network(arguments: list[ast.expr]) -> bool:
@@ -59,16 +60,30 @@ def uses_network(arguments: list[ast.expr]) -> bool:
 
 
 def python_commands(text: str) -> list[str]:
-    """The network commands in a Python program: `["git", "fetch", …]`, a tuple of it, or a call `git("fetch", …)`."""
+    """The network commands in a Python program: `["git", "fetch", …]`, a tuple of it, a call `git("fetch", …)` or
+    `run("git", "fetch", …)`. A name with a star stands for the list or tuple that the program gives it."""
+    nodes = list(ast.walk(ast.parse(text)))
+    given: dict[str, list[ast.expr]] = {}
+    for node in nodes:
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.List | ast.Tuple):
+            given.update({target.id: node.value.elts for target in node.targets if isinstance(target, ast.Name)})
+
+    def spelled(items: list[ast.expr]) -> list[ast.expr]:
+        words: list[ast.expr] = []
+        for item in items:
+            named = isinstance(item, ast.Starred) and isinstance(item.value, ast.Name) and given.get(item.value.id)
+            words += named or [item]
+        return words
+
     found = []
-    for node in ast.walk(ast.parse(text)):
+    for node in nodes:
         if isinstance(node, ast.List | ast.Tuple):
-            command = node.elts
+            commands = [spelled(node.elts)]
         elif isinstance(node, ast.Call):
-            command = [node.func, *node.args]
+            commands = [[node.func, *spelled(node.args)], spelled(node.args)]
         else:
             continue
-        if command and is_git(command[0]) and uses_network(command[1:]):
+        if any(command and is_git(command[0]) and uses_network(command[1:]) for command in commands):
             found.append(ast.unparse(node))
     return found
 
@@ -95,6 +110,11 @@ class EveryNetworkCommandTest(unittest.TestCase):
             "git fetch origin main",
             'if ! git -C a -c b=c --no-pager push "$x"; then',
             'git -c "http.extraheader=AUTHORIZATION: basic $T" fetch origin',
+            """run: 'git -c "http.extraheader=AUTHORIZATION: basic $T" fetch origin'""",
+            'run: "git fetch origin main"',
+            "bash -c 'git fetch origin main'",
+            'git "${options[@]}" fetch origin main',
+            "git $options fetch origin main",
             "git -c http.extraheader='AUTHORIZATION: basic' ls-remote origin",
             "timeout 60 git ls-remote origin",
             "git clone https://example.invalid/a ./dest",
@@ -131,6 +151,11 @@ class EveryNetworkCommandTest(unittest.TestCase):
             ('git("ls-remote", "origin")', 1),
             ('self._git("fetch")', 1),
             ('run(["git", "submodule", "update"])', 1),
+            ('words = ("fetch", "origin")\nrun(["git", *words])', 1),
+            ('GIT = ("git", "-C", folder)\nrun([*GIT, "push"])', 1),
+            ('run([*GIT, "push"])', 1),
+            ('run("git", "fetch", "origin")', 1),
+            ('words = ("fetch", "origin")\nrun([sys.executable, git_remote, *words])', 0),
             ('git_remote.run("-C", str(root), "fetch", "origin")', 0),
             ('run(["git", "stash", "push"])', 0),
             ('run(["git", "remote", "get-url", "push"])', 0),
@@ -166,6 +191,12 @@ class GitRemoteTest(unittest.TestCase):
         self.assertEqual(set(calls), {"fetch origin"})
         return result, len(calls), waits
 
+    def runs(self, name: str) -> bool:
+        """Whether the process goes on whose number the stand-in wrote into this file."""
+        number = (self.folder / name).read_text().strip()
+        state = subprocess.run(["ps", "-o", "stat=", "-p", number], capture_output=True, text=True, check=False)
+        return state.stdout.strip()[:1] not in ("", "Z")
+
     def test_it_asks_again_after_a_failure_and_prints_only_the_last_answer(self) -> None:
         self.answers("echo half; echo 'error: 403' >&2; exit 128", "echo whole")
         result, calls, waits = self.ask()
@@ -192,15 +223,26 @@ class GitRemoteTest(unittest.TestCase):
         result, calls, _ = self.ask(limit=0.5)
         self.assertEqual((result.returncode, result.stdout, calls), (0, "whole\n", 2))
         self.assertLess(time.monotonic() - begin, git_remote.GRACE)
-        transport = (self.folder / "transport").read_text().strip()
-        state = subprocess.run(["ps", "-o", "stat=", "-p", transport], capture_output=True, text=True, check=False)
-        self.assertIn(state.stdout.strip()[:1], ("", "Z"))
+        self.assertFalse(self.runs("transport"))
 
     def test_a_remote_that_stays_silent_fails_with_the_status_of_timeout(self) -> None:
         self.answers(*["echo connecting >&2; exec sleep 60"] * 3)
         result, calls, _ = self.ask(limit=0.5)
         self.assertEqual((result.returncode, calls), (124, 3))
         self.assertEqual(result.stderr, "connecting\nno answer in 0.5 seconds\n")
+
+    def test_an_interrupt_ends_git_too(self) -> None:
+        started = self.folder / "started"
+        self.answers(f"echo $$ > {started}; exec sleep 60")
+        program = [sys.executable, git_remote.__file__, "fetch"]
+        with subprocess.Popen(program, stderr=subprocess.DEVNULL) as process:
+            begin = time.monotonic()
+            while not (started.exists() and started.read_text()) and time.monotonic() - begin < 30:
+                time.sleep(0.02)
+            self.assertTrue(self.runs("started"))
+            process.send_signal(signal.SIGINT)
+        self.assertNotEqual(process.returncode, 0)
+        self.assertFalse(self.runs("started"))
 
     def test_a_git_that_does_not_end_when_asked_is_killed(self) -> None:
         self.answers("trap '' TERM; while :; do sleep 0.1; done", "echo whole")
@@ -219,6 +261,9 @@ class GitRemoteTest(unittest.TestCase):
         self.assertEqual((self.folder / "calls").read_text(), "fetch --quiet origin --limit\n")
         self.answers('echo "couldn\'t find remote ref" >&2; exit 128')
         self.assertEqual(command("fetch").returncode, 128)
+        self.answers("exit 0")
+        self.assertEqual(command("-C", "private", "-c", "a=b", "--no-pager", "push", "x").returncode, 0)
+        self.assertEqual((self.folder / "calls").read_text(), "-C private -c a=b --no-pager push x\n")
         # One attempt of its own length, for a step that can do without the answer.
         self.answers("exec sleep 60", "exit 0")
         result = command("--attempts", "1", "--limit", "0.5", "fetch", "origin")

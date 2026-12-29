@@ -21,7 +21,7 @@ import catalog  # noqa: E402  # the staged copy's tools are importable only from
 import generate  # noqa: E402
 import inventory  # noqa: E402
 
-IDENTITY = re.compile(r"[0-9a-f]{32}|[0-9a-f]{64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+IDENTITY = re.compile(r"[0-9a-f]{32}(?:\.access)?|[0-9a-f]{64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 # Files that may keep a current identity, each for its reason. Every one must still hold one (no stale entries).
 KEPT = {
     "infra/access.tf": "the legacy Mail Hero backup application's policy reference; a fresh account sets "
@@ -53,6 +53,8 @@ def current_identity() -> tuple[dict[str, str], dict[str, Any]]:
 
 def synthetic(value: str) -> str:
     """A different identifier of the same shape."""
+    if value.endswith(".access"):  # an Access service token's client ID
+        return synthetic(value.removesuffix(".access")) + ".access"
     digest = hashlib.sha256(b"synthetic-account:" + value.encode()).hexdigest() * 2
     if "-" in value:
         return "-".join(

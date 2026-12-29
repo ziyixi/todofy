@@ -250,9 +250,10 @@ The full form also runs the Node, workerd, browser and other tests, about an hou
 by hand on any branch; Home reports a failed run on `main`. No push to `main` starts it, so a gap that only one of those
 tests shows, or that two branches make together, waits for the weekly run ([CI tools](../tools/bazel/ci/README.md)).
 
-The same run starts every service at other times than now (rule TEST-CLOCK, jobs `Services at … UTC`): a test that passes
-at some hours only, or until a date in it has passed, fails there first and not on a change that has nothing to do with
-it ([any time of the day](service-kit.md#any-time-of-the-day)).
+The same run starts every public Worker at other times than now (rule TEST-CLOCK, jobs `Services at … UTC`): a fault test
+that passes at some hours only, or until a date in it has passed, fails there first and not on a change that has nothing
+to do with it. Tests of the programs on the VPS and unit tests are not among them
+([any time of the day](service-kit.md#any-time-of-the-day)).
 
 ### Settings
 

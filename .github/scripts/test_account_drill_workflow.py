@@ -4,7 +4,7 @@ branch run's quick form runs the Python group in the job that rebuilt.
 account-drill.yml's plan job rebuilds the checkout (tools/cloud-bootstrap/account_drill.py) and plans the tests with
 tools/bazel/ci/drill_shards.py (its own unit tests prove the coverage check and the digests); one job per group then
 applies that rebuild and runs the group with run.py, and the gate turns the jobs' results into the run's conclusion,
-which Home reads. The same weekly run starts every service at other times than now (rule TEST-CLOCK).
+which Home reads. The same weekly run starts every public Worker at other times than now (rule TEST-CLOCK).
 """
 
 import os
