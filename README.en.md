@@ -224,7 +224,7 @@ For local Worker execution, use local bindings, `--local` D1, and each app's `.d
 
 1. **Read first**: Start at the [AGENTS.md](AGENTS.md) index to locate the target app's `AGENTS.md`/`README.md`, then read [HANDOFF.md](HANDOFF.md) and relevant `handoff/*.md` files.
    - Multi-agent note: Codex and Antigravity read `AGENTS.md`; Claude Code reads the sibling `CLAUDE.md` (`@AGENTS.md`). Rules live only in `AGENTS.md`.
-2. **Branch & pull request**: Create a branch and open a pull request at the first push (a draft until it is ready), whose description records work done, remaining checks, and evidence. Update affected docs alongside code (the weekly [docs/doc-upkeep.md](docs/doc-upkeep.md) run only catches drift).
+2. **Branch & pull request**: Create a branch and [open a pull request](docs/ci-cd.md#opening-a-pull-request) at the first push (a draft until it is ready), whose description records work done, remaining checks, and evidence. Update affected docs alongside code (the weekly [docs/doc-upkeep.md](docs/doc-upkeep.md) run only catches drift).
 3. **Check locally**: Run the affected Bazel checks. Every machine-enforced failure names its rule ID (e.g. `rule SIZE`, `rule DOCS`, `rule UI-KIT`), whose fix command lives in [tools/rules/rules.toml](tools/rules/rules.toml).
 4. **PR, merge & automatic release**: Push early to run `CI gate` (branch CI never deploys). Only what stays open after the merge gets a note in `handoff/`. On `main`, `CI and deploy` builds only the units the Bazel graph marks affected, the `Deploy` workflow releases them from the desired state, and same-SHA `Personal cloud reconcile` verifies live state ([docs/ci-cd.md](docs/ci-cd.md)).
 

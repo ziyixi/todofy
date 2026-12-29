@@ -132,10 +132,6 @@
       "reason": "deletes a piece's own files 35 days after the piece is gone for good, when no kept backup names them; parts of an upload that never got whole, which no backup names, go the same way"
     },
     {
-      "path": "storage/worker/src/retired-copy.ts",
-      "reason": "deletes the two places that held a removed service's backups, only after the owner let them go and never more than was counted before; it goes once they are empty"
-    },
-    {
       "path": "traces/worker/src/archive.ts",
       "reason": "deletes a day's archived files 410 days on, 45 after the index forgot the day, when no kept backup names them"
     }

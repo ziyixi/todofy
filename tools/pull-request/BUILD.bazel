@@ -1,0 +1,27 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+# Agents run open_pr.py with their own Python (docs/ci-cd.md#opening-a-pull-request); no build or
+# release depends on it.
+py_library(
+    name = "open_pr",
+    srcs = ["open_pr.py"],
+    imports = ["."],
+)
+
+unittest_test(
+    name = "open_pr_test",
+    srcs = ["test_open_pr.py"],
+    imports = ["."],
+    modules = ["test_open_pr"],
+    deps = [":open_pr"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":open_pr_test"],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files()
