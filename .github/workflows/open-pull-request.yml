@@ -1,0 +1,56 @@
+name: Open pull request
+
+# Opens a branch's pull request as the machine account, because the squash commit's author is whoever opened the pull
+# request (docs/ci-cd.md#opening-a-pull-request). Agents start it with tools/pull-request/open_pr.py; they push, edit,
+# check and merge with their own sign-in as before, and never hold this token. The branch and the text are public the
+# moment they are pushed or opened, so the log may show them.
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: A pushed branch of this repository
+        type: string
+        required: true
+      title:
+        description: The pull request's title, which becomes the squash commit's
+        type: string
+        required: true
+      body:
+        description: The pull request's description
+        type: string
+        required: true
+      draft:
+        description: Open it as a draft
+        type: boolean
+        default: false
+
+permissions: {}
+
+# Two requests for one branch take turns: GitHub refuses the second while the first's pull request is open.
+concurrency:
+  group: open-pull-request-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  open:
+    name: Open the pull request
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # The token is a production secret; `deployment: false` records no deployment, so the release receipts never see
+    # this job.
+    environment:
+      name: production
+      deployment: false
+    steps:
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ secrets.ROBOT_PULL_REQUEST_TOKEN }}
+          BRANCH: ${{ inputs.branch }}
+          TITLE: ${{ inputs.title }}
+          BODY: ${{ inputs.body }}
+          DRAFT: ${{ inputs.draft }}
+        # The owner's prefix keeps `head` to this repository's own branches.
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pulls" -f base=main -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" \
+            -f title="$TITLE" -f body="$BODY" -F draft="$DRAFT" --jq .html_url
