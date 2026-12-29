@@ -35,6 +35,7 @@
   },
   "github_secrets": {
     "PRIVATE_IMAGE_PULL_TOKEN": "<GitHub robot classic PAT with read:packages>",
+    "ROBOT_PULL_REQUEST_TOKEN": "<GitHub robot classic PAT with public_repo>",
     "WEBSITE_NOTION_TOKEN": "<Notion content-read integration token>",
     "WEBSITE_NOTION_DATA_SOURCE_ID": "<Notion Blog data source id>"
   }
