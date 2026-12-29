@@ -40,10 +40,14 @@ A scheduled task's "succeeded" only says that a thread opened. In December 2026 
    were missed: every run picks up where its last one stopped. For `RUNS_WERE_DOWN` send the project's coordinator one
    sentence for the project chat: since when nothing ran, how many runs were missed, which were started again. For
    `RUN_TELL` send the coordinator the run and the reason. `RUNS_OK` needs nothing.
-3. **Last step:** `runs.py end <run> --by <link> --result <result> --note "<one line>"`, also when there was nothing to
+3. **Last step:** `runs.py end <run> --by <link> --result <result> --note "<text>"`, also when there was nothing to
    do. `changed`: something was merged, closed, reported or handed over. `nothing`: looked, and nothing needed doing.
-   `stopped`: the run could not do its work (a tool refused, a check stayed red); the note says why. A run that waits
-   for CI ends when the wait is over, not before.
+   `stopped`: the run could not do its work (a tool refused, a check stayed red). A run that waits for CI ends when the
+   wait is over, not before.
+   The owner reads the note on the project's own page, beside when the run was last and when it is next: one or two
+   plain Chinese sentences, first what it found, then what it fixed, or why it stopped. Say what it means for the one
+   who uses the apps; leave out pull request numbers, codes and internal names. `end` refuses a note without Chinese or
+   longer than 140 characters. Details belong in the pull request.
 
 A slot without `begin` for an hour, or without `end` for twenty, counts as missed. A missed repair run is not started
 again: Home wakes one itself when a repair waits, and the next run takes what is left. Two `stopped` in a row
@@ -51,9 +55,10 @@ are told to the coordinator. The check reads and starts only the runs of the tab
 
 **A run Home woke** ([Home's design](../dashboard/docs/design.md#14-guardrails), Waking a repair run) is the repair run
 outside its slot: its prompt arrives with a `<routine-fire-payload>` block. It is no slot of the table, so it calls
-neither `begin`, `check` nor `end`, and Home's audit is its record. Its first step is `runs.py limit ops_fix`, which sets
-[what it may use](#what-a-run-may-use) as `begin` does. The daily slot stays as the fallback for a wake that never
-arrived.
+neither `begin` nor `check`, and Home's audit is its record. Its first step is `runs.py limit ops_fix`, which sets
+[what it may use](#what-a-run-may-use) as `begin` does. Its last step is `runs.py end ops_fix --woken` with the same
+`--by`, `--result` and `--note` as above, which only leaves the note for the page. The daily slot stays as the fallback
+for a wake that never arrived.
 
 ## What a run may use
 
