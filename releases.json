@@ -77,11 +77,11 @@
     },
     "mail-hero": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/52469553746",
-      "source": "7eb1fa0d3732214b9e9b490e40d59809e036bd36",
-      "verified_at": "2026-12-29T07:11:19Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/52470906358",
+      "source": "eb8ad2ec74cb017a2045192c0f2a810a7c0dfba7",
+      "verified_at": "2026-12-29T07:15:20Z",
       "versions": {
-        "mail-hero": "476da479-52b7-4c97-a1f8-c39ae31a281f"
+        "mail-hero": "4d3bbc0a-3bcd-41f9-a993-feb8ec3a7352"
       }
     },
     "mailsort": {
