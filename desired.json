@@ -103,8 +103,8 @@
     },
     "private": {
       "desired": "d4eaa446a1d5591b4168bfad218f3070b5a0559e",
-      "observed": "c5b9ff32c24b931f07b9bdf1f0941d835dccf39d",
-      "state": "due"
+      "observed": "d4eaa446a1d5591b4168bfad218f3070b5a0559e",
+      "state": "converged"
     },
     "recall": {
       "desired": "7eb1fa0d3732214b9e9b490e40d59809e036bd36",
@@ -168,7 +168,6 @@
   },
   "holds": [],
   "retried": {},
-  "run": 52582008291,
   "units": {
     "api": {
       "kind": "worker",
