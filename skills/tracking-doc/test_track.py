@@ -38,7 +38,8 @@ class TrackTests(unittest.TestCase):
 
     def start(self, checkout: str, *args: str) -> subprocess.Popen[str]:
         command, pipe = [sys.executable, "-I", track.__file__, checkout, *args], subprocess.PIPE
-        return subprocess.Popen(command, cwd=self.home, env=ENV, stdin=pipe, stdout=pipe, stderr=pipe, text=True)
+        env = ENV | {"PROJECT_FILES": str(self.home)}
+        return subprocess.Popen(command, cwd=self.home, env=env, stdin=pipe, stdout=pipe, stderr=pipe, text=True)
 
     def track(self, checkout: str, *args: str, given: str = "") -> str:
         return "".join(self.start(checkout, *args).communicate(given, timeout=60))
@@ -114,6 +115,20 @@ class TrackTests(unittest.TestCase):
         self.assertEqual(sum("TAKEN from «没有人做»" in text for text in said), 1, said)
         self.assertEqual(sum("TAKEN from «第" in text for text in said), 2, said)
         self.assertNotIn("TAKEN", self.track("a", "put", "login", given="卡在：等回信"))
+
+    def test_a_project_that_made_the_folder_gets_a_copy_for_its_pages(self):
+        copy = self.home / "tracking" / "TRACKING.md"
+        self.track("a", "put", "login", given=SECTION.format(title="登录", who="甲"))
+        self.assertFalse(copy.parent.exists())
+        copy.parent.mkdir()
+        self.track("a", "put", "login", given="卡在：等 Ziyi 选")
+        self.assertEqual(copy.read_text(), self.document())
+        copy.write_text("旧的")
+        self.track("b", "show")
+        self.assertEqual(copy.read_text(), self.document())
+        copy.unlink()
+        copy.mkdir()  # a copy that cannot be written must not hide that the change is saved
+        self.assertRegex(self.track("b", "done", "login"), r"\ASAVED login: done\n\Z")
 
     def test_an_old_section_is_named(self):
         self.track("a", "put", "login", given=SECTION.format(title="登录", who="甲"))

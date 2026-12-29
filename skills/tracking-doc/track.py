@@ -11,9 +11,14 @@ track.py CHECKOUT upgrade                     put this newer track.py on the bra
 CHECKOUT is the path of any checkout of the repository; its files, index and branch stay as they are. A push that
 another writer beat is refused by git: it then reads the new text and applies its own change to that, so nobody's text
 is lost.
+
+Where the project's shared folder has a folder `tracking`, each change and each show leaves a copy of the document
+there, for a page of the project to read. The branch stays the only place to write.
 """
 
 import calendar
+import contextlib
+import os
 import re
 import subprocess
 import sys
@@ -26,6 +31,7 @@ FILE, STAMP = "TRACKING.md", "%Y-%m-%dT%H:%MZ"
 BRANCH = "tracking"
 FIELDS = ("谁", "做什么", "到哪了", "下一步", "卡在")
 LONGEST = 300
+SHARED = Path(os.environ.get("PROJECT_FILES", "/mnt/project-files"), "tracking")
 HEAD = """# {project}：进度
 
 > 几个线程和 agent 共同维护，每个只改自己那一节：开工、开 PR、合并、卡住、停下时就改，做完整节拿掉。
@@ -88,9 +94,9 @@ def push(checkout: str, files: dict[str, str], parent: str | None, message: str)
 def change(checkout: str, message: str, edit: Callable[[str], str], file: str = FILE) -> None:
     seen = newest(checkout)
     while True:
-        text = git(checkout, "show", f"{seen}:{file}")
+        text = edit(git(checkout, "show", f"{seen}:{file}"))
         try:
-            push(checkout, {file: edit(text)}, seen, message)
+            push(checkout, {file: text}, seen, message)
         except RuntimeError as error:
             time.sleep(1)
             before, seen = seen, newest(checkout)
@@ -98,7 +104,15 @@ def change(checkout: str, message: str, edit: Callable[[str], str], file: str = 
                 refuse(str(error))
         else:
             print(f"SAVED {message}")
+            if file == FILE:
+                share(text)
             return
+
+
+def share(text: str) -> None:
+    if SHARED.is_dir():
+        with contextlib.suppress(OSError):  # the change itself is saved; the next one or a show writes the copy again
+            (SHARED / FILE).write_text(text)
 
 
 def section(text: str, name: str) -> re.Match[str] | None:
@@ -183,6 +197,7 @@ def today() -> str:
 def show(checkout: str) -> None:
     text = git(checkout, "show", f"{newest(checkout)}:{FILE}")
     print(text)
+    share(text)
     for name, at in re.findall(r"^### (\S+) · (?:(?!###).*\n)*?- 更新：(\S+)", text, re.MULTILINE):
         days = (time.time() - calendar.timegm(time.strptime(at, STAMP))) / 86400
         if days >= 3:
