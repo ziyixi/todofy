@@ -25,7 +25,7 @@ import queue
 import re
 import threading
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Any, Literal, TypeGuard, get_args
 
 import jwt
 
@@ -80,7 +80,7 @@ class AccessKeys(jwt.PyJWKClient):
         return keys
 
 
-def _text(value: Any) -> bool:
+def _text(value: Any) -> TypeGuard[str]:
     return isinstance(value, str) and bool(value.strip())
 
 
