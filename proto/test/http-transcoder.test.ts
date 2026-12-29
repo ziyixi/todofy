@@ -133,7 +133,10 @@ describe("what is the owner's in person (EFFECT_PAGE_ONLY)", () => {
       ownProgram: (program, { own }) => program === own,
     },
   );
-  const jwt = (claims: object) => `e30.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.c2ln`;
+  const jwt = (claims: object) => {
+    const text = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(claims))));
+    return `e30.${text.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')}.c2ln`;
+  };
   const PERSON = jwt({ email: 'owner@example.com', sub: 'u1', note: '主人~~~???' });
   const PROGRAM = jwt({ common_name: 'agent.access', sub: '' });
   const restore = async (headers: Record<string, string>, own = '') => {
