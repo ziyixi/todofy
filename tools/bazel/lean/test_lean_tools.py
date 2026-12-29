@@ -82,7 +82,7 @@ class ScanTest(unittest.TestCase):
 
     def test_toolchain_manifest_complete(self) -> None:
         manifest = json.loads((Path(__file__).parent / "toolchain.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["version"], "4.36.0")
+        self.assertEqual(manifest["version"], "4.37.1")
         for key in ("linux_x86_64", "linux_x86_64_zip", "linux_aarch64", "darwin_aarch64", "darwin_x86_64"):
             entry = manifest["archives"][key]
             self.assertEqual(len(entry["sha256"]), 64)

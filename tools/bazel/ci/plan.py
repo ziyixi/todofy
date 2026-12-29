@@ -52,7 +52,7 @@ GROUPS = (*WORKERD_SHARDS, *NODE_SHARDS, *BROWSER_SHARDS, "python", "cpu", "cont
 # repeats them even after a green branch run of the same code tree, so Bazel must never serve them from a cache.
 MAIN_ALWAYS_TAGS = frozenset({"main_always", "cpu", "container"})
 UNCACHED_TAGS = frozenset({"external", "no-cache"})
-TD_VERSION = "target-determinator v0.34.0"
+TD_VERSION = "target-determinator v0.34.1"
 # Tree reuse on a main push: `releases.py baseline` verified a green branch run of this code tree and wrote its plan.
 # `full` (the same cumulative base) reruns only that plan's main_always leaves; `partial` (another base) plans as usual
 # and drops the leaves the branch run already checked green, main_always ones excepted.
@@ -743,7 +743,7 @@ def affected_targets(
     if not shared:
         return added, "no shared targets with the baseline"
     if run([determinator, "--version"]) != TD_VERSION:
-        raise RuntimeError("Target Determinator must be v0.34.0")
+        raise RuntimeError("Target Determinator must be v0.34.1")
     executable = shutil.which(bazel)
     if executable is None:
         raise RuntimeError("The Bazel executable is unavailable")
@@ -757,7 +757,7 @@ def affected_targets(
     ]
     command += ["--bazel-startup-opts=" + option for option in startup]
     selected = run([*command, base]).splitlines()
-    return added | shared.intersection(selected), "Target Determinator v0.34.0"
+    return added | shared.intersection(selected), "Target Determinator v0.34.1"
 
 
 def main() -> None:

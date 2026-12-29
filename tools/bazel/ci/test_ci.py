@@ -491,12 +491,12 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("--nocache_results", command)
         self.assertIn("--before-query-error-behavior=fatal", command)
         self.assertIn("--targets=set(//a:one //a:release //a:two)", command)
-        self.assertIn("v0.34.0", why)
+        self.assertIn("v0.34.1", why)
 
     def test_wrong_determinator_version_fails(self):
         with (
             patch.object(plan, "run", return_value="target-determinator v0.33.2"),
-            self.assertRaisesRegex(RuntimeError, "v0.34.0"),
+            self.assertRaisesRegex(RuntimeError, "v0.34.1"),
         ):
             plan.affected_targets("base", "bazel", "td", [], candidates={"//a:one"}, before={"//a:one"})
 
@@ -1214,7 +1214,7 @@ class VerifiedPlanTest(unittest.TestCase):
             "tree": self.TREE,
             "base": self.BASE,
             "reason": "explicit baseline",
-            "selector": "Target Determinator v0.34.0",
+            "selector": "Target Determinator v0.34.1",
             "check_roots": ["//platform:check", "//tasks:check"],
             "groups": {
                 "container": ["//platform:image_test"],
