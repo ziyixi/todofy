@@ -3,8 +3,8 @@ name: Open pull request
 # Opens a branch's pull request as the machine account, because the squash commit's author is whoever opened the pull
 # request (docs/ci-cd.md#opening-a-pull-request). Agents start it with tools/pull-request/open_pr.py; they push, edit,
 # check and merge with their own sign-in as before, and never hold this token. A pull request that was opened with the
-# owner's sign-in all the same is handed over: closed, and opened again from the same branch with the same text. The
-# branch and the text are public the moment they are pushed or opened, so the log may show them.
+# owner's sign-in all the same is handed over: closed, and opened again from the same branch with the text it had then.
+# The branch and the text are public the moment they are pushed or opened, so the log may show them.
 on:
   workflow_dispatch:
     inputs:
@@ -13,9 +13,9 @@ on:
         type: string
         required: true
       title:
-        description: The pull request's title, which becomes the squash commit's
+        description: The pull request's title, which becomes the squash commit's (needed without `replaces`)
         type: string
-        required: true
+        default: ''
       body:
         description: The pull request's description
         type: string
@@ -25,11 +25,13 @@ on:
         type: boolean
         default: false
       replaces:
-        description: The number of the branch's open pull request to close first
+        description: The number of the branch's open pull request to close and open again with its own text
         type: string
         default: ''
+  # A push counts too: GitHub starts nothing for a pull request that conflicts with main until a push settles it. Not
+  # `reopened`, which is how a hand-over that GitHub refused ends.
   pull_request:
-    types: [opened]
+    types: [opened, synchronize]
 
 permissions: {}
 
@@ -56,13 +58,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.head_ref }}
-          TITLE: ${{ github.event.pull_request.title }}
-          BODY: ${{ github.event.pull_request.body }}
-          DRAFT: ${{ github.event.pull_request.draft }}
           REPLACES: ${{ github.event.pull_request.number }}
         run: |
-          jq -n '{ref: "main", inputs: {branch: env.BRANCH, title: env.TITLE, body: env.BODY, draft: env.DRAFT,
-              replaces: env.REPLACES}}' |
+          jq -n '{ref: "main", inputs: {branch: env.BRANCH, replaces: env.REPLACES}}' |
             gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/open-pull-request.yml/dispatches" --input -
 
   open:
@@ -85,18 +83,24 @@ jobs:
           DRAFT: ${{ inputs.draft }}
           REPLACES: ${{ inputs.replaces }}
         # The owner's prefix keeps `head` to this repository's own branches. GitHub allows one open pull request per
-        # branch, so the replaced one closes first and opens again when the new one is refused.
+        # branch, so the replaced one closes first, and opens again when the new one is refused. Each answer goes into a
+        # variable first, because a failed call inside a test would not stop the step.
         run: |
           pulls="repos/$GITHUB_REPOSITORY/pulls"
-          if [ -n "$REPLACES" ]; then
-            if [ "$(gh api "$pulls/$REPLACES" --jq '.state + " " + .head.ref')" != "open $BRANCH" ]; then
-              echo "PULL_REQUEST_KEPT number=$REPLACES: no open pull request of this branch"
+          head="$GITHUB_REPOSITORY_OWNER:$BRANCH"
+          if [ -z "$REPLACES" ]; then
+            text="$(jq -n '{title: env.TITLE, body: env.BODY, draft: (env.DRAFT == "true")}')"
+          else
+            case "$REPLACES" in *[!0-9]*) echo "PULL_REQUEST_ERROR replaces is not a number"; exit 1 ;; esac
+            now="$(gh api "$pulls/$REPLACES" --jq '.state + " " + .head.label')"
+            if [ "$now" != "open $head" ]; then
+              echo "PULL_REQUEST_KEPT number=$REPLACES: not an open pull request of this branch"
               exit 0
             fi
-            gh api -X PATCH "$pulls/$REPLACES" -f state=closed --silent
+            text="$(gh api -X PATCH "$pulls/$REPLACES" -f state=closed --jq '{title, body, draft}')"
           fi
-          if ! url="$(gh api -X POST "$pulls" -f base=main -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" \
-            -f title="$TITLE" -f body="$BODY" -F draft="$DRAFT" --jq .html_url)"; then
+          if ! url="$(jq --arg head "$head" '. + {base: "main", head: $head}' <<<"$text" |
+            gh api -X POST "$pulls" --input - --jq .html_url)"; then
             if [ -n "$REPLACES" ]; then gh api -X PATCH "$pulls/$REPLACES" -f state=open --silent; fi
             exit 1
           fi

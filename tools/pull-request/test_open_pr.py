@@ -9,14 +9,15 @@ import open_pr
 
 PULL = {"number": 7, "user": {"login": "robot"}, "html_url": "https://example.com/pull/7"}
 DONE = "PULL_REQUEST_OPEN number=7 author=robot https://example.com/pull/7"
+OWNERS = {"number": 5, "user": {"login": open_pr.OWNER}, "html_url": "https://example.com/pull/5"}
 
 
 class FakeGithub:
     """Answers `gh api` calls; the pull request appears after `delay` looks that follow the dispatch."""
 
-    def __init__(self, delay: int = 1, *, is_open: bool = False, pushed: bool = True) -> None:
+    def __init__(self, delay: int = 1, *, before: dict | None = None, pushed: bool = True) -> None:
         self.delay = delay
-        self.is_open = is_open
+        self.before = before
         self.pushed = pushed
         self.looks: list[str] = []
         self.dispatched: list[dict] = []
@@ -32,8 +33,8 @@ class FakeGithub:
             self.looks.append(path)
             if self.dispatched:
                 self.delay -= 1
-            there = self.is_open or (self.dispatched and self.delay <= 0)
-            return subprocess.CompletedProcess(command, 0, json.dumps([PULL] if there else []), "")
+            there = PULL if self.dispatched and self.delay <= 0 else self.before
+            return subprocess.CompletedProcess(command, 0, json.dumps([there] if there else []), "")
         return subprocess.CompletedProcess(command, 0, "{}", "")
 
 
@@ -50,9 +51,16 @@ class OpenPullRequest(unittest.TestCase):
         self.assertIn("head=ziyixi%3Aclaude%2Fsome-work", github.looks[0])
 
     def test_an_open_pull_request_is_not_asked_for_again(self) -> None:
-        github = FakeGithub(is_open=True)
+        github = FakeGithub(before=PULL)
         self.assertEqual(self.call(github), (0, DONE))
         self.assertEqual(github.dispatched, [])
+
+    def test_one_the_owners_sign_in_opened_is_replaced_and_the_new_number_printed(self) -> None:
+        github = FakeGithub(delay=3, before=OWNERS)
+        self.assertEqual(self.call(github), (0, DONE))
+        self.assertEqual(
+            github.dispatched, [{"ref": "main", "inputs": {"branch": "claude/some-work", "replaces": "5"}}]
+        )
 
     def test_a_pull_request_that_does_not_come_is_reported_with_the_workflows_runs(self) -> None:
         status, line = self.call(FakeGithub(delay=10_000))

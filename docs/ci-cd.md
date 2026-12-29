@@ -916,10 +916,12 @@ Work by agents carries the name of the machine account `ziyixi-robot`, not the o
   once the pull request is there. Pushing, editing the text (`gh api -X PATCH`), checks and the merge stay as they are:
   CI runs on the push and does not look at who opened a pull request.
 
-  One opened with the owner's sign-in all the same, by an agent that forgot or by the owner's own click, is handed over
-  within a minute: the same workflow closes it, opens another from the branch with the same title, text and draft state,
-  and leaves the new number in a comment on the old one. Go on with the new one; the branch and its checks are untouched.
-  If GitHub refuses the new one, the old one opens again and the run is red.
+  One opened with the owner's sign-in all the same, by an agent that forgot or by the owner's own click, is handed over,
+  usually within a minute: the same workflow closes it, opens another from the branch with the title, text and draft
+  state it had then, and leaves the new number in a comment on the old one. Go on with the new one; the branch and its
+  checks are untouched. A later push does it too, for one that was open before or that conflicted with `main` when it was
+  opened (GitHub starts nothing for that one), and so does the command above. If GitHub refuses the new one, the old one
+  opens again and the run is red. One merged before its hand-over keeps the owner's name.
 
   Who pressed merge shows only on the pull request's page, not on the commit. It stays the sign-in the agent works with:
   merging as the machine account would need a token that may also change workflow files.
