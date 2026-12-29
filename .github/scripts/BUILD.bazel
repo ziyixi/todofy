@@ -12,6 +12,7 @@ CI_TESTS = [
     "test_account_drill_workflow",
     "test_bazel_ci",
     "test_bazel_setup",
+    "test_open_pull_request_workflow",
     "test_own_changes",
     "test_private_checkout",
     "test_private_lane",

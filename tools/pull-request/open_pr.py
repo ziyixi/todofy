@@ -4,10 +4,11 @@
                                           [--branch <name>]
 
 The branch is the checkout's own unless --branch names another; push it first. The pull request is opened by the Open
-pull request workflow, not by this command's sign-in, which only starts the workflow and waits for the result. It
+pull request workflow, not by this command's sign-in, which only starts the workflow and waits for the result. An open
+one keeps its text; if the owner's sign-in opened it, it is closed and opened again under a new number. The command
 prints one line and exits with its status:
 
-    PULL_REQUEST_OPEN number=<n> author=<login> <url>     0: opened now, or it was open already (its text is kept)
+    PULL_REQUEST_OPEN number=<n> author=<login> <url>     0: it is open, and this is the number to go on with
     PULL_REQUEST_WAITING branch=<name> <url>              1: not there yet; the workflow's runs are at <url>
     PULL_REQUEST_ERROR <code>                             2: NOT_PUSHED, BODY_TOO_LONG, NO_BRANCH or GITHUB_REFUSED
 
@@ -26,7 +27,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
 
-REPOSITORY = "ziyixi/todofy"
+OWNER = "ziyixi"
+REPOSITORY = f"{OWNER}/todofy"
 WORKFLOW = "open-pull-request.yml"
 # GitHub refuses a dispatch whose inputs are longer than this together.
 MAX_INPUTS = 65_535
@@ -56,18 +58,17 @@ def current_branch() -> str:
 
 def open_pull(branch: str) -> dict[str, Any] | None:
     """The branch's open pull request, if it has one."""
-    query = urlencode({"state": "open", "base": "main", "head": f"{REPOSITORY.partition('/')[0]}:{branch}"})
+    query = urlencode({"state": "open", "base": "main", "head": f"{OWNER}:{branch}"})
     found = json.loads(gh(f"repos/{REPOSITORY}/pulls?{query}"))
     return found[0] if found else None
 
 
-def request(branch: str, title: str, body: str, *, draft: bool) -> None:
-    """Start the workflow that opens the pull request."""
-    if len(branch) + len(title) + len(body) > MAX_INPUTS:
+def request(branch: str, text: dict[str, str]) -> None:
+    """Start the workflow that opens the pull request with this text, or opens the one that it `replaces` again."""
+    if len(branch) + sum(map(len, text.values())) > MAX_INPUTS:
         raise OpenError("BODY_TOO_LONG")
     gh(f"repos/{REPOSITORY}/branches/{quote(branch, safe='')}")
-    inputs = {"branch": branch, "title": title, "body": body, "draft": str(draft).lower()}
-    call = json.dumps({"ref": "main", "inputs": inputs})
+    call = json.dumps({"ref": "main", "inputs": {"branch": branch, **text}})
     gh(f"repos/{REPOSITORY}/actions/workflows/{WORKFLOW}/dispatches", "-X", "POST", "--input", "-", given=call)
 
 
@@ -76,12 +77,16 @@ def run(
 ) -> tuple[int, str]:
     """The exit status and the line to print."""
     pull = open_pull(branch)
-    if pull is None:
-        request(branch, title, body, draft=draft)
+    owners = pull["number"] if pull is not None and pull["user"]["login"] == OWNER else None
+    if pull is None or owners is not None:
+        text = {"title": title, "body": body, "draft": str(draft).lower()}
+        request(branch, text if owners is None else {"replaces": str(owners)})
+        pull = None
         for _ in range(WAIT_SECONDS // POLL_SECONDS):
             sleep(POLL_SECONDS)
-            pull = open_pull(branch)
-            if pull is not None:
+            found = open_pull(branch)
+            if found is not None and found["number"] != owners:
+                pull = found
                 break
     if pull is None:
         runs = f"https://github.com/{REPOSITORY}/actions/workflows/{WORKFLOW}"
