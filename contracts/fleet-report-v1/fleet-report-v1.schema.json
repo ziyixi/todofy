@@ -191,7 +191,7 @@
           "type": "string"
         },
         "config_sync": {
-          "description": "The separate configuration poller's latest local observation; absent from older producers.",
+          "description": "Latest local observation of the mounted ConfigMap settings bundle; absent from older producers.",
           "type": "object",
           "properties": {
             "active_revision": {
@@ -204,36 +204,16 @@
               "type": "string",
               "pattern": "^(?:[0-9a-f]{64})$(?!\\n)"
             },
-            "wanted_revision": {
-              "description": "Source revision fetched during the last successful remote check.",
-              "type": "string",
-              "pattern": "^(?:([0-9a-f]{40}|packaged))$(?!\\n)"
-            },
-            "wanted_digest": {
-              "description": "Digest fetched during that check, not necessarily the current remote target.",
-              "type": "string",
-              "pattern": "^(?:[0-9a-f]{64})$(?!\\n)"
-            },
-            "wanted_commit": {
-              "description": "Published branch commit resolved by the last remote check.",
-              "type": "string",
-              "pattern": "^(?:[0-9a-f]{40})$(?!\\n)"
-            },
-            "pinned_digest": {
-              "description": "Intentional local pin, if any.",
-              "type": "string",
-              "pattern": "^(?:[0-9a-f]{64})$(?!\\n)"
-            },
             "last_attempt_time": {
-              "description": "Latest attempted poll, including a failed attempt.",
+              "description": "When the engine looked at the mounted bundle, a failed look included.",
               "type": "string"
             },
             "last_success_time": {
-              "description": "Latest successful poll, even if the active bundle did not change.",
+              "description": "The same time when that look read the ConfigMap cleanly; absent when it fell back or read nothing.",
               "type": "string"
             },
             "error": {
-              "description": "Last attempt's safe error code, absent after success.",
+              "description": "That look's safe error code, absent when it read the ConfigMap cleanly. `CONFIG_STATUS_UNAVAILABLE` is the observer's own, for an account in a form it does not know.",
               "type": "string",
               "pattern": "^(?:CONFIG_[A-Z0-9_]{1,80})$(?!\\n)"
             }

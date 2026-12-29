@@ -67,6 +67,12 @@ const copyJob = sqlBackup({
   ...backupJob.config,
   rowFilters: { metadata: "key IN ('failure_sequence','quota_limit','quota_reconciled')" },
 });
+/**
+ * The restore drill's scratch object (drill.ts) loads tables without a primary key, which a read by key refuses. One that
+ * starts again in the middle of a drill holds some: it is not empty and no store to bring back.
+ */
+const DRILL_TABLE = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name GLOB 'drill_t[0-9]*' LIMIT 1";
+const isEmpty = (sql: SqlStorage) => sql.exec(DRILL_TABLE).toArray().length === 0 && copyJob.storeIsEmpty(sql);
 const fromCopy = sqlRestore(copyJob, {
   verify(sql) {
     const invalid = sql
@@ -94,7 +100,7 @@ export function ownBackup(storage: BackupStorage, { bucket, copies, connected }:
     kv.put(SETTLED_KEY, value);
   };
   // An already populated installation needs no empty-store probe on every application request.
-  if (bucket && copies && !look() && !copyJob.storeIsEmpty(storage.sql)) put({ done: true, automatic: false });
+  if (bucket && copies && !look() && !isEmpty(storage.sql)) put({ done: true, automatic: false });
   const automatic = () => {
     const saved = look();
     return saved?.done === true && saved.automatic;
@@ -102,7 +108,7 @@ export function ownBackup(storage: BackupStorage, { bucket, copies, connected }:
   const looking = () => {
     if (!bucket || !copies) return null;
     const saved = look();
-    if (saved?.done || !copyJob.storeIsEmpty(storage.sql)) return null;
+    if (saved?.done || !isEmpty(storage.sql)) return null;
     return saved ?? { done: false, again: 0, code: null };
   };
   let taking = false;
@@ -199,7 +205,7 @@ export function ownBackup(storage: BackupStorage, { bucket, copies, connected }:
     step,
     report,
     async connected(now) {
-      if (!bucket || !copies || restoreUnfinished(storage) || !copyJob.storeIsEmpty(storage.sql)) return;
+      if (!bucket || !copies || restoreUnfinished(storage) || !isEmpty(storage.sql)) return;
       kv.delete(SETTLED_KEY);
       kv.delete(PULL_KEY);
       await step(now);

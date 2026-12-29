@@ -6,7 +6,7 @@ and audit. It backs itself up every day into its own private R2 bucket `home-bac
 the newest backup into Dropbox ([below](#second-copy)), and a restore loads a backup into a new, empty HomeState from
 inside the object. Format and rules are Personal MCP's ([its backup](../../personal-mcp/docs/backup.md)); the job
 itself, its check and its second copy are [`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)'s `sqlBackup` and
-`backupHost`, which other apps run too, and `worker/src/backup.ts` holds what is Home's (format, excluded tables, schedule).
+`storeHost`, which other apps run too, and `worker/src/backup.ts` holds what is Home's (format, excluded tables, schedule).
 
 ## What the daily backup holds
 
@@ -47,8 +47,9 @@ Storage's `BackupObjects`, for the second copy. "Infra apply" creates the bucket
   prefix older than the new one, are deleted, with one listing and a few deletes. A store without rows (a new object
   waiting for its restore) writes no backup, so `latest.json` keeps naming real data. There is no R2 lifecycle rule.
 - **Home's own conditions.** Source `dashboard`, like `tick_stale`: `backup_stale` (no complete backup for
-  3 days, counted from the first job while there is none) and `backup_failed` (from a failed job until a job
-  completes, through the retry jobs too, so a retry does not close the reminder and open a new one). They reach the
+  3 days, counted from the first job while there is none), `backup_failed` (from a failed job until a job
+  completes, through the retry jobs too, so a retry does not close the reminder and open a new one) and
+  `maintenance_mode` while Home runs without an older backup's rows (its metric says why). They reach the
   attention strip, Home's digest items and the personal MCP's attention read. `GET /api/v1/backupStatus`
   (GetBackupStatus of common.backup.v1's BackupService, which every app with its own backup serves alike;
   proto/README.md) answers the job's `state`, the last complete backup, its second copy, the newest verification and

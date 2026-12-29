@@ -1,7 +1,7 @@
 """Recovery, conditional writes and the retention sweep on local D1."""
 
 from tests.runtime.owner_support import event_row
-from tests.runtime.reports_support import NOW, Probe, clean_fixture, probe_fixture  # noqa: F401
+from tests.runtime.reports_support import NOW, Probe, clean_fixture, probe_fixture  # noqa: F401 - pytest fixtures
 
 
 def test_recovery_distinguishes_a_lost_start_acknowledgement_and_a_manual_run(probe: Probe) -> None:

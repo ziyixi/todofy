@@ -82,8 +82,8 @@ message Run {
   int32 deadline_seconds = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The model the run asked for, frozen at its start.
   string requested_model = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The content-config revision the run froze (a commit SHA of the published branch, or `packaged`); empty when it
-  // had none.
+  // The content-config revision the run froze (a commit SHA, or `packaged` in runs from when the image carried its own
+  // settings); empty when it had none.
   string config_revision = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Its edition, empty when it has none.
   string edition = 13 [

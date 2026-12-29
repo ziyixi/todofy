@@ -321,7 +321,9 @@ object; a lower bound); with restore drills on, `drill_<app>_age_hours`
 (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`,
 and with the bucket too, `vps_copy_age_hours`;
 with the code backup key, `code_backup_age_hours` and `code_drill_age_hours`; while Storage plans rolling retention,
-`copy_retention_retired` (the copies the newest plans retired). `restore_trash` is described with the manifest cleanup
+`copy_retention_retired` (the copies the newest plans retired). For now also `retired_bucket_files`,
+`retired_bucket_bytes`, `retired_folder_files` and `retired_folder_bytes`: what a removed service's old backups still hold
+([backups](docs/backup.md)). `restore_trash` is described with the manifest cleanup
 below.
 
 The operation `scan_sizes` (no target, no until) starts the object scan, or joins a running one, at most once a UTC day;
@@ -440,7 +442,7 @@ by an application key or by binding props.
 The named entrypoint `BackupObjects` (`worker/src/backup-objects.ts`) lets an app in the same Cloudflare account keep a
 second copy of its backups in Dropbox through a service binding, without an application key. The binding's props are
 `{ app, namespace }`, and Storage serves it only when its deployment variable `BACKUP_OBJECT_CALLERS`, a JSON object
-of app name to namespace (one namespace per app, one app per namespace, at most 16), names exactly that pair; any other
+of app name to namespace (one namespace per app, one app per namespace, at most 32), names exactly that pair; any other
 caller, or a value that is not exactly such an object, is refused with `CALLER_NOT_ALLOWED` before a body is read. No
 argument can change the namespace. `python3 tools/service-catalog/catalog.py` writes the allowlist in `wrangler.toml`
 from the `[platform.second_copy]` of each app's app.toml and keeps the one private application's pair

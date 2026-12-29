@@ -36,7 +36,7 @@ def test_live_lifespan_checks_active_configuration_before_advertising_readiness(
 ):
     root = tmp_path / "config"
     if state != "missing":
-        content_config.install_snapshot(root, sample.snapshot())
+        sample.place(root, sample.snapshot())
         if state == "corrupt":
             (root / "bundle.json").write_text("{}")
     settings = newsletter_settings.Settings(
@@ -126,7 +126,7 @@ async def test_frozen_config_drives_pipeline_despite_midrun_switch(
         "templates/edition.html.j2"
     ].replace("THE DAILY BRIEF", "CONFIG A DAILY BRIEF")
     first = content_config.build_snapshot(first_files, "a" * 40)
-    content_config.install_snapshot(config_root, first)
+    sample.place(config_root, first)
 
     second_files = dict(first_files)
     second_files["editorial.yaml"] = yaml.safe_dump(
@@ -194,7 +194,7 @@ async def test_frozen_config_drives_pipeline_despite_midrun_switch(
                     ),
                 )
             if not switched:
-                content_config.install_snapshot(config_root, second)
+                sample.place(config_root, second)
                 switched = True
             return json.dumps(output), {c["url"] for c in candidates}, True
         assert "research_tasks" in schema["properties"]

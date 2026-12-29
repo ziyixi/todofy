@@ -20,7 +20,7 @@ from ci_jobs import plan_key, units
 
 # Services whose Deploy job is written by hand: why.
 HAND_KEPT = {
-    "platform": "it waits for the cluster operations of the private publisher",
+    "platform": "its release is several workloads whose manifests are written by hand, which no [deployment] describes",
 }
 # How long a release may take beside the time the old process has to finish and the new one to start: publishing it, a
 # restore, and Flux's own tries.

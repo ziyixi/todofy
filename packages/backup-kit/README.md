@@ -1,8 +1,8 @@
 # `@ziyixi/backup-kit`
 
-The package compiles into each app that uses it. Its main entry uses `@ziyixi/worker-kit` for D1 deadlines and
-[`@ziyixi/backup-copy`](../backup-copy/README.md) for bucket deadlines. The host also uses
-[`@ziyixi/ops-kit`](../ops-kit/README.md). See each application's `[plugins.backup]` in `app.toml`.
+The package compiles into each app that uses it. Its main entry uses `@ziyixi/worker-kit` for D1 and bucket deadlines
+and [`@ziyixi/ops-kit`](../ops-kit/README.md). The host also uses [`@ziyixi/backup-copy`](../backup-copy/README.md) for
+the second copy. See each application's `[plugins.backup]` in `app.toml`.
 
 ## The whole backup (`backupHost`)
 
@@ -32,9 +32,9 @@ can then retry without blocking the Alarm. An app that reads the bucket itself u
 The job, the check and the copy take turns: the check and the copy wait while a job runs. All state is in the object, so
 no D1 backup holds it, and the keys are the ones the apps stored before, so an app that moves here goes on where its own
 code stopped. Only a different scheduled time or a new try starts the backup over. An app's other
-operations share the run ledger: `hosts` says what runs them (Mailsort's two mode operations, Model Router's and Watch's
-pauses). An app that names no `operations` gets no ledger: Todofy's backup has no operation, and Home, whose operation
-queue keeps the runs, starts and reads a check with `startCheck`, `checkProgress` and `lastCheck`.
+operations share the run ledger: `hosts` says what runs them (Model Router's and Watch's pauses). An app that names no
+`operations` gets no ledger: Todofy's backup has no operation, and Home, whose operation queue keeps the runs, starts
+and reads a check with `startCheck`, `checkProgress` and `lastCheck`.
 `backupParts(report, now)` gives the backup's and the second copy's counters and conditions; an app with the operation
 `backup_verify` joins `verifyOps(report.verify)`. What each condition costs the owner is on its card (`plugin.toml`).
 
@@ -93,7 +93,7 @@ A copy that cannot be read keeps the database closed.
   The loader compares each stored row with its original JSON in D1, preserving large integers. Each batch temporarily
   disables the affected triggers and restores them in the same transaction.
 - The object records its place after each step. A lost reply can replay the same rows. If the object loses its own
-  state, the D1 marker identifies the same backup. A failed step retries after a minute, then hourly after three
+  state, the D1 marker identifies the same backup. A failed step retries after 30 seconds, then hourly after three
   consecutive failures. The final transaction applies the app's `restore.finish` SQL and removes the marker after
   row counts match. [Links](../../links/docs/backup.md) exercises the entire path in workerd.
 
@@ -180,7 +180,7 @@ ones of its age. `backupOps(facts, now)` gives Ops' `backup_age_seconds`, `backu
 the app's own bucket. The apps on `sqlBackup` run it; `sqlRestore(backup, config)` binds it to the app's
 `sqlBackup` (its format, schema version, order, row filters, no-data rows and KV family). An app without
 `storeHost` keeps its own entry, the owner call that starts it, with its own answers and view, and the config adds what is the app's: `unbound`,
-the step's code without a bucket; `verify`, more checks after the row counts (no app has any); `finish`, the app's fresh
+the step's code without a bucket; `verify`, more checks after the row counts (Memory's links); `finish`, the app's fresh
 start in the last step's transaction, such as Home's sequence gaps and marks.
 
 With `files` it first copies the files the manifest names back into the app's bucket, each checked, one step per Alarm; one

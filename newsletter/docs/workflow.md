@@ -161,7 +161,7 @@ SQLite 保存业务状态。每次新运行冻结日期、模型、工作流、�
 | --- | --- |
 | `workflow_runs`、`workflow_attempts`、`workflow_artifacts` | 冻结输入、各次尝试及输出 |
 | `publication_plans`、`publication_units`、`publication_snapshots` | 入选计划、逐题审校版本、最终汇编及处理记录 |
-| `sends`、`verification_sends` | 正常发送和另行批准的验证发送回执 |
+| `sends`、`verification_sends` | 正常发送的回执；旧引擎留下的验证发送回执，只读 |
 
 汇编只能采用与证据及审校记录匹配的完整版本。首次成功冻结后，不再改写正文、模板或图表；
 预览与发送使用同一份渲染结果和 hash。`GET /v1/runs/{id}` 可以查看进度、用量和

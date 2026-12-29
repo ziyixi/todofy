@@ -255,7 +255,7 @@ func newsletterSection(ctx context.Context, engine newsletter.Monitor) *telemetr
 	return section
 }
 
-// configSync is the configuration poller's account; an account in another form says only that it is.
+// configSync is which settings the engine reads; an account in another form says only that it is.
 func configSync(raw json.RawMessage) *telemetry.NewsletterConfigSync {
 	if raw == nil {
 		return nil

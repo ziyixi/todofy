@@ -26,7 +26,8 @@ Follow the parent repository rules. Read README.md before changes.
   namespace whose cleanup the owner switched on in the console, a plan the app's own key creates starts too, only for
   objects in the folder its first root (the copy's pointer, under `backups/`, `copies/` or `local-backups/`) lies in
   (README "An app's own backups"); Storage never switches it on. The one other delete is of an emptied backup folder
-  a plan might retire (`copy-retention.ts`). Never delete by age, through any other use of an application key or
+  a plan might retire (`copy-retention.ts`), and for now the old backups of a removed service that the owner let go
+  (`retired-copy.ts`, temporary). Never delete by age, through any other use of an application key or
   BackupObjects call, or outside
   `/namespaces/<namespace>/`.
 - Provider requests go only to native Dropbox hosts; loopback fakes require the explicit local development bypass.

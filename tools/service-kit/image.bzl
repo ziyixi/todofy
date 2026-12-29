@@ -66,7 +66,7 @@ def service_image(name, image = ":image", probe_sources = [], release_inputs = [
         sources = ":container_probe_inputs",
     )
 
-def go_service_image(name, binary, env = {}, ports = [8080], release_inputs = []):
+def go_service_image(name, binary, env = {}, ports = [8080]):
     """The image of a Go program that calls `goservice.Main` (packages/go-service), and its release (service_image).
 
     The image holds the program, its home directory and its identity: the commit it was built from and its Access
@@ -78,7 +78,6 @@ def go_service_image(name, binary, env = {}, ports = [8080], release_inputs = []
       binary: the static go_binary, named like the app.
       env: more environment variables.
       ports: the ports it listens on.
-      release_inputs: files outside the image and the service's manifests that its release reads.
     """
     pkg_files(
         name = "image_binary_files",
@@ -145,4 +144,4 @@ def go_service_image(name, binary, env = {}, ports = [8080], release_inputs = []
         user = "{0}:{0}".format(_USER),
         workdir = "/opt/" + name,
     )
-    service_image(name = name, release_inputs = release_inputs)
+    service_image(name = name)

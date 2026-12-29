@@ -55,7 +55,7 @@ through the API, sends every call to the Worker in workerd and compares the answ
 time is named by the call after which it first appears; a revision counts from the forest's creation).
 
 The same file holds `undo_plan`: which of the selected tasks each batch action writes, whether the selection stays, and
-the calls its Undo makes (also a single action's). `tasks/parity/fixtures/undo-plan.json` is a copy of it
+the calls its Undo makes (also a single action's). `tasks/parity/fixtures/undo-plan.json` holds a copy of it
 (`//tasks/parity:undo_plan_sync_test`), which the web and Mac clients' own tests run.
 
 Before writing the cases the exporter checks, on every state, that completion and its time agree, no live task sits
@@ -80,7 +80,7 @@ Focus queue rows, an etag-checked Undo of an edit over other fields, and request
 
 ## Versioning
 
-Changing a rule is a new contract version (`task-lifecycle-v3`), with its own cases. v2 replaced v1 (2026-12-11):
-reopening gives back the dependencies the completion removed, and neither a reopen nor an undelete brings back one
-that would close a cycle (the traces start without cycles, so the cycle rule is checked by `restore_skips_a_cycle` and
-the Worker's own tests). Nothing reads v1's cases any more, so it is gone.
+Changing a rule is a new contract version, with its own cases; [v3](../task-lifecycle-v3/README.md) adds two rules and
+changes none. v2 replaced v1 (2026-12-11): reopening gives back the dependencies the completion removed, and neither a
+reopen nor an undelete brings back one that would close a cycle (the traces start without cycles, so the cycle rule is
+checked by `restore_skips_a_cycle` and the Worker's own tests). Nothing reads v1's cases any more, so it is gone.

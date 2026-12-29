@@ -66,7 +66,7 @@ program in its image. Kubernetes credentials use the standard projected Pod path
 Each service's release ConfigMap, part of what Flux applies, has `request_id`, `source_sha`, immutable full `image` and
 `phase` (`activated`). An actual receipt also needs the process's independently reported build SHA/request ID and the
 running pod's manifest digest. Release `ready` requires physical rollout completion, matching identity, publisher
-activation, healthy process and resumed admission. A frozen healthy process is `paused`; past unknown business
+activation, healthy process and resumed admission. A draining healthy process is `paused`; past unknown business
 operations can make business health `degraded` while the current release is `ready`.
 
 A dependency that fails gives a valid unavailable or unknown status; it does not stop the daemon or start business work

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { settledBox } from './kit';
+import { reloadAfterClosing, settledBox } from './kit';
 import { createResource, jsonBody, type WireCatalog, type WireTask } from './seed';
 
 test('named colors persist on projects, labels and filters and keep their visual identity', async ({
@@ -47,7 +47,7 @@ test('named colors persist on projects, labels and filters and keep their visual
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(dialog).not.toBeVisible();
   }
-  await page.reload();
+  await reloadAfterClosing(page);
   for (const choice of choices) {
     const favorite = page.locator('.sidebar').getByRole('link', { name: choice.title, exact: true });
     await expect(favorite.locator('svg').first()).toHaveCSS('color', choice.color);
