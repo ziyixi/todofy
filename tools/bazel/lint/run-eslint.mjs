@@ -89,7 +89,7 @@ if (format && mode === '') {
   const changed = await unformatted();
   if (changed.length > 0) {
     console.error(
-      `Prettier would reformat ${changed.length} file(s) (rule FORMAT-TS); run \`pnpm format\` (or ` +
+      `Prettier would reformat ${changed.length} file(s) (rule LINT-TS); run \`pnpm format\` (or ` +
         `\`PRETTIER=write bazel run\` on this lint):\n  ${changed.join('\n  ')}`,
     );
     process.exitCode = 1;

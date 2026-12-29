@@ -25,6 +25,7 @@ CI_TESTS = [
 ]
 
 exports_files([
+    "git_remote.py",
     "infra_guard.py",
     "private_catalog.py",
     "private_source.py",

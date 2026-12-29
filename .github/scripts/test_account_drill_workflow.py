@@ -4,10 +4,11 @@ branch run's quick form runs the Python group in the job that rebuilt.
 account-drill.yml's plan job rebuilds the checkout (tools/cloud-bootstrap/account_drill.py) and plans the tests with
 tools/bazel/ci/drill_shards.py (its own unit tests prove the coverage check and the digests); one job per group then
 applies that rebuild and runs the group with run.py, and the gate turns the jobs' results into the run's conclusion,
-which Home reads.
+which Home reads. The same weekly run starts every service at other times than now (rule TEST-CLOCK).
 """
 
 import os
+import re
 import subprocess
 import unittest
 from pathlib import Path
@@ -34,7 +35,7 @@ class AccountDrillWorkflow(unittest.TestCase):
         self.jobs = self.workflow["jobs"]
 
     def test_one_plan_job_one_job_per_planned_group_and_a_gate(self):
-        self.assertEqual(set(self.jobs), {"plan", "tests", "gate"})
+        self.assertEqual(set(self.jobs), {"plan", "tests", "clocks", "gate"})
         tests = self.jobs["tests"]
         self.assertEqual(tests["needs"], "plan")
         self.assertEqual(tests["strategy"]["matrix"], "${{ fromJSON(needs.plan.outputs.matrix) }}")
@@ -94,7 +95,8 @@ class AccountDrillWorkflow(unittest.TestCase):
             run["run"],
             'python3 tools/bazel/ci/run.py --plan "$RUNNER_TEMP/account-drill/plan.json" --group python --keep-going',
         )
-        for part in (step(plan, uses="actions/upload-artifact@"), self.jobs["tests"], self.jobs["gate"]):
+        full = (self.jobs[name] for name in ("tests", "clocks", "gate"))
+        for part in (step(plan, uses="actions/upload-artifact@"), *full):
             for value, runs in ((True, False), (None, True)):
                 with self.subTest(part=part.get("name", "upload"), quick=value):
                     context = {"inputs.quick": value, "needs.plan.outputs.has_work": "true"}
@@ -143,6 +145,25 @@ class AccountDrillWorkflow(unittest.TestCase):
         )
         self.assertEqual(names[-1], "Run this group's tests")
 
+    def test_the_weekly_run_starts_every_service_at_other_times_and_weeks_ahead(self):
+        """Rule TEST-CLOCK: tools/bazel/ci/clocks.py finds the tests; its own test holds the times it takes."""
+        clocks = self.jobs["clocks"]
+        self.assertNotIn("needs", clocks)
+        self.assertEqual(clocks["strategy"]["fail-fast"], "false")
+        self.assertEqual(clocks["name"], "Services at ${{ matrix.time }} UTC")
+        times = [
+            re.fullmatch(r"(\d\d):(\d\d)(?:\+(\d+)d)?", time).groups() for time in clocks["strategy"]["matrix"]["time"]
+        ]
+        minutes = sorted(60 * int(hour) + int(minute) for hour, minute, _ in times)
+        gaps = [after - before for before, after in zip(minutes, [*minutes[1:], minutes[0] + 1440], strict=True)]
+        # No time of the day is far from one that is tried, some are tried weeks ahead, and one crosses midnight.
+        self.assertLessEqual(max(gaps), 6 * 60)
+        self.assertGreaterEqual(sum(days is not None and int(days) >= 42 for *_, days in times), 3)
+        self.assertGreaterEqual(minutes[-1], 1440 - 5)
+        run = clocks["steps"][-1]
+        self.assertEqual(run["env"], {"CLOCK": "${{ matrix.time }}"})
+        self.assertEqual(run["run"], 'python3 tools/bazel/ci/clocks.py "$CLOCK"')
+
     def test_group_jobs_restore_mains_cache_of_their_own_family_and_nothing_saves(self):
         """The same keys as CI's check groups, so each job starts from main's entry for its family; the synthetic
         rebuild's outputs are never written back."""
@@ -160,7 +181,11 @@ class AccountDrillWorkflow(unittest.TestCase):
         # The quick form's job is the Python group's.
         python = str(restores(checks)).replace("${{ matrix.cache }}", "python").replace("${{ matrix.group }}", "python")
         self.assertEqual(str(restores(self.jobs["plan"])), python)
-        for job in ("plan", "tests"):
+        workerd = (
+            str(restores(checks)).replace("${{ matrix.cache }}", "workerd").replace("${{ matrix.group }}", "workerd-1")
+        )
+        self.assertEqual(str(restores(self.jobs["clocks"])), workerd)
+        for job in ("plan", "tests", "clocks"):
             self.assertEqual(
                 step(self.jobs[job], "Cache bucket (UTC ISO week)")["run"],
                 step(checks, "Cache bucket (UTC ISO week)")["run"],
@@ -185,9 +210,9 @@ class AccountDrillWorkflow(unittest.TestCase):
         ]
         self.assertEqual(keepers, [("dependency-audit.yml", "browser-packages")])
 
-    def test_the_gate_passes_only_every_planned_group_or_no_work(self):
+    def test_the_gate_passes_only_every_other_time_and_every_planned_group_or_no_work(self):
         gate = self.jobs["gate"]
-        self.assertEqual(gate["needs"], ["plan", "tests"])
+        self.assertEqual(gate["needs"], ["plan", "tests", "clocks"])
         [only] = gate["steps"]
         self.assertEqual(
             only["env"],
@@ -195,25 +220,27 @@ class AccountDrillWorkflow(unittest.TestCase):
                 "PLAN": "${{ needs.plan.result }}",
                 "TESTS": "${{ needs.tests.result }}",
                 "HAS_WORK": "${{ needs.plan.outputs.has_work }}",
+                "CLOCKS": "${{ needs.clocks.result }}",
             },
         )
-        for plan, tests, has_work, passes in (
-            ("success", "success", "true", True),
-            ("success", "failure", "true", False),
-            ("success", "cancelled", "true", False),
+        for plan, tests, has_work, clocks, passes in (
+            *(("success", "success", "true", clocks, False) for clocks in ("failure", "cancelled", "skipped")),
+            ("success", "success", "true", "success", True),
+            ("success", "failure", "true", "success", False),
+            ("success", "cancelled", "true", "success", False),
             # A has_work the plan job did not mean, or group jobs that never ran, are no pass.
-            ("success", "skipped", "true", False),
-            ("success", "skipped", "false", True),
-            ("success", "success", "false", False),
-            ("success", "skipped", "", False),
-            ("failure", "skipped", "", False),
-            ("cancelled", "skipped", "", False),
-            ("failure", "skipped", "false", False),
+            ("success", "skipped", "true", "success", False),
+            ("success", "skipped", "false", "success", True),
+            ("success", "success", "false", "success", False),
+            ("success", "skipped", "", "success", False),
+            ("failure", "skipped", "", "success", False),
+            ("cancelled", "skipped", "", "success", False),
+            ("failure", "skipped", "false", "success", False),
         ):
-            with self.subTest(plan=plan, tests=tests, has_work=has_work):
+            with self.subTest(plan=plan, tests=tests, has_work=has_work, clocks=clocks):
                 result = subprocess.run(
                     ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", only["run"]],
-                    env={**os.environ, "PLAN": plan, "TESTS": tests, "HAS_WORK": has_work},
+                    env={**os.environ, "PLAN": plan, "TESTS": tests, "HAS_WORK": has_work, "CLOCKS": clocks},
                     capture_output=True,
                     check=False,
                 )

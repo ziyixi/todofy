@@ -25,7 +25,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, applies a new `infra/` tree that removes nothing ([infra](../infra/README.md#apply-p4)), then releases each unit that lags (every Worker, Home, the website, and the VPS services, through [Flux](../platform/flux/README.md), from the image digests it recorded), and starts the Private lane when the private application lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)); also dispatches each listed workflow whose schedule GitHub skipped and re-runs a run GitHub gave no machine (below) |
 | [Deploy resume](../.github/workflows/deploy-resume.yml) | Dispatched by Deploy when a release waits out a [busy time](#busy-times) | Sleeps until that time ends, then starts Deploy again; it runs beside Deploy, so no other release waits for it |
 | [Clean VPS drill](../.github/workflows/vps-drill.yml) | Called by CI for a branch that changes a VPS service; on `main` when those paths change; weekly; manual | Installs this commit on clean Ubuntu runners as a new VPS and upgrades K3s there ([the drill](#the-clean-vps-drill)) |
-| [New account drill](../.github/workflows/account-drill.yml) | Called by CI for a branch that changes what the rebuild reads (only the Python tests); weekly; manual | Regenerates this commit for a synthetic new Cloudflare account and runs the tests that this changes; reaches no provider ([the drill](#the-new-account-drill)) |
+| [New account drill](../.github/workflows/account-drill.yml) | Called by CI for a branch that changes what the rebuild reads (only the Python tests); weekly; manual | Regenerates this commit for a synthetic new Cloudflare account and runs the tests that this changes; in full, also runs the services' tests at other times of the day and weeks ahead; reaches no provider ([the drill](#the-new-account-drill)) |
 | [Code backup](../.github/workflows/code-backup.yml) | Daily; manual; a push that changes the backup only rehearses it | Backs up both code repositories into Dropbox through Storage, then restores and checks what it wrote ([code-backup](../tools/code-backup/README.md)) |
 | [Tasks Mac app](../.github/workflows/tasks-mac.yml) | Every push that changes its inputs; manual | Builds and tests the Mac app when it differs from the one already built; on `main` signs it and publishes it as a GitHub Release with its update feed ([Tasks Mac](../tasks/mac/README.md)) |
 | [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason; the private repository runs the same script itself ([Branch hygiene](branch-hygiene.md#finished-branches)) |
@@ -249,6 +249,10 @@ reason=<code>`), and again only what changed since a green commit of the branch 
 The full form also runs the Node, workerd, browser and other tests, about an hour of runner time, weekly on `main` and
 by hand on any branch; Home reports a failed run on `main`. No push to `main` starts it, so a gap that only one of those
 tests shows, or that two branches make together, waits for the weekly run ([CI tools](../tools/bazel/ci/README.md)).
+
+The same run starts every service at other times than now (rule TEST-CLOCK, jobs `Services at … UTC`): a test that passes
+at some hours only, or until a date in it has passed, fails there first and not on a change that has nothing to do with
+it ([any time of the day](service-kit.md#any-time-of-the-day)).
 
 ### Settings
 

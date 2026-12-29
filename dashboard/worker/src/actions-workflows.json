@@ -32,6 +32,9 @@
         "* / Rebuild for a new account and plan its tests": [
           30
         ],
+        "* / Services at * UTC": [
+          45
+        ],
         "* / Test private targets shard *": [
           35
         ],
@@ -296,6 +299,9 @@
         ],
         "Rebuild for a new account and plan its tests": [
           30
+        ],
+        "Services at * UTC": [
+          45
         ]
       }
     },

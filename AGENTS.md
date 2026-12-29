@@ -126,9 +126,10 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - [登记表](tools/rules/rules.toml)列检查、台账和修法。能自动判的先做检查，再登记并在这里引用 [规则 RULES]。仅按 owner 任务需要或 owner 从[巡检](docs/rules-audit.md)选定的长期规则新增。超 `max_rules` 就同批删并旧规则，上限只由 owner 改。每周从候选、已合 PR、CI 失败里筛反复两次或一次事故、长期稳定且可检查的规则，最多提两条并给出可删项，不自行增删。
 - 旧问题台账是上限，修完按登记命令调低。禁加问题或放宽检查。仅规则允许的私仓 public 引用可手改台账并在 PR 说明。`--write-baseline`、`ESLINT_SUPPRESSIONS=prune` 只减，冻结全部只限新规则或新接入，CSS 全量重写前确认无新增。详见 [Bazel](docs/bazel.md#package-ownership)。
 - 共享配置只在 `tools/config/`。TS 继承基础配置，只写 include/exclude，新项目用严格底线 [规则 TS-FLOOR]。ESLint 使用共享预设，共用规则进预设，依赖只装根（网站除外）。包用 `package_lint`，脚本用 `scripts_lint` [规则 LINT-COVERAGE]。Worker 不跨请求共享未完成的 Promise，只缓存结果，无请求 I/O 的例外说明原因 [规则 LINT-TS]。
-- TS/JS、Python、Go 超体量或复杂度就拆，禁用注释不能绕过 [规则 SIZE]。排版由工具决定。TS/JS、CSS 用 Prettier，整份生成物登记忽略，生成区段按目录生成器用 prettier-ignore [规则 FORMAT-TS]。Go 用锁定 gofmt 和两仓 nogo [规则 GO-STYLE]。
+- TS/JS、Python、Go 超体量或复杂度就拆，禁用注释不能绕过 [规则 SIZE]。排版由工具决定。TS/JS、CSS 用 Prettier，整份生成物登记忽略，生成区段按目录生成器用 prettier-ignore [规则 LINT-TS]。Go 用锁定 gofmt 和两仓 nogo [规则 GO-STYLE]。
+- 测试在一天里任何时刻、往后几周里结果都一样：日期自己给定或从现在推，不写会过期的日期 [规则 TEST-CLOCK]。
 - Python 用 Ruff format，继承共享配置，私仓按测试同步副本，Newsletter 保留更严标准。禁用 select/ignore 减规则，有意的单条 noqa 注明原因。有 requires-python 同时设 target-version [规则 PY-STYLE]。非测试函数写类型，保留 Newsletter mypy [规则 PY-TYPES]。
-- 两仓工作流在 `config/github-workflows.toml` 同步登记用途、定时与责任，新增、删除、改定时同时跑 `.github/scripts/github_workflows.py`。权限逐项注释，复合 action 与脚本同审。ShellCheck 例外在上一行写编号和原因，私仓检查用 Mac/Linux 均支持的工具语法 [规则 WORKFLOW]。
+- 两仓工作流在 `config/github-workflows.toml` 同步登记用途、定时与责任，新增、删除、改定时同时跑 `.github/scripts/github_workflows.py`。权限逐项注释，复合 action 与脚本同审。ShellCheck 例外在上一行写编号和原因，联网的 git 命令经 `git_remote.py`（有时限和重试），私仓检查用 Mac/Linux 均支持的工具语法 [规则 WORKFLOW]。
 - 界面只做浅色。CSS 用 `@ziyixi/ui-tokens`，颜色值与颜色函数只在令牌文件，不用 `!important` [规则 CSS]。网页用 `packages/ui-kit`，缺控件先补库，不复制控件或新增原生下拉、日期、勾选、确认框 [规则 UI-KIT]。每个页面进入 `ui_check()`，合成 `ui_check.json`，Chromium 1440/390 验无障碍、横滚和错误 [规则 UI]。
 - Tasks 功能两端都有 [规则 TASKS-PARITY]，同屏一起改 [规则 TASKS-UI-PARITY]。Mac 只用自绘控件 [规则 MAC-CONTROLS]，悬停区整块可点 [规则 MAC-HIT-AREA]，初始状态不放 onAppear [规则 MAC-APPEAR-STATE]。
 - 用 `tools/new_app.py` 建应用。在 `app.toml` 的 `[platform]` 声明备份、第二副本、恢复演练、监控或明确豁免。每个 D1、R2、Durable Object 类和 VPS 卷在 `[[platform.data]]` 记内容、丢失影响与上限。应用能报的每个错误在 [`[[signals]]`](docs/service-catalog.md#signals) 写一张卡，几个应用共有的写在插件的 `plugin.toml`；新卡必须写能触发它的故障测试 [规则 PLATFORM]。

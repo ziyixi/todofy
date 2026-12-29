@@ -2615,11 +2615,12 @@ exec "$SYNTHETIC_GIT" "$@"
                 tools.mkdir()
                 calls = temporary / "calls.log"
                 stub = tools / "python3"
-                stub.write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$*" >> "{calls}"\n')
+                fetch = ".github/scripts/git_remote.py fetch --quiet --no-tags --no-write-fetch-head origin "
+                stub.write_text(
+                    f'#!/bin/sh\ncase "$*" in "{fetch}{gone}") exit 128 ;; "{fetch}"*) exit 0 ;; esac\n'
+                    f'printf \'%s\\n\' "$*" >> "{calls}"\n'
+                )
                 stub.chmod(0o755)
-                fetch = tools / "git"
-                fetch.write_text(f'#!/bin/sh\ncase "$*" in *{gone}) exit 128 ;; esac\n')
-                fetch.chmod(0o755)
                 output = temporary / "output"
                 output.write_text("run_mode=skip\n")
                 (temporary / "private/ci").mkdir(parents=True)

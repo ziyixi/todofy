@@ -92,7 +92,8 @@ and requires the checkout's changed list and whole diff to have the plan's diges
 --keep-going`. An empty plan is `has_work=false`: the matrix jobs are skipped and the drill's gate passes, so Home does
 not report a failure for a rebuild no test reads. The quick form that a branch run waits for
 ([CI/CD](../../../docs/ci-cd.md#the-new-account-drill)) is the plan job alone: it runs the `python` group on the checkout
-it rebuilt.
+it rebuilt. The full form also runs `clocks.py <time>` for each time in its matrix: the fault tests of every Worker and
+the rebuild drill with `SERVICE_TEST_TIME` at that time, on the commit itself (rule TEST-CLOCK).
 
 After the group's tests, `run.py` reads their build events and prints, for tests that executed in this run (not
 cached), each bound a test recorded with `tools/workerd-cpu`'s `assertBelow` (`TEST_BOUND`, or `TEST_BOUND_NEAR` from
