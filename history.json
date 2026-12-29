@@ -469,7 +469,6 @@
 {"checked_at": null, "merged_at": "2026-12-14T02:30:11Z", "source": "82fce7e174ef6a6f3ebb7f6dd5f9b2acbb93a623", "units": {"private": "2026-12-14T02:48:12Z", "ui": "2026-12-14T02:38:21Z"}},
 {"checked_at": null, "merged_at": "2026-12-14T02:43:21Z", "source": "e8df6556207a81fb2fac7e2f08d9435be8d1293f", "units": {"ui": "2026-12-14T02:47:31Z"}},
 {"checked_at": null, "merged_at": "2026-12-14T02:26:36Z", "source": "5cb4a59b33d48b518183a6e833d36d99bbb0b752", "units": {"tasks": "2026-12-14T02:29:53Z", "ui": "2026-12-14T02:29:50Z"}},
-{"checked_at": null, "merged_at": "2026-12-14T01:29:57Z", "source": "f70d0d01dc6c6ebf3eb588f428e1de41dc8fa3e7", "units": {"personal-mcp": "2026-12-14T01:50:10Z", "private": "2026-12-14T02:06:36Z", "ui": "2026-12-14T01:50:01Z"}},
-{"checked_at": null, "merged_at": "2026-12-14T01:28:45Z", "source": "e0b372cf741ebdaa3421e41c0322c1d9c11d8895", "units": {"dashboard": "2026-12-14T01:53:20Z", "personal-mcp": "2026-12-14T01:38:19Z", "private": "2026-12-14T01:50:33Z", "ui": "2026-12-14T01:38:09Z"}}
+{"checked_at": null, "merged_at": "2026-12-14T01:29:57Z", "source": "f70d0d01dc6c6ebf3eb588f428e1de41dc8fa3e7", "units": {"personal-mcp": "2026-12-14T01:50:10Z", "private": "2026-12-14T02:06:36Z", "ui": "2026-12-14T01:50:01Z"}}
 ]
 }
