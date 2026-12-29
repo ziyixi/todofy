@@ -449,12 +449,6 @@
 {"checked_at": null, "merged_at": "2026-12-14T22:27:22Z", "source": "52a05b6660cac03ff66c3dc151a82072e882659c", "units": {"dashboard": "2026-12-14T23:11:41Z", "private": "2026-12-14T23:07:09Z", "ui": "2026-12-14T22:39:14Z"}},
 {"checked_at": null, "merged_at": "2026-12-14T21:52:16Z", "source": "f5fde2fbe38559c98a62ea9d2b217bdcf55867b7", "units": {"ui": "2026-12-14T22:26:56Z"}},
 {"checked_at": null, "merged_at": "2026-12-14T21:17:22Z", "source": "7bbb68bc7370d2d32bbd9fcbb3c7d2ad0f3485b6", "units": {"dashboard": "2026-12-14T21:32:13Z", "private": "2026-12-14T21:27:54Z", "ui": "2026-12-14T21:21:45Z"}},
-{"checked_at": null, "merged_at": "2026-12-14T21:25:20Z", "source": "32aab168936e13341b92fb70db48a903a7ef7b9b", "units": {"ui": "2026-12-14T21:29:44Z"}},
-{"checked_at": null, "merged_at": "2026-12-14T13:46:26Z", "source": "4f2bc8dc0b2dbfe2dff02a4a9f97674b3c447f5d", "units": {"platform": "2026-12-14T14:04:32Z", "ui": "2026-12-14T14:01:12Z"}},
-{"checked_at": null, "merged_at": "2026-12-14T13:44:43Z", "source": "650de00e454de50c12c292c068e5d4cf490b0e29", "units": {"codex-gateway": "2026-12-14T13:52:23Z", "kv-store": "2026-12-14T13:51:18Z", "platform": "2026-12-14T13:54:15Z", "ui": "2026-12-14T13:50:29Z"}},
-{"checked_at": null, "merged_at": "2026-12-14T13:04:07Z", "source": "8382b26255eb5a00520b3d87b7a2b07d39b61513", "units": {"platform": "2026-12-14T13:15:36Z", "ui": "2026-12-14T13:08:45Z"}},
-{"checked_at": null, "merged_at": "2026-12-14T12:37:23Z", "source": "7b89a4e10ca3219cdfefb0bd063225c517f8d0f6", "units": {"codex-gateway": "2026-12-14T12:44:15Z", "kv-store": "2026-12-14T12:43:12Z", "platform": "2026-12-14T12:45:34Z", "private": "2026-12-14T12:51:23Z", "ui": "2026-12-14T12:42:26Z"}},
-{"checked_at": null, "merged_at": "2026-12-14T12:18:53Z", "source": "58458b62c03b2a6c340339250fb6acc974db50db", "units": {"model-router": "2026-12-14T12:23:00Z", "newsletter-console": "2026-12-14T12:23:48Z", "private": "2026-12-14T12:29:07Z", "ui": "2026-12-14T12:22:15Z"}},
-{"checked_at": null, "merged_at": "2026-12-14T11:46:52Z", "source": "65aa54907ede3c73a493fffbdd45ae2f82716076", "units": {"codex-gateway": "2026-12-14T11:55:29Z", "fleet": "2026-12-14T11:53:44Z", "kv-store": "2026-12-14T11:54:29Z", "platform": "2026-12-14T11:56:53Z", "private": "2026-12-14T12:04:01Z", "ui": "2026-12-14T11:52:58Z"}}
+{"checked_at": null, "merged_at": "2026-12-14T21:25:20Z", "source": "32aab168936e13341b92fb70db48a903a7ef7b9b", "units": {"ui": "2026-12-14T21:29:44Z"}}
 ]
 }
