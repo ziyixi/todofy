@@ -20,7 +20,8 @@
 #                  workflow's run):
 #                    "home"      Home reads its runs on main and opens actions_<name>_failed while the latest failed;
 #                    "<file>"    that workflow (watched by Home) fails whenever this one did (its gate reads the result);
-#                    "dispatch"  nothing starts it but a person or an agent (workflow_dispatch), who watches that run;
+#                    "dispatch"  nothing starts it but a person or an agent (workflow_dispatch, or their own pull
+#                                request), who watches that run;
 #                    "call"      only other workflows call it (workflow_call): their runs fail with it;
 #                    "none"      nobody reads it; only with `why`, and only in the private repository, whose runs Home's
 #                                read-only token cannot read.
@@ -197,7 +198,7 @@ watch = "dispatch"
 file = "open-pull-request.yml"
 repository = "public"
 name = "open_pull_request"
-purpose = "Opens an agent's pull request as the machine account, so that main's commits carry that name; without it they carry the owner's."
+purpose = "Opens an agent's pull request as the machine account, also one opened with the owner's sign-in, so that main's commits carry that name."
 schedule = []
 watch = "dispatch"
 
