@@ -70,7 +70,7 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
           name: 'money',
           modules: true,
           script: await workerBundle(backups ? 'test/runtime/test-worker.ts' : 'src/index.ts'),
-          compatibilityDate: '2026-12-16',
+          compatibilityDate: '2026-12-17',
           durableObjects: { MONEY: { className: 'MoneyState', useSQLite: true } },
           ...(backups
             ? {
@@ -97,7 +97,7 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
         {
           name: 'probe',
           modules: true,
-          compatibilityDate: '2026-12-16',
+          compatibilityDate: '2026-12-17',
           serviceBindings: {
             OPS: { name: 'money', entrypoint: 'Ops' },
             FEED: { name: 'money', entrypoint: 'LedgerFeed', props: { source: 'personal-mcp' } },
@@ -123,7 +123,7 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
               {
                 name: 'storage',
                 modules: true,
-                compatibilityDate: '2026-12-16',
+                compatibilityDate: '2026-12-17',
                 script: FAKE_BACKUP_OBJECTS_SCRIPT,
               },
             ]

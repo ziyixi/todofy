@@ -40,7 +40,7 @@ export async function startHarness(
           name: 'fleet',
           modules: true,
           script,
-          compatibilityDate: '2026-12-16',
+          compatibilityDate: '2026-12-17',
           durableObjects: { FLEET: { className: 'FleetState', useSQLite: true } },
           bindings: {
             PUBLIC_HOST: 'fleet.example.com',
@@ -62,7 +62,7 @@ export async function startHarness(
           name: 'probe',
           modules: true,
           script: PROBE,
-          compatibilityDate: '2026-12-16',
+          compatibilityDate: '2026-12-17',
           durableObjects: { FLEET: { className: 'FleetState', scriptName: 'fleet' } },
         },
       ],
