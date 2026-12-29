@@ -15,6 +15,8 @@ description: 几个线程或 agent 一起做的项目，共同维护一份放在
 - 项目某个仓库的 `tracking` 分支，里面只有 `TRACKING.md` 和改它的 `track.py`，没有代码，所以推上去不跑 GitHub Actions、不开 PR，马上就能看到。
 - 项目里有任何不能公开的内容，就放在私有仓库。密钥、地址、金额和私人的事，放在哪个仓库都不写。
 - 在哪个仓库，看项目说明、项目记忆或仓库的 `AGENTS.md` 里「进度文档」那一行。没有这一行就是还没有文档，告诉协调者，不要自己建。
+- 项目里有网页要读它，就在共享文件夹里建一个 `tracking` 目录（Claude 项目里是 `/mnt/project-files/tracking`）。脚本每次写入和 `show` 都在那里
+  留一份 `TRACKING.md`，只给读，改还是改分支上的。
 
 ## 第一次（只由协调者做）
 
@@ -44,7 +46,8 @@ EOF
 - 新的一节六行都要有。以后只写变了的那几行，时间脚本自己填。每行不超过 300 字，放不下的写进 PR 说明。
 - **什么时候改：** 开工、开了 PR、合并了、卡住或者不卡了、换了做法、要停下来等什么、被叫停。没有变化就不用改。
 - **「下一步」写给一个没看过这个对话的人：** 做什么、在哪个分支或文件、做到什么算对。不要写「继续」。
-- **「卡在」写清在等谁、等什么**，没有就写「无」。
+- **「卡在」写清在等谁、等什么**，没有就写「无」。等 Ziyi 选或按的（发了选择卡也算）写「等 Ziyi …」，并在「下一步」里放上要打开的网址，没有
+  就放这个线程的链接；Ziyi 答了马上改掉。
 - 有 PR 的工作，PR 说明才是完整的记录，这里只放链接和一句话，不要抄两遍。没推上去的代码别人接不了，所以改这一节之前先推到自己的分支。
 - **做完了** 就 `python3 /tmp/track.py <检出的路径> done login-page`。
 
@@ -57,6 +60,7 @@ EOF
 ## 协调者平时做的
 
 开线程之前和收到汇报时看一遍 `… show`。末尾的 `OLD` 是三天没动过的：线程还在就让它更新，已经结束就替它 `done`。同一件事有两节就合成一节。
+没有自己一节的小事在等 Ziyi，就替它开一节，Ziyi 答了就 `done`。
 
 ## 接手别人的一节
 
@@ -91,9 +95,14 @@ track.py CHECKOUT upgrade                     put this newer track.py on the bra
 CHECKOUT is the path of any checkout of the repository; its files, index and branch stay as they are. A push that
 another writer beat is refused by git: it then reads the new text and applies its own change to that, so nobody's text
 is lost.
+
+Where the project's shared folder has a folder `tracking`, each change and each show leaves a copy of the document
+there, for a page of the project to read. The branch stays the only place to write.
 """
 
 import calendar
+import contextlib
+import os
 import re
 import subprocess
 import sys
@@ -106,6 +115,7 @@ FILE, STAMP = "TRACKING.md", "%Y-%m-%dT%H:%MZ"
 BRANCH = "tracking"
 FIELDS = ("谁", "做什么", "到哪了", "下一步", "卡在")
 LONGEST = 300
+SHARED = Path(os.environ.get("PROJECT_FILES", "/mnt/project-files"), "tracking")
 HEAD = """# {project}：进度
 
 > 几个线程和 agent 共同维护，每个只改自己那一节：开工、开 PR、合并、卡住、停下时就改，做完整节拿掉。
@@ -168,9 +178,9 @@ def push(checkout: str, files: dict[str, str], parent: str | None, message: str)
 def change(checkout: str, message: str, edit: Callable[[str], str], file: str = FILE) -> None:
     seen = newest(checkout)
     while True:
-        text = git(checkout, "show", f"{seen}:{file}")
+        text = edit(git(checkout, "show", f"{seen}:{file}"))
         try:
-            push(checkout, {file: edit(text)}, seen, message)
+            push(checkout, {file: text}, seen, message)
         except RuntimeError as error:
             time.sleep(1)
             before, seen = seen, newest(checkout)
@@ -178,7 +188,15 @@ def change(checkout: str, message: str, edit: Callable[[str], str], file: str = 
                 refuse(str(error))
         else:
             print(f"SAVED {message}")
+            if file == FILE:
+                share(text)
             return
+
+
+def share(text: str) -> None:
+    if SHARED.is_dir():
+        with contextlib.suppress(OSError):  # the change itself is saved; the next one or a show writes the copy again
+            (SHARED / FILE).write_text(text)
 
 
 def section(text: str, name: str) -> re.Match[str] | None:
@@ -263,6 +281,7 @@ def today() -> str:
 def show(checkout: str) -> None:
     text = git(checkout, "show", f"{newest(checkout)}:{FILE}")
     print(text)
+    share(text)
     for name, at in re.findall(r"^### (\S+) · (?:(?!###).*\n)*?- 更新：(\S+)", text, re.MULTILINE):
         days = (time.time() - calendar.timegm(time.strptime(at, STAMP))) / 86400
         if days >= 3:
