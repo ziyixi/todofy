@@ -46,4 +46,7 @@ enum CommonReason {
   COMMON_REASON_ACCESS_NOT_CONFIGURED = 8;
   // UNAVAILABLE (503): a secret or a connection the request needs is not configured.
   COMMON_REASON_NOT_CONFIGURED = 9;
+  // PERMISSION_DENIED (403): the login is a program's (an Access service token), and the method is one only the owner
+  // calls in person (common.effect.v1.EFFECT_PAGE_ONLY). Written by the transcoder. Repeating the request does not help.
+  COMMON_REASON_OWNER_ONLY = 10;
 }

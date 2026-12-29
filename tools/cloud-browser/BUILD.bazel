@@ -1,0 +1,38 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@npm//:tsx/package_json.bzl", tsx = "bin")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+
+# Run by hand in a Claude cloud session with its own Playwright (README.md); no build or release depends on it.
+js_library(
+    name = "session",
+    srcs = ["session.mjs"],
+)
+
+tsx.tsx_test(
+    name = "session_test",
+    args = [
+        "--test",
+        "tools/cloud-browser/test/session.test.mjs",
+    ],
+    data = [
+        "test/session.test.mjs",
+        ":session",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":lint",
+        ":session_test",
+    ],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files(patterns = [
+    "*",
+    "test/**",
+])
+
+scripts_lint()

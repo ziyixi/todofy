@@ -734,6 +734,7 @@ export const CANARY_DISABLED_TEXT = '金丝雀已关闭（DASHBOARD_CANARY_ENABL
 export const API_ERRORS: Readonly<Record<ApiErrorCode, string>> = {
   unauthorized: '登录已过期，请刷新页面',
   access_not_configured: '访问控制未配置',
+  owner_only: '这一步只有本人登录后才能做',
   not_configured: '页面安全密钥未配置',
   csrf_failed: '页面安全校验失败，请刷新页面后重试',
   bad_request: '请求格式无效',

@@ -115,6 +115,7 @@ export const API_ERROR_HINTS: Record<Reason | ClientCode, string> = {
   MAINTENANCE: '服务处于维护模式，写操作暂不可用',
   NOT_CONFIGURED: 'Worker 缺少必需的密钥或配置；按设置页检查',
   ACCESS_NOT_CONFIGURED: 'Cloudflare Access 变量不完整；按设置页检查',
+  OWNER_ONLY: '这一步只有本人登录后才能做，程序不能代做',
   UNAVAILABLE: 'D1 或后台协调器暂时不可用；稍后重试',
   NETWORK_ERROR: '网络中断，或 Access 登录已过期；刷新页面后重试',
   BAD_RESPONSE: '收到的不是 Todofy 的响应，可能是登录页或代理错误；刷新页面后重试',

@@ -2,7 +2,9 @@
  * The owner-app preset (SPEC.md §5.4, the dashboard's parameters): Cloudflare Access for the owner with case-insensitive
  * ASCII owner matching, 60 seconds of nbf leeway, the empty-header fallback to the last cookie, a 10-minute key cache with
  * a 60-second refresh cooldown and the loopback-only development bypass that refuses anywhere else; and the Origin list a
- * mutation may come from. Most apps with an owner UI use exactly these values; an app whose values differ keeps its own
+ * mutation may come from. The owner's agent, a program with an Access service token of its own (ACCESS_AGENT_TOKENS), is
+ * let in as the owner is; what stays the owner's in person the HTTP transcoder refuses it (proto/ts/http-transcoder.ts,
+ * EFFECT_PAGE_ONLY). Most apps with an owner UI use exactly these values; an app whose values differ keeps its own
  * policy. The settings are the app's own Worker variables, passed in: this module reads nothing else.
  */
 import {
@@ -22,6 +24,8 @@ export interface OwnerAppSettings {
   readonly ACCESS_AUDIENCE?: string | undefined;
   readonly ACCESS_OWNER?: string | undefined;
   readonly ACCESS_OWNER_ALIASES?: string | undefined;
+  /** The client IDs of the owner's agent, comma-separated; without them no program is let in. */
+  readonly ACCESS_AGENT_TOKENS?: string | undefined;
   readonly DEV_AUTH_BYPASS?: string | undefined;
 }
 
@@ -36,6 +40,7 @@ export function ownerAppPolicy(settings: OwnerAppSettings): AccessPolicy {
     audience: settings.ACCESS_AUDIENCE,
     owner: settings.ACCESS_OWNER,
     aliases: settings.ACCESS_OWNER_ALIASES,
+    serviceTokens: settings.ACCESS_AGENT_TOKENS,
     emailMatch: 'case-insensitive',
     nbfLeewaySeconds: OWNER_APP_NBF_LEEWAY_SECONDS,
     tokenSource: { emptyHeader: 'use-cookie', cookie: 'last' },
@@ -87,7 +92,7 @@ const SETTINGS: Readonly<Record<AccessPolicyProblem, string>> = {
   audience: 'access_audience',
   owner: 'access_owner',
   aliases: 'access_owner_aliases',
-  service_tokens: 'access_service_tokens',
+  service_tokens: 'access_agent_tokens',
   policy: 'access_policy',
 };
 

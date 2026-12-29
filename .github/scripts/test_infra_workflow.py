@@ -147,6 +147,7 @@ class InfraApplyWorkflow(unittest.TestCase):
         self.assertIn("path: ${{ runner.temp }}/platform-services-bootstrap.hpke", self.code)
         self.assertIn("path: ${{ runner.temp }}/codex-gateway-bootstrap.hpke", self.code)
         self.assertIn("path: ${{ runner.temp }}/k3s-api-bootstrap.hpke", self.code)
+        self.assertIn("path: ${{ runner.temp }}/owner-agent-bootstrap.hpke", self.code)
         self.assertIn("path: ${{ runner.temp }}/personal-mcp-ops-bootstrap.hpke", self.code)
         self.assertIn("path: ${{ runner.temp }}/tasks-mac-bootstrap.hpke", self.code)
         self.assertIn("retention-days: 1", self.code)

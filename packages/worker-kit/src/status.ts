@@ -43,6 +43,11 @@ export const COMMON_REASONS: Readonly<Record<Exclude<keyof typeof CommonReason, 
   ),
   ACCESS_NOT_CONFIGURED: entry(Code.UNAVAILABLE, 'the Access settings are incomplete', 'Cloudflare Access 配置不完整'),
   NOT_CONFIGURED: entry(Code.UNAVAILABLE, 'a required secret is missing', '服务缺少必需的密钥配置'),
+  OWNER_ONLY: entry(
+    Code.PERMISSION_DENIED,
+    'only the owner in person may call this method',
+    '这一步只有本人登录后才能做',
+  ),
 };
 
 /** What `statusResponses` builds for one owner API. */

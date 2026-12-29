@@ -37,6 +37,9 @@ MANAGED_ADDRESSES = frozenset(
         "cloudflare_zero_trust_access_policy.personal_mcp_automation",
         "cloudflare_zero_trust_access_service_token.tasks_mac",
         "cloudflare_zero_trust_access_policy.tasks_mac",
+        "cloudflare_zero_trust_access_service_token.owner_agent",
+        'cloudflare_zero_trust_access_policy.owner_agent["claude"]',
+        'cloudflare_zero_trust_access_policy.owner_agent["claude-2"]',
         "cloudflare_zero_trust_access_identity_provider.github[0]",
         "cloudflare_zero_trust_access_identity_provider.email[0]",
         "cloudflare_email_routing_rule.mail_hero[0]",
@@ -351,6 +354,7 @@ def load_resources(root: Path) -> dict:
             "referenced_policy_ids",
             "managed_ids",
             "access_client_digests",
+            "owner_agent_client_id",
         },
     )
     require(type(value["version"]) is int and value["version"] == 1, "resources.version")
@@ -368,6 +372,13 @@ def load_resources(root: Path) -> dict:
     # A machine application's one service token, as the SHA-256 of its client ID (infra outputs, e.g. codex-gateway).
     digests = identifiers(value.get("access_client_digests", {}), "resources.access_client_digests", r"[0-9a-f]{64}")
     require(set(digests) <= set(value["access_audiences"]), "resources.access_client_digests")
+    # The owner agent's Access service token by its client ID (infra/access.tf), a public name and no secret. Without
+    # it, as before the Infra apply that creates it, no Worker lets the agent in.
+    agent = value.get("owner_agent_client_id")
+    require(
+        agent is None or (isinstance(agent, str) and re.fullmatch(r"[0-9a-f]{32}\.access", agent) is not None),
+        "resources.owner_agent_client_id",
+    )
     managed = value.get("managed_ids", {})
     require(isinstance(managed, dict) and set(managed) <= MANAGED_ADDRESSES, "resources.managed_ids")
     for address, identifier in managed.items():

@@ -150,6 +150,7 @@ PLATFORM_OBJECTS = frozenset(
         "cloudflare_r2_bucket_lifecycle.model_router_backups",
         "cloudflare_zero_trust_access_service_token.codex_gateway",
         "cloudflare_zero_trust_access_service_token.k3s_api",
+        "cloudflare_zero_trust_access_service_token.owner_agent",
         "cloudflare_zero_trust_access_service_token.personal_mcp_automation",
         "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
         "cloudflare_zero_trust_access_service_token.platform_deploy",
@@ -225,6 +226,7 @@ CLIENT_DIGEST_OUTPUTS = {
 TOKEN_OUTPUTS = (
     "codex_gateway_bootstrap",
     "k3s_api_bootstrap",
+    "owner_agent_bootstrap",
     "personal_mcp_automation_bootstrap",
     "personal_mcp_ops_bootstrap",
     "tasks_mac_bootstrap",

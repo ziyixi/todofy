@@ -231,6 +231,7 @@ vitest_test(
     config = "//proto:vitest_config",
     data = [
         "//proto:node_modules/@bufbuild/protobuf",
+        "//proto/common/backup/v1:ts",
         "//proto/common/errors/v1:ts",
         "//proto/prototest/v1:ts",
         "//proto/ts:google_api_annotations_ts",

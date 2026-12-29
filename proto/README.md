@@ -416,7 +416,10 @@ rpc DeleteLink(DeleteLinkRequest) returns (Link) {
 | `EFFECT_PAGE_ONLY` | only the owner in person calls: passkeys, credentials, connections, permissions, the restore of a backup |
 
 A program can be given an app's changes at once; `EFFECT_DELETE` and the three after it only one method at a time, and
-`EFFECT_PAGE_ONLY` never.
+`EFFECT_PAGE_ONLY` never. The owner's agent, which signs in to the pages with an Access service token of its own
+([edge-auth](../packages/edge-auth/SPEC.md#54-per-app-parameters)), calls what the owner calls but these: the transcoder
+answers `OWNER_ONLY`, whatever the app. So a method that hands out a credential, connects an account or widens a permission
+says `EFFECT_PAGE_ONLY` in every app, also in one without either plugin.
 
 ## HTTP APIs
 
@@ -436,8 +439,8 @@ recommendation-v1, mail-received-v1 and every app's UI API follow the same patte
 - Errors (AIP-193): an `ErrorInfo.reason` is a value name without its prefix, of
   `common.errors.v1.CommonReason` (`common/errors/v1/errors.proto`: what the shared transcoder, `edge-auth` and
   any handler answer, `BAD_REQUEST`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `INTERNAL`, `UNAVAILABLE`,
-  `UNAUTHORIZED`, `CSRF_FAILED`, `ACCESS_NOT_CONFIGURED`, `NOT_CONFIGURED`) or of the app's own `ErrorReason`
-  in its `errors.proto`, which lists only its domain reasons and never reuses a common name (BackupService answers
+  `UNAUTHORIZED`, `CSRF_FAILED`, `ACCESS_NOT_CONFIGURED`, `NOT_CONFIGURED`, `OWNER_ONLY`) or of the app's own
+  `ErrorReason` in its `errors.proto`, which lists only its domain reasons and never reuses a common name (BackupService answers
   `common.backup.v1.ErrorReason`'s, below). Only a failed
   dependency (D1, a Durable Object, the identity provider's keys) is `UNAVAILABLE`, which a client may repeat
   with the same `request_id`: the app wraps exactly those calls. Anything else unexpected is a bug,

@@ -3,6 +3,7 @@ from config/, the public Access application (packages/py-access). An application
 and its listener then refuses everyone."""
 
 import argparse
+import hashlib
 import json
 import re
 import tomllib
@@ -12,7 +13,8 @@ from ziyixi_access import AccessVerifier, Caller
 
 
 def access_policy(profile: Path, resources: Path, application: str, caller: Caller) -> dict[str, str]:
-    """The application's issuer and audience, and its token's client digest once one is recorded for a service token.
+    """The application's issuer and audience, and the client digest of the program it admits once one is recorded: its
+    service token's, or for a page the owner agent's (packages/py-access).
 
     ValueError for a recorded value that a verifier would refuse, so the build fails instead of the service.
     """
@@ -21,7 +23,11 @@ def access_policy(profile: Path, resources: Path, application: str, caller: Call
     if audience is None:
         return {}
     policy = {"access_issuer": tomllib.loads(profile.read_text())["access_issuer"], "access_audience": audience}
-    digest = known.get("access_client_digests", {}).get(application) if caller == "service" else None
+    if caller == "service":
+        digest = known.get("access_client_digests", {}).get(application)
+    else:
+        agent = known.get("owner_agent_client_id")
+        digest = hashlib.sha256(agent.encode()).hexdigest() if agent else None
     if digest is not None:
         policy["access_client_digest"] = digest
     AccessVerifier(policy["access_issuer"], audience, caller=caller, client_digest=digest)

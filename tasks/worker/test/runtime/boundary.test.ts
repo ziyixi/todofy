@@ -96,7 +96,12 @@ test("the Mac app's service token works only while Tasks lists it", async () => 
   const access = await syntheticAccess();
   // Access sets a service token's common_name to its client ID and sub to "", with no email.
   const machine = (clientId: string) => access.token({ email: undefined, sub: '', common_name: clientId });
-  const listed = await startHarness({ bypass: false, jwks: access.jwks, serviceTokens: 'synthetic-mac.access' });
+  const listed = await startHarness({
+    bypass: false,
+    jwks: access.jwks,
+    serviceTokens: 'synthetic-mac.access',
+    agentTokens: 'synthetic-agent.access',
+  });
   const unlisted = await startHarness({ bypass: false, jwks: access.jwks });
   try {
     const read = (harness: typeof listed, token: string) =>
@@ -105,17 +110,29 @@ test("the Mac app's service token works only while Tasks lists it", async () => 
     expect((await read(listed, await machine('another-token.access'))).status).toBe(401);
     expect((await read(unlisted, await machine('synthetic-mac.access'))).status).toBe(401);
     // A write from the app carries the public origin and the custom header, as the web page's do.
-    const created = await listed.fetch(`/api/tasks/v1/tasks?request_id=${randomUUID()}`, {
-      method: 'POST',
-      headers: {
-        'cf-access-jwt-assertion': await machine('synthetic-mac.access'),
-        'content-type': 'application/json',
-        origin: 'https://tasks.example.test',
-        'x-csrf-token': '1',
-      },
-      body: JSON.stringify({ title: 'Synthetic Mac task' }),
-    });
-    expect(created.status, await created.clone().text()).toBe(200);
+    const write = async (method: string, path: string, clientId: string, body: object) =>
+      listed.fetch(path, {
+        method,
+        headers: {
+          'cf-access-jwt-assertion': await machine(clientId),
+          'content-type': 'application/json',
+          origin: 'https://tasks.example.test',
+          'x-csrf-token': '1',
+        },
+        body: JSON.stringify(body),
+      });
+    for (const client of ['synthetic-mac.access', 'synthetic-agent.access']) {
+      const path = `/api/tasks/v1/tasks?request_id=${randomUUID()}`;
+      const created = await write('POST', path, client, { title: 'Synthetic task' });
+      expect(created.status, await created.clone().text()).toBe(200);
+    }
+    // Only the app itself reports which build it runs: for the owner's agent that is the owner's alone (EFFECT_PAGE_ONLY).
+    const report = async (client: string) => {
+      const answer = await write('PATCH', '/api/tasks/v1/macApp', client, {});
+      return ((await answer.json()) as { error?: { details?: { reason?: string }[] } }).error?.details?.[0]?.reason;
+    };
+    expect(await report('synthetic-agent.access')).toBe('OWNER_ONLY');
+    expect(await report('synthetic-mac.access')).not.toBe('OWNER_ONLY');
   } finally {
     await listed.dispose();
     await unlisted.dispose();

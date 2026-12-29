@@ -388,6 +388,12 @@ def generated_files(root: Path) -> dict[str, str]:
             # exporter's record of that application's AUD adds it (README.md "Adding an app").
             used_audiences.add(name)
             text = added_field(text, "ACCESS_AUDIENCE", resources["access_audiences"][name], "vars")
+        # Every page lets the owner's agent in but Personal MCP's, whose connections have their own machine identities.
+        if "ACCESS_AGENT_TOKENS" in variables:
+            require("ACCESS_AUDIENCE" in variables and name != "personal-mcp", "owner agent coverage")
+            text = literal_field(text, "ACCESS_AGENT_TOKENS", resources.get("owner_agent_client_id", ""), "vars")
+        elif "ACCESS_AUDIENCE" in variables and name != "personal-mcp" and "owner_agent_client_id" in resources:
+            text = added_field(text, "ACCESS_AGENT_TOKENS", resources["owner_agent_client_id"], "vars")
         # A further connection's own host and audience (cloud_profile.connection_vars). Its audience exists only after
         # the Infra apply that creates its application: until the exporter records it the field stays empty, which names
         # no application (the deploy wrapper refuses a real deploy and infra_state.py's outputs check passes it over).

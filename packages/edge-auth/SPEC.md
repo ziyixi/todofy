@@ -130,7 +130,7 @@ or token the app issued could tell the difference; **App** = stays in the app.
 | 34 | Immutable asset cache | none | `/assets/` rule | **P** `cacheControl` override |
 | 35 | Gate order, maintenance, 405, routes | own | own | **App** |
 | 37 | Audience match | — | — | **P** `audienceMatch` (default `member`, unchanged). `exact` refuses an `aud` array with other members, so one Worker that serves several Access applications (personal MCP's operations connections) keeps their tokens apart |
-| 38 | Service tokens | — | — | **P** `serviceTokens` (default none, unchanged). A listed Access service token (`common_name`, no `email`) authenticates as the owner's machine identity and the result carries `serviceToken`; an app enables it only on a machine connection, or for the owner's own native client (the Tasks Mac app on Tasks) |
+| 38 | Service tokens | — | — | **P** `serviceTokens` (default none, unchanged). A listed Access service token (`common_name`, no `email`) authenticates as the owner's machine identity and the result carries `serviceToken`; an app enables it only on a machine connection, for the owner's own native client (the Tasks Mac app on Tasks), or for the owner's agent (the preset's `ACCESS_AGENT_TOKENS`, §5.4) |
 | 39 | Refused page load | JSON 401 | JSON 401 | **App opt-in** `accessRelogin` (§5.6), used by every owner UI. Not a parameter of `verify`: the check and its failures are unchanged; only what a browser's own page load sees after a refusal changes |
 | 40 | `type` claim | not read | not read | **U→** a token whose `type` is `org` (Access's team-wide session token) is `invalid_token` (`claims`); `app` and an absent `type` are accepted as before (the VPS checkers in `packages/py-access` require `app`) |
 | 36 | Non-ASCII addresses, case folding | any characters, exact | Unicode `toLowerCase` | **U→ASCII only** (SEC-1). Owner, aliases and the token `email` must be printable ASCII (`^[\x21-\x7e]+$`); `case-insensitive` folds `A`–`Z` only (`asciiLowerCase`, exported so an app's own principal uses the same fold). Unicode lowercasing maps U+212A KELVIN SIGN to `k`, so a signed `Kate@…` matched owner `kate@…`. A non-ASCII configured owner or alias now fails closed; every deploy generator refuses one |
@@ -269,16 +269,25 @@ Every app whose pages are the owner's passes the same values, the owner-app pres
 `ownerAppOrigins(publicHost, url, bypassed)` the Origin list, and `createOwnerAppAuth(publicHost)` both checks with one
 verifier per isolate, plus `problems(env)`: the settings that keep every owner request from being verified, for the
 app's Ops status, answered without a network call. It names the Worker variables in lower case (`access_issuer`,
-`access_audience`, `access_owner`, `access_owner_aliases`, and `dev_auth_bypass` while that flag is on), never a value.
+`access_audience`, `access_owner`, `access_owner_aliases`, `access_agent_tokens`, and `dev_auth_bypass` while that flag
+is on), never a value.
 
 | Parameter | Preset |
 | --- | --- |
 | `emailMatch` | `case-insensitive` |
 | `nbfLeewaySeconds` | 60 |
 | `tokenSource` | `use-cookie`, `last` |
+| `serviceTokens` | `ACCESS_AGENT_TOKENS`: the owner's agent; none when the variable is unset |
 | `jwks` TTL / cooldown | 600,000 / 60,000 ms |
 | `devBypass` | `DEV_AUTH_BYPASS === 'true'`, `loopback-http`, `asciiLowerCase(owner)`, `refuse` |
 | `allowedOrigins` | `https://<PUBLIC_HOST>` (+ the request origin when bypassed) |
+
+**The owner's agent** (`infra/access.tf` `owner_agent`) is a program that opens the owner's pages without the owner's
+login: Access admits its service token on every owner application but Personal MCP's, from the listed networks only, and
+the Worker accepts it while its client ID stands in `ACCESS_AGENT_TOKENS`, which `tools/cloud-config/generate.py` writes.
+It reads and changes what the owner does on a page; the HTTP transcoder refuses it every `EFFECT_PAGE_ONLY` method that is
+not a GET (`OWNER_ONLY`, [proto](../../proto/README.md#what-a-method-does)), so it cannot make a credential that outlives
+its own. An owner route outside the transcoder that does such a thing has to refuse it itself.
 
 The CSP is §3.2's. The shared front door answers a 200 non-HTML file under `/assets/` as immutable, Tasks its hashed
 scripts and styles there; Fleet, Model Router and Storage answer everything `no-store`.
@@ -298,7 +307,8 @@ Where each app takes it from:
 - **Tasks** (`worker/src/auth.ts`) takes the policy and the Origin list and adds `serviceTokens`
   (`ACCESS_SERVICE_TOKENS`) for its own Mac app: Access admits that one service token on the Tasks application only
   (`infra/access.tf` `tasks_mac`), so the app never needs a periodic browser sign-in; an unlisted token, or the same
-  token on another app, is still `not_owner`.
+  token on another app, is still `not_owner`. That app, unlike the owner's agent, also calls the `EFFECT_PAGE_ONLY`
+  methods (it reports its own build).
 - **Personal MCP** (`worker/src/auth.ts`) has its own policy: case-insensitive matching and 60 seconds of `nbf` leeway
   too, but it strips cookies before verification and accepts only the Access assertion header; its `missing`/`first`
   token-source setting therefore never enables cookie authentication. It serves three connections, one host each

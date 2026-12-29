@@ -279,6 +279,29 @@ NEWSLETTER_URL = "https://news.old.test/"
         expected = generate.generated_files(self.fixture())["demo/wrangler.toml"].replace(recorded, "")
         self.assertEqual(updated, expected + recorded)
 
+    def test_a_page_lets_the_owner_agent_in_once_its_client_id_is_recorded(self):
+        """The recorded client ID stands in every Worker with an Access application but Personal MCP's; a rebuild that
+        has none yet empties the variable, and nothing that is no client ID is recorded."""
+        agent = "d" * 32 + ".access"
+        listed = f'ACCESS_AGENT_TOKENS = "{agent}"\n'
+        recorded = RESOURCE.replace("[access_audiences]", f'owner_agent_client_id = "{agent}"\n[access_audiences]')
+        root = self.fixture()
+        baseline = generate.generated_files(root)["demo/wrangler.toml"]
+        self.assertNotIn("ACCESS_AGENT_TOKENS", baseline)
+        (root / "config/resources.toml").write_text(recorded)
+        updated = generate.generated_files(root)["demo/wrangler.toml"]
+        self.assertEqual(updated.replace(listed, ""), baseline)
+        self.assertEqual(updated.count(listed), 1)
+        (root / "demo/wrangler.toml").write_text(updated)
+        self.assertEqual(generate.generated_files(root)["demo/wrangler.toml"], updated)
+        (root / "config/resources.toml").write_text(RESOURCE)
+        self.assertEqual(generate.generated_files(root)["demo/wrangler.toml"], updated.replace(agent, ""))
+        for value in ("", agent.upper(), "d" * 32, agent + "," + agent):
+            with self.subTest(value=value):
+                self.refused(
+                    root, "config/resources.toml", recorded.replace(agent, value), cloud_profile.load_resources
+                )
+
     def test_only_the_images_baked_audiences_need_no_worker(self):
         # The inference gateway's and the console's: Newsletter's image bakes it before its Worker takes it.
         root = self.fixture()

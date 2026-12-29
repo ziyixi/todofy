@@ -77,6 +77,7 @@ js_library(
     name = "http-transcoder",
     types = ["http-transcoder.ts"],
     deps = [
+        ":common_effect_v1_ts",
         ":field-mask",
         ":google_api_field_behavior_ts",
         ":google_api_field_info_ts",
@@ -85,6 +86,7 @@ js_library(
         ":node_modules/@bufbuild/protobuf",
         ":read-capped",
         ":rpc-status",
+        ":signed-in-program",
         ":wire-json",
     ],
 )
@@ -119,6 +121,11 @@ js_library(
         ":node_modules/@bufbuild/protobuf",
         ":wire-json",
     ],
+)
+
+js_library(
+    name = "signed-in-program",
+    types = ["signed-in-program.ts"],
 )
 
 js_library(
@@ -163,6 +170,7 @@ js_library(
         ":protobuf-wkt",
         ":read-capped",
         ":rpc-status",
+        ":signed-in-program",
         ":time-zone",
         ":wire-json",
         ":wire-rules",
