@@ -13,6 +13,8 @@ export interface StateReport extends StoreReport {
   readonly failedRuns: number;
   /** Why they failed: failure codes, each with its number of runs. */
   readonly failures: Readonly<Record<string, number>>;
+  /** When the last of their failed steps had begun; null: none failed. */
+  readonly lastFailure: number | null;
   /** Of each flow whose start has had no answer for hours, why. */
   readonly stuckFlows: readonly string[];
 }
@@ -38,7 +40,13 @@ export function appStatus(facts: AppFacts, now: number): wire.OpsStatus {
       const signals = [
         ...accessSignals(facts.accessProblems),
         ...(facts.failedRuns > 0
-          ? [statusSignal('run_failed', { count: facts.failedRuns, ...causeMetrics(Object.entries(facts.failures)) })]
+          ? [
+              statusSignal('run_failed', {
+                count: facts.failedRuns,
+                ...causeMetrics(Object.entries(facts.failures)),
+                ...(facts.lastFailure === null ? {} : { last_failure_ms: facts.lastFailure }),
+              }),
+            ]
           : []),
         ...(stuck > 0
           ? [statusSignal('start_stuck', { count: stuck, ...causeMetrics(facts.stuckFlows.map((why) => [why, 1])) })]

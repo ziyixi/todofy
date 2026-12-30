@@ -21,6 +21,7 @@ const LOSSES: readonly unknown[] = ['now', 'later', 'nothing'];
 const REPAIRS: readonly unknown[] = ['self', 'op', 'claude', 'owner'];
 const TEXT_MAX = 300;
 const WAIT_MAX_MINUTES = 7 * 24 * 60;
+const PROOF_MAX_HOURS = 40 * 24;
 
 function need(valid: boolean): asserts valid {
   if (!valid) throw new Error(PRIVATE_SIGNALS_ERROR);
@@ -30,6 +31,8 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+const isWhole = (value: unknown, least: number, most: number): boolean =>
+  Number.isInteger(value) && Number(value) >= least && Number(value) <= most;
 const isText = (value: unknown, max = TEXT_MAX): boolean =>
   typeof value === 'string' && value.length > 0 && value.length <= max;
 const isKey = (value: unknown): boolean =>
@@ -48,7 +51,8 @@ const FIELDS: Readonly<Record<keyof PrivateCard, readonly [valid: (value: unknow
   loss: [(value) => LOSSES.includes(value), true],
   repair: [(value) => REPAIRS.includes(value), true],
   loss_text: [isText],
-  wait_minutes: [(value) => Number.isInteger(value) && Number(value) >= 0 && Number(value) <= WAIT_MAX_MINUTES],
+  wait_minutes: [(value) => isWhole(value, 0, WAIT_MAX_MINUTES)],
+  proof_hours: [(value) => isWhole(value, 1, PROOF_MAX_HOURS)],
   op: [isText],
   op_app: [isText],
   // The ops calls carry no longer one.
@@ -73,7 +77,8 @@ function isCard(value: unknown): value is PrivateCard {
     (loss !== 'nothing' || repair === 'self') &&
     (repair === 'op') === 'op' in value &&
     (repair === 'owner') === 'owner_step' in value &&
-    (repair === 'self') === !('wait_minutes' in value)
+    (repair === 'self') === !('wait_minutes' in value) &&
+    (repair !== 'self' || !('proof_hours' in value))
   );
 }
 

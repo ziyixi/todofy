@@ -5,6 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   causeOf,
+  failedAgain,
+  LAST_FAILURE_TIME,
   handlerOf,
   keyOf,
   PROOF_MS,
@@ -13,7 +15,9 @@ import {
   UNKNOWN_WAIT_MS,
   waitOf,
 } from '../src/items/cards.ts';
-import { RECUR_WINDOW_MS, type Item } from '../src/items/schema.ts';
+import { NO_EVIDENCE, RECUR_WINDOW_MS, type Item } from '../src/items/schema.ts';
+import type { SignalCard } from '../src/signal-cards.ts';
+import { HOUR_MS as HOUR } from '../src/time.ts';
 import { card, DAY, item, NOW, report, text } from './items-fixture.ts';
 
 describe('the wait', () => {
@@ -54,7 +58,6 @@ describe('the cause', () => {
 });
 
 describe('who has an item', () => {
-  const HOUR = 3_600_000;
   const op = card({ repair: 'op', op: 'backup_now' });
   const owner = card({ repair: 'owner', owner_step: '合成：重新登录' });
   const noted = (at: number) => ({ owner_note: { text: 'Synthetic note.', at, relayed: true as const } });
@@ -102,5 +105,37 @@ describe('the time a repair has to show', () => {
     expect(proofMs(card({ loss: 'now' }))).toBe(PROOF_NOW_MS);
     for (const other of [card(), card({ loss: 'nothing' }), undefined]) expect(proofMs(other)).toBe(PROOF_MS);
     expect(PROOF_NOW_MS).toBeLessThan(PROOF_MS);
+  });
+
+  it("is the card's own where it names one, whatever is lost", () => {
+    for (const loss of ['now', 'later'] as const) expect(proofMs(card({ loss, proof_hours: 170 }))).toBe(170 * HOUR);
+  });
+
+  it('ends early once something fails that began after the repair, not for what had begun before', () => {
+    const slow = card({ proof_hours: 170 });
+    const again = (last: number, overrides: Partial<Item> = {}, of: SignalCard | null = slow) => {
+      const evidence = { ...NO_EVIDENCE, times: { [LAST_FAILURE_TIME]: new Date(last).toISOString() } };
+      const repaired = item({ state: 'fixed_pending_verify', state_at: NOW, ...overrides });
+      return failedAgain(of ?? undefined, repaired, evidence, NOW + DAY);
+    };
+    expect(again(NOW + 1)).toBe(true);
+    for (const last of [NOW, NOW - HOUR]) expect(again(last)).toBe(false);
+    // A failed read of the app looks as if all had gone, and then as if it were back: nothing new failed.
+    expect(again(NOW - HOUR, { active: false })).toBe(false);
+    // Only of a repaired item, and only where the card gives a repair its own time.
+    for (const state of ['new', 'in_progress', 'closed', 'harmless', 'shelved'] as const)
+      expect(again(NOW + 1, { state })).toBe(false);
+    for (const of of [card(), null]) expect(again(NOW + 1, {}, of)).toBe(false);
+  });
+
+  it('is the usual one for a signal that does not say when something failed last', () => {
+    for (const [loss, usual] of [
+      ['now', PROOF_NOW_MS],
+      ['later', PROOF_MS],
+    ] as const) {
+      const repaired = item({ state: 'fixed_pending_verify', state_at: NOW });
+      const over = (now: number) => failedAgain(card({ loss, proof_hours: 170 }), repaired, NO_EVIDENCE, now);
+      expect([over(NOW + usual - 1), over(NOW + usual)]).toEqual([false, true]);
+    }
   });
 });

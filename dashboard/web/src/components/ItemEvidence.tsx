@@ -6,10 +6,11 @@ import { nameOf, type Reg } from '../lib/registry';
 import { signalName } from '../lib/signals';
 import { Card, Fact, Facts, More, RawCounts, Time } from './ui';
 
-/** The evidence times with a Chinese name (items/project.ts: a condition's `since`, `joined` and `recovered`). */
+/** The evidence times with a Chinese name (items/project.ts: a condition's `since`, `joined`, `last_failure`, `recovered`). */
 const TIME_LABELS: Readonly<Record<string, string>> = {
   since: '开始于',
   joined: '新任务失败于',
+  last_failure: '最近一次失败开始于',
   recovered: '恢复于',
 };
 

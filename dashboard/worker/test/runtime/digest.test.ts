@@ -265,7 +265,13 @@ describe('GitHub Actions on main', () => {
       source: 'dashboard',
       code: 'actions_ci_failed',
       since: '2026-09-29T09:40:00.000Z',
-      metrics: { failure: 1, run_id: 101, workflow_id: 7001, jobs_failed: 2 },
+      metrics: {
+        failure: 1,
+        run_id: 101,
+        workflow_id: 7001,
+        jobs_failed: 2,
+        last_failure_ms: Date.parse('2026-09-29T09:40:00Z'),
+      },
     });
     // While it fails, ci.yml is read on every tick right after the workflow in turn, and the others go on in turn.
     let seen = github(h).length;

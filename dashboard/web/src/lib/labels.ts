@@ -23,7 +23,7 @@ import type {
   Level,
   StatusSourceType,
 } from '../../../worker/src/api-types.ts';
-import { formatBytesBinary, formatDuration, formatNumber } from './format';
+import { formatBytesBinary, formatDayTime, formatDuration, formatNumber } from './format';
 import type { Loss } from './signals';
 
 /** Visual tone of a status; always rendered together with a text label. */
@@ -274,7 +274,7 @@ export function modeInfo(name: string, value: boolean): { label: string; usual: 
   return { label: known ? known.label : name, usual: known ? known.normal === value : !value };
 }
 
-type CounterKind = 'count' | 'seconds' | 'bytes' | 'tokens' | 'days' | 'percent' | 'usd' | 'id';
+type CounterKind = 'count' | 'seconds' | 'bytes' | 'tokens' | 'days' | 'percent' | 'usd' | 'id' | 'moment';
 interface CounterDef {
   label: string;
   kind: CounterKind;
@@ -477,6 +477,7 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   count: counter('数量'),
   age_seconds: counter('距今', 'seconds'),
   age_hours: counter('距今（小时）'),
+  last_failure_ms: counter('最近一次失败', 'moment'),
   has_backup: counter('有完整备份（1 是）'),
   has_drill: counter('演练通过过（1 是）'),
   hours: counter('小时'),
@@ -615,7 +616,7 @@ export function isKnownCounter(name: string): boolean {
   return Object.hasOwn(COUNTERS, name);
 }
 
-/** A counter value in its kind: bytes binary, seconds as a duration, the rest as numbers. */
+/** A counter value in its kind: bytes binary, seconds as a duration, a moment (epoch ms) as a time, the rest as numbers. */
 export function counterValue(name: string, value: number): string {
   const { kind } = counterInfo(name);
   if (kind === 'bytes') return formatBytesBinary(value);
@@ -624,6 +625,7 @@ export function counterValue(name: string, value: number): string {
   if (kind === 'percent') return `${formatNumber(value)}%`;
   if (kind === 'usd') return `US$ ${value.toFixed(2)}`;
   if (kind === 'id') return value === 0 ? '无' : String(value);
+  if (kind === 'moment') return formatDayTime(new Date(value).toISOString());
   return formatNumber(value);
 }
 

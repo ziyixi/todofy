@@ -25,7 +25,7 @@ import {
   type SpendProvider,
 } from './budget.ts';
 import { budgetSetting } from './settings.ts';
-import { BATCH_STUCK_MS, DAY, PRIVATE_BATCH_STUCK_MS, Store, batchLostSql } from './store.ts';
+import { BATCH_STUCK_MS, DAY, PRIVATE_BATCH_STUCK_MS, Store, batchLostSql, type RecordedBreach } from './store.ts';
 import { CONSOLE_APP, providerFor } from './catalog.ts';
 import type { RouterEngine } from './engine.ts';
 import { DRILL_PACE } from './drill.ts';
@@ -72,7 +72,7 @@ function callSignals(
   now: number,
   facts: {
     stuck: readonly StuckCalls[];
-    premises: ReturnType<typeof premiseReport> | null;
+    premises: Premises | null;
     pause: CallerPause | null;
     maintenance: boolean;
   },
@@ -84,7 +84,12 @@ function callSignals(
   if (premises && (premises.calls > 0 || premises.batches > 0))
     signals.push({
       code: 'budget_premise_broken',
-      metrics: { calls_over_bound: premises.calls, batches_over_reservation: premises.batches },
+      metrics: {
+        calls_over_bound: premises.calls,
+        batches_over_reservation: premises.batches,
+        ...premises.over,
+        last_failure_ms: premises.lastMs,
+      },
     });
   // pause_background_callers (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md §1): seconds left, since it began.
   if (pause) {
@@ -95,6 +100,40 @@ function callSignals(
     });
   }
   return signals;
+}
+
+/** ops-v1's name for a caller among a signal's metrics. */
+const callerMetric = (kind: string, app: string): string => `${kind}_${app.replaceAll('-', '_')}`;
+
+/** What the budget's premises say (budget.ts premiseReport), who broke them by how much, and when last. */
+type Premises = ReturnType<typeof premiseReport> & {
+  /**
+   * Each caller with a breach in force, as `call_<id>` or `batch_<id>`: by how many percent its largest estimate is over
+   * the caller's current `per_call_usd`, or the batch's cost over what was reserved for it. The worst come first.
+   */
+  readonly over: Readonly<Record<string, number>>;
+  /** When the newest call or batch of these was sent; 0: there is none. */
+  readonly lastMs: number;
+};
+
+/** ops-v1 allows a signal 12 metrics: the callers budget_premise_broken names beside its two counts and its time. */
+const NAMED_BREACHES_MAX = 9;
+
+function premisesOf(budget: Budget, breaches: readonly RecordedBreach[], now: number): Premises {
+  const over = new Map<string, number>();
+  let lastMs = 0;
+  for (const breach of breaches) {
+    const { calls, batches } = premiseReport(budget, [breach], now);
+    if (calls + batches === 0) continue;
+    lastMs = Math.max(lastMs, breach.lastMs);
+    const bound = breach.kind === 'call' ? callerBudget(budget, breach.app, now).perCallMicrousd : breach.boundMicrousd;
+    const name = callerMetric(breach.kind, breach.app);
+    // Where nothing was allowed, all of it is over.
+    const percent = bound > 0 ? Math.ceil(((breach.maxMicrousd - bound) * 100) / bound) : 100;
+    over.set(name, Math.max(over.get(name) ?? 0, percent));
+  }
+  const worst = [...over].sort((a, b) => b[1] - a[1]).slice(0, NAMED_BREACHES_MAX);
+  return { ...premiseReport(budget, breaches, now), over: Object.fromEntries(worst), lastMs };
 }
 
 const usd = (microusd: number): number => Math.round(microusd / 10_000) / 100;
@@ -125,7 +164,7 @@ async function callersAtLimit(store: Store, budget: Budget, now: number): Promis
     const [spent, cap] = [totals[i] ?? 0, callerBudget(budget, app, now).capMicrousd];
     if (spent < cap) return [];
     // A caller without a cap this cycle has nothing to use: any call would be over it.
-    return [[`caller_${app.replaceAll('-', '_')}`, cap > 0 ? Math.floor((spent / cap) * 100) : 100]];
+    return [[callerMetric('caller', app), cap > 0 ? Math.floor((spent / cap) * 100) : 100]];
   });
   return used.length === 0 ? null : { count: used.length, ...Object.fromEntries(used.slice(0, NAMED_CALLERS_MAX)) };
 }
@@ -233,7 +272,7 @@ async function readStatus(env: Env, now: number, maintenance: boolean): Promise<
     .budget()
     .then(async (budget) => {
       const breaches = await store.premiseBreaches(budgetCycle(budget, now).name, now - BATCH_BREACH_MS);
-      return premiseReport(budget, breaches, now);
+      return premisesOf(budget, breaches, now);
     })
     .catch(() => null);
   const calls = {

@@ -9,7 +9,7 @@ import { CANARY_DISABLED_ITEM, HISTORY_LINES } from '../src/api-types.ts';
 import type { BackupCondition } from '../src/backup.ts';
 import type { CapabilityCondition } from '../src/capability-report.ts';
 import { CATALOG_NEAR_LIMIT_CODE } from '../src/catalog-size.ts';
-import { ACTIONS_CODES } from '../src/github-actions.ts';
+import { ACTIONS_CODES, ACTIONS_WORKFLOWS } from '../src/github-actions.ts';
 import { GUARD_CODES } from '../src/guardrails/conditions.ts';
 import { ALLOWANCES, QUOTA_ORDER } from '../src/limits.ts';
 import { POLICY_INVALID_CODE } from '../src/ops-policy.ts';
@@ -120,6 +120,13 @@ describe("Home's own cards", () => {
       expect(codes.filter((code) => cardOf(SIGNAL_CARDS, source, code) === undefined)).toEqual([]);
       const cards = SIGNAL_CARDS.filter((card) => card.source === source).map((card) => card.code);
       expect(cards.filter((code) => !codes.includes(code))).toEqual([]);
+    }
+  });
+
+  it('give a repair of a scheduled workflow until its next run is overdue, unless that is within a day', () => {
+    for (const { name, overdue_hours } of ACTIONS_WORKFLOWS) {
+      const card = cardOf(SIGNAL_CARDS, 'dashboard', `actions_${name}_failed`);
+      expect(card?.proof_hours, name).toBe(overdue_hours > 24 ? overdue_hours : undefined);
     }
   });
 

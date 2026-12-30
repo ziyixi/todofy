@@ -161,7 +161,13 @@ describe('a read', () => {
       workflow_id: 70_000_001,
       checked_at: NOW,
       // Its jobs were asked for and not told.
-      run: { run_id: 12_345_678_901, conclusion: 'failure', completed_at: NOW - HOUR, jobs: null },
+      run: {
+        run_id: 12_345_678_901,
+        conclusion: 'failure',
+        completed_at: NOW - HOUR,
+        started_at: NOW - HOUR - 10 * MIN,
+        jobs: null,
+      },
       failing_since: NOW - HOUR,
       unassigned_since: null,
       // When GitHub created the run, and Home's first read of the workflow.
@@ -202,6 +208,7 @@ describe('a read', () => {
       run_id: decisive.id,
       conclusion: 'success',
       completed_at: NOW - 3 * HOUR,
+      started_at: NOW - 3 * HOUR - 10 * MIN,
     });
     // Malformed rows are passed over too: a bad id, an unknown conclusion, a time that is not one.
     const odd = listing(
@@ -237,7 +244,12 @@ describe('a failed run', () => {
       ACTIONS_WORKFLOWS.map(({ code }) => ({
         source: 'dashboard',
         code,
-        metrics: { timed_out: 1, run_id: failed.id, workflow_id: 70_000_001 },
+        metrics: {
+          timed_out: 1,
+          run_id: failed.id,
+          workflow_id: 70_000_001,
+          last_failure_ms: NOW - 2 * HOUR,
+        },
         since: new Date(NOW - 2 * HOUR).toISOString(),
       })),
     );
@@ -333,6 +345,7 @@ describe('a failed run', () => {
       run_id: ok.id,
       conclusion: 'success',
       completed_at: NOW - 3 * HOUR,
+      started_at: NOW - 3 * HOUR - 10 * MIN,
     });
     expect(actionsConditions(quiet, NOW)).toEqual([]);
   });
@@ -446,7 +459,12 @@ describe('a failed run', () => {
         source: 'dashboard',
         code: 'actions_ci_failed',
         since: new Date(NOW - HOUR).toISOString(),
-        metrics: { failure: 1, run_id: failed.id, workflow_id: 70_000_001 },
+        metrics: {
+          failure: 1,
+          run_id: failed.id,
+          workflow_id: 70_000_001,
+          last_failure_ms: NOW - HOUR,
+        },
       },
     ]);
     // Without the document (a test that predates it), nothing.

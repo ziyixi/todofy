@@ -363,4 +363,9 @@ describe('labels', () => {
       expect(isKnownCounter(metric), metric).toBe(true);
     expect(counterInfo('drill_timeout').label).toBe('演练超时');
   });
+
+  it('says when something failed last as a time', () => {
+    expect(isKnownCounter('last_failure_ms')).toBe(true);
+    expect(counterValue('last_failure_ms', Date.UTC(2026, 8, 27, 12))).toMatch(/^\d+月\d+日 \d\d:\d\d$/);
+  });
 });

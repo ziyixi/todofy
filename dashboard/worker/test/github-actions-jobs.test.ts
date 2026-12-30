@@ -126,6 +126,20 @@ describe('the jobs of a failed run', () => {
     expect(actionsResolved(after.doc, MAC, NOW)).toBe(false);
   });
 
+  it('date the last failure, which tells a repaired workflow from one that failed again, once they are read', async () => {
+    const lastFailure = ({ doc }: { doc: ActionsDoc }) => actionsConditions(doc, NOW)[0]?.metrics.last_failure_ms;
+    const old = run('failure', NOW - 8 * HOUR);
+    const first = await tick(await start(), NOW - 7 * HOUR, [old], broken);
+    expect(lastFailure(first)).toBe(NOW - 8 * HOUR - 10 * MIN);
+    // The next run may have had no machine: until that is known, nothing says that the workflow failed again.
+    const next = run('failure', NOW - HOUR);
+    const unread = await tick(first.doc, NOW, [next, old], noJobs);
+    expect(actionsConditions(unread.doc, NOW)).toMatchObject([{ code: MAC, metrics: { run_id: next.id } }]);
+    expect(lastFailure(unread)).toBe(NOW - 8 * HOUR);
+    const read = await tick(unread.doc, NOW, [next, old], broken);
+    expect(lastFailure(read)).toBe(NOW - HOUR - 10 * MIN);
+  });
+
   it('of a run started again are asked for until it is over, and change nothing before', async () => {
     const waiting = run('failure', NOW - 5 * HOUR);
     const unread = await tick(await start(), NOW, [waiting], noJobs);

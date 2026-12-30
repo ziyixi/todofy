@@ -24,7 +24,7 @@ import { OPS_APPS } from '../src/ops-client.ts';
 import { REGISTRY } from '../src/registry.ts';
 import { closeStores } from './backup-fixture.ts';
 import { card, DAY, NOW, report } from './items-fixture.ts';
-import { condition, counts, HOUR, inbox, itemOf, opened, see, TICK } from './items-store-fixture.ts';
+import { condition, counts, HOUR, inbox, itemOf, opened, see, TICK, type Inbox } from './items-store-fixture.ts';
 
 afterEach(closeStores);
 
@@ -395,6 +395,51 @@ describe('the failed jobs of an app, one item for all', () => {
     items.update(only(items), { state: 'harmless', harmless_until: NOW + DAY });
     expect(reopenJoined(items, only(items), NOW + 2 * TICK, NOW + 3 * TICK)).toMatchObject({ state: 'harmless' });
     expect(only(items)).toMatchObject({ state: 'harmless' });
+  });
+});
+
+describe('a repaired error whose repair may take long to show', () => {
+  const cards = [card({ code: 'synthetic_batches', wait_minutes: 0, proof_hours: 170 })];
+  const batches = (count: number, last: number) =>
+    condition('synthetic_batches', { metrics: { count, last_failure_ms: last } });
+  const only = (items: ItemStore) => itemOf(items, 'synthetic_batches');
+  const repaired = (store: Inbox) => {
+    see(store.items, NOW - HOUR, [batches(2, NOW - 2 * HOUR)], { cards });
+    store.items.update(only(store.items), { state: 'fixed_pending_verify', state_at: NOW, report: report() });
+    return store.items;
+  };
+
+  it('keeps when something failed last as a time, and no number that is none', () => {
+    expect(evidenceOf(batches(2, NOW))).toEqual({
+      ...NO_EVIDENCE,
+      metrics: { count: 2 },
+      times: { last_failure: iso(NOW) },
+    });
+    for (const last of [Number.NaN, 1e20]) expect(evidenceOf(batches(2, last)).times).toEqual({});
+  });
+
+  it('stays repaired whatever is counted, until something fails that began after the repair', () => {
+    const store = inbox();
+    const items = repaired(store);
+    // Sent before the repair and settled after it, then the oldest leaves the count, then the app could not be read.
+    for (const [step, present] of [[batches(3, NOW - 1)], [batches(1, NOW - 1)], [], [batches(3, NOW - 1)]].entries())
+      expect(see(items, NOW + (step + 1) * TICK, present, { cards })).toMatchObject({ reopened: 0, created: 0 });
+    expect(only(items)).toMatchObject({ state: 'fixed_pending_verify', active: true });
+    // As many as before: one left as this one came.
+    const at = NOW + 5 * TICK;
+    expect(see(items, at, [batches(3, NOW + TICK)], { cards })).toEqual(counts({ reopened: 1 }));
+    // The report stays: whoever takes it sees what was tried.
+    expect(only(items)).toMatchObject({
+      state: 'new',
+      state_at: at,
+      opened_at: NOW - HOUR,
+      report: report(),
+      evidence: { metrics: { count: 3 }, times: { last_failure: iso(NOW + TICK) } },
+    });
+    expect(store.readRows('SELECT via, op, result, verify FROM ops_audit')).toEqual([
+      { via: 'home', op: 'verify_failed', result: 'ok', verify: 'failed' },
+    ]);
+    expect(see(items, at + TICK, [batches(4, at)], { cards })).toEqual(counts({}));
   });
 });
 

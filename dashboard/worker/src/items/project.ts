@@ -20,6 +20,8 @@
  *   its time is over. Each opening is kept (`openings`): what comes back often is one to find the root cause of.
  * - An absent condition is marked recovered only when `resolved` says so (the strip's own rule, state-views.ts
  *   attentionResolved): an unavailable source is not recovery.
+ * - A repaired item whose repair may take long to show (its card's `proof_hours`) is new again as soon as something
+ *   fails that began after the repair (cards.ts failedAgain); the guardrails end the time every repair has (proofMs).
  * - A shelved item whose shelving ended is new again, and one whose condition changed and is as bad as it gets now (Seen) or
  *   was joined by another failed job is at once: the owner set aside something else. A new or reopened item whose signal an
  *   operation on another item expected is linked to that item while the expectation holds.
@@ -33,9 +35,19 @@
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { AttentionItem } from '../api-types.ts';
 import { almostUsedUp, signature } from '../attention-state.ts';
+import { newId } from '../guardrails/tokens.ts';
 import { HOUR_MS } from '../time.ts';
 import { decide, DROPPED_REASON, type ItemEvent } from './machine.ts';
-import { cardOf, causeOf, keyOf, waitOf, type Cards } from './cards.ts';
+import {
+  cardOf,
+  causeOf,
+  failedAgain,
+  keyOf,
+  LAST_FAILURE_METRIC,
+  LAST_FAILURE_TIME,
+  waitOf,
+  type Cards,
+} from './cards.ts';
 import { checkEvidence, ITEMS_MAX, NO_EVIDENCE, OPEN_STATES, type Evidence, type Item } from './schema.ts';
 import { newEtag, type ItemStore, type ItemUpdate, type Sighting } from './store.ts';
 
@@ -92,10 +104,18 @@ export type InboxCondition = Pick<OpsReportItem, 'source' | 'code' | 'metrics'> 
 const iso = (at: number): string => new Date(at).toISOString();
 const key = keyOf;
 
-/** What an item keeps of a condition: its metrics and ids, and its producer's `since` when it has one (and see withJoined). */
-export function evidenceOf(condition: InboxCondition): Evidence {
-  const times = typeof condition.since === 'string' ? { since: condition.since } : {};
-  return checkEvidence({ codes: [], metrics: condition.metrics, times, ids: condition.ids ?? {} }) ?? NO_EVIDENCE;
+/**
+ * What an item keeps of a condition: its metrics and ids, and as times its producer's `since` and LAST_FAILURE_METRIC when
+ * it has them (and see withJoined).
+ */
+export function evidenceOf({ metrics: reported, since, ids = {} }: InboxCondition): Evidence {
+  const { [LAST_FAILURE_METRIC]: last, ...metrics } = reported;
+  const times = {
+    ...(typeof since === 'string' ? { since } : {}),
+    // An app's number may be no time at all.
+    ...(last === undefined || Number.isNaN(new Date(last).getTime()) ? {} : { [LAST_FAILURE_TIME]: iso(last) }),
+  };
+  return checkEvidence({ codes: [], metrics, times, ids }) ?? NO_EVIDENCE;
 }
 
 /** The fields the strip's signature reads (attention-state.ts). */
@@ -138,10 +158,11 @@ function apply(store: ItemStore, item: Item, event: ItemEvent, now: number): Ite
   return decision.ok ? store.update(item, { ...decision.changes, etag: newEtag() }) : item;
 }
 
-/** A projection's store and time, and the link of a new or reopened item to an operation that expects its signal. */
+/** A projection's store, time and cards, and the link of a new or reopened item to an operation that expects its signal. */
 interface ProjectionRun {
   readonly store: ItemStore;
   readonly now: number;
+  readonly cards: Cards;
   readonly link: (number: number | null, app: string, code: string) => Pick<Item, 'linked_to' | 'linked_until'>;
 }
 
@@ -216,11 +237,20 @@ interface Seen {
   readonly joined: boolean;
   /** Its condition is another one now, and as bad as it gets: a view that is down, or an allowance almost used up. */
   readonly risen: boolean;
+  /** It was repaired and happened again (cards.ts failedAgain). */
+  readonly again: boolean;
 }
 
-/** The item with Home's own event for a condition seen again on it: a reopen, or the end of a shelving it outgrew. */
-function moved({ store, now }: ProjectionRun, found: Item, { reopen, joined, risen }: Seen): Item {
+/**
+ * The item with Home's own event for a condition seen again on it: a reopen, a repair that did not help (audited, as the
+ * guardrails' own verdict on it is), or the end of a shelving it outgrew.
+ */
+function moved({ store, now }: ProjectionRun, found: Item, { reopen, joined, risen, again }: Seen): Item {
   if (reopen) return apply(store, found, { kind: 'reopen' }, now);
+  if (again) {
+    const outcome = store.systemStep(found, { kind: 'verify_failed' }, { via: 'home', request_id: newId('h') }, now);
+    return outcome.ok ? outcome.item : found;
+  }
   if (found.state === 'shelved' && (joined || risen))
     return apply(store, found, { kind: 'unshelve', risen: true }, now);
   return found;
@@ -228,16 +258,18 @@ function moved({ store, now }: ProjectionRun, found: Item, { reopen, joined, ris
 
 /**
  * A condition seen again on its item: reopened when `reopens` says so, its evidence, activity, link and signature
- * brought up to date, and its last sighting moved on at most every SEEN_STEP_MS otherwise. Answers whether it reopened.
+ * brought up to date, and its last sighting moved on at most every SEEN_STEP_MS otherwise. Answers whether it reopened,
+ * or its repair turned out not to help.
  */
 function seenAgain(run: ProjectionRun, found: Item, condition: InboxCondition): boolean {
-  const { store, now } = run;
+  const { store, now, cards } = run;
   const { joined, changed } = compared(found, condition);
   const joinedAt = joined ? iso(now) : found.evidence.times[JOINED_TIME];
   const evidence = withJoined(found.code, evidenceOf(condition), joinedAt);
   const reopen = reopens(found, changed, now);
   const risen = changed && (condition.observed === 'critical' || almostUsedUp(condition));
-  const item = moved(run, found, { reopen, joined, risen });
+  const again = failedAgain(cardOf(cards, found.app, found.code), found, evidence, now);
+  const item = moved(run, found, { reopen, joined, risen, again });
   const update: ItemUpdate = {
     ...(JSON.stringify(item.evidence) === JSON.stringify(evidence) ? {} : { evidence }),
     ...(item.active ? {} : { active: true }),
@@ -247,7 +279,7 @@ function seenAgain(run: ProjectionRun, found: Item, condition: InboxCondition): 
   };
   if (Object.keys(update).length > 0 || now - item.last_seen >= SEEN_STEP_MS)
     store.update(item, { ...update, last_seen: now });
-  return reopen;
+  return reopen || again;
 }
 
 /**

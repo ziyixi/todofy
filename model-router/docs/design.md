@@ -126,7 +126,10 @@ D1 或正文桶 15 秒没有回答，就当这次没读到、没存上（`worker
 一直占着的预留，就在 D1 `budget_breaches`（迁移 0009，每期每个调用方每种一行，按请求元数据的期限清理）记一笔。
 Ops 状态报计数 `budget_calls_over_bound_cycle`、`budget_batches_over_reservation_cycle`，任一大于 0 时报信号
 `budget_premise_broken`：调用的那条在本期最大估价仍高于当前 `per_call_usd` 时一直在（调高 budget.json 后预算检查
-重新核对总和），批处理的那条在最后一次后保留 7 天。它只是证据，不拒绝任何调用；读失败时不报计数也不报警。
+重新核对总和），批处理的那条在最后一批发出后保留 7 天。信号另按调用方各报一项 `call_<调用方>` 或 `batch_<调用方>`（连字符
+换成下划线），值是最贵的一次超出百分之几：调用对当前的 `per_call_usd`，批处理对它自己的预留。`last_failure_ms` 是其中最近一次调用
+或批处理发出的时间，不是结算的时间：修好以后才发出的才算又超了，Home 靠它分清。它只是证据，
+不拒绝任何调用；读失败时不报计数也不报警。
 赠送 API credit 可用于 Responses，与 Codex 订阅额度独立；达到上述限制或耗尽 credit 返回
 `MODEL_SPEND_LIMIT`，普通速率限制另行返回。不自动回退到另一个供应商。
 

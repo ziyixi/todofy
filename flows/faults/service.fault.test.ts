@@ -391,7 +391,18 @@ serviceTest('tells Home when a run fails, naming the step failure', async (test)
     expect((await api(service).getRun({ name: started.name })).state).toBe(State.FAILED);
   });
   expect(await reported(service)).toContain('run_failed');
-  expect(await causes(service, 'run_failed')).toEqual(['bad_request']);
+  // The time tells Home whether a run failed after a repair, however many are counted (its card's proof_hours).
+  const failed = async () => (await status(service)).signals.find(({ code }) => code === 'run_failed')?.metrics;
+  const first = await failed();
+  expect(first).toEqual({ count: 1, cause_bad_request: 1, last_failure_ms: expect.any(Number) as number });
+  await api(service).retryRun({ name: started.name });
+  await eventually(async () => {
+    await service.advanceClock(MINUTE);
+    expect((await api(service).getRun({ name: started.name })).state).toBe(State.FAILED);
+  });
+  const second = await failed();
+  expect(second).toMatchObject({ count: 1, cause_bad_request: 1 });
+  expect(second?.last_failure_ms).toBeGreaterThan(first?.last_failure_ms ?? Infinity);
 });
 
 serviceTest('tells Home when source polling keeps failing for two hours, until Watch answers again', async (test) => {
