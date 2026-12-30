@@ -324,7 +324,7 @@ export const SIGNAL_CARDS = [
   { source: 'recall', code: 'archive_behind', name: 'Dropbox 备份落后超过 24 小时', loss: 'later', loss_text: '最近一天多的浏览记录还没有备份', repair: 'op', wait_minutes: 30, op: 'archive_sync_now', caused_by: [{ source: 'recall', code: 'archive_not_connected' }], note: '看归档作业最后的错误码。' },
   { source: 'recall', code: 'archive_not_connected', name: '浏览记录还没连上 Dropbox 备份', loss: 'later', loss_text: '浏览记录只有一份，没有备份', repair: 'owner', wait_minutes: 30, owner_step: '在「浏览记录」的 设置 › 备份到 Dropbox 里重新连接', note: '备份没有连上 Dropbox，或 Dropbox 拒绝了令牌。' },
   { source: 'recall', code: 'device_stale', name: '有浏览器超过 24 小时未上传', loss: 'later', loss_text: '那台电脑上看过的网页可能没有记下来', repair: 'owner', wait_minutes: 2880, owner_step: '在那台电脑上打开浏览器，看一眼采集扩展还在不在工作', note: '电脑关着也会这样，所以先等两天；它再上传一次就自己恢复。30 天没有出现的电脑不算。' },
-  { source: 'recall', code: 'items_rejected', name: '近 24 小时有上传条目被拒收', loss: 'now', loss_text: '有几条浏览记录没有记下来', repair: 'claude', wait_minutes: 30, proof_hours: 26, note: '指标是被拒的条数，cause_ 开头的是拒收的错误码：多半是新扩展发来的格式服务端不认得。' },
+  { source: 'recall', code: 'items_rejected', name: '近 24 小时有上传条目被拒收', loss: 'now', loss_text: '有几条浏览记录没有记下来', repair: 'claude', wait_minutes: 30, note: '指标是被拒的条数，cause_ 开头的是拒收的错误码：多半是新扩展发来的格式服务端不认得。' },
   { source: 'recall', code: 'no_captures', name: '昨天读过的页面没有收到正文', loss: 'now', loss_text: '昨天读过的页面搜不到正文', repair: 'claude', wait_minutes: 30, note: '昨天有停留十秒以上、该留正文的页面，却一份正文也没有到。看采集扩展最近的改动和上传的错误码。' },
   { source: 'recall', code: 'no_device', name: '尚无浏览器上传', loss: 'nothing', repair: 'self', note: '还没有装采集扩展；第一次上传后自己消失。' },
   { source: 'recall', code: 'op_paused', name: '运维暂停中', loss: 'nothing', repair: 'self', note: '有人让它停一会儿；到时间自己恢复。' },
