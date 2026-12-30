@@ -442,7 +442,6 @@
 {"checked_at": null, "merged_at": "2026-12-15T06:39:01Z", "source": "56c0c86aab11a21657236e3c795f3bec3ce087b6", "units": {"links": "2026-12-15T07:15:13Z", "mail-hero": "2026-12-15T07:16:02Z", "mailsort": "2026-12-15T07:15:52Z", "personal-mcp": "2026-12-15T07:19:33Z", "tasks": "2026-12-15T07:17:17Z", "todofy": "2026-12-15T07:16:12Z", "ui": "2026-12-15T07:11:39Z", "watch": "2026-12-15T07:18:39Z"}},
 {"checked_at": null, "merged_at": "2026-12-15T06:15:49Z", "source": "be7412d93d002a5389462d56c4921fc374b04e25", "units": {"mailsort": "2026-12-15T06:50:13Z", "personal-mcp": "2026-12-15T07:05:39Z", "recall": "2026-12-15T06:48:26Z", "tasks": "2026-12-15T06:53:24Z", "ui": "2026-12-15T06:44:44Z", "watch": "2026-12-15T06:59:24Z"}},
 {"checked_at": null, "merged_at": "2026-12-15T06:02:50Z", "source": "474b11d08f28b24a781b3296aaecac47fa604638", "units": {"ui": "2026-12-15T06:27:04Z"}},
-{"checked_at": null, "merged_at": "2026-12-15T05:30:43Z", "source": "7aa72bc9f6096025f0cc47f2bd7c750bc470f1a8", "units": {"ui": "2026-12-15T06:10:55Z"}},
-{"checked_at": null, "merged_at": "2026-12-15T05:10:26Z", "source": "a2014aa211e0aa130e55b27ac36544f2c9aae833", "units": {"ui": "2026-12-15T05:42:49Z"}}
+{"checked_at": null, "merged_at": "2026-12-15T05:30:43Z", "source": "7aa72bc9f6096025f0cc47f2bd7c750bc470f1a8", "units": {"ui": "2026-12-15T06:10:55Z"}}
 ]
 }
