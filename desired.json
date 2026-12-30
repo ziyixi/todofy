@@ -102,8 +102,8 @@
       "state": "converged"
     },
     "private": {
-      "desired": "f0d8017dc3fbbc93cd9b843644bc4ea37e3a5f3f",
-      "observed": "25917f26c9e081ea00036a360c157f2e22a82ded",
+      "desired": "9dfa95164bcabf1aed91c881e0810a223c7a47cc",
+      "observed": "f0d8017dc3fbbc93cd9b843644bc4ea37e3a5f3f",
       "state": "due"
     },
     "recall": {
@@ -148,8 +148,8 @@
     },
     "website": {
       "desired": "f0d8017dc3fbbc93cd9b843644bc4ea37e3a5f3f",
-      "observed": "31c18492637bacb8736d5df21e1b8d9127ca4c57",
-      "state": "due"
+      "observed": "f0d8017dc3fbbc93cd9b843644bc4ea37e3a5f3f",
+      "state": "converged"
     },
     "website-relay": {
       "desired": "0208a7b0169fcb75ae104864f206ea2e0ca05fe5",
@@ -161,10 +161,10 @@
   "failures": {},
   "format": "deploy-desired-v1",
   "green": {
-    "id": 52795570385,
-    "run": "https://github.com/ziyixi/todofy/actions/runs/52795570385",
-    "source": "f0d8017dc3fbbc93cd9b843644bc4ea37e3a5f3f",
-    "tree": "067648a3a63b8490bd4976d44896f495d7c671f5"
+    "id": 52809207174,
+    "run": "https://github.com/ziyixi/todofy/actions/runs/52809207174",
+    "source": "9dfa95164bcabf1aed91c881e0810a223c7a47cc",
+    "tree": "936f5caaee32023e714f26d940e512293ff0bf67"
   },
   "holds": [],
   "retried": {
@@ -173,7 +173,7 @@
       "source": "b78ea68470bd0bb2a37de82bbe26c40c8dd1cc3a"
     }
   },
-  "run": 52796105523,
+  "run": 52809376773,
   "units": {
     "api": {
       "kind": "worker",
@@ -335,10 +335,10 @@
       "source": "7eb1fa0d3732214b9e9b490e40d59809e036bd36"
     },
     "private": {
-      "gitlink": "a14b21231ca1ab16155361d902a214df08f9cdb3",
+      "gitlink": "f36012aafe81d3a1f5147c8fc9af4052be556277",
       "kind": "private",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/52795570385",
-      "source": "f0d8017dc3fbbc93cd9b843644bc4ea37e3a5f3f"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/52809207174",
+      "source": "9dfa95164bcabf1aed91c881e0810a223c7a47cc"
     },
     "recall": {
       "check": {
