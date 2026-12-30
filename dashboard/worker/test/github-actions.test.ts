@@ -248,8 +248,7 @@ describe('a failed run', () => {
           timed_out: 1,
           run_id: failed.id,
           workflow_id: 70_000_001,
-          // When the run began: after a repair, it ran the repaired code.
-          last_failure_ms: NOW - 2 * HOUR - 10 * MIN,
+          last_failure_ms: NOW - 2 * HOUR,
         },
         since: new Date(NOW - 2 * HOUR).toISOString(),
       })),
@@ -464,7 +463,7 @@ describe('a failed run', () => {
           failure: 1,
           run_id: failed.id,
           workflow_id: 70_000_001,
-          last_failure_ms: NOW - HOUR - 10 * MIN,
+          last_failure_ms: NOW - HOUR,
         },
       },
     ]);

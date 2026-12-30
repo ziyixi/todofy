@@ -13,7 +13,7 @@ export interface StateReport extends StoreReport {
   readonly failedRuns: number;
   /** Why they failed: failure codes, each with its number of runs. */
   readonly failures: Readonly<Record<string, number>>;
-  /** When the last of them failed; null: none did. */
+  /** When the last of their failed steps had begun; null: none failed. */
   readonly lastFailure: number | null;
   /** Of each flow whose start has had no answer for hours, why. */
   readonly stuckFlows: readonly string[];

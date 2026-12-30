@@ -235,7 +235,7 @@ const LIMITED_COST: Record<SpendProvider, string> = {
 };
 /**
  * A recorded breach with the bound its largest estimate was over: the caller's per_call_usd then, or the reservation. Its
- * `lastMs` is when the last call or batch to break it was sent, which is when its bound was set.
+ * `lastMs` is when the last call or batch to break it was sent: what a repair changes holds for those sent after it.
  */
 export interface RecordedBreach extends PremiseBreach {
   boundMicrousd: number;

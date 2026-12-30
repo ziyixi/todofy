@@ -70,19 +70,20 @@ it('counts the runs that failed in the last seven days, until they are tried aga
     db.run("UPDATE runs SET state='failed',ended=?,due=NULL,retryable=1 WHERE id=?", ended, id);
   }
   expect(db.failedCount(NOW)).toBe(1);
-  expect(db.lastFailure()).toBe(NOW - 7 * DAY);
   db.run(
     `INSERT INTO run_steps (run_id,step,position,state,started,ended,tries,input,output,line,failure,attempted)
     VALUES ('recent','read',0,'failed',?,?,1,'{}','{}','','not_found',?)`,
-    NOW,
+    NOW - HOUR,
     NOW,
     NOW,
   );
   expect(db.failures(NOW)).toEqual({ not_found: 1 });
+  // When the failed step began, not when it gave up: a wait may have begun long before.
+  expect(db.lastFailure(NOW)).toBe(NOW - HOUR);
   const recent = db.find('recent');
   if (recent) db.retry(recent, NOW);
   expect(db.failedCount(NOW)).toBe(0);
-  expect(db.lastFailure()).toBe(NOW - 7 * DAY - 1);
+  expect(db.lastFailure(NOW)).toBeNull();
 });
 
 it('counts a flow as stuck after two hours without an answer, or when its source never gave one', () => {

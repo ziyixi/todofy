@@ -859,8 +859,16 @@ const namedHours = (
   Object.fromEntries(workflows.slice(0, max).map(({ name, hours }) => [`${name}${suffix}`, hours]));
 
 /**
+ * When a workflow's last failure began (LAST_FAILURE_METRIC), which tells a run of the repaired code from one before it:
+ * the run's creation, once its jobs are read. Until then it may be a run without a machine, so the time stays that of the
+ * first failure since the last success.
+ */
+const lastFailure = (workflow: ActionsWorkflowDoc, run: ActionsRun): number | undefined =>
+  run.jobs == null ? (workflow.failing_since ?? undefined) : run.started_at;
+
+/**
  * A workflow whose latest decisive run failed: the conclusion as 1, the run and workflow ids, how many jobs failed, and
- * when the run began, which tells a run of the repaired code from one before it (items/cards.ts failedAgain).
+ * when the last failure began.
  */
 function failedRunConditions(doc: ActionsDoc): ActionsCondition[] {
   const out: ActionsCondition[] = [];
@@ -869,12 +877,13 @@ function failedRunConditions(doc: ActionsDoc): ActionsCondition[] {
     const run = workflow?.run ?? null;
     if (workflow === undefined || run === null || !failed(run.conclusion) || withoutMachine(workflow)) continue;
     const count = run.jobs?.count ?? 0;
+    const last = lastFailure(workflow, run);
     const metrics = {
       [run.conclusion]: 1,
       run_id: run.run_id,
       ...(workflow.workflow_id === null ? {} : { workflow_id: workflow.workflow_id }),
       ...(count === 0 ? {} : { jobs_failed: count }),
-      ...(run.started_at === undefined ? {} : { [LAST_FAILURE_METRIC]: run.started_at }),
+      ...(last === undefined ? {} : { [LAST_FAILURE_METRIC]: last }),
     };
     out.push(condition(code, metrics, workflow.failing_since ?? run.completed_at));
   }
