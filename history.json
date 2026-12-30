@@ -1,6 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
+{"checked_at": "2026-12-30T18:06:47Z", "merged_at": "2026-12-30T18:05:47Z", "source": "9dfa95164bcabf1aed91c881e0810a223c7a47cc", "units": {"b1d258fae267e79d": "2026-12-30T18:13:04Z", "c034e5e1c379cbd6": "2026-12-30T18:13:04Z", "c27a5a9b5d99f1e1": "2026-12-30T18:13:04Z"}},
 {"checked_at": "2026-12-30T16:52:20Z", "merged_at": "2026-12-30T16:49:21Z", "source": "f0d8017dc3fbbc93cd9b843644bc4ea37e3a5f3f", "units": {"website": "2026-12-30T16:57:25Z"}},
 {"checked_at": "2026-12-30T14:36:35Z", "merged_at": "2026-12-30T14:35:44Z", "source": "25917f26c9e081ea00036a360c157f2e22a82ded", "units": {"c034e5e1c379cbd6": "2026-12-30T14:42:46Z"}},
 {"checked_at": "2026-12-30T10:26:39Z", "merged_at": "2026-12-30T10:25:48Z", "source": "5cc4efcc7398b4b6bb5cbe4a5a796da8ee36f70e", "units": {"c034e5e1c379cbd6": "2026-12-30T10:32:30Z"}},
@@ -405,8 +406,6 @@
 {"checked_at": "2026-12-15T19:59:04Z", "merged_at": "2026-12-15T19:55:51Z", "source": "fd421bb668ccc3cb10dc054b22cb7397c9a56f7b", "units": {"dashboard": "2026-12-15T20:01:57Z", "ui": "2026-12-15T20:00:49Z"}},
 {"checked_at": "2026-12-15T18:35:36Z", "merged_at": "2026-12-15T18:25:51Z", "source": "966956538a825573f822f12f0ee8b17d97a44227", "units": {"personal-mcp": "2026-12-15T18:37:56Z", "private": "2026-12-15T18:59:19Z", "ui": "2026-12-15T18:36:55Z"}},
 {"checked_at": "2026-12-15T18:17:27Z", "merged_at": "2026-12-15T18:13:58Z", "source": "28302459e2668713066fe1e6695070b2abfba9d7", "units": {"private": "2026-12-15T18:33:00Z", "ui": "2026-12-15T18:19:02Z"}},
-{"checked_at": "2026-12-15T18:21:51Z", "merged_at": "2026-12-15T18:19:08Z", "source": "d429d47141fbb3d41605b4e3e07b95ce5bc5d2ea", "units": {"ui": "2026-12-15T18:23:23Z"}},
-{"checked_at": "2026-12-15T18:04:40Z", "merged_at": "2026-12-15T17:39:25Z", "source": "943afed184187b57b9b62bc2ef931d9fc667d9bc", "units": {"private": "2026-12-15T18:15:02Z", "ui": "2026-12-15T18:06:12Z"}},
-{"checked_at": "2026-12-15T18:08:05Z", "merged_at": "2026-12-15T17:57:58Z", "source": "3e611d89f656487e09533c5322ac72b4d113d4e2", "units": {"ui": "2026-12-15T18:09:38Z"}}
+{"checked_at": "2026-12-15T18:21:51Z", "merged_at": "2026-12-15T18:19:08Z", "source": "d429d47141fbb3d41605b4e3e07b95ce5bc5d2ea", "units": {"ui": "2026-12-15T18:23:23Z"}}
 ]
 }
