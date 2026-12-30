@@ -223,8 +223,8 @@ RECENT_CI_RUNS = 20
 
 def require_green_ci(github: Api, repository: str, sha: str) -> None:
     """The newest completed main push or dispatch run of CI at the source, and its latest attempt, must have succeeded;
-    one that failed is refused at once, a source without one after CI_LISTED_SECONDS. No listing is filtered by status, which GitHub's
-    index can apply half an hour and more after a run completed."""
+    one that failed is refused at once, a source without one after CI_LISTED_SECONDS. No listing is filtered by status,
+    which GitHub's index can apply half an hour and more after a run completed."""
     listings = (f"head_sha={sha}&branch=main&per_page=50", f"branch=main&per_page={RECENT_CI_RUNS}")
     for wait in (0, *CI_LISTED_SECONDS):
         if wait:
