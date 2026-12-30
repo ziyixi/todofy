@@ -171,28 +171,28 @@
       "kind": "private",
       "private_units": {
         "b1d258fae267e79d": {
-          "action": "unchanged",
-          "desired": "9347cc80003dd740d5a5bc98616d7c2c27581fe7",
-          "reason": "unchanged",
-          "run_id": "52629164914",
-          "source": "44dff635dcac7ac42b0719b9cf8cda939c30dd88",
-          "verified_at": "2026-12-29T22:44:08Z"
+          "action": "released",
+          "desired": "e3de7758097a24ef703a514955cb5f0b408999dd",
+          "reason": "changed",
+          "run_id": "52687993461",
+          "source": "e3de7758097a24ef703a514955cb5f0b408999dd",
+          "verified_at": "2026-12-30T05:41:45Z"
         },
         "c034e5e1c379cbd6": {
           "action": "released",
-          "desired": "9347cc80003dd740d5a5bc98616d7c2c27581fe7",
+          "desired": "e3de7758097a24ef703a514955cb5f0b408999dd",
           "reason": "changed",
-          "run_id": "52685537069",
-          "source": "9347cc80003dd740d5a5bc98616d7c2c27581fe7",
-          "verified_at": "2026-12-30T05:23:33Z"
+          "run_id": "52687993461",
+          "source": "e3de7758097a24ef703a514955cb5f0b408999dd",
+          "verified_at": "2026-12-30T05:41:45Z"
         },
         "c27a5a9b5d99f1e1": {
-          "action": "unchanged",
-          "desired": "9347cc80003dd740d5a5bc98616d7c2c27581fe7",
-          "reason": "unchanged",
-          "run_id": "52635763198",
-          "source": "61b4836db80d004318639e8c8087906d64e15930",
-          "verified_at": "2026-12-29T23:25:19Z"
+          "action": "released",
+          "desired": "e3de7758097a24ef703a514955cb5f0b408999dd",
+          "reason": "changed",
+          "run_id": "52687993461",
+          "source": "e3de7758097a24ef703a514955cb5f0b408999dd",
+          "verified_at": "2026-12-30T05:41:45Z"
         }
       },
       "private_workflows": {
@@ -201,7 +201,7 @@
           "conclusion": "success"
         }
       },
-      "released_source": "5fed1cfed98fed359841455926473452a53e65dc",
+      "released_source": "16d425e72ec2cf8136473f31a3d7bae8e2e73f7b",
       "run": "https://github.com/ziyixi/todofy/actions/runs/52685537069",
       "source": "5fed1cfed98fed359841455926473452a53e65dc",
       "unverified": {
