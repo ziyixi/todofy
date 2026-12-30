@@ -104,11 +104,11 @@
     },
     "model-router": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/52469553746",
-      "source": "7eb1fa0d3732214b9e9b490e40d59809e036bd36",
-      "verified_at": "2026-12-29T07:08:19Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/52730669247",
+      "source": "b78ea68470bd0bb2a37de82bbe26c40c8dd1cc3a",
+      "verified_at": "2026-12-30T10:28:14Z",
       "versions": {
-        "model-router": "bd3bc13f-aee1-40fc-98de-6579388b0f51"
+        "model-router": "7a322d63-6c94-49e7-a43a-36d3293e0095"
       }
     },
     "money": {
