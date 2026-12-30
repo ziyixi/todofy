@@ -11,7 +11,7 @@ import { startHarness, api, generatePath, origin, present, seedCost, testBudget 
 import { callerBudget } from '../../src/budget.ts';
 import { executeGeneration, type SpendHooks } from '../../src/generation.ts';
 import { batchReservationMicrousd, reservedCostMicrousd } from '../../src/providers/pricing.ts';
-import { estimateTokens } from '../../src/providers/usage.ts';
+import { estimateTokens, mostTokens } from '../../src/providers/usage.ts';
 import type { Store } from '../../src/store.ts';
 import type { Env } from '../../src/types.ts';
 
@@ -174,7 +174,7 @@ describe('A call whose usage may stay unknown', () => {
       harness.caller(APP, '/api/model/v1/batches', { entries: [{ id: 'e-1', request }] }, { 'x-synthetic-cut': '1' }),
     );
     release();
-    const reservation = batchReservationMicrousd(api, estimateTokens(`${INPUT}\n`) + 500, 4_000);
+    const reservation = batchReservationMicrousd(api, mostTokens(`${INPUT}\n`) + 500, 4_000);
     await vi.waitFor(async () => {
       expect(await rows()).toMatchObject([{ state: 'interrupted', cost: reservation, available: null }]);
       expect(harness.openaiBatch.cancelled).toHaveLength(1);

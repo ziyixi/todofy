@@ -37,6 +37,15 @@ export function estimateTokens(text: string): number {
   return cjk + Math.ceil(other / 3.5);
 }
 
+/**
+ * The most tokens a text should take, for a reservation its cost must stay within: two UTF-8 bytes a token. Claude's
+ * current tokenizer takes about one token per 2.5 characters of ordinary text
+ * (https://platform.claude.com/docs/en/models/overview) and more for figures, so estimateTokens falls short of it.
+ */
+export function mostTokens(text: string): number {
+  return Math.ceil(new TextEncoder().encode(text).length / 2);
+}
+
 function claudeEntry(value: Record<string, unknown>, model: string): TokenUsage {
   const uncached = tokenCount(value['input_tokens']);
   const output = tokenCount(value['output_tokens']);

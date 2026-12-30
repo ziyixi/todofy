@@ -28,7 +28,7 @@ import {
   type OpenAIBatchTerminalStatus,
 } from './providers/openai.ts';
 import { batchReservationMicrousd } from './providers/pricing.ts';
-import { addUsage, estimateTokens, zeroUsage } from './providers/usage.ts';
+import { addUsage, mostTokens, zeroUsage } from './providers/usage.ts';
 import { budgetCycle, providerStop, type Cycle } from './budget.ts';
 import { Code, RpcError, invalid, resourceId } from './errors.ts';
 import {
@@ -48,7 +48,7 @@ export const BATCH_CALL_MS = 120_000;
 const MAX_BATCH_ENTRIES = 100;
 /** Custom entry ID accepted by both Anthropic Message Batches and OpenAI Batch API. */
 const BATCH_ENTRY_ID = /^[A-Za-z0-9_-]{1,64}$/;
-/** Tokens reserved per entry beyond its text's estimate: message framing and the output format's own instructions. */
+/** Tokens reserved per entry beyond its text's: message framing and the output format's own instructions. */
 const BATCH_ENTRY_OVERHEAD_TOKENS = 500;
 
 type BatchProvider = 'anthropic' | 'openai';
@@ -92,8 +92,8 @@ function batchCallRefused(error: NonNullable<ProviderResult['error']>): RpcError
 /**
  * A private batch's entries, each checked as the caller's Generate request (validateStandaloneGenerate, validateConfig)
  * with a unique ID, the batch's one Claude or OpenAI API model, no deadline of its own and an object-root output
- * schema; and the batch's reservation: each entry's most cost (pricing.ts batchReservationMicrousd) from its text's
- * token estimate.
+ * schema; and the batch's reservation: each entry's most cost (pricing.ts batchReservationMicrousd) from the most
+ * tokens its text should take (usage.ts mostTokens).
  */
 function batchEntries(
   req: CreateBatchRequest,
@@ -124,7 +124,7 @@ function batchEntries(
     );
     const most = batchReservationMicrousd(
       model,
-      estimateTokens(text) + BATCH_ENTRY_OVERHEAD_TOKENS,
+      mostTokens(text) + BATCH_ENTRY_OVERHEAD_TOKENS,
       request.maxOutputTokens,
     );
     if (most === undefined) invalid('MODEL_CAPABILITY_UNSUPPORTED', 'Batches use priced Claude or OpenAI API models.');
