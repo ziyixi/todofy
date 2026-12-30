@@ -10,6 +10,7 @@ import {
   untilUtc,
   type Action,
   type RunningService,
+  type ServiceTestContext,
 } from '@ziyixi/service-test';
 import { reported, status } from '@ziyixi/service-test/status';
 import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
@@ -19,6 +20,7 @@ import { ask, claude } from './providers.ts';
 const CYCLE = { day: 23, time: '16:00', utc_offset: '-08:00' };
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
+const ANTHROPIC = 'https://api.anthropic.com';
 /** Slightly past model-router/worker/src/settings.ts SETTINGS_TTL_MS (30 s). */
 const SETTINGS_REFRESH_MS = 31_000;
 
@@ -195,6 +197,54 @@ serviceTest(
     expect((await call()).output).toBe('fine');
   },
 );
+
+/** Claude's answers to a batch of one entry, submitted and then ended at once with this usage. */
+function batchCosting(context: ServiceTestContext, usage: { input_tokens: number; output_tokens: number }): void {
+  const path = '/v1/messages/batches';
+  const json = { 'content-type': 'application/json' };
+  const batch = { id: 'msgbatch_1', type: 'message_batch', request_counts: {} };
+  const message = { id: 'msg_1', type: 'message', role: 'assistant', model: claude.model, stop_reason: 'end_turn' };
+  const entry = {
+    custom_id: 'one',
+    result: { type: 'succeeded', message: { ...message, content: [{ type: 'text', text: 'fine' }], usage } },
+  };
+  const ended = { ...batch, processing_status: 'ended', results_url: `${ANTHROPIC}${path}/msgbatch_1/results` };
+  onCall(context.mockHost(ANTHROPIC, 'POST', path)).willByDefault(
+    replyHttp(200, JSON.stringify({ ...batch, processing_status: 'in_progress' }), json),
+  );
+  onCall(context.mockHost(ANTHROPIC, 'GET', `${path}/msgbatch_1`)).willByDefault(
+    replyHttp(200, JSON.stringify(ended), json),
+  );
+  onCall(context.mockHost(ANTHROPIC, 'GET', `${path}/msgbatch_1/results`)).willByDefault(
+    replyHttp(200, `${JSON.stringify(entry)}\n`, { 'content-type': 'application/binary' }),
+  );
+}
+
+/** Runs a batch of one entry with this input to its end, and answers the Router's signals. */
+async function signalsAfterBatch(service: RunningService, input: string) {
+  const jobs = service.client(ModelService, { binding: { entrypoint: 'Inference', props: { app: 'private-jobs' } } });
+  const request = { model: claude.model, input, maxOutputTokens: 1000 };
+  const { name } = await jobs.createBatch({ entries: [{ id: 'one', request }] });
+  expect((await jobs.getBatch({ name })).results[0]?.generation?.output).toBe('fine');
+  return (await status(service)).signals;
+}
+
+serviceTest('reserves enough for a batch at the token rate Claude names and its whole output', async (context) => {
+  // 40,000 characters at one token per 2.5 characters, and an answer that fills its cap.
+  batchCosting(context, { input_tokens: 16_000, output_tokens: 1000 });
+  const signals = await signalsAfterBatch(await context.start(), 'Net sales 4,182.6; '.repeat(2106).slice(0, 40_000));
+  expect(signals.map(({ code }) => code)).not.toContain('budget_premise_broken');
+});
+
+serviceTest('reports budget_premise_broken for a batch that settled above its reservation', async (context) => {
+  batchCosting(context, { input_tokens: 90_000, output_tokens: 1000 });
+  expect(await signalsAfterBatch(await context.start(), 'Are you there?')).toContainEqual(
+    expect.objectContaining({
+      code: 'budget_premise_broken',
+      metrics: { calls_over_bound: 0, batches_over_reservation: 1 },
+    }),
+  );
+});
 
 serviceTest('does not report the trial runs of the owner that reached their own limit', async (context) => {
   onCall(claude.route(context)).willByDefault(claudeCosting(60_000));

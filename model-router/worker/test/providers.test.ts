@@ -12,7 +12,7 @@ import {
   refusedBeforeGeneration,
 } from '../src/providers/common.ts';
 import { generateGemini as invokeGemini } from '../src/providers/gemini.ts';
-import { claudeUsage, estimateTokens, geminiUsage } from '../src/providers/usage.ts';
+import { claudeUsage, estimateTokens, geminiUsage, mostTokens } from '../src/providers/usage.ts';
 import { embedWorkersAI } from '../src/providers/workers-ai.ts';
 import { claudeMessage, config, context, createInstruction, event, schema } from './provider-fixtures.ts';
 
@@ -720,6 +720,12 @@ describe('Workers AI embeddings', () => {
 
   it('keeps the retained CJK/3.5 estimate separate from reported consumption', () => {
     expect(estimateTokens('abcd中文')).toBe(4);
+  });
+
+  it('takes two UTF-8 bytes a token for the most a text should take', () => {
+    expect(mostTokens('')).toBe(0);
+    expect(mostTokens('abcd中文')).toBe(5);
+    expect(mostTokens('Привет')).toBe(6);
   });
 
   it('rejects incorrect dimensions instead of returning partial vectors', async () => {
