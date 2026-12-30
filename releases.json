@@ -172,7 +172,7 @@
       "private_units": {
         "b1d258fae267e79d": {
           "action": "unchanged",
-          "desired": "61b4836db80d004318639e8c8087906d64e15930",
+          "desired": "9347cc80003dd740d5a5bc98616d7c2c27581fe7",
           "reason": "unchanged",
           "run_id": "52629164914",
           "source": "44dff635dcac7ac42b0719b9cf8cda939c30dd88",
@@ -180,15 +180,15 @@
         },
         "c034e5e1c379cbd6": {
           "action": "released",
-          "desired": "61b4836db80d004318639e8c8087906d64e15930",
+          "desired": "9347cc80003dd740d5a5bc98616d7c2c27581fe7",
           "reason": "changed",
-          "run_id": "52644338523",
-          "source": "61b4836db80d004318639e8c8087906d64e15930",
-          "verified_at": "2026-12-30T00:22:23Z"
+          "run_id": "52685537069",
+          "source": "9347cc80003dd740d5a5bc98616d7c2c27581fe7",
+          "verified_at": "2026-12-30T05:23:33Z"
         },
         "c27a5a9b5d99f1e1": {
           "action": "unchanged",
-          "desired": "61b4836db80d004318639e8c8087906d64e15930",
+          "desired": "9347cc80003dd740d5a5bc98616d7c2c27581fe7",
           "reason": "unchanged",
           "run_id": "52635763198",
           "source": "61b4836db80d004318639e8c8087906d64e15930",
@@ -201,16 +201,10 @@
           "conclusion": "success"
         }
       },
-      "released_source": "e740d66b4f35f3f0b40aea6e6f39ed6245418173",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/52644338523",
-      "source": "e740d66b4f35f3f0b40aea6e6f39ed6245418173",
-      "unverified": {
-        "created_at": "2026-12-30T05:17:29Z",
-        "run_id": 52685537069,
-        "source": "5fed1cfed98fed359841455926473452a53e65dc",
-        "state": "in_progress"
-      },
-      "verified_at": "2026-12-30T00:24:22Z"
+      "released_source": "5fed1cfed98fed359841455926473452a53e65dc",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/52685537069",
+      "source": "5fed1cfed98fed359841455926473452a53e65dc",
+      "verified_at": "2026-12-30T05:26:25Z"
     },
     "recall": {
       "kind": "worker",
