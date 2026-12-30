@@ -77,6 +77,7 @@ function signals(store: Store, now: number): SignalFacts<keyof typeof SIGNALS>[]
       signal('items_rejected', {
         count: lost.reduce((sum, item) => sum + item.count, 0),
         ...causeMetrics(lost.map(({ reason, count }) => [reason, count])),
+        last_failure_ms: Math.max(...lost.map(({ lastMs }) => lastMs)),
       }),
     );
   const usedMib = store.databaseSize / MIB;

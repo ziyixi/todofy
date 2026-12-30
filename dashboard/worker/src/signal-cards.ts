@@ -27,8 +27,6 @@ export interface SignalCard extends SignalKey {
   readonly wait_minutes?: number;
   /** How long a repair may take to show, where that is longer than usual (items/cards.ts proofMs). */
   readonly proof_hours?: number;
-  /** With `proof_hours`: the metrics that rise only when it fails again, which ends that wait at once. */
-  readonly fails_again?: readonly string[];
   /** For `op`: the T1 operation, and the app that has it when that is not the card's own. */
   readonly op?: string;
   readonly op_app?: string;

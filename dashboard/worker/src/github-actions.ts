@@ -38,6 +38,7 @@
  */
 import { readCappedMessage } from '@ziyixi/proto/read-capped';
 import workflowsJson from './actions-workflows.json';
+import { LAST_FAILURE_METRIC } from './items/cards.ts';
 import { failedJobIds, jobsUrl, outOfTime, runJobs, type JobLimits, type RunJobs } from './run-jobs.ts';
 import { HOUR_MS, MINUTE_MS, iso, parseTimestamp } from './time.ts';
 
@@ -177,6 +178,8 @@ export interface ActionsRun {
   readonly conclusion: Decisive;
   /** When the run was last updated (its completion), epoch ms. */
   readonly completed_at: number;
+  /** When GitHub created it, epoch ms; none in a run kept before Home recorded it, until it is read again. */
+  readonly started_at?: number;
   /** A failed run's jobs, read once for each completion of it; null: the read failed; none before the read. */
   readonly jobs?: RunJobs | null;
 }
@@ -473,6 +476,7 @@ function decided(previous: ActionsWorkflowDoc, runs: readonly ListedRun[], now: 
     run_id: newest.id,
     conclusion: newest.conclusion as Decisive,
     completed_at: newest.completed_at,
+    started_at: newest.started_at,
     ...(same && kept.jobs !== undefined ? { jobs: kept.jobs } : {}),
   };
   const read = { workflow_id: newest.workflow_id, checked_at: now, run };
@@ -854,7 +858,10 @@ const namedHours = (
 ): Record<string, number> =>
   Object.fromEntries(workflows.slice(0, max).map(({ name, hours }) => [`${name}${suffix}`, hours]));
 
-/** A workflow whose latest decisive run failed: the conclusion as 1, the run and workflow ids, how many jobs failed. */
+/**
+ * A workflow whose latest decisive run failed: the conclusion as 1, the run and workflow ids, how many jobs failed, and
+ * when the run began, which tells a run of the repaired code from one before it (items/cards.ts failedAgain).
+ */
 function failedRunConditions(doc: ActionsDoc): ActionsCondition[] {
   const out: ActionsCondition[] = [];
   for (const { file, code } of ACTIONS_WORKFLOWS) {
@@ -867,6 +874,7 @@ function failedRunConditions(doc: ActionsDoc): ActionsCondition[] {
       run_id: run.run_id,
       ...(workflow.workflow_id === null ? {} : { workflow_id: workflow.workflow_id }),
       ...(count === 0 ? {} : { jobs_failed: count }),
+      ...(run.started_at === undefined ? {} : { [LAST_FAILURE_METRIC]: run.started_at }),
     };
     out.push(condition(code, metrics, workflow.failing_since ?? run.completed_at));
   }

@@ -84,9 +84,9 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    `RECONCILE_MAIN_CHANGED`.
    `--require-ci-success` (the workflow's `require_ci_success`, set by Deploy and the Private lane) additionally
    requires the newest completed `main` push or dispatch run of CI at the source to have succeeded
-   (`RELEASE_CI_NOT_GREEN`). A run that failed is refused at once. When GitHub lists no completed run yet, which can
-   last a minute after CI ended, `main`'s newest runs are searched too and both listings are read again for about a
-   minute before the release is refused.
+   (`RELEASE_CI_NOT_GREEN`). GitHub's listing of the commit's runs can lag behind the end of a run, so `main`'s newest
+   runs are read beside it. A run that failed is refused at once; while neither listing has a completed run, both are
+   read again for about a minute before the release is refused.
 2. Check out `source_sha` under `.release-source`. Build code, dependencies, Wrangler configs,
    generated resource inventory, and secret declarations come from that checkout (each Worker's
    `tools/cloud-config/secrets/<worker>.json`). A missing manifest stops a release, check or repair with

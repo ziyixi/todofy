@@ -398,46 +398,48 @@ describe('the failed jobs of an app, one item for all', () => {
   });
 });
 
-describe('a repaired error whose card names what only a new failure raises', () => {
-  const cards = [card({ code: 'synthetic_batches', wait_minutes: 0, proof_hours: 170, fails_again: ['count'] })];
-  const batches = (count: number, percent = 63) =>
-    condition('synthetic_batches', { metrics: { count, batch_sample: percent } });
+describe('a repaired error whose repair may take long to show', () => {
+  const cards = [card({ code: 'synthetic_batches', wait_minutes: 0, proof_hours: 170 })];
+  const batches = (count: number, last: number) =>
+    condition('synthetic_batches', { metrics: { count, last_failure_ms: last } });
   const only = (items: ItemStore) => itemOf(items, 'synthetic_batches');
-  const repaired = (store: Inbox, count: number) => {
-    see(store.items, NOW, [batches(count)], { cards });
+  const repaired = (store: Inbox) => {
+    see(store.items, NOW - HOUR, [batches(2, NOW - 2 * HOUR)], { cards });
     store.items.update(only(store.items), { state: 'fixed_pending_verify', state_at: NOW, report: report() });
     return store.items;
   };
 
-  it('stays repaired while the same failures are counted, and is a new ticket at once when there is another', () => {
+  it('keeps when something failed last as a time, and no number that is none', () => {
+    expect(evidenceOf(batches(2, NOW))).toEqual({
+      ...NO_EVIDENCE,
+      metrics: { count: 2 },
+      times: { last_failure: iso(NOW) },
+    });
+    for (const last of [Number.NaN, 1e20]) expect(evidenceOf(batches(2, last)).times).toEqual({});
+  });
+
+  it('stays repaired whatever is counted, until something fails that began after the repair', () => {
     const store = inbox();
-    const items = repaired(store, 2);
-    expect(see(items, NOW + TICK, [batches(2, 70)], { cards })).toEqual(counts({}));
-    // The oldest leaves the count.
-    expect(see(items, NOW + 2 * TICK, [batches(1)], { cards })).toEqual(counts({}));
-    expect(only(items)).toMatchObject({ state: 'fixed_pending_verify', evidence: { metrics: { count: 1 } } });
-    expect(see(items, NOW + 3 * TICK, [batches(2)], { cards })).toEqual(counts({ reopened: 1 }));
+    const items = repaired(store);
+    // Sent before the repair and settled after it, then the oldest leaves the count, then the app could not be read.
+    for (const [step, present] of [[batches(3, NOW - 1)], [batches(1, NOW - 1)], [], [batches(3, NOW - 1)]].entries())
+      expect(see(items, NOW + (step + 1) * TICK, present, { cards })).toMatchObject({ reopened: 0, created: 0 });
+    expect(only(items)).toMatchObject({ state: 'fixed_pending_verify', active: true });
+    // As many as before: one left as this one came.
+    const at = NOW + 5 * TICK;
+    expect(see(items, at, [batches(3, NOW + TICK)], { cards })).toEqual(counts({ reopened: 1 }));
     // The report stays: whoever takes it sees what was tried.
     expect(only(items)).toMatchObject({
       state: 'new',
-      state_at: NOW + 3 * TICK,
-      opened_at: NOW,
+      state_at: at,
+      opened_at: NOW - HOUR,
       report: report(),
-      evidence: { metrics: { count: 2 } },
+      evidence: { metrics: { count: 3 }, times: { last_failure: iso(NOW + TICK) } },
     });
     expect(store.readRows('SELECT via, op, result, verify FROM ops_audit')).toEqual([
       { via: 'home', op: 'verify_failed', result: 'ok', verify: 'failed' },
     ]);
-    expect(see(items, NOW + 4 * TICK, [batches(3)], { cards })).toEqual(counts({}));
-  });
-
-  it('is a new ticket when it had gone away and is back, however few there are', () => {
-    const store = inbox();
-    const items = repaired(store, 5);
-    see(items, NOW + TICK, [], { cards });
-    expect(only(items)).toMatchObject({ state: 'fixed_pending_verify', active: false });
-    expect(see(items, NOW + 2 * TICK, [batches(1)], { cards })).toEqual(counts({ reopened: 1 }));
-    expect(only(items)).toMatchObject({ state: 'new', active: true });
+    expect(see(items, at + TICK, [batches(4, at)], { cards })).toEqual(counts({}));
   });
 });
 

@@ -451,6 +451,7 @@ async function recordOverBound(
         kind: 'call',
         costMicrousd: call.cost,
         boundMicrousd: bound,
+        sentMs: call.started,
       });
   } catch {
     // Evidence only: an unreadable budget or a failed write never changes the call's answer.

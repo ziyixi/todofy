@@ -393,6 +393,7 @@ async function recountBatch(batch: {
     kind: 'batch',
     costMicrousd: final,
     boundMicrousd: row.costMicrousd,
+    sentMs: row.startedMs,
   } as const;
   await store.recordPremiseBreach(breach);
 }

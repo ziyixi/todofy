@@ -41,8 +41,6 @@ const isKey = (value: unknown): boolean =>
   typeof value.source === 'string' &&
   typeof value.code === 'string' &&
   isOpsCode(value.code);
-const isCodes = (value: unknown): boolean =>
-  Array.isArray(value) && value.length > 0 && value.every((code) => typeof code === 'string' && isOpsCode(code));
 const isKeys = (value: unknown): boolean => Array.isArray(value) && value.length > 0 && value.every(isKey);
 
 /** Each field a card may have, whether its value is one, and whether every card has it. */
@@ -55,7 +53,6 @@ const FIELDS: Readonly<Record<keyof PrivateCard, readonly [valid: (value: unknow
   loss_text: [isText],
   wait_minutes: [(value) => isWhole(value, 0, WAIT_MAX_MINUTES)],
   proof_hours: [(value) => isWhole(value, 1, PROOF_MAX_HOURS)],
-  fails_again: [isCodes],
   op: [isText],
   op_app: [isText],
   // The ops calls carry no longer one.
@@ -81,7 +78,6 @@ function isCard(value: unknown): value is PrivateCard {
     (repair === 'op') === 'op' in value &&
     (repair === 'owner') === 'owner_step' in value &&
     (repair === 'self') === !('wait_minutes' in value) &&
-    'proof_hours' in value === 'fails_again' in value &&
     (repair !== 'self' || !('proof_hours' in value))
   );
 }

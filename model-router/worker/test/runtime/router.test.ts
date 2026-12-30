@@ -883,12 +883,13 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     expect(JSON.stringify(status)).not.toContain('Synthetic private Ops input');
 
     // A call this cycle above mailsort's $0.05 per_call_usd warns until the bound is raised past it.
+    const sent = Date.now();
     await harness.db
       .prepare(
         `INSERT INTO budget_breaches (month,app,kind,count,max_microusd,bound_microusd,last_ms)
           VALUES (?,'mailsort','call',1,70000,50000,?)`,
       )
-      .bind(budgetCycle(testBudget, Date.now()).name, Date.now())
+      .bind(budgetCycle(testBudget, sent).name, sent)
       .run();
     try {
       const broken = (await (await ops.fetch(origin)).json()) as {
@@ -898,7 +899,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
       expect(broken.counters.budget_calls_over_bound_cycle).toBe(1);
       expect(broken.signals).toContainEqual({
         code: 'budget_premise_broken',
-        metrics: { calls_over_bound: 1, batches_over_reservation: 0, call_mailsort: 40 },
+        metrics: { calls_over_bound: 1, batches_over_reservation: 0, call_mailsort: 40, last_failure_ms: sent },
       });
     } finally {
       await harness.db.prepare('DELETE FROM budget_breaches').run();

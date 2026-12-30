@@ -218,7 +218,7 @@ describe('one item of 事项', () => {
       evidence: {
         codes: [],
         metrics: { calls_over_bound: 1, batches_over_reservation: 2, batch_private_jobs: 63, call_mailsort: 40 },
-        times: {},
+        times: { last_failure: '2026-10-01T08:00:00.000Z' },
         ids: {},
       },
     });
@@ -226,7 +226,8 @@ describe('one item of 事项', () => {
     expect(evidence).toHaveTextContent('批量超过预留的私有批量任务：最贵的一次超出 63%');
     expect(evidence).toHaveTextContent('单次调用超过上限的邮件 › 分拣：最贵的一次超出 40%');
     expect(evidence).toHaveTextContent('超过预留的批量2');
-    expect(evidence).not.toHaveTextContent(/batch_|call_/);
+    expect(evidence).toHaveTextContent('最近一次失败开始于');
+    expect(evidence).not.toHaveTextContent(/batch_|call_|last_/);
   });
 
   it('names the providers whose model calls have no known end, and how old the oldest is', async () => {

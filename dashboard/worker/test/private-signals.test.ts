@@ -21,7 +21,7 @@ const QUIET = { source: 'demo-one', code: 'synthetic_idle', name: '没事', loss
 
 describe('the pushed private cards', () => {
   it('stand beside the public ones, which gain the private causes that explain them', () => {
-    const stuck = { ...STUCK, proof_hours: 48, fails_again: ['count'] };
+    const stuck = { ...STUCK, proof_hours: 48 };
     const cause = { source: 'demo-one', code: 'synthetic_stuck' };
     const follows = { ...QUIET, caused_by: [cause, { source: 'fleet', code: 'host_missing' }] };
     const joined = withPrivateSignals(
@@ -55,14 +55,11 @@ describe('the pushed private cards', () => {
       text([{ ...STUCK, name: '长'.repeat(301) }]),
       text([{ ...STUCK, wait_minutes: -1 }]),
       text([{ ...STUCK, stage: 'mail/inbound' }]),
-      // A repair's own time goes with what shows a new failure sooner, and is for an error somebody repairs.
-      text([{ ...STUCK, proof_hours: 48 }]),
-      text([{ ...STUCK, fails_again: ['count'] }]),
-      text([{ ...STUCK, proof_hours: 0, fails_again: ['count'] }]),
-      text([{ ...STUCK, proof_hours: 961, fails_again: ['count'] }]),
-      text([{ ...STUCK, proof_hours: 48, fails_again: [] }]),
-      text([{ ...STUCK, proof_hours: 48, fails_again: ['Bad Code'] }]),
-      text([{ ...QUIET, proof_hours: 48, fails_again: ['count'] }]),
+      // A repair's own time is whole hours, and for an error somebody repairs.
+      text([{ ...STUCK, proof_hours: 0 }]),
+      text([{ ...STUCK, proof_hours: 961 }]),
+      text([{ ...STUCK, proof_hours: '48' }]),
+      text([{ ...QUIET, proof_hours: 48 }]),
       text([untold]),
       text([unwaited]),
       text([{ ...STUCK, repair: 'op' }]),

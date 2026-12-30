@@ -216,25 +216,23 @@ def _checked_receipt_source(github: Api, repository: str, sha: str, main_sha: st
 
 # GitHub's listing of one commit's runs can lack a run that just completed: on 2026-12-30 a repair's release, 58 seconds
 # after its green CI, was refused for that and went live an hour later. The listing of main's newest runs, which Deploy
-# plans by, had it by then, so a commit without a completed run is looked up there too, and both are read again after
-# each of these waits.
+# plans by, had it by then, so both are read, and again after each of these waits while neither has a completed run.
 CI_LISTED_SECONDS = (5, 10, 20, 30)
 RECENT_CI_RUNS = 20
 
 
 def require_green_ci(github: Api, repository: str, sha: str) -> None:
-    """The newest completed main push or dispatch run of CI at the source must have succeeded; one that failed is
-    refused at once, a source without one after CI_LISTED_SECONDS. No listing is filtered by status, which GitHub's
+    """The newest completed main push or dispatch run of CI at the source, and its latest attempt, must have succeeded;
+    one that failed is refused at once, a source without one after CI_LISTED_SECONDS. No listing is filtered by status, which GitHub's
     index can apply half an hour and more after a run completed."""
     listings = (f"head_sha={sha}&branch=main&per_page=50", f"branch=main&per_page={RECENT_CI_RUNS}")
     for wait in (0, *CI_LISTED_SECONDS):
         if wait:
             github.sleep(wait)
-        for query in listings:
-            if runs := _completed_ci_runs(github, repository, sha, query):
-                if max(runs, key=lambda value: value["id"]).get("conclusion") != "success":
-                    raise ReleaseError("RELEASE_CI_NOT_GREEN")
-                return
+        if runs := [run for query in listings for run in _completed_ci_runs(github, repository, sha, query)]:
+            if max(runs, key=lambda run: (run["id"], run.get("run_attempt") or 1)).get("conclusion") != "success":
+                raise ReleaseError("RELEASE_CI_NOT_GREEN")
+            return
     raise ReleaseError("RELEASE_CI_NOT_GREEN")
 
 

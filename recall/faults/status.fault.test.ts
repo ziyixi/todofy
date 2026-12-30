@@ -86,10 +86,10 @@ serviceTest('says when an upload loses invalid items, naming the reason, until a
   };
   expect((await sendBatch(service, [invalid], now)).status).toBe(200);
   expect(await reported(service)).toContain('items_rejected');
-  // The count is what tells Home that more was refused after a repair (its card's fails_again).
-  expect((await status(service)).signals).toContainEqual(
-    expect.objectContaining({ code: 'items_rejected', metrics: { count: 1, cause_invalid_item: 1 } }),
-  );
+  // The time tells Home whether something was refused after a repair (its card's proof_hours).
+  const { metrics } = (await status(service)).signals.find(({ code }) => code === 'items_rejected') ?? {};
+  expect(metrics).toEqual({ count: 1, cause_invalid_item: 1, last_failure_ms: expect.any(Number) as number });
+  expect(metrics?.last_failure_ms).toBeGreaterThanOrEqual(now);
 
   await service.advanceClock(25 * HOUR);
   expect(await reported(service)).not.toContain('items_rejected');

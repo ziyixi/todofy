@@ -13,6 +13,7 @@ const healthy: AppFacts = {
   flows: 3,
   activeRuns: 0,
   failedRuns: 0,
+  lastFailure: null,
   failures: {},
   stuckFlows: [],
   restoring: false,
@@ -36,6 +37,7 @@ it('reports access_not_configured, run_failed, start_stuck and maintenance_mode'
       accessProblems: ['access_audience'],
       failedRuns: 2,
       failures: { watch_unavailable: 2 },
+      lastFailure: NOW,
       stuckFlows: ['RATE-limited'],
       restoring: true,
     },
@@ -44,7 +46,10 @@ it('reports access_not_configured, run_failed, start_stuck and maintenance_mode'
   const codes = status.signals.map(({ code }) => code);
   expect(codes).toContain('access_not_configured');
   expect(status.signals).toContainEqual(
-    expect.objectContaining({ code: 'run_failed', metrics: { count: 2, cause_watch_unavailable: 2 } }),
+    expect.objectContaining({
+      code: 'run_failed',
+      metrics: { count: 2, cause_watch_unavailable: 2, last_failure_ms: NOW },
+    }),
   );
   expect(status.signals).toContainEqual(
     expect.objectContaining({ code: 'start_stuck', metrics: { count: 1, cause_rate_limited: 1 } }),
@@ -65,6 +70,7 @@ it('counts the runs that failed in the last seven days, until they are tried aga
     db.run("UPDATE runs SET state='failed',ended=?,due=NULL,retryable=1 WHERE id=?", ended, id);
   }
   expect(db.failedCount(NOW)).toBe(1);
+  expect(db.lastFailure()).toBe(NOW - 7 * DAY);
   db.run(
     `INSERT INTO run_steps (run_id,step,position,state,started,ended,tries,input,output,line,failure,attempted)
     VALUES ('recent','read',0,'failed',?,?,1,'{}','{}','','not_found',?)`,
@@ -76,6 +82,7 @@ it('counts the runs that failed in the last seven days, until they are tried aga
   const recent = db.find('recent');
   if (recent) db.retry(recent, NOW);
   expect(db.failedCount(NOW)).toBe(0);
+  expect(db.lastFailure()).toBe(NOW - 7 * DAY - 1);
 });
 
 it('counts a flow as stuck after two hours without an answer, or when its source never gave one', () => {

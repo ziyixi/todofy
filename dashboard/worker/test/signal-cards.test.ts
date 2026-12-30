@@ -126,8 +126,7 @@ describe("Home's own cards", () => {
   it('give a repair of a scheduled workflow until its next run is overdue, unless that is within a day', () => {
     for (const { name, overdue_hours } of ACTIONS_WORKFLOWS) {
       const card = cardOf(SIGNAL_CARDS, 'dashboard', `actions_${name}_failed`);
-      const own = overdue_hours > 24 ? [overdue_hours, ['run_id']] : [undefined, undefined];
-      expect([card?.proof_hours, card?.fails_again], name).toEqual(own);
+      expect(card?.proof_hours, name).toBe(overdue_hours > 24 ? overdue_hours : undefined);
     }
   });
 

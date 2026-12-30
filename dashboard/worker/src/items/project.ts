@@ -20,8 +20,8 @@
  *   its time is over. Each opening is kept (`openings`): what comes back often is one to find the root cause of.
  * - An absent condition is marked recovered only when `resolved` says so (the strip's own rule, state-views.ts
  *   attentionResolved): an unavailable source is not recovery.
- * - A repaired item whose error happened again, as its card's `fails_again` metrics tell, is new again at once; the
- *   guardrails end the time any other repair has to show (cards.ts proofMs).
+ * - A repaired item whose repair may take long to show (its card's `proof_hours`) is new again as soon as something
+ *   fails that began after the repair (cards.ts failedAgain); the guardrails end the time every repair has (proofMs).
  * - A shelved item whose shelving ended is new again, and one whose condition changed and is as bad as it gets now (Seen) or
  *   was joined by another failed job is at once: the owner set aside something else. A new or reopened item whose signal an
  *   operation on another item expected is linked to that item while the expectation holds.
@@ -38,7 +38,16 @@ import { almostUsedUp, signature } from '../attention-state.ts';
 import { newId } from '../guardrails/tokens.ts';
 import { HOUR_MS } from '../time.ts';
 import { decide, DROPPED_REASON, type ItemEvent } from './machine.ts';
-import { cardOf, causeOf, failedAgain, keyOf, waitOf, type Cards } from './cards.ts';
+import {
+  cardOf,
+  causeOf,
+  failedAgain,
+  keyOf,
+  LAST_FAILURE_METRIC,
+  LAST_FAILURE_TIME,
+  waitOf,
+  type Cards,
+} from './cards.ts';
 import { checkEvidence, ITEMS_MAX, NO_EVIDENCE, OPEN_STATES, type Evidence, type Item } from './schema.ts';
 import { newEtag, type ItemStore, type ItemUpdate, type Sighting } from './store.ts';
 
@@ -95,10 +104,18 @@ export type InboxCondition = Pick<OpsReportItem, 'source' | 'code' | 'metrics'> 
 const iso = (at: number): string => new Date(at).toISOString();
 const key = keyOf;
 
-/** What an item keeps of a condition: its metrics and ids, and its producer's `since` when it has one (and see withJoined). */
-export function evidenceOf(condition: InboxCondition): Evidence {
-  const times = typeof condition.since === 'string' ? { since: condition.since } : {};
-  return checkEvidence({ codes: [], metrics: condition.metrics, times, ids: condition.ids ?? {} }) ?? NO_EVIDENCE;
+/**
+ * What an item keeps of a condition: its metrics and ids, and as times its producer's `since` and LAST_FAILURE_METRIC when
+ * it has them (and see withJoined).
+ */
+export function evidenceOf({ metrics: reported, since, ids = {} }: InboxCondition): Evidence {
+  const { [LAST_FAILURE_METRIC]: last, ...metrics } = reported;
+  const times = {
+    ...(typeof since === 'string' ? { since } : {}),
+    // An app's number may be no time at all.
+    ...(last === undefined || Number.isNaN(new Date(last).getTime()) ? {} : { [LAST_FAILURE_TIME]: iso(last) }),
+  };
+  return checkEvidence({ codes: [], metrics, times, ids }) ?? NO_EVIDENCE;
 }
 
 /** The fields the strip's signature reads (attention-state.ts). */
@@ -251,7 +268,7 @@ function seenAgain(run: ProjectionRun, found: Item, condition: InboxCondition): 
   const evidence = withJoined(found.code, evidenceOf(condition), joinedAt);
   const reopen = reopens(found, changed, now);
   const risen = changed && (condition.observed === 'critical' || almostUsedUp(condition));
-  const again = failedAgain(cardOf(cards, found.app, found.code), found, evidence.metrics);
+  const again = failedAgain(cardOf(cards, found.app, found.code), found, evidence, now);
   const item = moved(run, found, { reopen, joined, risen, again });
   const update: ItemUpdate = {
     ...(JSON.stringify(item.evidence) === JSON.stringify(evidence) ? {} : { evidence }),

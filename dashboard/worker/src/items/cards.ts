@@ -53,20 +53,30 @@ export function handlerOf(card: SignalCard | undefined, item: Item, opReady: boo
   return card?.repair === 'op' && opReady && !recurs(item, now) ? 'home' : 'claude';
 }
 
-/** How long a repair of the card's error has to show: the card's own time, else PROOF_NOW_MS or PROOF_MS. */
-export function proofMs(card: SignalCard | undefined): number {
-  if (card?.proof_hours !== undefined) return card.proof_hours * HOUR_MS;
-  return card?.loss === 'now' ? PROOF_NOW_MS : PROOF_MS;
-}
+/** How long most repairs of such an error have to show. */
+const usualProofMs = (card: SignalCard | undefined): number => (card?.loss === 'now' ? PROOF_NOW_MS : PROOF_MS);
+
+/** How long a repair of the card's error has to show: the card's own time, else the usual one. */
+export const proofMs = (card: SignalCard | undefined): number =>
+  card?.proof_hours === undefined ? usualProofMs(card) : card.proof_hours * HOUR_MS;
 
 /**
- * Whether the error of a repaired item, seen now with `metrics`, happened again since the repair, so that its card's
- * `proof_hours` are no reason to wait: a metric that only a new failure raises (`fails_again`) is higher than the
- * item's evidence has it, or the error had gone away and is back.
+ * The metric with which a signal says when the last of what failed had begun, epoch ms, and the evidence time an item
+ * keeps of it (project.ts evidenceOf).
  */
-export function failedAgain(card: SignalCard | undefined, item: Item, metrics: Evidence['metrics']): boolean {
-  if (item.state !== 'fixed_pending_verify' || card?.fails_again === undefined) return false;
-  return !item.active || card.fails_again.some((name) => (metrics[name] ?? 0) > (item.evidence.metrics[name] ?? 0));
+export const LAST_FAILURE_METRIC = 'last_failure_ms';
+export const LAST_FAILURE_TIME = 'last_failure';
+
+/**
+ * Whether the error of a repaired item, seen now with `evidence`, is no reason to wait for its card's `proof_hours`:
+ * what failed last had begun after the repair. How many failed cannot tell: what was under way at the repair may still
+ * fail after it, and old failures leave a count as new ones come. A signal that does not say when gives a repair the
+ * usual time.
+ */
+export function failedAgain(card: SignalCard | undefined, item: Item, { times }: Evidence, now: number): boolean {
+  if (item.state !== 'fixed_pending_verify' || card?.proof_hours === undefined) return false;
+  const last = times[LAST_FAILURE_TIME];
+  return last === undefined ? now - item.state_at >= usualProofMs(card) : Date.parse(last) > item.state_at;
 }
 
 export { cardOf };

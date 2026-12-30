@@ -19,7 +19,9 @@ import { ask, claude } from './providers.ts';
 /** When the synthetic budgets' cycles start. */
 const CYCLE = { day: 23, time: '16:00', utc_offset: '-08:00' };
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const TIME = expect.any(Number) as number;
 const ANTHROPIC = 'https://api.anthropic.com';
 /** Slightly past model-router/worker/src/settings.ts SETTINGS_TTL_MS (30 s). */
 const SETTINGS_REFRESH_MS = 31_000;
@@ -172,7 +174,7 @@ serviceTest(
       expect.objectContaining({
         code: 'budget_premise_broken',
         // $0.25 against a bound of $0.20.
-        metrics: { calls_over_bound: 1, batches_over_reservation: 0, call_private_jobs: 25 },
+        metrics: { calls_over_bound: 1, batches_over_reservation: 0, call_private_jobs: 25, last_failure_ms: TIME },
       }),
     );
     expect(await reported(service)).not.toContain('caller_spend_limit');
@@ -221,11 +223,12 @@ function batchCosting(context: ServiceTestContext, usage: { input_tokens: number
   );
 }
 
-/** Runs a batch of one entry with this input to its end, and answers the Router's signals. */
-async function signalsAfterBatch(service: RunningService, input: string) {
+/** Runs a batch of one entry with this input to its end after `lasting`, and answers the Router's signals. */
+async function signalsAfterBatch(service: RunningService, input: string, lasting = 0) {
   const jobs = service.client(ModelService, { binding: { entrypoint: 'Inference', props: { app: 'private-jobs' } } });
   const request = { model: claude.model, input, maxOutputTokens: 1000 };
   const { name } = await jobs.createBatch({ entries: [{ id: 'one', request }] });
+  if (lasting > 0) await service.advanceClock(lasting);
   expect((await jobs.getBatch({ name })).results[0]?.generation?.output).toBe('fine');
   return (await status(service)).signals;
 }
@@ -240,12 +243,18 @@ serviceTest('reserves enough for a batch at the token rate Claude names and its 
 serviceTest('reports budget_premise_broken for a batch that settled above its reservation', async (context) => {
   // $0.00475 against the $0.000282 that 507 tokens and an answer of 1,000 can cost.
   batchCosting(context, { input_tokens: 90_000, output_tokens: 1000 });
-  expect(await signalsAfterBatch(await context.start(), 'Are you there?')).toContainEqual(
-    expect.objectContaining({
-      code: 'budget_premise_broken',
-      metrics: { calls_over_bound: 0, batches_over_reservation: 1, batch_private_jobs: 1585 },
-    }),
-  );
+  const sent = Date.now();
+  const signals = await signalsAfterBatch(await context.start(), 'Are you there?', 3 * HOUR);
+  const { metrics } = signals.find(({ code }) => code === 'budget_premise_broken') ?? {};
+  expect(metrics).toEqual({
+    calls_over_bound: 0,
+    batches_over_reservation: 1,
+    batch_private_jobs: 1585,
+    last_failure_ms: TIME,
+  });
+  // When it was sent and its reservation made, not when it settled: that tells whether a repair could have helped it.
+  expect(metrics?.last_failure_ms).toBeGreaterThanOrEqual(sent);
+  expect(metrics?.last_failure_ms).toBeLessThan(sent + HOUR);
 });
 
 serviceTest('does not report the trial runs of the owner that reached their own limit', async (context) => {

@@ -367,6 +367,13 @@ export class Store extends MeteredStore {
     return Object.fromEntries(rows.map(({ failure, n }) => [failure, n]));
   }
 
+  /** When a run failed last. One that is tried again and fails again counts anew. */
+  lastFailure(): number | null {
+    return (
+      this.one<{ ended: number | null }>("SELECT MAX(ended) AS ended FROM runs WHERE state='failed'")?.ended ?? null
+    );
+  }
+
   lastRunTime(flow: string): number | null {
     return (
       this.one<{ started: number | null }>('SELECT MAX(started) AS started FROM runs WHERE flow=?', flow)?.started ??

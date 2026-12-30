@@ -85,6 +85,7 @@ export class FlowsState extends DurableObject<Env> {
       activeRuns: this.store.totalActive(),
       failedRuns: this.store.failedCount(now),
       failures: this.store.failures(now),
+      lastFailure: this.store.lastFailure(),
       stuckFlows: stuckFlows(this.store, now),
       ...this.backup.report(now),
     };

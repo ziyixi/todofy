@@ -233,7 +233,10 @@ const LIMITED_COST: Record<SpendProvider, string> = {
   anthropic: limitedCostSql("model GLOB 'claude-*'"),
   gemini: limitedCostSql("model GLOB 'gemini-*'"),
 };
-/** A recorded breach with the bound its largest estimate was over: the caller's per_call_usd then, or the reservation. */
+/**
+ * A recorded breach with the bound its largest estimate was over: the caller's per_call_usd then, or the reservation. Its
+ * `lastMs` is when the last call or batch to break it was sent, which is when its bound was set.
+ */
 export interface RecordedBreach extends PremiseBreach {
   boundMicrousd: number;
 }
@@ -318,13 +321,18 @@ export class Store {
   }
 
   /** Records one breach of a budget premise (budget.ts PremiseKind) in its cycle (migration 0009). */
-  async recordPremiseBreach(
-    breach: { cycle: string; app: string; kind: PremiseKind; costMicrousd: number; boundMicrousd: number },
-    now = Date.now(),
-  ): Promise<void> {
-    const { cycle, app, kind, costMicrousd, boundMicrousd } = breach;
+  async recordPremiseBreach(breach: {
+    cycle: string;
+    app: string;
+    kind: PremiseKind;
+    costMicrousd: number;
+    boundMicrousd: number;
+    /** When the call or batch was sent. */
+    sentMs: number;
+  }): Promise<void> {
+    const { cycle, app, kind, costMicrousd, boundMicrousd, sentMs } = breach;
     await this.env.DB.prepare(PREMISE_BREACH_UPSERT)
-      .bind(cycle, app, kind, Math.round(costMicrousd), Math.round(boundMicrousd), now)
+      .bind(cycle, app, kind, Math.round(costMicrousd), Math.round(boundMicrousd), sentMs)
       .run();
   }
   /**
