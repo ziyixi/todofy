@@ -337,6 +337,8 @@ test = "mail-hero/faults/mail-hero.fault.test.ts"
 | `loss` | What the owner is missing: something at once (`now`), something once it lasts (`later`), or nothing they would notice (`nothing`, whose repair is `self`). It orders the inbox |
 | `repair` | `self`: it passes, nobody acts. `op`: `op` names a ready T1 [operation](#operations) of the app (`op_app`: of another one). `claude`: the repair run changes the code or the configuration. `owner`: only they can, and `owner_step` is their smallest step; for a login that is theirs, money, a permission or deleting data |
 | `wait_minutes` | How long Home waits first, 0 to 10080. Default 30 |
+| `proof_hours` | How long a repair may take to show, 1 to 960, where a good one shows later than usual (three hours for `now`, else 24): the error counts the last days, or its check runs once a day or less. Home hands it out again only after that |
+| `fails_again` | Goes with `proof_hours`: the signal's metrics that only a new failure raises. When one rises after a repair, Home hands the error out again at once |
 | `caused_by` | The errors this one follows from (`source` defaults to the card's own). While one of them is open, and for an hour after, this one belongs to it. No circles |
 | `dependencies` | The app's `[[dependencies]]` whose failure this card reports, `<app>/<id>` |
 | `stage` | The flow stage that shows it, `<flow>/<stage>`. Without one only the app's own page does |

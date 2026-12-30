@@ -13,7 +13,7 @@ import {
   serviceTest,
   type RunningService,
 } from '@ziyixi/service-test';
-import { causes, reported } from '@ziyixi/service-test/status';
+import { causes, reported, status } from '@ziyixi/service-test/status';
 import { DAY, delivered, env, forwarding, mail, MINUTES, opened, quiet, storage, target } from './mail.ts';
 
 const HOUR = 60 * MINUTES;
@@ -66,8 +66,16 @@ serviceTest('says that the day’s share of mail is nearly, then wholly used, fo
   await service.receiveMail(mail('second'));
   expect(await reported(service)).toContain('ingest_quota_80');
   expect(await reported(service)).not.toContain('ingest_rejecting');
-  await service.receiveMail(mail('third')).catch(() => undefined);
-  expect(await reported(service)).toContain('ingest_rejecting');
+  // The count is what tells Home that more was refused after a repair (its card's fails_again).
+  for (const [name, count] of [
+    ['third', 1],
+    ['fourth', 2],
+  ] as const) {
+    await service.receiveMail(mail(name)).catch(() => undefined);
+    expect((await status(service)).signals).toContainEqual(
+      expect.objectContaining({ code: 'ingest_rejecting', metrics: { count } }),
+    );
+  }
   await service.advanceClock(DAY);
   const next = await reported(service);
   expect(next).not.toContain('ingest_quota_80');

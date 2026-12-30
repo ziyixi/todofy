@@ -24,7 +24,7 @@ import { OPS_APPS } from '../src/ops-client.ts';
 import { REGISTRY } from '../src/registry.ts';
 import { closeStores } from './backup-fixture.ts';
 import { card, DAY, NOW, report } from './items-fixture.ts';
-import { condition, counts, HOUR, inbox, itemOf, opened, see, TICK } from './items-store-fixture.ts';
+import { condition, counts, HOUR, inbox, itemOf, opened, see, TICK, type Inbox } from './items-store-fixture.ts';
 
 afterEach(closeStores);
 
@@ -395,6 +395,49 @@ describe('the failed jobs of an app, one item for all', () => {
     items.update(only(items), { state: 'harmless', harmless_until: NOW + DAY });
     expect(reopenJoined(items, only(items), NOW + 2 * TICK, NOW + 3 * TICK)).toMatchObject({ state: 'harmless' });
     expect(only(items)).toMatchObject({ state: 'harmless' });
+  });
+});
+
+describe('a repaired error whose card names what only a new failure raises', () => {
+  const cards = [card({ code: 'synthetic_batches', wait_minutes: 0, proof_hours: 170, fails_again: ['count'] })];
+  const batches = (count: number, percent = 63) =>
+    condition('synthetic_batches', { metrics: { count, batch_sample: percent } });
+  const only = (items: ItemStore) => itemOf(items, 'synthetic_batches');
+  const repaired = (store: Inbox, count: number) => {
+    see(store.items, NOW, [batches(count)], { cards });
+    store.items.update(only(store.items), { state: 'fixed_pending_verify', state_at: NOW, report: report() });
+    return store.items;
+  };
+
+  it('stays repaired while the same failures are counted, and is a new ticket at once when there is another', () => {
+    const store = inbox();
+    const items = repaired(store, 2);
+    expect(see(items, NOW + TICK, [batches(2, 70)], { cards })).toEqual(counts({}));
+    // The oldest leaves the count.
+    expect(see(items, NOW + 2 * TICK, [batches(1)], { cards })).toEqual(counts({}));
+    expect(only(items)).toMatchObject({ state: 'fixed_pending_verify', evidence: { metrics: { count: 1 } } });
+    expect(see(items, NOW + 3 * TICK, [batches(2)], { cards })).toEqual(counts({ reopened: 1 }));
+    // The report stays: whoever takes it sees what was tried.
+    expect(only(items)).toMatchObject({
+      state: 'new',
+      state_at: NOW + 3 * TICK,
+      opened_at: NOW,
+      report: report(),
+      evidence: { metrics: { count: 2 } },
+    });
+    expect(store.readRows('SELECT via, op, result, verify FROM ops_audit')).toEqual([
+      { via: 'home', op: 'verify_failed', result: 'ok', verify: 'failed' },
+    ]);
+    expect(see(items, NOW + 4 * TICK, [batches(3)], { cards })).toEqual(counts({}));
+  });
+
+  it('is a new ticket when it had gone away and is back, however few there are', () => {
+    const store = inbox();
+    const items = repaired(store, 5);
+    see(items, NOW + TICK, [], { cards });
+    expect(only(items)).toMatchObject({ state: 'fixed_pending_verify', active: false });
+    expect(see(items, NOW + 2 * TICK, [batches(1)], { cards })).toEqual(counts({ reopened: 1 }));
+    expect(only(items)).toMatchObject({ state: 'new', active: true });
   });
 });
 

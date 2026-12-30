@@ -171,7 +171,8 @@ serviceTest(
     expect((await status(service)).signals).toContainEqual(
       expect.objectContaining({
         code: 'budget_premise_broken',
-        metrics: { calls_over_bound: 1, batches_over_reservation: 0 },
+        // $0.25 against a bound of $0.20.
+        metrics: { calls_over_bound: 1, batches_over_reservation: 0, call_private_jobs: 25 },
       }),
     );
     expect(await reported(service)).not.toContain('caller_spend_limit');
@@ -237,11 +238,12 @@ serviceTest('reserves enough for a batch at the token rate Claude names and its 
 });
 
 serviceTest('reports budget_premise_broken for a batch that settled above its reservation', async (context) => {
+  // $0.00475 against the $0.000282 that 507 tokens and an answer of 1,000 can cost.
   batchCosting(context, { input_tokens: 90_000, output_tokens: 1000 });
   expect(await signalsAfterBatch(await context.start(), 'Are you there?')).toContainEqual(
     expect.objectContaining({
       code: 'budget_premise_broken',
-      metrics: { calls_over_bound: 0, batches_over_reservation: 1 },
+      metrics: { calls_over_bound: 0, batches_over_reservation: 1, batch_private_jobs: 1585 },
     }),
   );
 });

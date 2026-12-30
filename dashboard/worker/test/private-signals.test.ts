@@ -21,13 +21,14 @@ const QUIET = { source: 'demo-one', code: 'synthetic_idle', name: '没事', loss
 
 describe('the pushed private cards', () => {
   it('stand beside the public ones, which gain the private causes that explain them', () => {
+    const stuck = { ...STUCK, proof_hours: 48, fails_again: ['count'] };
     const cause = { source: 'demo-one', code: 'synthetic_stuck' };
     const follows = { ...QUIET, caused_by: [cause, { source: 'fleet', code: 'host_missing' }] };
     const joined = withPrivateSignals(
       registry,
-      text([{ ...STUCK, explains: [{ source: 'fleet', code: 'workload_job_failed' }] }, follows]),
+      text([{ ...stuck, explains: [{ source: 'fleet', code: 'workload_job_failed' }] }, follows]),
     );
-    expect(cardOf(joined.signals, 'demo-one', 'synthetic_stuck')).toEqual(STUCK);
+    expect(cardOf(joined.signals, 'demo-one', 'synthetic_stuck')).toEqual(stuck);
     expect(cardOf(joined.signals, 'demo-one', 'synthetic_idle')).toEqual(follows);
     const before = cardOf(registry.signals, 'fleet', 'workload_job_failed');
     const explained = cardOf(joined.signals, 'fleet', 'workload_job_failed');
@@ -54,6 +55,14 @@ describe('the pushed private cards', () => {
       text([{ ...STUCK, name: '长'.repeat(301) }]),
       text([{ ...STUCK, wait_minutes: -1 }]),
       text([{ ...STUCK, stage: 'mail/inbound' }]),
+      // A repair's own time goes with what shows a new failure sooner, and is for an error somebody repairs.
+      text([{ ...STUCK, proof_hours: 48 }]),
+      text([{ ...STUCK, fails_again: ['count'] }]),
+      text([{ ...STUCK, proof_hours: 0, fails_again: ['count'] }]),
+      text([{ ...STUCK, proof_hours: 961, fails_again: ['count'] }]),
+      text([{ ...STUCK, proof_hours: 48, fails_again: [] }]),
+      text([{ ...STUCK, proof_hours: 48, fails_again: ['Bad Code'] }]),
+      text([{ ...QUIET, proof_hours: 48, fails_again: ['count'] }]),
       text([untold]),
       text([unwaited]),
       text([{ ...STUCK, repair: 'op' }]),

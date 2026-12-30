@@ -5,13 +5,16 @@
  */
 import { cardOf, ANY_SOURCE, type SignalCard } from '../signal-cards.ts';
 import { MINUTE_MS, HOUR_MS } from '../time.ts';
-import { openAsk, recurs, type Handler, type Item } from './schema.ts';
+import { openAsk, recurs, type Evidence, type Handler, type Item } from './schema.ts';
 
 /** An unknown code waits this long: an app's release comes before Home's (docs/ci-cd.md), which brings the card. */
 export const UNKNOWN_WAIT_MS = 2 * HOUR_MS;
 /** A card's operation runs at most so often for one item within the recurrence window; then the repair run takes it. */
 export const OP_TRIES = 2;
-/** A repair has this long to show before its item is one to repair again: something missing now, or anything else. */
+/**
+ * A repair has this long to show before its item is one to repair again: something missing now, or anything else. A card
+ * whose error can only go away later, by a daily check or at the end of a week's count, says how long (`proof_hours`).
+ */
 export const PROOF_NOW_MS = 3 * HOUR_MS;
 export const PROOF_MS = 24 * HOUR_MS;
 
@@ -50,9 +53,20 @@ export function handlerOf(card: SignalCard | undefined, item: Item, opReady: boo
   return card?.repair === 'op' && opReady && !recurs(item, now) ? 'home' : 'claude';
 }
 
-/** How long a repair of `item` has to show (PROOF_NOW_MS, PROOF_MS). */
+/** How long a repair of the card's error has to show: the card's own time, else PROOF_NOW_MS or PROOF_MS. */
 export function proofMs(card: SignalCard | undefined): number {
+  if (card?.proof_hours !== undefined) return card.proof_hours * HOUR_MS;
   return card?.loss === 'now' ? PROOF_NOW_MS : PROOF_MS;
+}
+
+/**
+ * Whether the error of a repaired item, seen now with `metrics`, happened again since the repair, so that its card's
+ * `proof_hours` are no reason to wait: a metric that only a new failure raises (`fails_again`) is higher than the
+ * item's evidence has it, or the error had gone away and is back.
+ */
+export function failedAgain(card: SignalCard | undefined, item: Item, metrics: Evidence['metrics']): boolean {
+  if (item.state !== 'fixed_pending_verify' || card?.fails_again === undefined) return false;
+  return !item.active || card.fails_again.some((name) => (metrics[name] ?? 0) > (item.evidence.metrics[name] ?? 0));
 }
 
 export { cardOf };

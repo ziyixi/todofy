@@ -45,6 +45,8 @@ LOSS = ("now", "later", "nothing")
 REPAIR = ("self", "op", "claude", "owner")
 NAME_MAX, LOSS_TEXT_MAX, STEP_MAX, NOTE_MAX = 32, 60, 80, 300
 WAIT_MAX, WAIT_DEFAULT = 7 * 24 * 60, 30
+# How long a repair may take to show: past a monthly workflow's own limit (config/github-workflows.toml).
+PROOF_MAX_HOURS = 40 * 24
 HOME_APP, HOME_SOURCES = "dashboard", ("*", "cloudflare", "dashboard")
 ANY = "*"
 
@@ -53,6 +55,8 @@ CARD = {
     "loss",
     "loss_text",
     "wait_minutes",
+    "proof_hours",
+    "fails_again",
     "repair",
     "op",
     "op_app",
@@ -86,6 +90,9 @@ class Card:
     repair: str
     loss_text: str | None = None
     wait_minutes: int = WAIT_DEFAULT
+    # Both or neither: how long a repair may take to show, and the metrics that rise only when it fails again.
+    proof_hours: int | None = None
+    fails_again: tuple[str, ...] = ()
     op: str | None = None
     op_app: str | None = None
     owner_step: str | None = None
@@ -217,6 +224,10 @@ def _card(source: str, code: str, raw: dict, fill: str | None, where: str) -> Ca
     need("extra" not in raw, f"{where}.extra (a plugin's)")
     wait = raw.get("wait_minutes", WAIT_DEFAULT)
     need(type(wait) is int and 0 <= wait <= WAIT_MAX, f"{where}.wait_minutes")
+    proof, again = raw.get("proof_hours"), _names(raw.get("fails_again", []), CODE, f"{where}.fails_again")
+    need(proof is None or (type(proof) is int and 0 < proof <= PROOF_MAX_HOURS), f"{where}.proof_hours")
+    need((proof is None) == (not again), f"{where}.proof_hours (with fails_again: what shows a new failure sooner)")
+    need(repair != "self" or proof is None, f"{where}.proof_hours (nobody repairs it)")
     held = raw.get("held", False)
     need(type(held) is bool and (not held or repair == "self"), f"{where}.held (a switch someone set: self)")
     return Card(
@@ -227,6 +238,8 @@ def _card(source: str, code: str, raw: dict, fill: str | None, where: str) -> Ca
         repair=repair,
         loss_text=_line(filled(raw["loss_text"]), LOSS_TEXT_MAX, f"{where}.loss_text") if "loss_text" in raw else None,
         wait_minutes=wait,
+        proof_hours=proof,
+        fails_again=again,
         op=_match(CODE, raw["op"], f"{where}.op") if "op" in raw else None,
         op_app=_match(SOURCE, raw["op_app"], f"{where}.op_app") if "op_app" in raw else None,
         owner_step=_line(raw["owner_step"], STEP_MAX, f"{where}.owner_step") if "owner_step" in raw else None,
@@ -570,6 +583,7 @@ def _held(card: Card) -> dict[str, object]:
     parts += [("loss_text", card.loss_text), ("repair", card.repair)]
     if card.repair != "self":
         parts.append(("wait_minutes", card.wait_minutes))
+    parts += [("proof_hours", card.proof_hours), ("fails_again", list(card.fails_again) or None)]
     parts += [("op", card.op), ("op_app", card.op_app), ("owner_step", card.owner_step)]
     for name, keys in (("caused_by", card.caused_by), (EXPLAINS, card.explains)):
         if keys:

@@ -14,6 +14,7 @@ import signals
 
 NOW = 'loss = "now"\nloss_text = "收不到新邮件"\nrepair = "claude"\n'
 QUIET = 'loss = "nothing"\nrepair = "self"\n'
+AGAIN = 'proof_hours = 48\nfails_again = ["count"]\n'
 COPY = """id = "copy"
 [[signals]]
 code = "copy_failed"
@@ -162,6 +163,13 @@ class CardTests(Case):
             ("a step for nobody", "owner_step", row("stuck", NOW + 'owner_step = "点一下"\n')),
             ("a wait for nobody", "wait_minutes", row("stuck", QUIET + "wait_minutes = 5\n")),
             ("too long a wait", "wait_minutes", row("stuck", NOW + "wait_minutes = 100000000\n")),
+            ("a proof time alone", "proof_hours", row("stuck", NOW + "proof_hours = 48\n")),
+            ("a new failure's metrics alone", "proof_hours", row("stuck", NOW + 'fails_again = ["count"]\n')),
+            ("no proof time", "proof_hours", row("stuck", NOW + AGAIN.replace("48", "0"))),
+            ("too long a proof time", "proof_hours", row("stuck", NOW + AGAIN.replace("48", "961"))),
+            ("a proof time of true", "proof_hours", row("stuck", NOW + AGAIN.replace("48", "true"))),
+            ("a metric that is none", "fails_again", row("stuck", NOW + AGAIN.replace("count", "Count"))),
+            ("a repair nobody makes", "proof_hours", row("stuck", QUIET + AGAIN)),
             ("a held fault", "held", row("stuck", NOW + "held = true\n")),
             ("a name without Chinese", r"\.name", row("stuck", name="Stuck")),
             ("an address in a name", r"\.name", row("stuck", name="连不上 10.0.0.1")),
@@ -289,7 +297,9 @@ class PrivateTests(Case):
 
 class FileTests(Case):
     def test_homes_table_leaves_out_what_is_at_its_default(self):
-        found = self.load(mail=app("mail", row("stuck"), row("busy", QUIET, "正在忙")))
+        found = self.load(
+            mail=app("mail", row("stuck"), row("busy", QUIET, "正在忙"), row("weekly", NOW + AGAIN, "每周一次"))
+        )
         rows = [line for line in signals.home_file(found).splitlines() if line.startswith("  {")]
         self.assertEqual(
             rows,
@@ -298,6 +308,10 @@ class FileTests(Case):
                 (
                     "  { source: 'mail', code: 'stuck', name: '演示错误', loss: 'now', loss_text: '收不到新邮件', "
                     f"repair: 'claude', wait_minutes: {signals.WAIT_DEFAULT} }},"
+                ),
+                (
+                    "  { source: 'mail', code: 'weekly', name: '每周一次', loss: 'now', loss_text: '收不到新邮件', "
+                    f"repair: 'claude', wait_minutes: {signals.WAIT_DEFAULT}, proof_hours: 48, fails_again: ['count'] }},"
                 ),
             ],
         )

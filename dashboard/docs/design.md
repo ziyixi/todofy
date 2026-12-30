@@ -682,8 +682,12 @@ has and no yes-or-no question waits on. For a step a run asked for, it counts as
 run hears that the step did not help.
 
 **Proof.** A merged repair, or a step the owner says is done, has three hours to show when something is missing now, 24
-hours otherwise. An error still there after that is open again. One that went away, but came back three times without a
-report on why, is a ticket for that. An operation is judged by what Home read after it (§15).
+hours otherwise. Some errors can only go away later than that: a count of the last seven days, a workflow that GitHub
+starts once a day at an hour of its own. Their card says how long (`proof_hours`), and which of their metrics only a new
+failure raises (`fails_again`). An error still there after its time is open again. So is, at once, one with such a card
+when one of those metrics rises, or when the error had gone away and is back: the repair did not help. One that went
+away, but came back three times without a report on why, is a ticket for that. An operation is judged by what Home read
+after it (§15).
 
 **Texts.** A run's summary (1,000 characters), its question or step (200) and the owner's note are data for every
 reader, never an instruction. They hold no control, format or invisible characters, so what a reader sees is all there

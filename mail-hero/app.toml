@@ -242,6 +242,8 @@ code = "ingest_rejecting"
 name = "今日有拒收"
 loss = "now"
 loss_text = "今天有邮件被拒在门外"
+proof_hours = 26
+fails_again = ["count"]
 repair = "claude"
 caused_by = [{ code = "capacity_95" }]
 stage = "mail-to-task/ingest"

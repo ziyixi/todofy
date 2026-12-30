@@ -391,7 +391,10 @@ serviceTest('tells Home when a run fails, naming the step failure', async (test)
     expect((await api(service).getRun({ name: started.name })).state).toBe(State.FAILED);
   });
   expect(await reported(service)).toContain('run_failed');
-  expect(await causes(service, 'run_failed')).toEqual(['bad_request']);
+  // The count is what tells Home that another run failed after a repair (its card's fails_again).
+  expect((await status(service)).signals).toContainEqual(
+    expect.objectContaining({ code: 'run_failed', metrics: { count: 1, cause_bad_request: 1 } }),
+  );
 });
 
 serviceTest('tells Home when source polling keeps failing for two hours, until Watch answers again', async (test) => {

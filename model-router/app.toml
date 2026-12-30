@@ -222,8 +222,10 @@ code = "budget_premise_broken"
 name = "模型预算的前提被打破"
 loss = "later"
 loss_text = "这一期的模型花费可能超过说好的上限"
+proof_hours = 170
+fails_again = ["calls_over_bound", "batches_over_reservation"]
 repair = "claude"
-note = "本期有调用的估算超过了调用方在 budget.json 的单次上限，或近 7 天有批量结算超过了预留；调用照常。看是哪个调用方最贵的请求：上限确实偏低就调高 per_call_usd（预算检查会核对总和），批量就修正预留的估算。总上限不变。"
+note = "本期有调用的估算超过了调用方在 budget.json 的单次上限，或近 7 天有批量结算超过了预留；调用照常。指标 call_、batch_ 后面是哪个调用方，数字是最贵的一次超出百分之几。上限确实偏低就调高 per_call_usd（预算检查会核对总和），批量就修正预留的估算；批量的提醒在最后一次后留 7 天，修好也一样。总上限不变。"
 test = "model-router/faults/status.fault.test.ts"
 
 [[signals]]

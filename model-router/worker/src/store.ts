@@ -233,15 +233,21 @@ const LIMITED_COST: Record<SpendProvider, string> = {
   anthropic: limitedCostSql("model GLOB 'claude-*'"),
   gemini: limitedCostSql("model GLOB 'gemini-*'"),
 };
+/** A recorded breach with the bound its largest estimate was over: the caller's per_call_usd then, or the reservation. */
+export interface RecordedBreach extends PremiseBreach {
+  boundMicrousd: number;
+}
 /**
- * One breach of a budget premise into its cycle's row: count it, keep the largest estimate. Migration 0009 named the
- * column `month`, when a cycle was a calendar month; it holds the cycle's name.
+ * One breach of a budget premise into its cycle's row: count it, keep the largest estimate with the bound it was over.
+ * Migration 0009 named the column `month`, when a cycle was a calendar month; it holds the cycle's name.
  */
 export const PREMISE_BREACH_UPSERT = `INSERT INTO budget_breaches (month,app,kind,count,max_microusd,bound_microusd,last_ms)
   VALUES (?1,?2,?3,1,?4,?5,?6)
   ON CONFLICT (month,app,kind) DO UPDATE SET count = count + 1, max_microusd = max(max_microusd, excluded.max_microusd),
-    bound_microusd = excluded.bound_microusd, last_ms = max(last_ms, excluded.last_ms)`;
-export const PREMISE_BREACHES_SELECT = `SELECT app, kind, count, max_microusd, last_ms FROM budget_breaches
+    bound_microusd = iif(excluded.max_microusd >= max_microusd, excluded.bound_microusd, bound_microusd),
+    last_ms = max(last_ms, excluded.last_ms)`;
+export const PREMISE_BREACHES_SELECT = `SELECT app, kind, count, max_microusd, bound_microusd, last_ms
+  FROM budget_breaches
   WHERE month = ?1 OR (kind = 'batch' AND last_ms >= ?2) ORDER BY month, app, kind`;
 export function limitedCostSql(models: string): string {
   return `SELECT COALESCE(sum(json_extract(
@@ -325,15 +331,21 @@ export class Store {
    * The breaches recorded in one cycle (by its name), at most one row per caller and kind, and an earlier cycle's batch
    * breaches since `batchSinceMs` (a batch is booked in the cycle it started in, so one may settle in the next).
    */
-  async premiseBreaches(cycle: string, batchSinceMs: number): Promise<PremiseBreach[]> {
-    const { results } = await this.env.DB.prepare(PREMISE_BREACHES_SELECT)
-      .bind(cycle, batchSinceMs)
-      .all<{ app: string; kind: PremiseKind; count: number; max_microusd: number; last_ms: number }>();
+  async premiseBreaches(cycle: string, batchSinceMs: number): Promise<RecordedBreach[]> {
+    const { results } = await this.env.DB.prepare(PREMISE_BREACHES_SELECT).bind(cycle, batchSinceMs).all<{
+      app: string;
+      kind: PremiseKind;
+      count: number;
+      max_microusd: number;
+      bound_microusd: number;
+      last_ms: number;
+    }>();
     return results.map((row) => ({
       app: row.app,
       kind: row.kind,
       count: row.count,
       maxMicrousd: row.max_microusd,
+      boundMicrousd: row.bound_microusd,
       lastMs: row.last_ms,
     }));
   }

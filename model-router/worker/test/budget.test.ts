@@ -224,16 +224,30 @@ it("keeps one breach row per cycle, caller and kind, and reads the cycle's and t
   const now = Date.UTC(2026, 11, 3, 12);
   const upsert = db.prepare(PREMISE_BREACH_UPSERT);
   upsert.run('2026-11-23', 'mailsort', 'call', 70_000, 50_000, now - 3_600_000);
-  upsert.run('2026-11-23', 'mailsort', 'call', 60_000, 50_000, now);
+  upsert.run('2026-11-23', 'mailsort', 'call', 60_000, 55_000, now);
   // A batch is booked in the cycle it started in; one that settled above its reservation days later still shows.
   upsert.run('2026-10-23', 'private-jobs', 'batch', 900_000, 800_000, now - 2 * 86_400_000);
   upsert.run('2026-10-23', 'console', 'call', 600_000, 500_000, now - 3 * 86_400_000);
   upsert.run('2026-09-23', 'private-jobs', 'batch', 900_000, 800_000, now - 40 * 86_400_000);
   const rows = db.prepare(PREMISE_BREACHES_SELECT).all('2026-11-23', now - BATCH_BREACH_MS);
   expect(rows).toEqual([
-    { app: 'private-jobs', kind: 'batch', count: 1, max_microusd: 900_000, last_ms: now - 2 * 86_400_000 },
-    { app: 'mailsort', kind: 'call', count: 2, max_microusd: 70_000, last_ms: now },
+    {
+      app: 'private-jobs',
+      kind: 'batch',
+      count: 1,
+      max_microusd: 900_000,
+      bound_microusd: 800_000,
+      last_ms: now - 2 * 86_400_000,
+    },
+    // The bound is the largest estimate's own, not the last one's.
+    { app: 'mailsort', kind: 'call', count: 2, max_microusd: 70_000, bound_microusd: 50_000, last_ms: now },
   ]);
+  upsert.run('2026-11-23', 'mailsort', 'call', 80_000, 60_000, now);
+  expect(db.prepare(PREMISE_BREACHES_SELECT).all('2026-11-23', now)[0]).toMatchObject({
+    count: 3,
+    max_microusd: 80_000,
+    bound_microusd: 60_000,
+  });
   const breaches = rows.map((row) => ({
     app: row.app as string,
     kind: row.kind as PremiseBreach['kind'],

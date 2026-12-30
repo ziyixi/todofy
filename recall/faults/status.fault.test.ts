@@ -1,7 +1,7 @@
 /** What Recall tells Home of itself: each signal raised by what causes it, and gone once that clears. */
 import { RecallUiService } from '@ziyixi/proto/recall/ui/v1/recall_ui_service_pb';
 import { eventually, expect, expectCall, replyHttp, serviceTest } from '@ziyixi/service-test';
-import { causes, reported } from '@ziyixi/service-test/status';
+import { reported, status } from '@ziyixi/service-test/status';
 import { connect, DAY, dropbox, HOUR, sendBatch, upload, uuid, visitItem } from './support.ts';
 
 serviceTest(
@@ -86,7 +86,10 @@ serviceTest('says when an upload loses invalid items, naming the reason, until a
   };
   expect((await sendBatch(service, [invalid], now)).status).toBe(200);
   expect(await reported(service)).toContain('items_rejected');
-  expect(await causes(service, 'items_rejected')).toEqual(['invalid_item']);
+  // The count is what tells Home that more was refused after a repair (its card's fails_again).
+  expect((await status(service)).signals).toContainEqual(
+    expect.objectContaining({ code: 'items_rejected', metrics: { count: 1, cause_invalid_item: 1 } }),
+  );
 
   await service.advanceClock(25 * HOUR);
   expect(await reported(service)).not.toContain('items_rejected');

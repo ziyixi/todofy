@@ -898,7 +898,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
       expect(broken.counters.budget_calls_over_bound_cycle).toBe(1);
       expect(broken.signals).toContainEqual({
         code: 'budget_premise_broken',
-        metrics: { calls_over_bound: 1, batches_over_reservation: 0 },
+        metrics: { calls_over_bound: 1, batches_over_reservation: 0, call_mailsort: 40 },
       });
     } finally {
       await harness.db.prepare('DELETE FROM budget_breaches').run();

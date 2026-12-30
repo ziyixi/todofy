@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   causeOf,
+  failedAgain,
   handlerOf,
   keyOf,
   PROOF_MS,
@@ -13,7 +14,9 @@ import {
   UNKNOWN_WAIT_MS,
   waitOf,
 } from '../src/items/cards.ts';
-import { RECUR_WINDOW_MS, type Item } from '../src/items/schema.ts';
+import { NO_EVIDENCE, RECUR_WINDOW_MS, type Item } from '../src/items/schema.ts';
+import type { SignalCard } from '../src/signal-cards.ts';
+import { HOUR_MS as HOUR } from '../src/time.ts';
 import { card, DAY, item, NOW, report, text } from './items-fixture.ts';
 
 describe('the wait', () => {
@@ -54,7 +57,6 @@ describe('the cause', () => {
 });
 
 describe('who has an item', () => {
-  const HOUR = 3_600_000;
   const op = card({ repair: 'op', op: 'backup_now' });
   const owner = card({ repair: 'owner', owner_step: '合成：重新登录' });
   const noted = (at: number) => ({ owner_note: { text: 'Synthetic note.', at, relayed: true as const } });
@@ -102,5 +104,30 @@ describe('the time a repair has to show', () => {
     expect(proofMs(card({ loss: 'now' }))).toBe(PROOF_NOW_MS);
     for (const other of [card(), card({ loss: 'nothing' }), undefined]) expect(proofMs(other)).toBe(PROOF_MS);
     expect(PROOF_NOW_MS).toBeLessThan(PROOF_MS);
+  });
+
+  it("is the card's own where it names one, whatever is lost", () => {
+    for (const loss of ['now', 'later'] as const)
+      expect(proofMs(card({ loss, proof_hours: 170, fails_again: ['count'] }))).toBe(170 * HOUR);
+  });
+
+  it('ends early once a metric that only a new failure raises is higher, or the error had gone and is back', () => {
+    const slow = card({ proof_hours: 170, fails_again: ['batches', 'calls'] });
+    const evidence = { ...NO_EVIDENCE, metrics: { batches: 2, percent: 63 } };
+    const again = (metrics: Record<string, number>, overrides: Partial<Item> = {}, of: SignalCard | undefined = slow) =>
+      failedAgain(of, item({ state: 'fixed_pending_verify', evidence, ...overrides }), metrics);
+    expect(again({ batches: 3, percent: 63 })).toBe(true);
+    expect(again({ batches: 2, calls: 1 })).toBe(true);
+    // The same failures, fewer of them, or another number than those the card names.
+    for (const metrics of [{ batches: 2 }, { batches: 1 }, {}, { batches: 2, percent: 90 }])
+      expect(again(metrics)).toBe(false);
+    expect(again({ batches: 1 }, { active: false })).toBe(true);
+    // Only of a repaired item, and only where the card names what to look at.
+    for (const state of ['new', 'in_progress', 'closed', 'harmless', 'shelved'] as const)
+      expect(again({ batches: 3 }, { state, active: false })).toBe(false);
+    for (const of of [card(), undefined])
+      expect(failedAgain(of, item({ state: 'fixed_pending_verify', evidence, active: false }), { batches: 3 })).toBe(
+        false,
+      );
   });
 });

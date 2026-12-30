@@ -359,10 +359,18 @@ export interface NamedMetric {
   readonly value: string;
 }
 
+/** What the Model Router says of one caller, by the signal and its metric's first word: the label, and what its percentage is. */
+const CALLER_METRICS: Readonly<Record<string, readonly [label: string, percent: string]>> = {
+  'caller_spend_limit/caller': ['到了上限的调用方', '用了上限的'],
+  'budget_premise_broken/call': ['单次调用超过上限的', '最贵的一次超出'],
+  'budget_premise_broken/batch': ['批量超过预留的', '最贵的一次超出'],
+};
+
 /**
  * The metrics whose names say something themselves: `reason_<code>` of the failed jobs, by their own records
  * (contracts/fleet-report-v1), and `caller_<caller>` of the callers at their monthly cap, with the percentage of it that
- * they used (contracts/ops-v1), and `provider_<provider>` of the model calls without a known end. `nameOf` names an
+ * they used, or `call_<caller>` and `batch_<caller>` of those over a premise of the budget, with the percentage they were
+ * over (contracts/ops-v1), and `provider_<provider>` of the model calls without a known end. `nameOf` names an
  * application.
  */
 export function namedMetrics(
@@ -375,10 +383,12 @@ export function namedMetrics(
       const jobs = value > 1 ? `，${String(value)} 个任务` : '';
       return [{ metric, label: '任务记下的原因', value: `${reasonText(metric.slice('reason_'.length))}${jobs}` }];
     }
-    if (code === 'caller_spend_limit' && metric.startsWith('caller_')) {
-      const caller = metric.slice('caller_'.length).replaceAll('_', '-');
+    const [, kind = '', id = ''] = /^([a-z]+)_(.+)$/.exec(metric) ?? [];
+    const known = CALLER_METRICS[`${code}/${kind}`];
+    if (known !== undefined) {
+      const caller = id.replaceAll('_', '-');
       const name = Object.hasOwn(CALLERS, caller) ? (CALLERS[caller] as string) : nameOf(caller);
-      return [{ metric, label: '到了上限的调用方', value: `${name}：用了上限的 ${String(value)}%` }];
+      return [{ metric, label: known[0], value: `${name}：${known[1]} ${String(value)}%` }];
     }
     if (code === 'model_execution_unknown' && metric.startsWith('provider_')) {
       const provider = metric.slice('provider_'.length);
