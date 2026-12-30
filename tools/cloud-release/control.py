@@ -214,15 +214,35 @@ def _checked_receipt_source(github: Api, repository: str, sha: str, main_sha: st
         raise ReleaseError("RECEIPT_CI_GATE_NOT_VERIFIED")
 
 
+# GitHub's listing of one commit's runs can lack a run that just completed: on 2026-12-30 a repair's release, 58 seconds
+# after its green CI, was refused for that and went live an hour later. The listing of main's newest runs, which Deploy
+# plans by, had it by then, so a commit without a completed run is looked up there too, and both are read again after
+# each of these waits.
+CI_LISTED_SECONDS = (5, 10, 20, 30)
+RECENT_CI_RUNS = 20
+
+
 def require_green_ci(github: Api, repository: str, sha: str) -> None:
-    """The newest completed main push or dispatch run of CI at the source must have succeeded. The listing is not
-    filtered by status, which GitHub's index can apply half an hour and more after a run completed."""
-    listing = github.call(
-        "/repos/" + repository + "/actions/workflows/ci.yml/runs?head_sha=" + sha + "&branch=main&per_page=50"
-    )
+    """The newest completed main push or dispatch run of CI at the source must have succeeded; one that failed is
+    refused at once, a source without one after CI_LISTED_SECONDS. No listing is filtered by status, which GitHub's
+    index can apply half an hour and more after a run completed."""
+    listings = (f"head_sha={sha}&branch=main&per_page=50", f"branch=main&per_page={RECENT_CI_RUNS}")
+    for wait in (0, *CI_LISTED_SECONDS):
+        if wait:
+            github.sleep(wait)
+        for query in listings:
+            if runs := _completed_ci_runs(github, repository, sha, query):
+                if max(runs, key=lambda value: value["id"]).get("conclusion") != "success":
+                    raise ReleaseError("RELEASE_CI_NOT_GREEN")
+                return
+    raise ReleaseError("RELEASE_CI_NOT_GREEN")
+
+
+def _completed_ci_runs(github: Api, repository: str, sha: str, query: str) -> list[dict]:
+    listing = github.call("/repos/" + repository + "/actions/workflows/ci.yml/runs?" + query)
     if not isinstance(listing, dict) or not isinstance(listing.get("workflow_runs"), list):
         raise ReleaseError("RELEASE_CI_NOT_GREEN")
-    runs = [
+    return [
         value
         for value in listing["workflow_runs"]
         if isinstance(value, dict)
@@ -233,8 +253,6 @@ def require_green_ci(github: Api, repository: str, sha: str) -> None:
         and value.get("event") in {"push", "workflow_dispatch"}
         and value.get("status") == "completed"
     ]
-    if not runs or max(runs, key=lambda value: value["id"]).get("conclusion") != "success":
-        raise ReleaseError("RELEASE_CI_NOT_GREEN")
 
 
 def _on_history(github: Api, repository: str, older: str, newer: str) -> bool:

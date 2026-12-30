@@ -47,7 +47,10 @@ def cut_answer() -> http.client.HTTPResponse:
 
 class FakeApi:
     def __init__(self, results):
-        self.results, self.requests = iter(results), []
+        self.results, self.requests, self.waits = iter(results), [], []
+
+    def sleep(self, seconds):
+        self.waits.append(seconds)
 
     def call(self, path, **kwargs):
         self.requests.append((path, kwargs))
@@ -369,19 +372,6 @@ class ReleaseTests(unittest.TestCase):
             ("cancelled", [run(7, "cancelled")], False),
             ("newest run failed", [run(7, "success"), run(9, "failure")], False),
             ("older run failed", [run(9, "success"), run(7, "failure")], True),
-            ("no run", [], False),
-            # Runs that are not this source's completed main push or dispatch never count.
-            (
-                "other runs only",
-                [
-                    run(7, "success", head_sha="b" * 40),
-                    run(8, "success", head_branch="feature"),
-                    run(10, "success", event="pull_request"),
-                    run(11, "success", status="in_progress"),
-                    run(12, "success", id="12"),
-                ],
-                False,
-            ),
             ("newer other run", [run(7, "success"), run(9, "failure", event="pull_request")], True),
         ):
             api = FakeApi([{"workflow_runs": runs}])
@@ -402,6 +392,37 @@ class ReleaseTests(unittest.TestCase):
                         )
                     ],
                 )
+        by_commit = "/repos/example/cloud/actions/workflows/ci.yml/runs?head_sha=" + SHA + "&branch=main&per_page=50"
+        newest = "/repos/example/cloud/actions/workflows/ci.yml/runs?branch=main&per_page=20"
+        # Runs that are not this source's completed main push or dispatch never count.
+        others = [
+            run(7, "success", head_sha="b" * 40),
+            run(8, "success", head_branch="feature"),
+            run(10, "success", event="pull_request"),
+            run(11, "success", status="in_progress"),
+            run(12, "success", id="12"),
+        ]
+        waits = list(control.CI_LISTED_SECONDS)
+        for name, listings, waited, green in (
+            # GitHub's listing of the commit lags behind the one of main's newest runs (2026-12-30).
+            ("only among main's newest", [[], [run(7, "success")]], [], True),
+            ("failed among main's newest", [[], [run(7, "failure")]], [], False),
+            ("listed later", [[], others, others, [], [run(7, "success")]], waits[:2], True),
+            ("listed later, failed", [[], [], [run(7, "failure")]], waits[:1], False),
+            ("never listed", [others, []] * (len(waits) + 1), waits, False),
+        ):
+            api = FakeApi([{"workflow_runs": runs} for runs in listings])
+            with self.subTest(name=name), patch.dict(os.environ, environment):
+                if green:
+                    self.assertEqual(prepare("dashboard", SHA, False, api, require_ci_success=True), SHA)
+                else:
+                    with self.assertRaisesRegex(ReleaseError, "^RELEASE_CI_NOT_GREEN$"):
+                        prepare("dashboard", SHA, False, api, require_ci_success=True)
+                asked = [path for path, _ in api.requests]
+                self.assertEqual(asked, ([by_commit, newest] * len(listings))[: len(listings)])
+                self.assertEqual(api.waits, waited)
+        # Long enough for the listing to catch up, and well within a release job's time limit.
+        self.assertTrue(30 <= sum(waits) <= 120)
         for listing in ({}, {"workflow_runs": {}}, []):
             with (
                 self.subTest(listing=listing),
