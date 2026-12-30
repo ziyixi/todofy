@@ -172,23 +172,23 @@
       "private_units": {
         "b1d258fae267e79d": {
           "action": "unchanged",
-          "desired": "5d765b01721bccdaf4a5f701083704da5779586a",
+          "desired": "c0e30388a606afd8cc1e5c7f5c65ba9a6d5ff9c1",
           "reason": "unchanged",
           "run_id": "52687993461",
           "source": "e3de7758097a24ef703a514955cb5f0b408999dd",
           "verified_at": "2026-12-30T05:41:45Z"
         },
         "c034e5e1c379cbd6": {
-          "action": "released",
-          "desired": "5d765b01721bccdaf4a5f701083704da5779586a",
-          "reason": "changed",
+          "action": "deferred",
+          "desired": "c0e30388a606afd8cc1e5c7f5c65ba9a6d5ff9c1",
+          "reason": "busy",
           "run_id": "52702097786",
           "source": "5d765b01721bccdaf4a5f701083704da5779586a",
           "verified_at": "2026-12-30T07:26:55Z"
         },
         "c27a5a9b5d99f1e1": {
           "action": "unchanged",
-          "desired": "5d765b01721bccdaf4a5f701083704da5779586a",
+          "desired": "c0e30388a606afd8cc1e5c7f5c65ba9a6d5ff9c1",
           "reason": "unchanged",
           "run_id": "52687993461",
           "source": "e3de7758097a24ef703a514955cb5f0b408999dd",
@@ -201,16 +201,10 @@
           "conclusion": "success"
         }
       },
-      "released_source": "b75a5b43fb4ee3e215db8590cce8958db7a88780",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/52702097786",
-      "source": "b75a5b43fb4ee3e215db8590cce8958db7a88780",
-      "unverified": {
-        "created_at": "2026-12-30T08:50:44Z",
-        "run_id": 52715364642,
-        "source": "bd3a4508e2f22bd7132d43f47bdf4ebc6f6a79d1",
-        "state": "in_progress"
-      },
-      "verified_at": "2026-12-30T07:29:30Z"
+      "released_source": "bd3a4508e2f22bd7132d43f47bdf4ebc6f6a79d1",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/52715364642",
+      "source": "bd3a4508e2f22bd7132d43f47bdf4ebc6f6a79d1",
+      "verified_at": "2026-12-30T08:56:04Z"
     },
     "recall": {
       "kind": "worker",
