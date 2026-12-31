@@ -202,9 +202,9 @@
         }
       },
       "released_source": "d912628d6d4099fd180287509ac94e87a6c3f325",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/52984884470",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/53041050385",
       "source": "4ae009d06a8abbbf6823e808879b9ef11d8179c9",
-      "verified_at": "2026-12-31T14:52:25Z"
+      "verified_at": "2026-12-31T21:30:30Z"
     },
     "recall": {
       "kind": "worker",
