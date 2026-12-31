@@ -392,9 +392,6 @@
 {"checked_at": "2026-12-17T06:33:16Z", "merged_at": "2026-12-17T06:30:25Z", "source": "53950b546badc8bb0b67e25dd7b4c57f0f29f83e", "units": {"dashboard": "2026-12-17T06:35:40Z", "ui": "2026-12-17T06:34:42Z"}},
 {"checked_at": "2026-12-17T05:21:07Z", "merged_at": "2026-12-17T05:17:46Z", "source": "e7a31a8f3018fca4103dd74a3788c3343d9e2557", "units": {"private": "2026-12-17T05:29:19Z", "ui": "2026-12-17T05:22:22Z"}},
 {"checked_at": "2026-12-17T03:20:55Z", "merged_at": "2026-12-17T03:17:13Z", "source": "3a852bb7bd0c0adaa99878ae9b458eebf9105afb", "units": {"private": "2026-12-17T03:29:11Z", "ui": "2026-12-17T03:22:20Z"}},
-{"checked_at": "2026-12-17T02:04:41Z", "merged_at": "2026-12-17T02:01:05Z", "source": "b63654fc752fe785140c2173b03bc3addb1ab974", "units": {"private": "2026-12-17T02:10:44Z", "ui": "2026-12-17T02:06:11Z"}},
-{"checked_at": "2026-12-16T18:10:02Z", "merged_at": "2026-12-16T18:06:35Z", "source": "8e1d194b80fac38fd04db69d002be606bbf541fa", "units": {"private": "2026-12-16T18:31:07Z", "ui": "2026-12-16T18:11:35Z"}},
-{"checked_at": "2026-12-16T17:07:35Z", "merged_at": "2026-12-16T17:04:04Z", "source": "b109d286138933d30db64b69d460e4eda47e92dc", "units": {"private": "2026-12-16T17:16:19Z", "ui": "2026-12-16T17:09:06Z"}},
-{"checked_at": "2026-12-16T16:41:49Z", "merged_at": "2026-12-16T16:39:10Z", "source": "aea1f13028a9c0281559743662e87a5d0db9f094", "units": {"private": "2026-12-16T16:50:16Z", "ui": "2026-12-16T16:43:16Z"}}
+{"checked_at": "2026-12-17T02:04:41Z", "merged_at": "2026-12-17T02:01:05Z", "source": "b63654fc752fe785140c2173b03bc3addb1ab974", "units": {"private": "2026-12-17T02:10:44Z", "ui": "2026-12-17T02:06:11Z"}}
 ]
 }
