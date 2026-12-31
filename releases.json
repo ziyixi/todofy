@@ -3,11 +3,11 @@
   "units": {
     "api": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/53046581134",
-      "source": "0f299927374978ed4d31e5d5e60836eaf8752e5c",
-      "verified_at": "2026-12-31T22:18:56Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/53054289483",
+      "source": "91f4e2855c42fcea733a190d051e6a079caed3e2",
+      "verified_at": "2026-12-31T23:20:45Z",
       "versions": {
-        "api": "2d973bfc-814b-405f-9f7d-c6bbe544cabf"
+        "api": "e4b466ca-904e-4d31-9788-00cf5ae3ab9c"
       }
     },
     "books": {
@@ -122,13 +122,13 @@
     },
     "newsletter": {
       "images": {
-        "newsletter": "sha256:a5f5d0d1f67db265df9aeae882515b6290dcde34a854da52380978bbc2489fa7"
+        "newsletter": "sha256:58a614c326942d2d3f4670f706a47607c2a35efc0d713ab85f20b5c2843460fa"
       },
       "kind": "vps",
-      "release": "releases/b702a00b-ede7-45d2-acce-218e6aa22c43",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/52469553746",
-      "source": "7eb1fa0d3732214b9e9b490e40d59809e036bd36",
-      "verified_at": "2026-12-29T07:09:50Z"
+      "release": "releases/a6490779-9052-41c1-b4aa-f86cd7fbe139",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/53054289483",
+      "source": "91f4e2855c42fcea733a190d051e6a079caed3e2",
+      "verified_at": "2026-12-31T23:20:57Z"
     },
     "newsletter-console": {
       "kind": "worker",
@@ -141,11 +141,11 @@
     },
     "personal-mcp": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/53046581134",
-      "source": "0f299927374978ed4d31e5d5e60836eaf8752e5c",
-      "verified_at": "2026-12-31T22:18:52Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/53054289483",
+      "source": "91f4e2855c42fcea733a190d051e6a079caed3e2",
+      "verified_at": "2026-12-31T23:20:45Z",
       "versions": {
-        "personal-mcp": "60dbb39e-44fc-44ad-9c70-f85e372260ea"
+        "personal-mcp": "4e5a9d1b-bdf1-47f0-978a-ce5e90d24f6a"
       }
     },
     "piano": {
