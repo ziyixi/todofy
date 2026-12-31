@@ -126,9 +126,9 @@ serviceTest(
     await service.advanceClock(51 * HOUR);
     expect(await reported(service)).toContain('ledger_stale');
     expect(await causes(service, 'ledger_stale')).toEqual([]);
-    // They come once a day: the second one that did not come was due three hours ago, two days after the last one.
+    // They come once a day: the first one that did not come was due a day after the last one.
     const missed = (await lastFailure(service, 'ledger_stale')) ?? 0;
-    expect(Math.abs(Date.now() + 48 * HOUR - missed)).toBeLessThan(HOUR);
+    expect(Math.abs(Date.now() + 24 * HOUR - missed)).toBeLessThan(HOUR);
     const later = ledgerOf(51 * HOUR);
     const refused = (await service.call(STATE, 'replaceLedgerDays', {
       ...later,

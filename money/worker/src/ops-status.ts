@@ -13,7 +13,8 @@
 import { storeReport } from '@ziyixi/backup-kit/store';
 import { accessSignals, causeMetrics, joinParts, type SignalFacts, statusSignal, writeStatus } from '@ziyixi/ops-kit';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { feedStale, newestMissed } from './ledger.ts';
+import { feedStale } from './ledger.ts';
+import { DAY_MS } from './limits.ts';
 import type { StateReport } from './state.ts';
 import { SIGNALS } from './signals.ts';
 
@@ -24,10 +25,13 @@ export interface AppFacts extends StateReport {
   readonly host: string | null;
 }
 
-/** `ledger_stale`, with why the last hand-over was refused and when the last one that failed was made or due. */
+/**
+ * `ledger_stale`, with why the last hand-over was refused and when that was (`last_failure_ms`, docs/service-catalog.md
+ * `proof_hours`: the next one comes a day later). Days without any are one failure, which began with the first of them.
+ */
 function staleLedger({ feedTime, refusal }: AppFacts, now: number): SignalFacts<'ledger_stale'>[] {
   if (!feedStale(feedTime, now)) return [];
-  const last = Math.max(refusal?.at ?? 0, newestMissed(feedTime, now));
+  const last = Math.max(refusal?.at ?? 0, feedTime + DAY_MS);
   return [statusSignal('ledger_stale', { ...causeMetrics([[refusal?.code, 1]]), last_failure_ms: last })];
 }
 

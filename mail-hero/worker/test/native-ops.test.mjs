@@ -217,7 +217,7 @@ test('status: signals, metrics and counters stay within the contract bounds', ()
         last_saved_at: NOW - HOUR,
         since: NOW - HOUR,
         rejected: 1,
-        last_rejected_at: NOW,
+        refusing_since: NOW,
         trusted: 0,
         untrusted: 0,
         auth_none: 0,

@@ -8,7 +8,7 @@ import {
   type LedgerTotals,
 } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import { addDays, dayCount, dayOf, isDay, type DayRange } from './days.ts';
-import { DAY_MS, FEED_STALE_MS, HAND_OVER_GRACE_MS, LABEL_MAX, MERCHANT_MAX, SECURITY_MAX } from './limits.ts';
+import { FEED_STALE_MS, LABEL_MAX, MERCHANT_MAX, SECURITY_MAX } from './limits.ts';
 
 const KINDS: readonly Kind[] = [Kind.SPENDING, Kind.INCOME, Kind.TRANSFER];
 const ACCOUNT_KINDS: readonly AccountKind[] = [
@@ -284,9 +284,4 @@ export function totalsProblem(
 /** Whether the hand-over worked before and is late now. */
 export function feedStale(feedTime: number | null, now: number): feedTime is number {
   return feedTime !== null && now - feedTime > FEED_STALE_MS;
-}
-
-/** When the newest hand-over that should be in by now was due: they come once a day, at the time of the last one. */
-export function newestMissed(feedTime: number, now: number): number {
-  return feedTime + Math.floor((now - HAND_OVER_GRACE_MS - feedTime) / DAY_MS) * DAY_MS;
 }

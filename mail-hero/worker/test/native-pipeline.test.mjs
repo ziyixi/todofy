@@ -11,7 +11,7 @@ import {
 } from '../src/pipeline.ts';
 import { HttpError } from '../src/security.ts';
 import { blankComments, classifySender, ownerEnvelope, spfSource } from '../src/sender-class.ts';
-import { intakeFacts, UNTRUSTED_DAILY_MESSAGES, UNTRUSTED_PER_SENDER } from '../src/intake.ts';
+import { intakeFacts, recordRefusal, UNTRUSTED_DAILY_MESSAGES, UNTRUSTED_PER_SENDER } from '../src/intake.ts';
 
 // A strict test stand-in for workerd's native FixedLengthStream. The integration
 // suite independently runs the actual runtime implementation.
@@ -877,6 +877,32 @@ test('the email handler sends the sender class, keeps it with the raw and refuse
   assert.equal(refused.objects.size, 0);
 });
 
+test('a used-up share is one failure until its day ends; each refusal for want of capacity is a new one', () => {
+  const { state, database } = coordinatorState();
+  const sql = state.storage.sql;
+  const HOUR = 3_600_000;
+  const DAY = 24 * HOUR;
+  new MailCoordinator(state, capacityEnv({}));
+  const start = Date.parse('2026-10-01T10:00:00Z');
+  const refuse = (reason, at) => {
+    const day = new Date(at).toISOString().slice(0, 10);
+    recordRefusal(sql, day, reason, at);
+    const { rejected, refusing_since } = intakeFacts(sql, day);
+    return [rejected, refusing_since];
+  };
+  assert.deepEqual(refuse('daily_limit', start), [1, start]);
+  assert.deepEqual(refuse('daily_limit', start + HOUR), [2, start]);
+  assert.deepEqual(refuse('sender_limit', start + 2 * HOUR), [3, start + 2 * HOUR]);
+  assert.deepEqual(refuse('sender_limit', start + 3 * HOUR), [4, start + 2 * HOUR]);
+  assert.deepEqual(refuse('capacity', start + 4 * HOUR), [5, start + 4 * HOUR]);
+  assert.deepEqual(refuse('capacity', start + 5 * HOUR), [6, start + 5 * HOUR]);
+  assert.deepEqual(refuse('daily_limit', start + DAY), [1, start + DAY]);
+  // What an earlier release counted has no time.
+  sql.exec("INSERT INTO ingest_refusals(day,reason,n) VALUES('2026-10-03','daily_limit',4)");
+  assert.deepEqual(refuse('daily_limit', start + 2 * DAY), [5, null]);
+  database.close();
+});
+
 test('reservations keep the sender class; refusals are counted by reason; enforce limits only untrusted mail', async () => {
   const keyOf = (n) => `raw/${String(n).padStart(8, '0')}-1111-4111-8111-111111111111.eml`;
   const reserve = (coordinator, n, extra) =>
@@ -899,7 +925,7 @@ test('reservations keep the sender class; refusals are counted by reason; enforc
     [1, 1, 1, 1, null],
   );
   assert.ok(facts.since <= Date.now());
-  assert.ok(facts.last_rejected_at >= facts.since && facts.last_rejected_at <= Date.now());
+  assert.ok(facts.refusing_since >= facts.since && facts.refusing_since <= Date.now());
   assert.deepEqual(
     observed.database
       .prepare('SELECT reason,n FROM ingest_refusals')

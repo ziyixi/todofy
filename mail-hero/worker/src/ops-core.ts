@@ -145,8 +145,8 @@ function intakeSignals(
   if (forwarding && mailMissed(gap, time)) out.push(statusSignal('inbound_silent', { ...age, missed: gap.count }));
   else if (forwarding && quiet >= INBOUND_SILENCE_MS) out.push(statusSignal('inbound_silent', age));
   if (intake.rejected > 0) {
-    const last = intake.last_rejected_at === null ? {} : { last_failure_ms: intake.last_rejected_at };
-    out.push(statusSignal('ingest_rejecting', { count: intake.rejected, ...last }));
+    const began = intake.refusing_since === null ? {} : { last_failure_ms: intake.refusing_since };
+    out.push(statusSignal('ingest_rejecting', { count: intake.rejected, ...began }));
   }
   return out;
 }

@@ -77,6 +77,27 @@ describe("The daily run's end on Newsletter's warnings", () => {
     expect(late('2026-10-03T17:00:00Z')).toBe(Date.parse('2026-10-03T13:00:00Z'));
   });
 
+  it('counts the day, not the last look, as what failed: a look may have no more to try that day', () => {
+    const began = (state: string, retryable: boolean) => {
+      const run = {
+        name: 'operations/newsletter-daily-20261002t1300',
+        kind: 'newsletter-daily',
+        state,
+        create_time: '2026-10-02T13:00:00.000Z',
+        start_time: '2026-10-02T13:00:00.000Z',
+        error: { reason: 'error', retryable },
+      };
+      const jobs = [{ ...JOB, last_schedule_time: '2026-10-02T23:00:00Z' }];
+      const report = { ...fixture, workload_inventory: { state: 'observed', workloads: [], jobs } };
+      const read = parseReport(JSON.stringify(report), 'vps', '1', NOW);
+      const view = { publicHost: 'fleet.example.test', jobs: [{ name: 'jobs/newsletter-daily', recent_runs: [run] }] };
+      const { signals } = statusSnapshot('newsletter', read, NOW, NOW, view as StatusView);
+      return signals.find(({ code }) => code === JOB_FAILED)?.metrics.last_failure_ms;
+    };
+    const day = Date.parse('2026-10-02T13:00:00Z');
+    expect([began('running', true), began('failed', false)]).toEqual([day, day]);
+  });
+
   it('refuses anything but the fixed codes', () => {
     for (const change of [{ reason: 'Synthetic private text' }, { issue_date: 'today' }, { body: 'x' }])
       expect(() => metrics(LATE, { ...STOPPED, ...change })).toThrow('invalid_report');

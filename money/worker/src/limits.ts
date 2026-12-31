@@ -43,8 +43,6 @@ export const DAY_MS = 24 * HOUR_MS;
 export const FEED_REACH_MS = 2 * DAY_MS;
 /** The feed is late once its last accepted hand-over is older than this: two missed daily runs. */
 export const FEED_STALE_MS = 50 * HOUR_MS;
-/** How much later than the day before's a daily hand-over may come before it counts as one that did not. */
-export const HAND_OVER_GRACE_MS = 3 * HOUR_MS;
 /** How long a request ID is answered again (AIP-155). */
 export const REQUEST_ID_TTL_MS = DAY_MS;
 /** How long an uncommitted balance import staging session stays before auto-pruning. */

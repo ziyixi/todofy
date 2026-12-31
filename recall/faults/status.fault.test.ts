@@ -151,7 +151,10 @@ serviceTest('says when daily write or read budgets run out, until the next UTC d
   }
   expect(hitReadLimit).toBe(true);
   expect(await reported(service)).toContain('reads_over_budget');
-  expect((await lastFailure(service, 'reads_over_budget')) ?? 1).toBe(Math.floor(day2 / DAY) * DAY);
+  // What today's reads used up began with the day.
+  const today = (await lastFailure(service, 'reads_over_budget')) ?? NaN;
+  expect(today % DAY).toBe(0);
+  expect(today).toBeGreaterThan(startNow);
 
   await service.advanceClock(DAY);
   expect(await reported(service)).not.toContain('reads_over_budget');

@@ -19,7 +19,7 @@
   `untrusted` 每日 30 封/32 MiB、每个信封发件人 5 封的份额，容量达 85% 时不再接收，超出即永久拒收（`intake.ts`）。协调器
   只存类别、认证头种类和信封发件人的加盐摘要，30 天后随额度记录删除。
 - 协调器按原因（`daily_limit`、`capacity`、`sender_limit`）记录每天拒绝的预留，status 报 `ingest_rejecting`，到当天（UTC）结束为止；
-  `last_failure_ms` 是最近一次拒绝的时间，修好以后没有新的就不会变。转发模式下
+  `last_failure_ms` 是当天的份额用完后第一次拒绝的时间，容量不够时是最近一次的。转发模式下
   36 小时没有保存任何真实邮件（金丝雀不经过收件）时报 `inbound_silent`，提示检查来源邮箱的转发。
   转发断了不用等 36 小时：status 会经 `TIERS` 问 Mailsort，最后一封存下之后 Gmail 又收到几封。至少 3 封、最早一封已过 30 分钟，
   立即报同一个信号，另带 `missed`（封数，`source-gap.ts`）：有它才说明确实漏了信。Mailsort 不回话时不报，只留 36 小时那条。

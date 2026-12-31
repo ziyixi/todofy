@@ -70,15 +70,19 @@ export function failureBegan(rows: readonly WorkloadObservation[], records: read
 /**
  * When the last try that failed began. A run that is still open is tried again by the CronJob's looks, so that is the
  * last look; while one is going, whose end is open, only that the run had begun is sure. A run that was given up is not
- * tried any more: the looks after it have nothing to do, and one that fails says only that the job is late.
+ * tried any more: the looks after it have nothing to do, and one that fails says only that the job is late, until the
+ * next run is due. A look at a job whose service keeps the record (`row.job` is absent) may fail without a try, when the
+ * day has no more to try, so there the run counts.
  */
 function failedTry(row: WorkloadObservation, record: JobReport): number {
   const due = ms(record.expected_run_time);
+  const look = ms(row.last_schedule_time);
   const run = record.recent_runs?.find(({ state, error, create_time: at }) =>
     error === undefined ? state === 'succeeded' || ms(at) <= due : error.reason !== 'job_first_seen',
   );
-  if (run?.state === 'failed' || (row.active_count ?? 0) > 0) return ms(run?.start_time ?? run?.create_time);
-  return ms(row.last_schedule_time);
+  const over = run?.state === 'failed' && !(look >= ms(record.next_run_time));
+  const tried = row.job !== undefined && (row.active_count ?? 0) === 0 && !over;
+  return tried ? look : ms(run?.start_time ?? run?.create_time);
 }
 
 /** The job's last days, as far back as its CronJob's runs are known. */

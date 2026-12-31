@@ -70,16 +70,18 @@ serviceTest('says that the day’s share of mail is nearly, then wholly used, fo
   expect(await reported(service)).not.toContain('ingest_rejecting');
   await service.receiveMail(mail('third')).catch(() => undefined);
   expect(await reported(service)).toContain('ingest_rejecting');
-  // It stays up all day; only a mail refused later says that a repair did not help (its card's proof_hours).
-  const first = await lastFailure(service, 'ingest_rejecting');
+  // The share stays used up all day, so what it refuses later is no new failure (the card's proof_hours).
+  const first = (await lastFailure(service, 'ingest_rejecting')) ?? NaN;
   await service.advanceClock(HOUR);
-  expect(await lastFailure(service, 'ingest_rejecting')).toBe(first);
   await service.receiveMail(mail('fourth')).catch(() => undefined);
-  expect(await lastFailure(service, 'ingest_rejecting')).toBeGreaterThanOrEqual((first ?? Infinity) + HOUR);
+  expect(await lastFailure(service, 'ingest_rejecting')).toBe(first);
   await service.advanceClock(DAY);
   const next = await reported(service);
   expect(next).not.toContain('ingest_quota_80');
   expect(next).not.toContain('ingest_rejecting');
+  // Used up again the next day, it is.
+  for (const name of ['fifth', 'sixth', 'seventh']) await service.receiveMail(mail(name)).catch(() => undefined);
+  expect(await lastFailure(service, 'ingest_rejecting')).toBeGreaterThan(first + DAY);
 });
 
 for (const [answer, code] of [

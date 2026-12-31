@@ -64,9 +64,9 @@ describe('the ops-v1 status', () => {
   it('raises ledger_stale when a hand-over that worked is two days late', () => {
     const hours = (count: number) => NOW - count * 3_600_000;
     expect(status({ feedTime: hours(26) })).toMatchObject({ health: 'ok', signals: [] });
-    // The hand-overs come once a day, so each one that did not is a new failure, three hours after it was due.
+    // The days without one are one failure, which began with the first; a refused one is a new failure.
     const last = (count: number) => status({ feedTime: hours(count) }).signals[0]?.metrics.last_failure_ms;
-    expect([last(50.9), last(51), last(74.9), last(75)]).toEqual([hours(26.9), hours(3), hours(26.9), hours(3)]);
+    expect([last(51), last(99)]).toEqual([hours(27), hours(75)]);
     const refusal = { at: hours(1), code: 'spending_differs' } as const;
     expect(status({ feedTime: hours(51), refusal }).signals[0]?.metrics).toEqual({
       cause_spending_differs: 1,

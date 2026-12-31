@@ -137,6 +137,16 @@ describe('Failed job names', () => {
         '2026-10-01T11:25:00Z',
       ],
       ['a look that failed by itself after the work was done', failed([run(2, 'succeeded')]), LOOK],
+      [
+        'the last look, when the next run came due and no look at it got as far as a record',
+        failed([givenUp, done], {}, { next_run_time: '2026-10-02T23:20:00Z' }),
+        LOOK,
+      ],
+      [
+        'the run that was given up, before the next one is due',
+        failed([givenUp, done], {}, { next_run_time: '2026-10-03T11:20:00Z' }),
+        '2026-10-02T11:25:00Z',
+      ],
       ['nothing before the job was there', failed([run(2, 'failed', 'job_first_seen')]), LOOK],
       ['nothing while the first look goes on', failed([], { active_count: 1 }), undefined],
       ['nothing without a record, which tries again soon', failed([], { job: undefined }), undefined],
