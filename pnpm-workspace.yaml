@@ -186,6 +186,9 @@ overrides:
   "vite>yaml": "-"
   # pdf.js draws in the page; the canvas it would draw on in Node is a native module of 30 MB nobody uses.
   "pdfjs-dist>@napi-rs/canvas": "-"
+  # Miniflare, the local Workers emulator, names exactly ws 8.23.1, which has four denial-of-service advisories
+  # (GHSA-w7p6-25gg-jppr and three more). Drop this line once Miniflare names 8.23.4 or later.
+  "miniflare>ws": "8.23.4"
 
 # Native tools already required by the existing application builds.
 allowBuilds:
