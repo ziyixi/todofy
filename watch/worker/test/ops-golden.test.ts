@@ -42,11 +42,11 @@ function watch(
   target: Store,
   id: string,
   state: 'active' | 'paused' | 'broken',
-  failed: { failures: number; start: number; code?: FailureCode } | null = null,
+  failed: { failures: number; start: number; code?: FailureCode; checked?: number } | null = null,
 ): void {
   target.run(
-    `INSERT INTO watches (id, settings, host, read_hash, check_hash, state, etag, create_time, update_time, failures, failure_start, last_failure)
-     VALUES (?, '{"display_name":"合成示例"}', 'shop.example.org', 'r', 'c', ?, 'e', ?, ?, ?, ?, ?)`,
+    `INSERT INTO watches (id, settings, host, read_hash, check_hash, state, etag, create_time, update_time, failures, failure_start, last_failure, last_check_at)
+     VALUES (?, '{"display_name":"合成示例"}', 'shop.example.org', 'r', 'c', ?, 'e', ?, ?, ?, ?, ?, ?)`,
     id,
     state,
     NOW - 30 * DAY,
@@ -54,6 +54,7 @@ function watch(
     failed?.failures ?? 0,
     failed?.start ?? null,
     failed?.code ?? null,
+    failed?.checked ?? null,
   );
 }
 
@@ -101,8 +102,18 @@ function cases(): Record<string, unknown> {
   fresh.setMeta('last_alarm_at', String(NOW - 5 * MINUTE));
 
   const degraded = store();
-  watch(degraded, 'old', 'broken', { failures: 3, start: NOW - 3 * DAY, code: 'SELECTOR_MISS' });
-  watch(degraded, 'older', 'broken', { failures: 5, start: NOW - 5 * DAY, code: 'HTTP_ERROR' });
+  watch(degraded, 'old', 'broken', {
+    failures: 3,
+    start: NOW - 3 * DAY,
+    code: 'SELECTOR_MISS',
+    checked: NOW - 20 * HOUR,
+  });
+  watch(degraded, 'older', 'broken', {
+    failures: 5,
+    start: NOW - 5 * DAY,
+    code: 'HTTP_ERROR',
+    checked: NOW - 14 * HOUR,
+  });
   watch(degraded, 'fine', 'active');
   degraded.setMeta('last_alarm_at', String(NOW - 13 * HOUR));
 

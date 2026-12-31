@@ -213,7 +213,15 @@ test('status: signals, metrics and counters stay within the contract bounds', ()
       ...coordinator,
       backup_active: true,
       ingest_today: { messages: 300, bytes: 268435456 },
-      intake: { last_saved_at: NOW - HOUR, since: NOW - HOUR, rejected: 1, trusted: 0, untrusted: 0, auth_none: 0 },
+      intake: {
+        last_saved_at: NOW - HOUR,
+        since: NOW - HOUR,
+        rejected: 1,
+        last_rejected_at: NOW,
+        trusted: 0,
+        untrusted: 0,
+        auth_none: 0,
+      },
       pause: { until: NOW + HOUR, since: NOW },
     },
   });

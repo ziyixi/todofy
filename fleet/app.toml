@@ -244,6 +244,7 @@ name = "VPS 定时任务或新版本送达失败"
 loss = "now"
 loss_text = "服务器上有件定时的事这次没有做成"
 repair = "claude"
+proof_hours = 30
 caused_by = [{ code = "workload_image_pull_failed" }, { code = "cluster_unavailable" }, { code = "host_missing" }]
 note = "指标 job_ 后面是哪个任务，reason_ 是它自己记下的原因。名字以 delivery 结尾的，是合并后的新版本没有送进集群，服务还在用旧版本：看最近合并的改动和最近一次发布。下一次成功后自己恢复。"
 test = "fleet/faults/signals.fault.test.ts"

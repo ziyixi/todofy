@@ -683,7 +683,8 @@ run hears that the step did not help.
 
 **Proof.** A merged repair, or a step the owner says is done, has three hours to show when something is missing now, 24
 hours otherwise. An error still there after its time is open again. Some errors can only go away later than that: a
-count of the last seven days, a workflow that GitHub starts once a day at an hour of its own. Their card says how long
+count of the last seven days, a workflow that GitHub starts once a day at an hour of its own, a job of the server that
+gave up for today, mail refused today. Their card says how long
 (`proof_hours`), and their signal when the last of what failed had begun (the metric `last_failure_ms`, kept as the
 evidence time `last_failure`). When that is after the report of the repair, the repair did not help, and the error is
 open again at once. How many failed does not say so: a batch sent before the repair may still settle after it, and old

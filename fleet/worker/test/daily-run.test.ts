@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../../contracts/fleet-report-v1/fixtures/healthy.json';
-import { statusSnapshot } from '../src/health.ts';
+import { statusSnapshot, type StatusView } from '../src/health.ts';
 import { parseReport } from '../src/report.ts';
 
 // 17:00 in Los Angeles on 2026-10-02, whose edition was due at 09:30.
@@ -53,6 +53,28 @@ describe("The daily run's end on Newsletter's warnings", () => {
     expect(metrics(LATE, { ...STOPPED, issue_date: '2026-10-01' }, [])).toEqual({ run_missing: 1 });
     expect(metrics(LATE, { ...STOPPED, issue_date: '2026-10-03' }, [])).toEqual({});
     expect(metrics(LATE, undefined, [])).toEqual({});
+  });
+
+  it('says when the edition that is due should have begun, from the record of its job', () => {
+    const jobs = ['2026-10-03', '2026-10-02', '2026-10-01'].map((day) => ({
+      name: `operations/newsletter-daily-${day.replaceAll('-', '')}t1300`,
+      kind: 'newsletter-daily',
+      state: 'running',
+      create_time: `${day}T13:00:00.000Z`,
+    }));
+    const late = (now: string, delivered = '2026-10-01T14:00:00Z') => {
+      const newsletter = { ...fixture.newsletter, latest_delivery_state: 'provider_accepted' };
+      const report = { ...fixture, newsletter: { ...newsletter, latest_delivery_time: delivered } };
+      const at = Date.parse(now);
+      const read = parseReport(JSON.stringify(report), 'vps', '1', NOW);
+      const view = { publicHost: 'fleet.example.test', jobs: [{ name: 'jobs/newsletter-daily', recent_runs: jobs }] };
+      return statusSnapshot('newsletter', read, at, at, view as StatusView).signals.find(({ code }) => code === LATE)
+        ?.metrics.last_failure_ms;
+    };
+    expect(late('2026-10-02T17:00:00Z')).toBe(Date.parse('2026-10-02T13:00:00Z'));
+    // The next day's run is under way and not late yet: that is no new failure before 09:30.
+    expect(late('2026-10-03T14:00:00Z')).toBe(Date.parse('2026-10-02T13:00:00Z'));
+    expect(late('2026-10-03T17:00:00Z')).toBe(Date.parse('2026-10-03T13:00:00Z'));
   });
 
   it('refuses anything but the fixed codes', () => {

@@ -182,6 +182,7 @@ loss = "now"
 loss_text = "那几个网页变了也不会告诉你"
 wait_minutes = 720
 repair = "claude"
+proof_hours = 185
 stage = "web-watch/check"
 note = "count 是连续三次以上检查失败的监视数，cause_ 开头的是各种原因各几个。parse_error、internal_error、mojibake、too_large、browser_unavailable、evidence_unavailable 是我们自己的，修代码。selector_miss、value_missing、block_lost 是网站改版，http_error、challenge_page、robots_disallowed、rate_limited 是网站不让看：代码修不了，写明是哪一种、几个，由助理请主人在监视页上改或停掉。"
 test = "watch/faults/watch.fault.test.ts"

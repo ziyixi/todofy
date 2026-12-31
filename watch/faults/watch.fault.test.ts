@@ -16,7 +16,7 @@ import {
 import { emptyStore } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
-import { pauseFaults, reported, status, statusFaults } from '@ziyixi/service-test/status';
+import { lastFailure, pauseFaults, reported, status, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 /** Past the next hourly check, wherever its jitter puts it. */
@@ -159,7 +159,12 @@ serviceTest('says how many watches are broken and why, and names none', async (c
     await checked(service, 3 * HOUR, check);
   }
   const { signals } = await status(service);
-  expect(signals.find(({ code }) => code === 'watches_broken')?.metrics).toEqual({ count: 1, cause_http_error: 1 });
+  const metrics = signals.find(({ code }) => code === 'watches_broken')?.metrics;
+  const last = expect.any(Number) as number;
+  expect(metrics).toEqual({ count: 1, cause_http_error: 1, last_failure_ms: last });
+  // Its next check tells whether a repair helped, up to a week later (the card's proof_hours).
+  await checked(service, 7 * HOUR, 5);
+  expect(await lastFailure(service, 'watches_broken')).toBeGreaterThan(metrics?.last_failure_ms ?? Infinity);
 });
 
 serviceTest('says that its scheduler stands still, until a check has run again', async (context) => {

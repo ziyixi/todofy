@@ -280,6 +280,8 @@ editor、send 身份不能读取此接口，monitor 身份不能启动采编、�
 `reason`，以及失败步骤里最多的错误码 `step_error` 和失败步骤数 `failed_steps`；没有运行时 `run` 为 null。都是引擎的固定代码，
 不认识的写成空串。它不并入上面的状态响应：读者会拒绝不认识的字段，平台的状态 API 和 observer 会因此把引擎当作读不到。
 Fleet 把它带在 `newsletter_delivery_overdue` 和每日任务的 `workload_job_failed` 上，Home 的事项不用打开控制台就能看到原因。
+简报一天只有一期，所以这两个信号和 `newsletter_delivery_rejected` 另带 `last_failure_ms`：没成的那一期从什么时候开始，或被拒的
+那封是什么时候寄的。修好以后要到第二天才看得出来，在那以前 Home 不当作没修好。
 
 ## 从 Fleet 与 Home 验收投递
 

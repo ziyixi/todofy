@@ -6,7 +6,7 @@
  *   salted hash of its envelope sender (sender-class.ts), so today's mail counts by class;
  * - `ingest_refusals` counts, per UTC day and reason, every reservation the coordinator refused: `daily_limit` (the
  *   deployment's daily message or byte cap), `capacity` (the logical capacity) and, under INGEST_SENDER_POLICY
- *   `enforce` only, `sender_limit` (untrusted mail's own share, below);
+ *   `enforce` only, `sender_limit` (untrusted mail's own share, below), and keeps when the last one came;
  * - the newest saved upload of real mail (canaries never come through the email handler) and, before the first one,
  *   when this object started counting (`intake_clock`), from which ops status tells how long no mail has arrived
  *   (inbound_silent).
@@ -41,6 +41,8 @@ export interface IntakeFacts {
   since: number;
   /** Today's refused reservations, every reason. */
   rejected: number;
+  /** When the last of them came; null without one. */
+  last_rejected_at: number | null;
   trusted: number;
   untrusted: number;
   /** Today's reservations whose SPF pass no header of the receiving server carried. */
@@ -60,6 +62,9 @@ export function prepareIntake(storage: Pick<DurableObjectStorage, 'sql'>): void 
   storage.sql.exec(
     'CREATE TABLE IF NOT EXISTS ingest_refusals(day TEXT NOT NULL,reason TEXT NOT NULL,n INTEGER NOT NULL,PRIMARY KEY(day,reason))',
   );
+  const refusals = storage.sql.exec<{ name: string }>('PRAGMA table_info(ingest_refusals)').toArray();
+  if (!refusals.some((column) => column.name === 'last_ms'))
+    storage.sql.exec('ALTER TABLE ingest_refusals ADD COLUMN last_ms INTEGER');
   storage.sql.exec(
     'CREATE TABLE IF NOT EXISTS intake_clock(id INTEGER PRIMARY KEY CHECK(id=1),since INTEGER NOT NULL)',
   );
@@ -99,11 +104,13 @@ export function untrustedRefusal(
   return sender.hash && share.mine >= UNTRUSTED_PER_SENDER ? 'sender_limit' : null;
 }
 
-export function recordRefusal(sql: SqlStorage, day: string, reason: Refusal): void {
+export function recordRefusal(sql: SqlStorage, day: string, reason: Refusal, now: number): void {
   sql.exec(
-    'INSERT INTO ingest_refusals(day,reason,n) VALUES(?,?,1) ON CONFLICT(day,reason) DO UPDATE SET n=n+1',
+    `INSERT INTO ingest_refusals(day,reason,n,last_ms) VALUES(?,?,1,?)
+    ON CONFLICT(day,reason) DO UPDATE SET n=n+1,last_ms=excluded.last_ms`,
     day,
     reason,
+    now,
   );
 }
 
@@ -122,12 +129,18 @@ export function intakeFacts(sql: SqlStorage, day: string): IntakeFacts {
       day,
     )
     .one();
-  const rejected = sql.exec<{ n: number }>('SELECT COALESCE(sum(n),0) n FROM ingest_refusals WHERE day=?', day).one().n;
+  const refused = sql
+    .exec<{ n: number; last: number | null }>(
+      'SELECT COALESCE(sum(n),0) n,max(last_ms) last FROM ingest_refusals WHERE day=?',
+      day,
+    )
+    .one();
   const since = sql.exec<{ since: number }>('SELECT since FROM intake_clock WHERE id=1').one().since;
   return {
     last_saved_at: saved ? saved.created : null,
     since,
-    rejected,
+    rejected: refused.n,
+    last_rejected_at: refused.last,
     ...today,
   };
 }

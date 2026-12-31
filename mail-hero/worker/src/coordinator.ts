@@ -481,7 +481,7 @@ export class MailCoordinator extends DurableObject<Env> {
       this.reserveUpload(key, size, { day, count, bytes, policy, sender }),
     );
     if (refused) {
-      if (refused !== 'conflict') recordRefusal(this.ctx.storage.sql, day, refused);
+      if (refused !== 'conflict') recordRefusal(this.ctx.storage.sql, day, refused, Date.now());
       // 403: untrusted mail's own share is used up (INGEST_SENDER_POLICY enforce); the handler refuses it for good.
       return new Response(null, { status: refused === 'sender_limit' ? 403 : 429 });
     }

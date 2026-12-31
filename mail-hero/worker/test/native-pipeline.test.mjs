@@ -899,6 +899,7 @@ test('reservations keep the sender class; refusals are counted by reason; enforc
     [1, 1, 1, 1, null],
   );
   assert.ok(facts.since <= Date.now());
+  assert.ok(facts.last_rejected_at >= facts.since && facts.last_rejected_at <= Date.now());
   assert.deepEqual(
     observed.database
       .prepare('SELECT reason,n FROM ingest_refusals')

@@ -11,20 +11,23 @@
       "code": "items_rejected",
       "metrics": {
         "count": 3,
-        "cause_invalid_item": 3
+        "cause_invalid_item": 3,
+        "last_failure_ms": 1791633600000
       }
     },
     {
       "code": "no_captures",
       "metrics": {
-        "visits": 12
+        "visits": 12,
+        "last_failure_ms": 1791504000000
       }
     },
     {
       "code": "reads_over_budget",
       "metrics": {
         "rows_read": 1000000,
-        "budget": 1500000
+        "budget": 1500000,
+        "last_failure_ms": 1791590400000
       }
     },
     {

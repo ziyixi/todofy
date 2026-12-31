@@ -144,7 +144,10 @@ function intakeSignals(
   const age = { age_seconds: Math.floor(quiet / 1000) };
   if (forwarding && mailMissed(gap, time)) out.push(statusSignal('inbound_silent', { ...age, missed: gap.count }));
   else if (forwarding && quiet >= INBOUND_SILENCE_MS) out.push(statusSignal('inbound_silent', age));
-  if (intake.rejected > 0) out.push(statusSignal('ingest_rejecting', { count: intake.rejected }));
+  if (intake.rejected > 0) {
+    const last = intake.last_rejected_at === null ? {} : { last_failure_ms: intake.last_rejected_at };
+    out.push(statusSignal('ingest_rejecting', { count: intake.rejected, ...last }));
+  }
   return out;
 }
 function intakeCounters(intake: IntakeFacts | undefined, time: number): Record<string, number> {

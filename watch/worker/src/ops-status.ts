@@ -45,22 +45,34 @@ interface WatchCounts {
   broken: number;
   failing: number;
   brokenSince: number | null;
+  /** When the newest check of a broken watch began; null when none is known. */
+  lastFailure: number | null;
   /** Why the last check of each broken watch failed: how many watches by failure code. */
   causes: Map<string, number>;
 }
 
 function watchCounts(store: Store): WatchCounts {
-  const out: WatchCounts = { active: 0, paused: 0, broken: 0, failing: 0, brokenSince: null, causes: new Map() };
+  const out: WatchCounts = {
+    active: 0,
+    paused: 0,
+    broken: 0,
+    failing: 0,
+    brokenSince: null,
+    lastFailure: null,
+    causes: new Map(),
+  };
   for (const row of store.all<{
     state: string;
     failures: number;
     failure_start: number | null;
     last_failure: string | null;
-  }>(`SELECT state, failures, failure_start, last_failure FROM watches`)) {
+    last_check_at: number | null;
+  }>(`SELECT state, failures, failure_start, last_failure, last_check_at FROM watches`)) {
     if (row.state === 'active') out.active++;
     else if (row.state === 'paused') out.paused++;
     else if (row.state === 'broken') {
       out.broken++;
+      if (row.last_check_at !== null) out.lastFailure = Math.max(out.lastFailure ?? 0, row.last_check_at);
       if (row.last_failure !== null) out.causes.set(row.last_failure, (out.causes.get(row.last_failure) ?? 0) + 1);
       if (row.failure_start !== null)
         out.brokenSince = Math.min(out.brokenSince ?? row.failure_start, row.failure_start);
@@ -79,7 +91,11 @@ function stateSignals(store: Store, now: number, watches: WatchCounts): SignalFa
     signals.push(
       signal(
         'watches_broken',
-        { count: watches.broken, ...causeMetrics(watches.causes) },
+        {
+          count: watches.broken,
+          ...causeMetrics(watches.causes),
+          ...(watches.lastFailure === null ? {} : { last_failure_ms: watches.lastFailure }),
+        },
         watches.brokenSince ?? undefined,
       ),
     );

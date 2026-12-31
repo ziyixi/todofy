@@ -201,7 +201,15 @@ test('the signals weigh what their cards say: one that costs the owner something
   expect(degraded.signals.find((s) => s.code === 'items_rejected')?.metrics).toEqual({
     count: 3,
     cause_invalid_item: 3,
+    last_failure_ms: NOW - 2 * HOUR,
   });
+  // What is judged by the day began with it: yesterday's texts, today's reads.
+  expect(degraded.signals.find((s) => s.code === 'no_captures')?.metrics['last_failure_ms']).toBe(
+    Date.parse(`${YESTERDAY}T00:00:00Z`),
+  );
+  expect(degraded.signals.find((s) => s.code === 'reads_over_budget')?.metrics['last_failure_ms']).toBe(
+    Date.parse(`${TODAY}T00:00:00Z`),
+  );
   // A change has waited 26 hours for Dropbox.
   expect(degraded.signals.find((s) => s.code === 'archive_behind')?.metrics).toEqual({ hours: 26 });
   expect(all['status/ok']).toMatchObject({ health: 'ok', signals: [] });

@@ -11,9 +11,9 @@
  * times.
  */
 import { storeReport } from '@ziyixi/backup-kit/store';
-import { accessSignals, causeMetrics, joinParts, statusSignal, writeStatus } from '@ziyixi/ops-kit';
+import { accessSignals, causeMetrics, joinParts, type SignalFacts, statusSignal, writeStatus } from '@ziyixi/ops-kit';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { feedStale } from './ledger.ts';
+import { feedStale, newestMissed } from './ledger.ts';
 import type { StateReport } from './state.ts';
 import { SIGNALS } from './signals.ts';
 
@@ -24,11 +24,18 @@ export interface AppFacts extends StateReport {
   readonly host: string | null;
 }
 
+/** `ledger_stale`, with why the last hand-over was refused and when the last one that failed was made or due. */
+function staleLedger({ feedTime, refusal }: AppFacts, now: number): SignalFacts<'ledger_stale'>[] {
+  if (!feedStale(feedTime, now)) return [];
+  const last = Math.max(refusal?.at ?? 0, newestMissed(feedTime, now));
+  return [statusSignal('ledger_stale', { ...causeMetrics([[refusal?.code, 1]]), last_failure_ms: last })];
+}
+
 export function appStatus(facts: AppFacts, now: number): wire.OpsStatus {
   const maintenance = facts.restoring;
   const signals = [
     ...accessSignals(facts.accessProblems),
-    ...(feedStale(facts.feedTime, now) ? [statusSignal('ledger_stale', causeMetrics([[facts.refusal, 1]]))] : []),
+    ...staleLedger(facts, now),
     ...(facts.staleAccounts > 0
       ? [
           statusSignal('account_balance_stale', {

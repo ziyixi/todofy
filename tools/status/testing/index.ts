@@ -38,6 +38,11 @@ export async function causes(service: RunningService, code: string): Promise<str
   return Object.keys(metrics).flatMap((name) => (name.startsWith('cause_') ? [name.slice('cause_'.length)] : []));
 }
 
+/** When the app says that the last of what failed had begun, which tells Home a new failure from an old one. */
+export async function lastFailure(service: RunningService, code: string): Promise<number | undefined> {
+  return (await status(service)).signals.find((signal) => signal.code === code)?.metrics['last_failure_ms'];
+}
+
 /**
  * The tests every app with a status passes. `reads` names the bindings the status reads: while one of them fails or is
  * silent, the status says so instead of failing or being late itself. `others` answers what else the app asks once it
