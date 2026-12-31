@@ -365,7 +365,10 @@ describe('labels', () => {
   });
 
   it('says when something failed last as a time', () => {
+    // The page names the year of a day outside the current one, so the test says which day it is.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.UTC(2026, 8, 29, 12));
     expect(isKnownCounter('last_failure_ms')).toBe(true);
-    expect(counterValue('last_failure_ms', Date.UTC(2026, 8, 27, 12))).toMatch(/^\d+月\d+日 \d\d:\d\d$/);
+    expect(counterValue('last_failure_ms', Date.UTC(2026, 8, 27, 12))).toBe('9月27日 20:00');
   });
 });
