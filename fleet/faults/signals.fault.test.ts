@@ -148,6 +148,37 @@ const allWell: Fault = (report, observer) => {
   config(() => ({}))(report, observer);
 };
 
+serviceTest('says when what failed had begun, so Home can tell a new failure from an old one', async ({ start }) => {
+  const observer = new Observer(await start());
+  const last = async (app: App, code: string) => (await observer.metrics(app, code))?.last_failure_ms;
+  /** A job of every day that last looked at `look`, whose run of today stands so. */
+  const daily = (look: string, run: object): Fault =>
+    inventory('jobs', 'sample', {
+      state: 'degraded',
+      last_schedule_time: look,
+      job: { name: 'jobs/sample', late: true, recent_runs: [{ name: 'operations/sample-1', kind: 'sample', ...run }] },
+    });
+  const said = (fault: Fault) =>
+    observer.report((report) => {
+      allWell(report, observer);
+      fault(report, observer);
+    });
+  const times = { create_time: observer.ago(300), start_time: observer.ago(290) };
+  const error = { reason: 'internal', retryable: true };
+
+  // While its run is open the job tries again every hour, so its last try is the last failure.
+  const tried = observer.ago(5);
+  await said(daily(tried, { ...times, state: 'running', error }));
+  expect(await last('fleet', 'workload_job_failed')).toBe(Date.parse(tried));
+  // Given up: nothing is tried before the next day's run, whatever the looks in between say.
+  await said(daily(tried, { ...times, state: 'failed', error: { ...error, retryable: false } }));
+  expect(await last('fleet', 'workload_job_failed')).toBe(Date.parse(times.start_time));
+
+  const refused = observer.ago(60);
+  await said(newsletter(() => ({ latest_delivery_state: 'rejected', latest_delivery_time: refused })));
+  expect(await last('newsletter', 'newsletter_delivery_rejected')).toBe(Date.parse(refused));
+});
+
 for (const app of ['fleet', 'newsletter', 'codex-gateway'] as const) {
   serviceTest(`says what the server's report says is wrong with ${app}, until a healthy one`, async ({ start }) => {
     const observer = new Observer(await start());

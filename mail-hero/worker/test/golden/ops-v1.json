@@ -273,7 +273,8 @@
       {
         "code": "ingest_rejecting",
         "metrics": {
-          "count": 2
+          "count": 2,
+          "last_failure_ms": 1790679600000
         }
       }
     ],

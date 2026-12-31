@@ -34,7 +34,7 @@ import {
 import { STALE_ACCOUNT_LOOKBACK_DAYS } from './limits.ts';
 import { API, moneyError } from './reasons.ts';
 import { detectStaleAccounts, type StaleAccountSummary } from './stale-accounts.ts';
-import { Store } from './store.ts';
+import { type Refusal, Store } from './store.ts';
 
 const answer = objectApi<ApiState>(
   API,
@@ -49,8 +49,8 @@ const answer = objectApi<ApiState>(
 /** What the Ops status reads (ops-status.ts): aggregate counts/days only, never account names or amounts. */
 export interface StateReport extends StoreReport {
   readonly feedTime: number | null;
-  /** Why the newest hand-over that was refused was; null when none was since the last accepted one. */
-  readonly refusal: string | null;
+  /** The newest hand-over that was refused; null when none was since the last accepted one. */
+  readonly refusal: Pick<Refusal, 'at' | 'code'> | null;
   /** How many historically active non-zero accounts have had unchanged balances for >= 20 days. */
   readonly staleAccounts: number;
   /** Longest unchanged streak (in calendar days) among stale accounts; 0 when none are stale. */
@@ -141,7 +141,7 @@ export class MoneyState extends DurableObject<Env> {
     const stale = report.restoring ? [] : this.staleAccounts();
     return {
       feedTime: store.feedTime(),
-      refusal: store.refusal()?.code ?? null,
+      refusal: store.refusal(),
       staleAccounts: stale.length,
       oldestStaleDays: stale[0]?.unchangedDays ?? 0,
       ...report,

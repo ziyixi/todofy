@@ -331,6 +331,8 @@ function canaryCandidate(run: CanaryRecord | null): Candidate | null {
     const metrics: Record<string, number> = {
       attempts: run.delivery.attempts,
       timed_out: run.code === 'timeout' ? 1 : 0,
+      // It runs once a day, so a good repair shows only with the next one (docs/service-catalog.md `proof_hours`).
+      last_failure_ms: run.created_at,
     };
     if (run.delivery.last_http_status !== null) metrics.last_http_status = run.delivery.last_http_status;
     return { source: 'dashboard', code: CANARY_CODES[run.stage], since, metrics };

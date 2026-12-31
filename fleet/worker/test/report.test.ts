@@ -393,7 +393,7 @@ describe('Newsletter process and release projection', () => {
     report.newsletter.latest_delivery_state = 'rejected';
     const view = newsletterStatus(report);
     expect(view.signals).toContainEqual({
-      ...raised('newsletter_delivery_rejected'),
+      ...raised('newsletter_delivery_rejected', { last_failure_ms: Date.parse('2026-10-02T23:30:00Z') }),
       since: '2026-10-02T23:30:00Z',
     });
     expect(view.signals.map((item) => item.code)).not.toContain('newsletter_unavailable');

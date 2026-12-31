@@ -4,6 +4,7 @@ import type { NewsletterConfigSync, WorkloadObservation } from '@ziyixi/proto/fl
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { JobReport } from '@ziyixi/worker-jobs';
 import { answersFor, type App } from './apps.ts';
+import { failureBegan } from './job-records.ts';
 import type { Report } from './report.ts';
 import { failedJob, FRESH_MS, freshness, pullFailed, reportCodes, unready } from './report.ts';
 import { SIGNALS } from './signals.ts';
@@ -57,22 +58,40 @@ function stoppedRun(newsletter: Report['newsletter'], failed: readonly WorkloadO
   return stopped && failed.some((item) => item.workload_key === DAILY_JOB) ? runEnd(newsletter) : {};
 }
 
+/** When the edition that is due should have begun, from the daily job's record: a repair shows in a later one only. */
+function dueRunBegan(jobs: readonly JobReport[], now: number): Record<string, number> {
+  const record = jobs.find(({ name }) => name === `jobs/${DAILY_JOB}`);
+  const due = dueDeliveryDate(now);
+  const times = record?.recent_runs?.map((run) => Date.parse(run.create_time ?? '')).filter(Number.isFinite);
+  const began = times?.find((time) => deliveryClock(time).date === due);
+  return began === undefined ? {} : { last_failure_ms: began };
+}
+
 /**
  * Business outcomes: only what the owner must act on warns. Every unknown record stays visible as info
  * with its counters; interrupted activities and workflow attempts alone never warn. A late edition says whether the
  * day's job failed (`daily_job_failed`): then `workload_job_failed` reports the same failure with its reason. Both
- * carry what the day's run ended with (runEnd).
+ * carry what the day's run ended with (runEnd). There is one edition a day, so what is wrong with the last one says when
+ * that was (`last_failure_ms`, docs/service-catalog.md `proof_hours`).
  */
-function newsletterOutcomes({ newsletter, workload_inventory }: Report, now: number): Signal[] {
+function newsletterOutcomes(
+  { newsletter, workload_inventory }: Report,
+  now: number,
+  records: readonly JobReport[],
+): Signal[] {
   const signals: Signal[] = [];
   const state = newsletter.latest_delivery_state;
   const since = newsletter.latest_delivery_time == null ? {} : { since: newsletter.latest_delivery_time };
   if (state === 'provider_accepted') signals.push({ code: 'newsletter_delivery_accepted', ...since, metrics: {} });
-  if (state === 'rejected') signals.push({ code: 'newsletter_delivery_rejected', ...since, metrics: {} });
+  if (state === 'rejected') {
+    const at = Date.parse(newsletter.latest_delivery_time ?? '');
+    const metrics: Record<string, number> = Number.isFinite(at) ? { last_failure_ms: at } : {};
+    signals.push({ code: 'newsletter_delivery_rejected', ...since, metrics });
+  }
   if (deliveryOverdue(newsletter, now)) {
     const job = workload_inventory?.jobs?.find((item) => item.workload_key === DAILY_JOB);
     const failed = job !== undefined && failedJob(job) ? { daily_job_failed: 1 } : {};
-    const metrics = { ...failed, ...dueRun(newsletter, now) };
+    const metrics = { ...failed, ...dueRun(newsletter, now), ...dueRunBegan(records, now) };
     signals.push({ code: 'newsletter_delivery_overdue', ...since, metrics });
   }
 
@@ -160,8 +179,8 @@ const WORKLOAD_CODES: ReadonlySet<string> = new Set([
   'workload_image_pull_failed',
 ]);
 
-/** ops-v1 allows a signal 12 metrics: what `workload_job_failed` says beside its count, the failed jobs first. */
-const NAMED_MAX = 11;
+/** ops-v1 allows a signal 12 metrics: what `workload_job_failed` says beside its count and time, the failed jobs first. */
+const NAMED_MAX = 10;
 const METRIC_NAME = /^[a-z][a-z0-9_]{0,47}$/;
 
 /**
@@ -200,23 +219,30 @@ function jobReasons(jobs: readonly WorkloadObservation[], max: number): Record<s
  * `workload_unready` (after the grace, by when the code last appeared anywhere: a second app's workload going unready
  * while one already is warns at once), `workload_job_failed` and `workload_image_pull_failed` (a Pod waiting on its
  * image, after the same grace, so a registry hiccup that the next pull clears passes quietly), each with its count;
- * `workload_job_failed` also names the failed jobs (namedJobs) and, with room left, their reasons (jobReasons).
+ * `workload_job_failed` also names the failed jobs (namedJobs) and, with room left, their reasons (jobReasons), and says
+ * when the last of what failed had begun (failureBegan).
  */
-function workloadSignals(report: Report, app: string, now: number, since: (code: string) => number | null): Signal[] {
+function workloadSignals(report: Report, app: string, now: number, view: StatusView): Signal[] {
   const deployments = alertedWorkloads(report.workload_inventory?.workloads ?? [], app);
   const jobs = alertedWorkloads(report.workload_inventory?.jobs ?? [], app);
   const notReady = deployments.filter(unready).length;
   const failedJobs = jobs.filter(failedJob);
   const failed = failedJobs.length;
   const pulls = [...deployments, ...jobs].filter(pullFailed).length;
-  const settled = (code: string): boolean => (since(code) ?? -Infinity) <= now - WORKLOAD_UNREADY_GRACE_MS;
+  const settled = (code: string): boolean => (view.since?.(code) ?? -Infinity) <= now - WORKLOAD_UNREADY_GRACE_MS;
   const signals: Signal[] = [];
   if (notReady > 0 && settled('workload_unready'))
     signals.push({ code: 'workload_unready', metrics: { count: notReady } });
   if (failed > 0) {
     const run = app === 'newsletter' ? stoppedRun(report.newsletter, failedJobs) : {};
     const named = { ...namedJobs(failedJobs, NAMED_MAX - Object.keys(run).length), ...run };
-    const metrics = { count: failed, ...named, ...jobReasons(failedJobs, NAMED_MAX - Object.keys(named).length) };
+    const began = failureBegan(failedJobs, view.jobs ?? []);
+    const metrics = {
+      count: failed,
+      ...named,
+      ...jobReasons(failedJobs, NAMED_MAX - Object.keys(named).length),
+      ...(began === undefined ? {} : { last_failure_ms: began }),
+    };
     signals.push({ code: 'workload_job_failed', metrics });
   }
   if (pulls > 0 && settled('workload_image_pull_failed'))
@@ -252,12 +278,11 @@ export function statusSnapshot(
     signals.push({ code });
   };
   if (age !== 'fresh') add(`host_${age}`);
-  const since = view.since ?? (() => null);
   const cards: Partial<Record<Code, Loss>> = SIGNALS[app];
   if (fresh && app === 'codex-gateway') gatewaySignals(fresh, add);
-  else if (fresh && app === 'newsletter') signals.push(...newsletterSignals(fresh, now, add));
+  else if (fresh && app === 'newsletter') signals.push(...newsletterSignals(fresh, now, add, view.jobs ?? []));
   else if (fresh && app === 'fleet') fleetSignals(fresh, add);
-  if (fresh) signals.push(...workloadSignals(fresh, app, now, since));
+  if (fresh) signals.push(...workloadSignals(fresh, app, now, view));
   return writeStatus(
     {
       app,
@@ -301,7 +326,7 @@ function gatewaySignals(report: Report, add: Add): void {
 }
 
 /** Adds the newsletter's own signals and returns its outcome signals. */
-function newsletterSignals(report: Report, now: number, add: Add): Signal[] {
+function newsletterSignals(report: Report, now: number, add: Add, records: readonly JobReport[]): Signal[] {
   const runtime = workload(report, 'newsletter');
   const healthy =
     runtime?.process_state === 'running' &&
@@ -314,7 +339,7 @@ function newsletterSignals(report: Report, now: number, add: Add): Signal[] {
   if (!healthy) add('newsletter_unavailable');
   if (!runtime || !releaseReady(runtime)) add('deployment_pending');
   if (['draining', 'frozen'].includes(report.newsletter.drain_state)) add('newsletter_paused');
-  const outcomes = newsletterOutcomes(report, now);
+  const outcomes = newsletterOutcomes(report, now, records);
   add(`newsletter_config_${configState(report.newsletter.config_sync, now)}`);
   return outcomes;
 }

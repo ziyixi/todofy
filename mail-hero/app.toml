@@ -243,6 +243,7 @@ name = "今日有拒收"
 loss = "now"
 loss_text = "今天有邮件被拒在门外"
 repair = "claude"
+proof_hours = 25
 caused_by = [{ code = "capacity_95" }]
 stage = "mail-to-task/ingest"
 note = "指标是今天被拒的封数：到了每日封数、容量或单个发件人的份额。看数目还在不在涨，今天是一时涌进来还是来回转发成了圈。"

@@ -418,7 +418,7 @@ describe('digest items', () => {
         source: 'dashboard',
         code: 'canary_not_delivered',
         since: '2026-09-29T13:00:00.000Z',
-        metrics: { attempts: 3, timed_out: 1, last_http_status: 503 },
+        metrics: { attempts: 3, timed_out: 1, last_failure_ms: NOW - 3 * 3_600_000, last_http_status: 503 },
       },
     ]);
     expect(items({ latestFinished: finish(run, 'failed', 'start', 'invalid_input', NOW) })[0]?.code).toBe(

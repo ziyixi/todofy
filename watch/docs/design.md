@@ -374,7 +374,7 @@ entrypoint `Ops` answers the dashboard's service binding `WATCH` (no public rout
 only, from WatchState's SQLite: `watches_active`, `watches_paused`, `watches_broken`, `watches_failing`,
 `changes_new` (counted up to 1,000 through `changes_state`), `fetches_today`, `backup_age_seconds` and
 `last_backup_at` (the daily backup, [backup.md](backup.md)); signals `backup_stale` (no complete backup for 3
-days), `backup_failed`, `watches_broken`,
+days), `backup_failed`, `watches_broken` (with why, and as `last_failure_ms` when the newest check of one began),
 `scheduler_stale` (no pass for 12 hours while a watch is to be checked), and those of the backup's
 [second copy](backup.md#second-copy) and [restore drill](backup.md#the-monthly-drill); mode `maintenance` (true, with
 the signal `maintenance_mode`, while the store waits for a restore). Never a

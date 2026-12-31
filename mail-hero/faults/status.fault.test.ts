@@ -11,9 +11,10 @@ import {
   reply,
   replyHttp,
   serviceTest,
+  untilUtc,
   type RunningService,
 } from '@ziyixi/service-test';
-import { causes, reported } from '@ziyixi/service-test/status';
+import { causes, lastFailure, reported } from '@ziyixi/service-test/status';
 import { DAY, delivered, env, forwarding, mail, MINUTES, opened, quiet, storage, target } from './mail.ts';
 
 const HOUR = 60 * MINUTES;
@@ -61,6 +62,7 @@ serviceTest('says who holds the mail back, until it goes on', async (test) => {
 serviceTest('says that the day’s share of mail is nearly, then wholly used, for that day', async (test) => {
   expectCall(target(test)).willRepeatedly(replyHttp(204));
   const service = await forwarding(test, { env: { ...env, INGEST_DAILY_MESSAGE_LIMIT: '2' } });
+  await service.advanceClock(untilUtc('12:00'));
   await service.receiveMail(mail('first'));
   expect(await reported(service)).not.toContain('ingest_quota_80');
   await service.receiveMail(mail('second'));
@@ -68,10 +70,18 @@ serviceTest('says that the day’s share of mail is nearly, then wholly used, fo
   expect(await reported(service)).not.toContain('ingest_rejecting');
   await service.receiveMail(mail('third')).catch(() => undefined);
   expect(await reported(service)).toContain('ingest_rejecting');
+  // The share stays used up all day, so what it refuses later is no new failure (the card's proof_hours).
+  const first = (await lastFailure(service, 'ingest_rejecting')) ?? NaN;
+  await service.advanceClock(HOUR);
+  await service.receiveMail(mail('fourth')).catch(() => undefined);
+  expect(await lastFailure(service, 'ingest_rejecting')).toBe(first);
   await service.advanceClock(DAY);
   const next = await reported(service);
   expect(next).not.toContain('ingest_quota_80');
   expect(next).not.toContain('ingest_rejecting');
+  // Used up again the next day, it is.
+  for (const name of ['fifth', 'sixth', 'seventh']) await service.receiveMail(mail(name)).catch(() => undefined);
+  expect(await lastFailure(service, 'ingest_rejecting')).toBeGreaterThan(first + DAY);
 });
 
 for (const [answer, code] of [

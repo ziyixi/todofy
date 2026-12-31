@@ -18,6 +18,9 @@
  * `status_unavailable` when the snapshot cannot be read. A paused retention window raises nothing of its
  * own: it pauses only while the backup is not connected or failing, which `archive_not_connected` and `archive_behind`
  * already report.
+ *
+ * What is judged by the day stays up long after a repair, so it says when the last of what failed had begun
+ * (`last_failure_ms`, docs/service-catalog.md `proof_hours`): the newest refused upload, or the UTC day it is about.
  */
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { causeMetrics, type SignalFacts, statusSignal as signal, writeStatus } from '@ziyixi/ops-kit';
@@ -38,11 +41,14 @@ import {
   STORAGE_HIGH_MIB,
 } from './limits.ts';
 import { devices, rejectedItems } from './status.ts';
-import { utcDay, type Store } from './store.ts';
+import { nextUtcMidnight, utcDay, type Store } from './store.ts';
 import { SIGNALS } from './signals.ts';
 
 // The owner UI's URL (@ziyixi/ops-kit status.ts), under the name this app's tests import.
 export { uiUrl } from '@ziyixi/ops-kit';
+
+/** The start of the UTC day of `ms`. */
+const utcMidnight = (ms: number): number => nextUtcMidnight(ms) - DAY;
 
 /** The signals of the snapshot, in any order (the status writes them most severe first, then by code). */
 function signals(store: Store, now: number): SignalFacts<keyof typeof SIGNALS>[] {
@@ -68,7 +74,7 @@ function signals(store: Store, now: number): SignalFacts<keyof typeof SIGNALS>[]
   if (drill.stale) out.push(signal('restore_drill_stale'));
   const yesterday = store.usage(utcDay(now - DAY));
   if (yesterday.long_visits > 0 && yesterday.captures === 0)
-    out.push(signal('no_captures', { visits: yesterday.long_visits }));
+    out.push(signal('no_captures', { visits: yesterday.long_visits, last_failure_ms: utcMidnight(now - DAY) }));
   const lost = rejectedItems(store, now).filter(
     (item) => LOST_REASONS.includes(item.reason) && now - item.lastMs <= DAY,
   );
@@ -77,6 +83,7 @@ function signals(store: Store, now: number): SignalFacts<keyof typeof SIGNALS>[]
       signal('items_rejected', {
         count: lost.reduce((sum, item) => sum + item.count, 0),
         ...causeMetrics(lost.map(({ reason, count }) => [reason, count])),
+        last_failure_ms: Math.max(...lost.map((item) => item.lastMs)),
       }),
     );
   const usedMib = store.databaseSize / MIB;
@@ -85,7 +92,13 @@ function signals(store: Store, now: number): SignalFacts<keyof typeof SIGNALS>[]
   const today = store.usage(utcDay(now));
   if (today.over_budget === 1) out.push(signal('upload_over_budget'));
   if (today.rows_read >= FEED_READ_LIMIT)
-    out.push(signal('reads_over_budget', { rows_read: today.rows_read, budget: DAILY_READ_BUDGET }));
+    out.push(
+      signal('reads_over_budget', {
+        rows_read: today.rows_read,
+        budget: DAILY_READ_BUDGET,
+        last_failure_ms: utcMidnight(now),
+      }),
+    );
   // pause_capture (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md §1): its end as seconds left, since when it began.
   const pause = activePause(store, now);
   if (pause !== null)

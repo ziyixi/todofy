@@ -71,8 +71,17 @@ export class Observer {
 
   /** The errors in the status Fleet gives for `app` now. */
   async codes(app: string): Promise<string[]> {
+    return (await this.#signals(app)).map(({ code }) => code);
+  }
+
+  /** The numbers that Fleet gives with the error `code` of `app` now. */
+  async metrics(app: string, code: string): Promise<Record<string, number> | undefined> {
+    return (await this.#signals(app)).find((signal) => signal.code === code)?.metrics;
+  }
+
+  async #signals(app: string): Promise<{ code: string; metrics: Record<string, number> }[]> {
     const target = { binding: 'FLEET', object: 'fleet-v1' };
-    const status = (await this.#service.call(target, 'status', app, this.now)) as { signals: { code: string }[] };
-    return status.signals.map(({ code }) => code);
+    const status = await this.#service.call(target, 'status', app, this.now);
+    return (status as { signals: { code: string; metrics: Record<string, number> }[] }).signals;
   }
 }

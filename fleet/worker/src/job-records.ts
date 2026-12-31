@@ -1,7 +1,8 @@
 /**
  * The server's scheduled jobs as Home shows them (ops-v1 `jobs`, docs/jobs.md): the record that a job on the framework
  * leaves with each look, which the host report carries; and for a job of the day whose service keeps its own record (the
- * daily mail), the runs of its CronJob that Fleet saw, each a try at the day's work.
+ * daily mail), the runs of its CronJob that Fleet saw, each a try at the day's work. Both also say when what failed had
+ * begun (failureBegan).
  */
 import type { WorkloadObservation } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import {
@@ -48,6 +49,40 @@ export function jobRecords(app: string, rows: readonly WorkloadObservation[], ru
   for (let runs = REPORTED_SLOTS - 1; runs > 0 && JSON.stringify(kept).length > RECORDS_BYTES; runs -= 1)
     kept = records.map(({ recent_runs: all = [], ...job }) => ({ ...job, recent_runs: all.slice(0, runs) }));
   return kept;
+}
+
+const ms = (time: string | undefined): number => Date.parse(time ?? '');
+
+/**
+ * When the last of what failed of the CronJobs `rows` had begun, for `last_failure_ms` (docs/service-catalog.md
+ * `proof_hours`): most jobs run once a day, so a good repair shows only then. Undefined when that is not known of every
+ * one: a CronJob without a record tries again all the time, and its repair shows within the usual time.
+ */
+export function failureBegan(rows: readonly WorkloadObservation[], records: readonly JobReport[]): number | undefined {
+  const times = rows.map((row) => {
+    const record = row.job ?? records.find(({ name }) => name === `jobs/${row.workload_key}`);
+    return record === undefined ? NaN : failedTry(row, record);
+  });
+  const last = Math.max(...times);
+  return Number.isFinite(last) ? last : undefined;
+}
+
+/**
+ * When the last try that failed began. A run that is still open is tried again by the CronJob's looks, so that is the
+ * last look; while one is going, whose end is open, only that the run had begun is sure. A run that was given up is not
+ * tried any more: the looks after it have nothing to do, and one that fails says only that the job is late, until the
+ * next run is due. A look at a job whose service keeps the record (`row.job` is absent) may fail without a try, when the
+ * day has no more to try, so there the run counts.
+ */
+function failedTry(row: WorkloadObservation, record: JobReport): number {
+  const due = ms(record.expected_run_time);
+  const look = ms(row.last_schedule_time);
+  const run = record.recent_runs?.find(({ state, error, create_time: at }) =>
+    error === undefined ? state === 'succeeded' || ms(at) <= due : error.reason !== 'job_first_seen',
+  );
+  const over = run?.state === 'failed' && !(look >= ms(record.next_run_time));
+  const tried = row.job !== undefined && (row.active_count ?? 0) === 0 && !over;
+  return tried ? look : ms(run?.start_time ?? run?.create_time);
 }
 
 /** The job's last days, as far back as its CronJob's runs are known. */

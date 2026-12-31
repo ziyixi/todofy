@@ -282,6 +282,6 @@ export function totalsProblem(
 }
 
 /** Whether the hand-over worked before and is late now. */
-export function feedStale(feedTime: number | null, now: number): boolean {
+export function feedStale(feedTime: number | null, now: number): feedTime is number {
   return feedTime !== null && now - feedTime > FEED_STALE_MS;
 }

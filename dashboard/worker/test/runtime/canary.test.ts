@@ -82,7 +82,12 @@ describe('the scheduled canary', () => {
       source: 'dashboard',
       code: 'canary_not_delivered',
       since: '2026-09-29T18:00:00.000Z',
-      metrics: { attempts: 2, timed_out: 1, last_http_status: 503 },
+      metrics: {
+        attempts: 2,
+        timed_out: 1,
+        last_failure_ms: Date.parse('2026-09-29T16:00:00Z'),
+        last_http_status: 503,
+      },
     });
   });
 

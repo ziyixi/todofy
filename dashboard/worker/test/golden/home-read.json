@@ -52,7 +52,8 @@
           "metrics": {
             "count": 2,
             "cause_http_error": 1,
-            "cause_selector_miss": 1
+            "cause_selector_miss": 1,
+            "last_failure_ms": 1790812800000
           },
           "target": {
             "view": "flows",
@@ -644,7 +645,8 @@
           "metrics": {
             "count": 2,
             "cause_http_error": 1,
-            "cause_selector_miss": 1
+            "cause_selector_miss": 1,
+            "last_failure_ms": 1790812800000
           },
           "target": {
             "view": "flows",
@@ -992,7 +994,8 @@
           "metrics": {
             "count": 2,
             "cause_http_error": 1,
-            "cause_selector_miss": 1
+            "cause_selector_miss": 1,
+            "last_failure_ms": 1790812800000
           },
           "target": {
             "view": "flows",

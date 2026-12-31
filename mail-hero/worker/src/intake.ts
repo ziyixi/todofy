@@ -6,7 +6,7 @@
  *   salted hash of its envelope sender (sender-class.ts), so today's mail counts by class;
  * - `ingest_refusals` counts, per UTC day and reason, every reservation the coordinator refused: `daily_limit` (the
  *   deployment's daily message or byte cap), `capacity` (the logical capacity) and, under INGEST_SENDER_POLICY
- *   `enforce` only, `sender_limit` (untrusted mail's own share, below);
+ *   `enforce` only, `sender_limit` (untrusted mail's own share, below), and when what refuses began (recordRefusal);
  * - the newest saved upload of real mail (canaries never come through the email handler) and, before the first one,
  *   when this object started counting (`intake_clock`), from which ops status tells how long no mail has arrived
  *   (inbound_silent).
@@ -41,6 +41,8 @@ export interface IntakeFacts {
   since: number;
   /** Today's refused reservations, every reason. */
   rejected: number;
+  /** When the newest of what refused them began (recordRefusal); null when that is not known. */
+  refusing_since: number | null;
   trusted: number;
   untrusted: number;
   /** Today's reservations whose SPF pass no header of the receiving server carried. */
@@ -60,6 +62,9 @@ export function prepareIntake(storage: Pick<DurableObjectStorage, 'sql'>): void 
   storage.sql.exec(
     'CREATE TABLE IF NOT EXISTS ingest_refusals(day TEXT NOT NULL,reason TEXT NOT NULL,n INTEGER NOT NULL,PRIMARY KEY(day,reason))',
   );
+  const refusals = storage.sql.exec<{ name: string }>('PRAGMA table_info(ingest_refusals)').toArray();
+  if (!refusals.some((column) => column.name === 'began_ms'))
+    storage.sql.exec('ALTER TABLE ingest_refusals ADD COLUMN began_ms INTEGER');
   storage.sql.exec(
     'CREATE TABLE IF NOT EXISTS intake_clock(id INTEGER PRIMARY KEY CHECK(id=1),since INTEGER NOT NULL)',
   );
@@ -99,11 +104,19 @@ export function untrustedRefusal(
   return sender.hash && share.mine >= UNTRUSTED_PER_SENDER ? 'sender_limit' : null;
 }
 
-export function recordRefusal(sql: SqlStorage, day: string, reason: Refusal): void {
+/**
+ * Counts one refusal. A share of the day that is used up stays so until the day ends, also when what used it up is
+ * repaired: all it refuses is the failure that began with its first refusal. Any refusal for want of capacity is a new
+ * one.
+ */
+export function recordRefusal(sql: SqlStorage, day: string, reason: Refusal, now: number): void {
+  const anew = reason === 'capacity' ? ',began_ms=excluded.began_ms' : '';
   sql.exec(
-    'INSERT INTO ingest_refusals(day,reason,n) VALUES(?,?,1) ON CONFLICT(day,reason) DO UPDATE SET n=n+1',
+    `INSERT INTO ingest_refusals(day,reason,n,began_ms) VALUES(?,?,1,?)
+    ON CONFLICT(day,reason) DO UPDATE SET n=n+1${anew}`,
     day,
     reason,
+    now,
   );
 }
 
@@ -122,12 +135,18 @@ export function intakeFacts(sql: SqlStorage, day: string): IntakeFacts {
       day,
     )
     .one();
-  const rejected = sql.exec<{ n: number }>('SELECT COALESCE(sum(n),0) n FROM ingest_refusals WHERE day=?', day).one().n;
+  const refused = sql
+    .exec<{ n: number; began: number | null }>(
+      'SELECT COALESCE(sum(n),0) n,max(began_ms) began FROM ingest_refusals WHERE day=?',
+      day,
+    )
+    .one();
   const since = sql.exec<{ since: number }>('SELECT since FROM intake_clock WHERE id=1').one().since;
   return {
     last_saved_at: saved ? saved.created : null,
     since,
-    rejected,
+    rejected: refused.n,
+    refusing_since: refused.began,
     ...today,
   };
 }

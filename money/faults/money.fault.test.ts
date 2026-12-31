@@ -21,7 +21,7 @@ import {
 import { backupFaults, pastFirstHour } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
-import { causes, reported, statusFaults } from '@ziyixi/service-test/status';
+import { causes, lastFailure, reported, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 const MINUTES = 60_000;
@@ -126,6 +126,9 @@ serviceTest(
     await service.advanceClock(51 * HOUR);
     expect(await reported(service)).toContain('ledger_stale');
     expect(await causes(service, 'ledger_stale')).toEqual([]);
+    // They come once a day: the first one that did not come was due a day after the last one.
+    const missed = (await lastFailure(service, 'ledger_stale')) ?? 0;
+    expect(Math.abs(Date.now() + 24 * HOUR - missed)).toBeLessThan(HOUR);
     const later = ledgerOf(51 * HOUR);
     const refused = (await service.call(STATE, 'replaceLedgerDays', {
       ...later,
@@ -133,6 +136,7 @@ serviceTest(
     })) as { refused?: string };
     expect(refused.refused).toBeTruthy();
     expect(await causes(service, 'ledger_stale')).toEqual([refused.refused]);
+    expect(await lastFailure(service, 'ledger_stale')).toBeGreaterThan(missed);
     // The ledger of a day more than two back fills a gap: it does not say that the daily run works again.
     await handOver(service, 51 * HOUR);
     expect(await reported(service)).not.toContain('ledger_stale');

@@ -1,7 +1,7 @@
 /** What Recall tells Home of itself: each signal raised by what causes it, and gone once that clears. */
 import { RecallUiService } from '@ziyixi/proto/recall/ui/v1/recall_ui_service_pb';
 import { eventually, expect, expectCall, replyHttp, serviceTest } from '@ziyixi/service-test';
-import { causes, reported } from '@ziyixi/service-test/status';
+import { causes, lastFailure, reported } from '@ziyixi/service-test/status';
 import { connect, DAY, dropbox, HOUR, sendBatch, upload, uuid, visitItem } from './support.ts';
 
 serviceTest(
@@ -64,6 +64,10 @@ serviceTest('says when yesterday had long visits with zero captured texts, until
 
   await service.advanceClock(DAY);
   expect(await reported(service)).toContain('no_captures');
+  // It is about the day before, so what was repaired since shows no earlier than tomorrow (its card's proof_hours).
+  const day = (await lastFailure(service, 'no_captures')) ?? 0;
+  expect(day % DAY).toBe(0);
+  expect(Date.now() - day).toBeLessThan(DAY + HOUR);
 
   await service.advanceClock(DAY);
   expect(await reported(service)).not.toContain('no_captures');
@@ -87,6 +91,13 @@ serviceTest('says when an upload loses invalid items, naming the reason, until a
   expect((await sendBatch(service, [invalid], now)).status).toBe(200);
   expect(await reported(service)).toContain('items_rejected');
   expect(await causes(service, 'items_rejected')).toEqual(['invalid_item']);
+  // It counts a whole day; only a later refusal says that a repair did not help (its card's proof_hours).
+  const first = (await lastFailure(service, 'items_rejected')) ?? 0;
+  expect(first).toBeGreaterThanOrEqual(now);
+  await service.advanceClock(HOUR);
+  expect(await lastFailure(service, 'items_rejected')).toBe(first);
+  expect((await sendBatch(service, [invalid], now + HOUR)).status).toBe(200);
+  expect(await lastFailure(service, 'items_rejected')).toBeGreaterThanOrEqual(now + HOUR);
 
   await service.advanceClock(25 * HOUR);
   expect(await reported(service)).not.toContain('items_rejected');
@@ -140,6 +151,10 @@ serviceTest('says when daily write or read budgets run out, until the next UTC d
   }
   expect(hitReadLimit).toBe(true);
   expect(await reported(service)).toContain('reads_over_budget');
+  // What today's reads used up began with the day.
+  const today = (await lastFailure(service, 'reads_over_budget')) ?? NaN;
+  expect(today % DAY).toBe(0);
+  expect(today).toBeGreaterThan(startNow);
 
   await service.advanceClock(DAY);
   expect(await reported(service)).not.toContain('reads_over_budget');
