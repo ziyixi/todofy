@@ -1152,7 +1152,10 @@ h1 {
 .description-preview > * + * {
   margin-top: 8px;
 }
-.description-preview p {
+/* A line break typed with Enter shows as one, also in a list item's text (one around paragraphs or a list of its own
+   has line breaks between its blocks, which must not show). */
+.description-preview p,
+.description-preview li:not(:has(> :is(p, ul, ol))) {
   white-space: pre-wrap;
 }
 .description-preview ul,

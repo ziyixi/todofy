@@ -394,18 +394,23 @@ it('acknowledges an automatic Parked card by dragging it into a stage lane in on
   expect(screen.getByRole('alert').textContent).toContain('Change not saved; restored.');
 });
 
-it('hides waiting tasks and sends no write for a stale drag of one into a stage', async () => {
+it('keeps a waiting task in Blocked, where no drag moves it', async () => {
   const actions = createPrototype();
   const writes = hold(actions, 'updateTask');
   await mountPlan(actions);
   const venue = (await actions.load()).plan.tasks.find((task) => task.id === 'venue')!;
-  expect(screen.queryByRole('region', { name: 'Waiting' })).toBeNull();
+  const blocked = within(screen.getByRole('region', { name: 'Blocked' }));
+  const card = blocked.getByRole('button', { name: /^Hear back about the venue quote,/u });
+  // It has no grip, no Start and no Remove from Plan: only its details and Complete.
   expect(
-    screen.queryByRole('button', {
-      name: /^Hear back about the venue quote,/u,
-    }),
-  ).toBeNull();
+    within(card.closest<HTMLElement>('.review-draggable')!)
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label')),
+  ).toEqual([card.getAttribute('aria-label'), 'Complete task: Hear back about the venue quote']);
+  // A drag that began before the task waited writes nothing, nor does one into Blocked.
   await drop({ task: venue, lane: 'waiting' }, { lane: 'weekly' });
+  const tools = (await actions.load()).plan.tasks.find((task) => task.id === 'tools')!;
+  await drop({ task: tools, lane: 'weekly' }, { lane: 'waiting' });
   expect(writes).toHaveLength(0);
   expect((await actions.load()).plan.tasks.find((task) => task.id === venue.id)).toEqual(venue);
 });
@@ -443,20 +448,24 @@ it("writes nothing for a step dropped into its outcome's lane, where it would co
   const writes = hold(actions, 'updateTask');
   await mountPlan(actions);
   const step = async (id: string) => (await actions.load()).plan.tasks.find((task) => task.id === id)!;
-  expect(screen.queryByRole('button', { name: /^Hear back from the reviewer,/u })).toBeNull();
+  const onlyBlocked = () => {
+    expect(laneTitles('Blocked')).toContain('Hear back from the reviewer');
+    expect(screen.getAllByRole('button', { name: /^Hear back from the reviewer,/u })).toHaveLength(1);
+  };
+  onlyBlocked();
   // Committed, it would still be a step of the research card, so it would still wait.
   await drop({ task: await step('reply'), lane: 'waiting' }, { lane: 'committed' });
   expect(writes).toHaveLength(0);
-  expect(screen.queryByRole('button', { name: /^Hear back from the reviewer,/u })).toBeNull();
+  onlyBlocked();
   // Marked in progress as well, the ready step leaves Parked even when it joins its outcome.
   expect(laneTitles('Parked')).toContain('Draft the check-in slides');
   await drop({ task: await step('slides'), lane: 'parked' }, { lane: 'committed' });
   expect(writes.map((write) => write.args[1])).toEqual([{ stage: 'committed', active: true }]);
   expect(laneTitles('Parked')).not.toContain('Draft the check-in slides');
-  // A hidden waiting step cannot be staged by a stale drag into another lane either.
+  // A waiting step cannot be staged by a stale drag into another lane either.
   await drop({ task: await step('reply'), lane: 'waiting' }, { lane: 'weekly' });
   expect(writes).toHaveLength(1);
-  expect(screen.queryByRole('button', { name: /^Hear back from the reviewer,/u })).toBeNull();
+  onlyBlocked();
 });
 
 /** `change` edits each read. */

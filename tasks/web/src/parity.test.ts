@@ -13,6 +13,7 @@ import {
 } from '@ziyixi/planning-ui/idle-pause';
 import type { DayQueue, PlanningTask } from '@ziyixi/planning-ui/model';
 import { outcomeStepsLine } from '@ziyixi/planning-ui/planning-outcomes';
+import { blockedBy, boardLanes } from '@ziyixi/planning-ui/review-lanes';
 import { ringProgress } from '@ziyixi/planning-ui/StatusMarks';
 import { quickTasks, quickTray } from '@ziyixi/planning-ui/weekly-review';
 import { laidMilestones } from './goal-milestones';
@@ -178,6 +179,66 @@ it("lists Plan's Quick tasks as the fixtures say", () => {
   const days = [{ day: file.today, taskIds: file.tray.queued, completedTaskIds: [] }] as unknown as DayQueue[];
   const steps = tasks.filter((task) => file.tray.steps.includes(task.id));
   expect(quickTray(plan, file.today, days, steps).map((task) => task.id)).toEqual(file.tray.expect);
+});
+
+interface BlockedLaneFixture {
+  today: string;
+  tasks: {
+    id: string;
+    parent?: string;
+    kind?: string;
+    board_stage: PlanningTask['stage'];
+    stage: PlanningTask['stage'];
+    flags?: string[];
+    deadline?: string;
+    must_start?: boolean;
+    priority?: number;
+    recurrence?: string;
+    waits_for?: string[];
+    done_waits_for?: string[];
+  }[];
+  lanes: Record<string, string[]>;
+  blocked_by: Record<string, string[]>;
+}
+
+it("moves what waits to Review's Blocked lane as the fixtures say", () => {
+  const file = fixture<BlockedLaneFixture>('blocked-lane');
+  const tasks = file.tasks.map(
+    (task) =>
+      ({
+        id: task.id,
+        title: task.id,
+        parentId: task.parent ?? '',
+        kind: task.kind ?? 'task',
+        area: 'unassigned',
+        stage: task.board_stage,
+        explicitStage: task.stage,
+        planningFlags: task.flags ?? [],
+        deadline: task.deadline ?? '',
+        mustStart: task.must_start ?? false,
+        // As planning-ui's api.ts reads it: Plan's highest is 4.
+        priority: 5 - (task.priority ?? 4),
+        recurring: Boolean(task.recurrence),
+      }) as unknown as PlanningTask,
+  );
+  const dependencies = file.tasks.flatMap((task) => [
+    ...(task.waits_for ?? []).map((prerequisiteId) => ({ taskId: task.id, prerequisiteId, done: false })),
+    ...(task.done_waits_for ?? []).map((prerequisiteId) => ({ taskId: task.id, prerequisiteId, done: true })),
+  ]);
+  const plan = { tasks, dependencies, laneOrders: {} };
+  const lanes = boardLanes(plan, file.today);
+  for (const [lane, ids] of Object.entries(file.lanes))
+    expect(
+      lanes[lane as keyof typeof lanes].map((task) => task.id),
+      lane,
+    ).toEqual(ids);
+  for (const [id, prerequisites] of Object.entries(file.blocked_by)) {
+    const task = tasks.find((item) => item.id === id)!;
+    expect(
+      blockedBy(task, plan).map((item) => item.id),
+      id,
+    ).toEqual(prerequisites);
+  }
 });
 
 interface UndoPlanFixture {

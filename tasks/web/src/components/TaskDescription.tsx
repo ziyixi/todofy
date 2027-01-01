@@ -25,6 +25,7 @@ export function TaskDescription({
           <label className="visually-hidden" htmlFor="task-description">
             Description
           </label>
+          {/* ui: task.details/description.lines */}
           <textarea
             id="task-description"
             className="description-input"

@@ -77,6 +77,10 @@
 .quick-edit-footer .property-value {
   flex: 0 1 auto;
 }
+/* A date with its repeat rule is as wide as both. */
+.quick-edit-chips .property-trigger.has-date {
+  max-width: 100%;
+}
 .quick-edit-error {
   margin: 0;
   padding: 0 12px 8px;

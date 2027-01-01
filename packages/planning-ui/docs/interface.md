@@ -42,11 +42,13 @@ Review／Week、Review 的领域过滤、本周周回顾是否展开及勾选、
 
 ### Review
 
-从左到右是“搁置／Parked”和 Quarter、Month、Week 三个竖排规划列；Committed 在下方独占一行，卡片横排。Parked 和规划列始终显示。看板不宽于 800px 时排成两列，不宽于 430px 时排成一列，Committed 始终另起一行。
+从左到右是“搁置／Parked”、“被挡住／Blocked”和 Quarter、Month、Week 三个竖排规划列；Committed 在下方独占一行，卡片横排。各列始终显示。看板不宽于 860px 时排成两列，不宽于 430px 时排成一列，Committed 始终另起一行。
 
-全部依赖完成或 Deadline 进入启动窗口的未开始任务自动浮现在 Parked。它也可以是已有规划范围的任务；这里只改变看板位置，保存的阶段、日期和 Focus 队列保持原样。本周承诺例外：它留在 Committed（与 Week 的本周承诺列表、本周目标上的承诺数一致），卡片显示同样的状态和 Start。仍有未完成依赖或显式 Waiting／Blocked 的任务及其后代不在 Plan 展示；已接手 Active 的任务不自动浮现。没有依赖不算“依赖已完成”。原有手工拖入 Parked 的功能保留，只有手工搁置才保存 `parked` 标记。旧 lane order 的 `start` 键仍可读取，没有对应的列。
+全部依赖完成或 Deadline 进入启动窗口的未开始任务自动浮现在 Parked。它也可以是已有规划范围的任务；这里只改变看板位置，保存的阶段、日期和 Focus 队列保持原样。本周承诺例外：它留在 Committed（与 Week 的本周承诺列表、本周目标上的承诺数一致），卡片显示同样的状态和 Start。仍有未完成依赖或显式 Waiting／Blocked 的任务及其后代只在 Blocked 列展示；已接手 Active 的任务不自动浮现。没有依赖不算“依赖已完成”。原有手工拖入 Parked 的功能保留，只有手工搁置才保存 `parked` 标记。旧 lane order 的 `start` 键仍可读取，没有对应的列。
 
-每个可见任务只出现一次：手工搁置与自动就绪项（本周承诺除外）进入 Parked，其余有规划范围的留在原列，日期候选沿用原来的 Week 规则。等待项在整个 Plan 隐藏，即使保存了规划范围或 Parked 标记也一样。Week 的承诺、步骤、Quick 和日历同样隐藏等待项，存储的数据和 Focus 照旧。Parked 的自动项按截止日期、优先级排列，新出现的项在已排列项前；手工搁置项排在自动项之后，按既有顺序或未变动时间显示。自动项全部展示，手工积压先展示三项，可展开其余。
+每个可见任务只出现一次：手工搁置与自动就绪项（本周承诺除外）进入 Parked，其余有规划范围的留在原列，日期候选沿用原来的 Week 规则。等待项只在 Blocked 列出现，不论保存了哪个规划范围或 Parked 标记；Week 的承诺与承诺数、步骤、Quick 和日历都不含等待项，存储的数据和 Focus 照旧。Parked 的自动项按截止日期、优先级排列，新出现的项在已排列项前；手工搁置项排在自动项之后，按既有顺序或未变动时间显示。自动项全部展示，手工积压先展示三项，可展开其余。
+
+Blocked 列只用来看：列出所有等待的任务，不论规划范围，先按规划范围从近到远，再按截止日期和优先级排列；等待项下面自己有规划范围、Parked 标记或已就绪的任务也各有一张卡，循环任务同看板其他列一样不列。卡片写明截止日期和在等谁（“等「X」”，多于一个时写项数；只有保存的 Waiting 标记时写多久没动）。卡片不能拖动，也没有 Start 和移出计划，可以打开详情和勾选完成。等待解除后，任务回到它原来的规划列，或作为就绪项进入 Parked。
 
 自动项卡片显示截止状态或“前置任务已完成／Prerequisites completed”。点击 Start，或把就绪卡（Parked 的自动项、启动窗口内的承诺）拖入另一规划列，在一次现有 UpdateTask 中加 `active`，之后不再因同一条件返回 Parked。拖动同时保存目标阶段；点击 Start 保留原阶段。手工搁置项拖出时清除 `parked` 并保存阶段；它的启动窗口已开或依赖已全部完成时，同一次写入也加 `active`，否则它会立刻作为就绪项回到 Parked。拖入 Parked 仍是手工搁置，会清除阶段及 Active。
 
@@ -107,7 +109,7 @@ Start ahead 接受真实 Deadline 前 0–365 天，按 Tasks 的账户日期及
 
 ### 等待任务
 
-Plan 不展示 `waiting`、`blocked` 或仍有未完成依赖的任务及其后代，也不在周回顾放等待项入口。原任务、阶段、顺序、排程和计时记录保留；用户仍可在 Tasks 列表和详情查看、编辑依赖。全部前置完成后，可开始的任务自动在 Parked 浮现。此过滤不影响 Focus 原有内容。
+`waiting`、`blocked` 或仍有未完成依赖的任务及其后代，在 Plan 里只出现在 Review 的 Blocked 列。原任务、阶段、顺序、排程和计时记录保留；用户仍可在 Tasks 列表和详情查看、编辑依赖。全部前置完成后，可开始的任务自动在 Parked 浮现。此过滤不影响 Focus 原有内容。
 
 ### 依赖
 
@@ -121,7 +123,7 @@ Plan 不展示 `waiting`、`blocked` 或仍有未完成依赖的任务及其后�
 
 依赖在 Tasks 的任务详情里查看和修改（`tasks/web/src/components/TaskDependencyFields.tsx`）：“Depends on”每个所等的任务一行，点标题打开它，已满足的写 Done，× 移除；Add 打开一个搜索框，在未完成的任务里按文字查找，点结果或按 Enter（取第一个）就加上，Escape 或 Cancel 收起。每次加或移除是一次 UpdateTask（mask `dependencies`）。下面只读的“Dependents”列出等它的任务，点标题打开。
 
-**看板与其他位置**：等待任务及其后代不在 Plan 的看板、Week、步骤、Quick 和日历出现。完成前置后，未开始的后续任务在 Parked 显示“前置任务已完成”。任务详情仍显示具体依赖和完成情况；Focus 保留已有队列和记录。
+**看板与其他位置**：等待任务及其后代只在 Review 的 Blocked 列出现，不在其他列、Week、步骤、Quick 和日历出现。完成前置后，未开始的后续任务在 Parked 显示“前置任务已完成”。任务详情仍显示具体依赖和完成情况；Focus 保留已有队列和记录。
 
 ### 周回顾
 
@@ -292,7 +294,7 @@ Plan、规划事实、依赖、Focus 的队列、计时和用时记录都是 Tas
 | 周与月统计（宿主）    | [Tasks GTD](../../../tasks/docs/gtd.md)、`tasks/web/src/gtd/GtdTime.tsx`          |
 | 用户调用及服务端协议  | `src/api.ts`                                                                    |
 | 颜色桥接              | `src/styles.css` 开头                                                           |
-| Parked 与规划列    | `src/review-lanes.ts`                                                           |
+| Review 各列        | `src/review-lanes.ts`                                                           |
 | 隐藏等待中的任务      | `src/plan-visibility.ts`                                                        |
 | 截止日期状态与文字    | `src/deadlines.ts`                                                              |
 | 周回顾与推导          | `src/WeeklyReview.tsx`、`src/weekly-review.ts`、`src/weekly-review.css`         |

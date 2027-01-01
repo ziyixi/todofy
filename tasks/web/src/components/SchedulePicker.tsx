@@ -86,7 +86,10 @@ function dateColor(value: string, today: string) {
   return value === shiftDate(today, 1) ? 'var(--tasks-violet)' : 'var(--tasks-purple)';
 }
 
-/** The property button: the date (and time) in its colour and its repeat rule after it, or Add date or Add deadline. */
+/**
+ * The property button: the date (and time) in its colour and its repeat rule after it, or Add date or Add deadline.
+ * The next date matters most: it is never cut, and a rule that has no room beside it goes under it.
+ */
 function ScheduleTrigger({
   label,
   value,
@@ -117,16 +120,18 @@ function ScheduleTrigger({
       ref={triggerRef}
     >
       {!bare && (isDeadline ? <CalendarRange size={16} /> : <CalendarDays size={16} />)}
-      <span className="property-value">
-        {value ? `${dateLabel(value, today)}${time ? ` · ${time}` : ''}` : isDeadline ? 'Add deadline' : 'Add date'}
-      </span>
       {/* ui: date.panel/field */}
-      {value && recurrence && (
-        <span className="property-repeat" title={recurrence}>
-          <Repeat2 size={12} aria-hidden="true" />
-          {repeatLabel(recurrence)}
+      <span className="property-date">
+        <span className="property-value">
+          {value ? `${dateLabel(value, today)}${time ? ` · ${time}` : ''}` : isDeadline ? 'Add deadline' : 'Add date'}
         </span>
-      )}
+        {value && recurrence && (
+          <span className="property-repeat" title={recurrence}>
+            <Repeat2 size={12} aria-hidden="true" />
+            <span>{repeatLabel(recurrence)}</span>
+          </span>
+        )}
+      </span>
       <ChevronDown size={12} className="property-chevron" />
     </Popover.Trigger>
   );

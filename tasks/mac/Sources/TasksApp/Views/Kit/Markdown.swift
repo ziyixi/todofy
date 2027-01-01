@@ -96,8 +96,8 @@ enum MarkdownBlock: Equatable {
     case code(String)
     case rule
 
-    /// Splits the text into blocks. Lines of a paragraph join with a space (Markdown's soft break); a line ending in
-    /// two spaces or a backslash keeps its break.
+    /// Splits the text into blocks. A line break typed with Return shows as one, as on the web:
+    /// Markdown alone draws a single one as a space, so that Return looked as if it did nothing.
     static func parse(_ text: String) -> [MarkdownBlock] {
         var blocks: [MarkdownBlock] = []
         var paragraph: [String] = []
@@ -156,7 +156,7 @@ enum MarkdownBlock: Equatable {
             if !quote.isEmpty { flush() }
             // A line after a list item, indented, continues the item.
             if paragraph.isEmpty, line.hasPrefix("  "), case let .item(marker, depth, text)? = blocks.last {
-                blocks[blocks.count - 1] = .item(marker, depth: depth, text + " " + trimmed)
+                blocks[blocks.count - 1] = .item(marker, depth: depth, text + "\n" + trimmed)
                 continue
             }
             paragraph.append(line)
@@ -167,15 +167,11 @@ enum MarkdownBlock: Equatable {
     }
 
     private static func join(_ lines: [String]) -> String {
-        var out = ""
-        for (index, line) in lines.enumerated() {
-            let hard = line.hasSuffix("  ") || line.hasSuffix("\\")
-            var text = line.trimmingCharacters(in: .whitespaces)
-            if text.hasSuffix("\\") { text.removeLast() }
-            out += text
-            if index < lines.count - 1 { out += hard ? "\n" : " " }
-        }
-        return out
+        lines.map { line -> String in
+            let text = line.trimmingCharacters(in: .whitespaces)
+            // A backslash at the end is Markdown's own line break.
+            return text.hasSuffix("\\") ? String(text.dropLast()) : text
+        }.joined(separator: "\n")
     }
 
     private static func heading(_ line: String) -> MarkdownBlock? {

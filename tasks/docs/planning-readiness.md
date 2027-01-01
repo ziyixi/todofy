@@ -2,9 +2,10 @@
 
 Plan Review uses the existing Parked area for work ready to arrange. A task appears there when all of its
 prerequisites are complete, or its Deadline's start-ahead window has opened, including an overdue deadline.
-An empty dependency list is not a trigger. Plan hides explicit Waiting/Blocked tasks and tasks with unfinished
-prerequisites, including their descendants. They stay stored, with their stages and queues intact; there is no
-Waiting column. Task details show a saved Waiting flag as a chip that only clears it, and choosing a stage there
+An empty dependency list is not a trigger. Explicit Waiting/Blocked tasks and tasks with unfinished prerequisites,
+including their descendants, show in one place of Plan only: Review's Blocked column, right of Parked. It lists them
+whatever their stage, with their deadline and what they wait for, and is for reading: its cards open and complete but
+do not drag or start. They stay stored, with their stages and queues intact. Task details show a saved Waiting flag as a chip that only clears it, and choosing a stage there
 clears it too, so held work can return to Plan. Active tasks do not resurface. Existing recurrence completion
 semantics are unchanged.
 
@@ -13,8 +14,8 @@ An existing planning stage remains saved, although the card appears in Parked un
 is the exception: it stays in Committed with the same status and Start, as Week's commitments list it. Its dates,
 children, completion history and Focus queues are unchanged. A task satisfying both conditions has one card,
 with its deadline taking precedence as the reason. Automatic cards appear before the manual backlog and
-remain visible; only manual Parked cards fold after the first three. Waiting items are omitted from Review,
-Week commitments, step/Quick trays and calendar cards. This is only Plan visibility; Focus retains its original
+remain visible; only manual Parked cards fold after the first three. Waiting items are omitted from Review's
+other columns, Week commitments and their count, step/Quick trays and calendar cards. This is only Plan visibility; Focus retains its original
 queues and records. A prerequisite completion makes the newly ready task visible in Parked on the next read.
 
 Start acknowledges a surfaced task with the existing Active flag. Dragging it to a planning stage writes
