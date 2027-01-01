@@ -17,6 +17,8 @@ export const MAX_LEAD_DAYS = 365;
 export const MAX_DEPENDENCIES = 5;
 export const MAX_ALL_DEPENDENCIES = 300;
 export const MAX_LANE_TASKS = 100;
+/** How far ahead the next weekly reset may be put. */
+export const MAX_RESET_DAYS = 28;
 /** In UTF-16 code units, as Plan's input counts them. */
 export const MAX_BET_LENGTH = 160;
 export const BET_AREAS = ['work', 'personal'] as const;
@@ -31,6 +33,8 @@ export interface PlanningRow {
   deadline: string;
   due_date: string;
   recurrence: string;
+  /** The moved weekly reset (movedReset in model.ts), read beside the row; '' or absent when none was moved. */
+  moved_reset?: string | null;
 }
 
 /** A task is a Routine iff it has a non-empty recurrence rule. */
@@ -53,7 +57,37 @@ export function planningWeekStart(day: string): string {
 export function flagsOf(row: Pick<PlanningRow, 'planning_flags'>): string[] {
   return JSON.parse(row.planning_flags) as string[];
 }
-/** The stored stage after the Saturday-to-Sunday rollover: a commitment for a week that has ended is weekly. */
+/** commitment_reset as movedReset reads it: three days run together, or '' when the owner never moved a reset. */
+function movedDays(moved: string) {
+  return { held: moved.slice(0, 10), on: moved.slice(10, 20), next: moved.slice(20) };
+}
+/**
+ * The planning week commitments count in on `today`; one for an earlier week reads as weekly. It is the calendar's
+ * Sunday-to-Saturday week but around the one reset the owner moved: until that day the week before it goes on, and
+ * from that day the week after it has begun, early or not. COMMITMENT_WEEK (plan.ts) is the same rule in SQL.
+ */
+export function commitmentWeek(today: string, moved = ''): string {
+  const week = planningWeekId(today);
+  const { held, on, next } = movedDays(moved);
+  if (today < on) return held;
+  return next > week ? next : week;
+}
+/** The next day at whose start unfinished commitments return to weekly: a Sunday, unless the owner moved it. */
+export function nextReset(today: string, moved = ''): string {
+  const { on } = movedDays(moved);
+  return today < on ? on : addDays(commitmentWeek(today, moved), 6);
+}
+/** Where that reset would be had it not been moved: this Sunday; the same day once a moved one is over. */
+export function usualReset(today: string, moved = ''): string {
+  return today < movedDays(moved).on ? addDays(planningWeekId(today), 6) : nextReset(today, moved);
+}
+/** The reset moved to `day`, as commitment_reset keeps it: the week it ends, its day and the week it begins. */
+export function moveReset(today: string, moved: string, day: string) {
+  const held = commitmentWeek(today, moved);
+  const [following, week] = [addDays(held, 7), planningWeekId(day)];
+  return { held, on: day, next: week > following ? week : following };
+}
+/** The stored stage after the weekly reset: a commitment for a week that has ended is weekly. */
 export function rolledStage(row: Pick<PlanningRow, 'stage' | 'committed_week'>, week: string): string {
   return row.stage === 'committed' && row.committed_week < week ? 'weekly' : row.stage;
 }
@@ -72,23 +106,26 @@ export interface PlanningView {
   /** A deadline without lead days, on a task that is neither recurring, active nor parked. */
   missingLead: boolean;
 }
-/** A day's planning week ID and the day seven days on, which every row's planning fields on that day count from. */
+/** A day's commitment week and the day seven days on, which every row's planning fields on that day count from. */
 interface PlanningDay {
   today: string;
+  moved: string;
   week: string;
   horizon: string;
 }
 let lastDay: PlanningDay | undefined;
 /**
  * The planning day of `today`. An answer maps up to hundreds of rows on one day, and deriving these dates parses and
- * validates them, so the last day's are kept (they depend on `today` only).
+ * validates them, so the last day's are kept (they depend on `today` and the moved reset only).
  */
-function planningDay(today: string): PlanningDay {
-  if (lastDay?.today !== today) lastDay = { today, week: planningWeekId(today), horizon: addDays(today, 7) };
+function planningDay(today: string, movedReset: string | null | undefined): PlanningDay {
+  const moved = movedReset ?? '';
+  if (lastDay?.today !== today || lastDay.moved !== moved)
+    lastDay = { today, moved, week: commitmentWeek(today, moved), horizon: addDays(today, 7) };
   return lastDay;
 }
 export function planningView(row: PlanningRow, today: string): PlanningView {
-  const { week, horizon } = planningDay(today);
+  const { week, horizon } = planningDay(today, row.moved_reset);
   const routine = isRoutine(row);
   const stored = flagsOf(row).filter((flag) => flag !== 'routine');
   const flags = FLAGS.filter((flag) => (flag === 'routine' ? routine : stored.includes(flag)));
@@ -126,14 +163,15 @@ export function checkedFlags(flags: readonly string[]): string[] {
  * write of a commitment for an ended week stores it as weekly. Newly setting parked clears the stage and active, a
  * Quick or recurring task stores no stage (whatever the write names), a recurring task clears parked as well, and no
  * deadline leaves no lead days. A commitment is for membershipWeek's week, which never moves back; any other stage
- * keeps no week.
+ * keeps no week. `old` carries the moved reset those weeks follow.
  */
 export function plannedRow<T extends PlanningRow>(old: PlanningRow, next: T, today: string, stageWritten: boolean): T {
   if (!(STAGES as readonly string[]).includes(next.stage)) invalid('Choose a planning stage');
   if (!(AREAS as readonly string[]).includes(next.area)) invalid('Choose work, personal or unassigned');
   if (!Number.isInteger(next.lead_days) || next.lead_days < 0 || next.lead_days > MAX_LEAD_DAYS)
     invalid(`Start ahead takes 0 to ${String(MAX_LEAD_DAYS)} days`);
-  const week = planningWeekId(today);
+  const moved = old.moved_reset ?? '';
+  const week = commitmentWeek(today, moved);
   let flags = checkedFlags(flagsOf(next));
   const recurring = isRoutine(next);
   let stage = stageWritten ? next.stage : rolledStage(old, week);
@@ -148,7 +186,7 @@ export function plannedRow<T extends PlanningRow>(old: PlanningRow, next: T, tod
   if (flags.includes('quick')) stage = 'none';
   let committedWeek = '';
   if (stage === 'committed') {
-    const chosen = stageWritten ? membershipWeek(today, week) : '';
+    const chosen = stageWritten ? membershipWeek(today, moved) : '';
     committedWeek = old.committed_week > chosen ? old.committed_week : chosen;
   }
   return {
@@ -160,11 +198,12 @@ export function plannedRow<T extends PlanningRow>(old: PlanningRow, next: T, tod
   };
 }
 /**
- * The week a commitment made today is for: on Saturday, the last day, a commitment is a choice for the next
- * week, so Sunday's rollover leaves it in place.
+ * The week a commitment made today is for: on the last day before the reset (a Saturday, unless it was moved) a
+ * commitment is a choice for the next week, so the reset leaves it in place.
  */
-export function membershipWeek(today: string, week: string): string {
-  return today === addDays(week, 5) ? addDays(week, 7) : week;
+export function membershipWeek(today: string, moved = ''): string {
+  const tomorrow = addDays(today, 1);
+  return commitmentWeek(tomorrow === nextReset(today, moved) ? tomorrow : today, moved);
 }
 
 /** A dependency as the rules see it: the task that waits and its prerequisite. */

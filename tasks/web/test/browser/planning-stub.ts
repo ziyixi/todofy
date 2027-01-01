@@ -61,6 +61,8 @@ export interface PlanningSeed {
   bets?: { week_start: string; area: string; text: string }[];
   /** Review lanes' orders; every arranged lane is cleared first. */
   laneOrders?: { lane: string; task_ids: string[] }[];
+  /** How many days past its Sunday the next weekly reset of Committed is moved; on the Sunday when absent. */
+  resetMovedBy?: number;
   /** The synthetic Todofy's mail; none when absent. */
   mail?: SyntheticMail[];
   /** Day queues of seeded tasks, put in the dev server's D1 through MoveFocusStep, first to last. */
@@ -100,6 +102,14 @@ export function reachesTodofy(path: string): boolean {
     path.startsWith('/api/tasks/v1/weeklyReviews')
   );
 }
+/** Moves the next weekly reset of Committed `days` past its Sunday; 0 puts it back there. */
+async function moveReset(api: TasksApi, days: number): Promise<void> {
+  const { commitment_reset: reset } = (await api.read('/api/tasks/v1/plan')) as { commitment_reset: Json };
+  const day = addDays(String(reset.usual_date), days);
+  if (reset.reset_date === day) return;
+  const etag = typeof reset.etag === 'string' ? reset.etag : '';
+  await api.patch(`/api/tasks/v1/plan/commitmentReset?update_mask=reset_date&etag=${etag}`, { reset_date: day });
+}
 /** The synthetic project seeded tasks live in, so the Inbox stays as other specs left it. */
 const PROJECT = 'synthetic-planning';
 const LANES = ['start', 'waiting', 'parked', 'quarterly', 'monthly', 'weekly', 'committed'];
@@ -132,7 +142,7 @@ const SEEDED: readonly (keyof SeedTask)[] = [
  */
 export async function stubPlanning(
   page: Page,
-  { tasks = [], bets = [], laneOrders = [], queues = {}, mail = [] }: PlanningSeed = {},
+  { tasks = [], bets = [], laneOrders = [], queues = {}, mail = [], resetMovedBy = 0 }: PlanningSeed = {},
 ): Promise<PlanningState> {
   const today = await tasksToday();
   const state: PlanningState = {
@@ -156,6 +166,7 @@ export async function stubPlanning(
         await api.patch(`/api/tasks/v1/${String(bet.name)}?update_mask=text&etag=${String(bet.etag)}`, {
           text: '',
         });
+    await moveReset(api, resetMovedBy);
     if (tasks.length) await ensureProject(api);
     for (const task of tasks) await upsert(api, task);
     for (const task of tasks) {

@@ -299,6 +299,11 @@ title = "Weekly bets"
 rpcs = ["UpdateWeeklyBet"]
 
 [[feature]]
+id = "plan.reset"
+title = "When Committed resets next, and moving that one reset to another day"
+rpcs = ["UpdateCommitmentReset"]
+
+[[feature]]
 id = "plan.week"
 title = "Week view with next steps and days"
 

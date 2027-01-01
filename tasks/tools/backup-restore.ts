@@ -90,6 +90,7 @@ export const RESTORE_ORDER = [
   'task_inbox_routes',
   'task_inbox_days',
   'reminder_settings',
+  'commitment_reset',
 ];
 /** The tables 0005_focus.sql added. Older backups lack all three; the migration seeds the one timer row. */
 export const FOCUS_TABLES = ['day_steps', 'focus_entries', 'focus_timer'];
@@ -109,6 +110,7 @@ const ADDED = [
   { migration: '0009_goals.sql', tables: GOAL_TABLES },
   { migration: '0010_gtd_report.sql', tables: GTD_REPORT_TABLES },
   { migration: '0015_reminder_settings.sql', tables: ['reminder_settings'] },
+  { migration: '0019_commitment_reset.sql', tables: ['commitment_reset'] },
 ];
 /** The one row a migration seeds, which a backed-up row of that table replaces. */
 const SEEDED = ['focus_timer', 'plan_board', 'mail_settings', 'gtd_reporting'];

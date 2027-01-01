@@ -4,8 +4,8 @@ import TasksKit
 // feature: plan.weekly-review
 // ui: plan/review
 /// Plan's weekly review (planning-ui WeeklyReview): mail still to clarify, deadlines without a start-ahead, commitments
-/// with nothing planned, the someday list, and on Saturday next week's commitments and bets (on Sunday this week's
-/// bets). It only guides: every write is one of the existing single-task actions, made when clicked. Ticked lines
+/// with nothing planned, the someday list, on the last day before the weekly reset the commitments to keep, and on
+/// Saturday next week's bets (on Sunday this week's). It only guides: every write is one of the existing single-task actions, made when clicked. Ticked lines
 /// and kept someday tasks are remembered per week on this Mac.
 struct WeeklyReviewPanel: View {
     @Environment(AppModel.self) private var app
@@ -29,9 +29,8 @@ struct WeeklyReviewPanel: View {
         let unscheduled = PlanLogic.unscheduledCommitments(committed, tasks: tasks, queued: queued(week))
         let someday = PlanLogic.oldestUntouched(tasks, flags: PlanLogic.somedayFlags)
             .filter { $0.boardStage != "monthly" && !progress.kept.contains($0.id) }
-        let saturday = TaskDates.shift(week, days: 5) == today
-        // The automatic rollover happens on Sunday: the week just begun is this one.
-        let sunday = TaskDates.shift(week, days: -1) == today
+        let goals = WeeklyReset.reviewLine(week: week, today: today, reset: model.plan.commitmentReset?.resetDate ?? "")
+        let title5 = ["next": "Next week's commitments and goals", "this": "This week's goals"][goals.bets] ?? "Commitments to keep"
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 9) {
                 Image(systemName: "checklist").font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.accent)
@@ -99,43 +98,21 @@ struct WeeklyReviewPanel: View {
                     }
                 }
             }
-            if saturday {
-                line(5, "Next week's commitments and goals") {
-                    if !committed.isEmpty {
+            if goals.keep || !goals.bets.isEmpty {
+                line(5, title5) {
+                    if goals.keep, !committed.isEmpty {
                         let toKeep = committed.filter { !model.plan.nextWeekTaskIds.contains($0.id) }
                         toggle(5, "Choose commitments to keep (\(toKeep.count))")
                     }
                 } items: {
-                    Text("Commitments chosen on Saturday stay for next week; the rest reset on Sunday. Goals are kept per week.")
-                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
-                    ForEach(shown.contains(5) ? committed : [], id: \.id) { task in
-                        HStack {
-                            Text(PlanLogic.displayedTitle(task.title)).font(.system(size: 13)).foregroundStyle(Palette.fg).lineLimit(1)
-                            Spacer(minLength: 8)
-                            if model.plan.nextWeekTaskIds.contains(task.id) {
-                                KitChip(title: "Kept for next week", icon: "checkmark", tone: .ok).fixedSize()
-                            } else {
-                                // Sending the commitment again on Saturday keeps it for next week.
-                                Button("Keep for next week") { Task { await model.updatePlanning(task, stage: "committed") } }
-                                    .buttonStyle(.kit(.secondary, small: true))
-                                    .fixedSize()
-                                    .disabled(model.busy.contains(task.id))
-                            }
-                        }
-                    }
-                    WeeklyBets(week: TaskDates.shift(week, days: 7))
-                }
-            } else if sunday {
-                line(5, "This week's goals") {
-                    EmptyView()
-                } items: {
-                    WeeklyBets(week: week)
+                    if goals.keep { keepRows(committed) }
+                    if !goals.note.isEmpty { Text(goals.note).font(.system(size: 12)).foregroundStyle(Palette.muted) }
+                    if !goals.bets.isEmpty { WeeklyBets(week: goals.bets == "next" ? TaskDates.shift(week, days: 7) : week) }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Next week's commitments and goals").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Palette.muted)
-                    Text("On Saturday, choose commitments to keep and write next week's goals here")
-                        .font(.system(size: 12)).foregroundStyle(Palette.subtle)
+                    Text(goals.note).font(.system(size: 12)).foregroundStyle(Palette.subtle)
                 }
                 .padding(.leading, 27)
                 .padding(.vertical, 8)
@@ -165,6 +142,27 @@ struct WeeklyReviewPanel: View {
             progress = ReviewProgress.load(week)
             guard !week.isEmpty else { return }
             facts = try? await model.api.getWeeklyReview(.with { $0.name = "weeklyReviews/\(week)" })
+        }
+    }
+
+    /// The last day before the weekly reset: each commitment, kept over it with a click.
+    @ViewBuilder private func keepRows(_ committed: [TaskItem]) -> some View {
+        Text("Commitments chosen today stay; the rest go back to Week at midnight. Goals are saved for each week and never cleared.")
+            .font(.system(size: 12)).foregroundStyle(Palette.muted)
+        ForEach(shown.contains(5) ? committed : [], id: \.id) { task in
+            HStack {
+                Text(PlanLogic.displayedTitle(task.title)).font(.system(size: 13)).foregroundStyle(Palette.fg).lineLimit(1)
+                Spacer(minLength: 8)
+                if model.plan.nextWeekTaskIds.contains(task.id) {
+                    KitChip(title: "Kept for next week", icon: "checkmark", tone: .ok).fixedSize()
+                } else {
+                    // Sending the commitment again on that day keeps it over the reset.
+                    Button("Keep for next week") { Task { await model.updatePlanning(task, stage: "committed") } }
+                        .buttonStyle(.kit(.secondary, small: true))
+                        .fixedSize()
+                        .disabled(model.busy.contains(task.id))
+                }
+            }
         }
     }
 

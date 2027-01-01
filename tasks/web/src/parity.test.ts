@@ -15,7 +15,7 @@ import type { DayQueue, PlanningTask } from '@ziyixi/planning-ui/model';
 import { outcomeStepsLine } from '@ziyixi/planning-ui/planning-outcomes';
 import { blockedBy, boardLanes } from '@ziyixi/planning-ui/review-lanes';
 import { ringProgress } from '@ziyixi/planning-ui/StatusMarks';
-import { quickTasks, quickTray } from '@ziyixi/planning-ui/weekly-review';
+import { goalsLine, quickTasks, quickTray } from '@ziyixi/planning-ui/weekly-review';
 import { laidMilestones } from './goal-milestones';
 import { pastedTitles, PASTE_MAX } from './pasted-tasks';
 import {
@@ -239,6 +239,18 @@ it("moves what waits to Review's Blocked lane as the fixtures say", () => {
       id,
     ).toEqual(prerequisites);
   }
+});
+
+interface WeeklyResetFixture {
+  review: { about: string; today: string; week: string; reset: string; keep: boolean; bets: string }[];
+}
+
+it("offers what the weekly review's fifth line has on each day as the fixtures say", () => {
+  for (const { about, today, week, reset, keep, bets } of fixture<WeeklyResetFixture>('weekly-reset').review)
+    expect(goalsLine({ week, reset: { date: reset, usualDate: reset, etag: '' } }, today), about).toMatchObject({
+      keep,
+      bets,
+    });
 });
 
 interface UndoPlanFixture {

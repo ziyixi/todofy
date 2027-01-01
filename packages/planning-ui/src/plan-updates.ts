@@ -1,7 +1,7 @@
 import { withBets } from './bets';
 import { taskIndex } from './domain';
 import { PARKED_LABEL } from './planning-outcomes';
-import { ACTIVE_LABEL, isLastDay } from './weekly-review';
+import { ACTIVE_LABEL, resetsTonight } from './weekly-review';
 import type {
   Area,
   Confirmed,
@@ -193,6 +193,7 @@ export function applyConfirmed(data: PlusData, confirmed: Confirmed): PlusData {
     );
   }
   if ('weekStart' in confirmed) return withWeeklyBets(data, [confirmed]);
+  if ('reset' in confirmed) return { ...data, plan: { ...data.plan, reset: confirmed.reset } };
   if ('timerEtag' in confirmed)
     return withEntry(
       {
@@ -216,7 +217,7 @@ export function applyConfirmed(data: PlusData, confirmed: Confirmed): PlusData {
 }
 
 /**
- * Mirrors how Tasks records a commitment confirmed on the week's last day (its committed week),
+ * Mirrors how Tasks records a commitment confirmed on the last day before the weekly reset (its committed week),
  * until the next read lists next week's choices: a commitment chosen then is kept for next week, and
  * a task no longer committed is not.
  */
@@ -226,7 +227,7 @@ export function withNextWeek(
   saved: PlanningTask,
 ): PlusData {
   const { plan } = data;
-  if (!isLastDay(plan.week, plan.today)) return data;
+  if (!resetsTonight(plan)) return data;
   const others = plan.nextWeekTaskIds.filter((id) => id !== saved.id);
   const chosen = update.stage === 'committed';
   const marked = saved.stage === 'committed';

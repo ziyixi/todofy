@@ -376,6 +376,27 @@ final class ParityFixtureTests: XCTestCase {
         XCTAssertEqual(PlanLogic.committed(PlanLogic.visible(tasks), laneOrders: [:]).map(\.id), ["b-venue"])
     }
 
+    func testWeeklyReset() throws {
+        let file = try fixture("weekly-reset")
+        for item in try XCTUnwrap(file["words"] as? [[String: String]]) {
+            let today = try XCTUnwrap(item["today"])
+            let date = try XCTUnwrap(item["date"])
+            let usual = try XCTUnwrap(item["usual"])
+            XCTAssertEqual(WeeklyReset.label(date, today: today), item["label"])
+            XCTAssertEqual(WeeklyReset.what(date, today: today), item["what"])
+            XCTAssertEqual(date == usual ? "" : WeeklyReset.back(usual, today: today), item["back"])
+        }
+        for item in try XCTUnwrap(file["review"] as? [[String: Any]]) {
+            let line = WeeklyReset.reviewLine(
+                week: try XCTUnwrap(item["week"] as? String), today: try XCTUnwrap(item["today"] as? String),
+                reset: try XCTUnwrap(item["reset"] as? String))
+            let about = item["about"] as? String ?? ""
+            XCTAssertEqual(line.keep, item["keep"] as? Bool, about)
+            XCTAssertEqual(line.bets, item["bets"] as? String, about)
+            XCTAssertEqual(line.note, item["note"] as? String, about)
+        }
+    }
+
     func testBulkSelectionSkipsGoneAndDoneBeforeGrouping() throws {
         let file = try fixture("undo-plan")
         for item in try XCTUnwrap(file["selection_cases"] as? [[String: Any]]) {

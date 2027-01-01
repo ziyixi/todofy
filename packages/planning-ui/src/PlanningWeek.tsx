@@ -16,6 +16,7 @@ import { ChevronDown, ChevronRight, GripVertical, Trash2 } from 'lucide-react';
 import { displayedTitle, effectiveArea, formattedMinutes, hasPlanningFlag, taskIndex } from './domain';
 import { AddStep } from './AddStep';
 import { dragHandle, dragInstructions, spokenDrags, type SpokenName } from './drag-announcements';
+import { CommitmentReset } from './CommitmentReset';
 import { CompleteTaskButton, type CompletePlanningTask } from './CompleteTaskButton';
 import { OutcomeCard } from './ReviewBoard';
 import { PlanningCalendar, shortDay, taskTitle } from './PlanningCalendar';
@@ -333,6 +334,9 @@ function CommitmentHeading({
   onSelect,
   folded,
   onFold,
+  busy,
+  run,
+  actions,
   committed,
   selected,
   gridId,
@@ -375,6 +379,7 @@ function CommitmentHeading({
           </button>
         </h2>
         <span>{count}</span>
+        <CommitmentReset plan={plan} language={language} busy={busy} run={run} actions={actions} />
         {unplanned.length > 0 && (
           <button
             className="planning-runway"

@@ -4,9 +4,11 @@
  * Days copied from Todofy keep their values; Tasks counts every task, so its own rows are complete.
  */
 import { localDate } from '@ziyixi/task-dates';
+import { RECORD_HELD } from './commitment-reset.ts';
 import { accountZone, type Env } from './env.ts';
 import { storage } from './errors.ts';
 import { mailClient } from './mail.ts';
+import { planningWeekId } from './planning.ts';
 
 export const DAY_MS = 86_400_000;
 
@@ -72,14 +74,18 @@ export async function mailInbox(env: Env): Promise<{ pending: number; carried: n
   }
 }
 
-/** Writes the account day's counts (both scopes, one statement); the mail count is NULL when Todofy is out. */
+/**
+ * Writes the account day's counts (both scopes, one statement), whose mail count is NULL when Todofy is out, and the
+ * week's membership of the commitments a moved reset holds over it.
+ */
 export async function collectDay(env: Env, now: number): Promise<string> {
   const day = localDate(now, accountZone(env));
   const mail = await mailInbox(env);
   await storage(() =>
-    env.DB.prepare(COLLECT)
-      .bind(now, day, mail?.carried ?? null)
-      .run(),
+    env.DB.batch([
+      env.DB.prepare(COLLECT).bind(now, day, mail?.carried ?? null),
+      env.DB.prepare(RECORD_HELD).bind(planningWeekId(day), day, now),
+    ]),
   );
   return day;
 }

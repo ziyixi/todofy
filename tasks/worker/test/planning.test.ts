@@ -195,8 +195,8 @@ describe('writes', () => {
   });
 
   test('only a commitment chosen on the last day waits for the next week', () => {
-    expect(membershipWeek(SATURDAY, WEEK)).toBe(NEXT);
-    for (const today of [WEEK, '2026-10-14', '2026-10-16']) expect(membershipWeek(today, WEEK)).toBe(WEEK);
+    expect(membershipWeek(SATURDAY)).toBe(NEXT);
+    for (const today of [WEEK, '2026-10-14', '2026-10-16']) expect(membershipWeek(today)).toBe(WEEK);
     expect(write(row(), { stage: 'committed' }, true, SATURDAY).committed_week).toBe(NEXT);
     expect(write(row(), { stage: 'committed' }, true, TODAY).committed_week).toBe(WEEK);
     // In progress as well, it is still a commitment for the next week.

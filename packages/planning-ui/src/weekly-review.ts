@@ -58,7 +58,7 @@ export function unscheduledCommitments(plan: PlanState, days: readonly DayQueue[
   );
 }
 
-/** This week's commitments, the choices Saturday's review can keep for next week. */
+/** This week's commitments, the choices the review can keep on the last day before the weekly reset. */
 export function weekChoices(plan: PlanState): PlanningTask[] {
   return committedOutcomes(plan);
 }
@@ -108,6 +108,34 @@ export function quickTray(
 /** Whether `today` is Saturday in the account week identified by the Monday ID `week`. */
 export function isLastDay(week: string, today: string): boolean {
   return addDays(week, 5) === today;
+}
+
+/** Whether the weekly reset is at the end of today: what is committed now is kept over it. */
+export function resetsTonight(plan: Pick<PlanState, 'week' | 'today' | 'reset'>): boolean {
+  return plan.reset ? addDays(plan.today, 1) === plan.reset.date : isLastDay(plan.week, plan.today);
+}
+
+/** What the weekly review's fifth line offers on `today`. */
+export interface GoalsLine {
+  /** The commitments to keep: on the last day before the weekly reset, and only then. */
+  keep: boolean;
+  /** Next week's Bets on Saturday; on Sunday this week's, which Saturday may have left unwritten. */
+  bets: 'this' | 'next' | '';
+  /** The day whose choices the next reset keeps. */
+  lastDay: string;
+  reset: string;
+}
+export function goalsLine(plan: Pick<PlanState, 'week' | 'reset'>, today: string): GoalsLine {
+  const saturday = isLastDay(plan.week, today);
+  // The automatic review arrives on Sunday: the week just begun is this one.
+  const thisWeek = addDays(plan.week, -1) === today ? 'this' : '';
+  const reset = plan.reset?.date ?? addDays(plan.week, 6);
+  return {
+    keep: resetsTonight({ ...plan, today }),
+    bets: saturday ? 'next' : thisWeek,
+    lastDay: addDays(reset, -1),
+    reset,
+  };
 }
 
 /** The ISO week (2026-W42) of a YYYY-MM-DD date. */

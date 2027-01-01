@@ -8,12 +8,13 @@ import { BetGoal } from './BetGoal';
 import { addDays, displayedTitle, hasPlanningFlag, taskIndex } from './domain';
 import { deadlineStatus } from './deadlines';
 import { planVisibility } from './plan-visibility';
-import { betWords, words } from './i18n';
+import { betWords, resetWords, words } from './i18n';
 import { pendingTask } from './plan-updates';
 import { PARKED_LABEL } from './planning-outcomes';
 import { LeadSelect } from './LeadSelect';
-import { weekLabel } from './PlanningCalendar';
+import { readableDate, weekLabel } from './PlanningCalendar';
 import {
+  goalsLine,
   isLastDay,
   oldestUntouched,
   SOMEDAY_LABELS,
@@ -190,9 +191,9 @@ export function WeeklyReview(props: Props) {
 }
 
 /**
- * Line 5: on Saturday, the commitments to keep and next week's Bets; on Sunday, after the rollover,
- * this week's Bets, which Saturday may have left unwritten. Before Saturday there is nothing to
- * tick, only where the choice will be.
+ * Line 5 (goalsLine). On the last day before the weekly reset (Saturday, unless the owner moved it), the commitments
+ * to keep. On Saturday next week's Bets, and on Sunday this week's. On other days there is nothing to tick, only where
+ * the choices will be.
  */
 function WeekGoalsLine({
   plan,
@@ -206,33 +207,33 @@ function WeekGoalsLine({
   bets: (week: string, which: 'this' | 'next', label: string) => ReactNode;
   nextWeekItems: ReactNode;
 }) {
-  const zh = language === 'zh';
-  // The automatic review arrives on Sunday, after the rollover: the week just begun is this one.
-  if (isLastDay(plan.week, today))
+  const text = resetWords(language);
+  const line = goalsLine(plan, today);
+  if (!line.keep && !line.bets) {
+    const saturday = isLastDay(plan.week, line.lastDay);
     return (
-      <ReviewLine {...lineProps} index={5} title={zh ? '下周承诺与目标' : "Next week's commitments and goals"}>
-        {nextWeekItems}
-        {/* Next week's Bets, written here only: Sunday's "Keep" is the one way to carry one on. */}
-        {bets(addDays(plan.week, 7), 'next', zh ? '下周目标' : "Next week's goals")}
-      </ReviewLine>
+      <li className="weekly-review-later">
+        <div className="weekly-review-line">
+          <strong>{text.nextWeek}</strong>
+          <span className="weekly-review-note">
+            {saturday ? text.onSaturday : text.onLastDay(readableDate(line.lastDay, language))}
+          </span>
+        </div>
+      </li>
     );
-  if (addDays(plan.week, -1) === today)
-    return (
-      <ReviewLine {...lineProps} index={5} title={zh ? '本周目标' : "This week's goals"}>
-        {bets(plan.week, 'this', zh ? '本周目标' : "This week's goals")}
-      </ReviewLine>
-    );
+  }
+  const titles = { next: text.nextWeek, this: text.thisGoals, '': text.toKeep };
   return (
-    <li className="weekly-review-later">
-      <div className="weekly-review-line">
-        <strong>{zh ? '下周承诺与目标' : "Next week's commitments and goals"}</strong>
-        <span className="weekly-review-note">
-          {zh
-            ? '周六可在这里选留到下周的承诺，并写下周目标'
-            : "On Saturday, choose commitments to keep and write next week's goals here"}
-        </span>
-      </div>
-    </li>
+    <ReviewLine {...lineProps} index={5} title={titles[line.bets]}>
+      {line.keep && nextWeekItems}
+      {/* On a Saturday the reset was moved past, every commitment stays. */}
+      {!line.keep && line.bets === 'next' && (
+        <span className="weekly-review-note">{text.later(readableDate(line.reset, language))}</span>
+      )}
+      {/* Next week's Bets, written here only: Sunday's "Keep" is the one way to carry one on. */}
+      {line.bets === 'next' && bets(addDays(plan.week, 7), 'next', text.nextGoals)}
+      {line.bets === 'this' && bets(plan.week, 'this', titles.this)}
+    </ReviewLine>
   );
 }
 
@@ -521,13 +522,13 @@ function NextWeekItems({
   const kept = zh ? '已留到下周' : 'Kept for next week';
   async function keepForNextWeek(task: PlanningTask) {
     const index = toKeep.indexOf(task);
-    // Sends the commitment again, which on Saturday keeps it for next week.
+    // Sends the commitment again, which on the last day before the reset keeps it over it.
     if (await run(() => actions.updateTask(task, { stage: 'committed' })))
       done(5, index, `${kept}: ${displayedTitle(task.title)}`);
   }
   return (
     <>
-      <span className="weekly-review-note">{text.saturdayRule}</span>
+      <span className="weekly-review-note">{text.lastDayRule}</span>
       {commitments.length > 0 &&
         toggle(5, zh ? `选要留到下周的承诺（${toKeep.length}）` : `Choose commitments to keep (${toKeep.length})`)}
       {open && (

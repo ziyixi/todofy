@@ -12,7 +12,7 @@ import {
   type PlanningState,
   type SeedTask,
 } from './planning-stub';
-import { choose } from './kit';
+import { choose, settledBox } from './kit';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' });
 
@@ -82,6 +82,44 @@ test('a weekly Bet is edited in place and saved once over its etag', async ({ pa
   const saved = sent(state, `/api/tasks/v1/weeklyBets/${week}-work`);
   expect(saved.map((request) => [request.body, query(request, 'etag')])).toEqual([
     [{ text: 'Synthetic work line for review' }, etag],
+  ]);
+});
+
+test('the next weekly reset moves to another day and back to its Sunday', async ({ page }) => {
+  const state = await stubPlanning(page, { tasks: [outcome('launch', 'Synthetic launch')] });
+  const reset = async () => (await readPlan()).commitment_reset as Record<string, string>;
+  const { reset_date: sunday } = await reset();
+  const day = (date: string) =>
+    new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(
+      new Date(`${date}T12:00:00Z`),
+    );
+  await openPlan(page, state);
+  const committed = page.getByRole('region', { name: 'Committed', exact: true });
+  const panel = page.getByRole('dialog', { name: 'Next weekly reset' });
+  await committed.getByRole('button', { name: `Resets ${day(sunday!)}` }).click();
+  await expect(panel).toContainText(`Those chosen on ${day(addDays(sunday!, -1))}`);
+  // The panel opens inside the window, on the date it changes.
+  const box = await settledBox(panel);
+  expect(box.x).toBeGreaterThanOrEqual(8);
+  expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  const later = addDays(sunday!, 7);
+  while ((await panel.locator(`[data-day="${later}"]:not([data-outside])`).count()) === 0)
+    await panel.getByRole('button', { name: 'Next month' }).click();
+  await panel.locator(`[data-day="${later}"]`).click();
+  await expect(panel).toBeHidden();
+  const moved = committed.getByRole('button', { name: `Resets ${day(later)}` });
+  await expect(moved).toBeFocused();
+  expect((await reset()).reset_date).toBe(later);
+
+  // Week shows the same date, beside the count; it goes back from there, by keyboard.
+  await page.getByRole('tab', { name: 'Week' }).click();
+  await page.getByRole('button', { name: `Resets ${day(later)}` }).press('Enter');
+  await panel.getByRole('button', { name: `Back to ${day(sunday!)}` }).press('Enter');
+  await expect(page.getByRole('button', { name: `Resets ${day(sunday!)}` })).toBeFocused();
+  expect((await reset()).reset_date).toBe(sunday);
+  expect(sent(state, '/api/tasks/v1/plan/commitmentReset').map((request) => request.body)).toEqual([
+    { reset_date: later },
+    { reset_date: sunday },
   ]);
 });
 

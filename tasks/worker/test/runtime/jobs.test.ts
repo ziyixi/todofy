@@ -138,7 +138,8 @@ test('without Todofy the day is counted with no mail count; the counts read a bo
   await collectDay(env(db), Date.parse('2026-10-22T14:00:00Z'));
   // On 2026-10-22 the second timed task is overdue too.
   expect(await day('2026-10-22')).toMatchObject({ open: 6, overdue: 3, mail_open: null });
-  expect(metrics.statements).toBe(1);
+  // The day's counts, and the commitments a moved reset holds over the week.
+  expect(metrics.statements).toBe(2);
   // Every task and completion a few times over (the open set, the week's creations and the day's closures), not
   // once per task.
   expect(metrics.rowsRead).toBeLessThan(20 * 14);

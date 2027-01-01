@@ -63,6 +63,11 @@ enum PreviewSnapshots {
             model.route = Route(page: .plan)
             await pause(1.5)
             capturePage(prefix + "plan-week", in: directory)
+            // Committed's weekly reset, which the stand-in moved a week on, as its date on the title row opens it.
+            defaults.set("review", forKey: "plan.tab")
+            await pause(1)
+            await open("plan.reset", picture: prefix + "plan-reset", in: directory, prefix: prefix)
+            Overlays.shared.close()
             // A task's details beside Today, and a new task.
             model.route = Route(page: .today)
             await pause(1.5)

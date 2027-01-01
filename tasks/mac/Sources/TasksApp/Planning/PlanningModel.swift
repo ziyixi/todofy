@@ -501,6 +501,29 @@ final class PlanningModel {
         return false
     }
 
+    // MARK: Weekly reset
+
+    // feature: plan.reset
+    /// Moves the next weekly reset of Committed to `day`; the ones after it stay on Sundays.
+    func moveReset(to day: String) async {
+        guard let current = plan.commitmentReset, current.resetDate != day else { return }
+        do {
+            plan.commitmentReset = try await api.updateCommitmentReset(.with {
+                $0.commitmentReset = .with {
+                    $0.name = "plan/commitmentReset"
+                    $0.resetDate = day
+                }
+                $0.updateMask = ["reset_date"]
+                $0.etag = current.etag
+            })
+        } catch let failure as RpcStatusError where failure.reason == "ETAG_MISMATCH" {
+            error = "The reset was moved elsewhere. It has been read again."
+            if let value = try? await api.getPlan(.with { $0.name = "plan" }) { plan = value }
+        } catch {
+            self.error = describeError(error)
+        }
+    }
+
     // MARK: Lane order (ReorderTasks)
 
     /// Moves a card from `from` to `to` in its whole lane (the web's useLaneReorder): one ReorderTasks with the lane's

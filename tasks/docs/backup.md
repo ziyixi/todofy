@@ -120,6 +120,8 @@ recovery on that same day computes both scopes again. The oldest open task's age
 then reflect the new collection time. If recovery starts on a later local day, that past day's two counts are
 absent. Every earlier day present in the copy keeps its original counts and timestamp.
 
+A copy from before `0019_commitment_reset.sql` has no moved weekly reset: the resets are on Sundays.
+
 A copy from before `0015_reminder_settings.sql` lacks reminder preferences. An existing jobs object transfers its
 previous preferences once without overwriting a restored row. With neither source the app uses its defaults.
 A new account creates a new push key. Reopen Tasks on subscribed devices and check their notification settings.

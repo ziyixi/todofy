@@ -359,6 +359,17 @@
       }
     },
     {
+      "id": "plan.reset",
+      "title": "When Committed resets next",
+      "scene": {
+        "about": "Committed's date on its title row, the next reset moved a week on.",
+        "width": 284,
+        "height": 400,
+        "fields": [],
+        "buttons": { "icon": 2, "link": 1 }
+      }
+    },
+    {
       "id": "focus.entries",
       "title": "A Focus row's time records",
       "scene": {

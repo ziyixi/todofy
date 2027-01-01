@@ -50,6 +50,7 @@ export function createPrototype(fullBoard = false, today = '2026-10-13'): PlusAc
     today,
     timezone: 'America/Los_Angeles',
     nextWeekTaskIds: [],
+    reset: { date: '2026-10-18', usualDate: '2026-10-18', etag: '' },
     dependencies: [],
     laneOrders: {},
     // This week's Work Bet; the Personal one is empty, so last week's is offered to keep.
@@ -356,6 +357,15 @@ export function createPrototype(fullBoard = false, today = '2026-10-13'): PlusAc
       };
       plan = { ...plan, weeklyBets: withBets(plan.weeklyBets, [bet]) };
       return Promise.resolve(structuredClone(bet));
+    },
+    moveReset(date, etag) {
+      // As Tasks answers UpdateCommitmentReset: a day from tomorrow on, only from the etag shown.
+      const { reset } = plan;
+      if (!reset || date <= plan.today) return Promise.reject(new Error('Choose a later day'));
+      if (etag !== reset.etag) return Promise.reject(new Error('The reset changed'));
+      const moved = { ...reset, date, etag: String(Number(etag || 0) + 1) };
+      plan = { ...plan, reset: moved };
+      return Promise.resolve(structuredClone(moved));
     },
     createSteps(item, drafts) {
       // As Todoist appends sub-tasks: after the parent's other children.

@@ -77,6 +77,8 @@ export interface TaskRow extends BaseRow {
   dependencies?: string;
   /** GetTask's indexed reverse links, not part of ordinary task lists. */
   dependents?: string;
+  /** From `movedReset`. */
+  moved_reset?: string | null;
 }
 export interface CatalogRow extends BaseRow {
   parent_id?: string;
@@ -116,6 +118,9 @@ export const catalogColumns = {
   labels: ['title', 'color', 'favorite', 'sort_order'],
   filters: ['title', 'query', 'color', 'favorite', 'sort_order'],
 } as const;
+/** The weekly reset the owner moved (planning.ts reads it), once per statement: every planning view counts with it. */
+export const movedReset =
+  "(SELECT held_week||reset_on||next_week FROM commitment_reset WHERE id='reset') AS moved_reset";
 export function taskProjection(includeDescription: boolean, prefix = 't.'): string {
   const columns = [
     'id',
@@ -129,13 +134,14 @@ export function taskProjection(includeDescription: boolean, prefix = 't.'): stri
     'updated_at',
     'deleted_at',
   ];
-  return columns
-    .map((column) =>
+  return [
+    ...columns.map((column) =>
       column === 'description' && !includeDescription
         ? `substr(${prefix}description,1,240) AS description`
         : `${prefix}${column}`,
-    )
-    .join(',');
+    ),
+    movedReset,
+  ].join(',');
 }
 const effectiveGoal =
   "CASE WHEN t.kind='step' THEN COALESCE((SELECT p.key_result_id FROM tasks p WHERE p.id=t.parent_id AND p.deleted_at IS NULL),'') ELSE t.key_result_id END";
