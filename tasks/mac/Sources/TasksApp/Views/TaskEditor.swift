@@ -302,6 +302,7 @@ struct TaskEditorSheet: View {
     private var description: some View {
         if editingDescription {
             VStack(alignment: .leading, spacing: 6) {
+                // ui: task.details/description.lines
                 KitTextField(prompt: "Description (Markdown)", text: heldWhileBusy(\.description), axis: .vertical, lines: 3...14,
                              font: .type(.detailsText), autofocus: current != nil)
                 if current != nil {

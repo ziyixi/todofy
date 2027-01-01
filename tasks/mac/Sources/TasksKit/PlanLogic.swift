@@ -1,7 +1,8 @@
 import Foundation
 
 // The Review board's and Week's rules, the Swift twin of packages/planning-ui (planning-outcomes.ts, review-lanes.ts,
-// plan-visibility.ts, domain.ts). A task's Review lane is the server's board_stage; its saved stage is `stage`.
+// domain.ts); what waits is in PlanBlocked.swift. A task's Review lane is the server's board_stage; its saved stage is
+// `stage`.
 // feature: plan.board
 public enum PlanLogic {
     public static let stages = ["quarterly", "monthly", "weekly", "committed"]
@@ -58,15 +59,6 @@ public enum PlanLogic {
         }.map(\.element)
     }
 
-    /// Tasks waiting by flag or on an open prerequisite, and their descendants, are off the board (planVisibility).
-    public static func visible(_ tasks: [TaskItem]) -> [TaskItem] {
-        let byId = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let waiting = { (task: TaskItem) in
-            waits(task) || task.dependencies.contains { !$0.done } || task.planningFlags.contains("blocked")
-        }
-        return tasks.filter { task in !waiting(task) && !ancestors(task, byId).contains(where: waiting) }
-    }
-
     /// The board's cards: the outermost task of each stage along a branch, work first, then personal, then the rest.
     public static func outcomes(_ tasks: [TaskItem]) -> [TaskItem] {
         let byId = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -107,10 +99,11 @@ public enum PlanLogic {
         return !task.dependencies.isEmpty
     }
 
-    /// Parked and the four stage lanes (boardLanes): ready tasks surface in Parked, then parked ones, the
-    /// longest-untouched first.
+    /// Parked, Blocked ("waiting") and the four stage lanes (boardLanes): ready tasks surface in Parked, then parked
+    /// ones, the longest-untouched first. What waits is in Blocked and in no other lane (PlanBlocked.swift).
     public static func boardLanes(_ tasks: [TaskItem], laneOrders: [String: [String]], today: String) -> [String: [TaskItem]] {
-        let shown = visible(tasks)
+        let plan = visibility(tasks)
+        let shown = plan.tasks
         let readyTasks = shown.filter { lane($0) != "committed" && ready($0, today: today) }
             .sorted { ($0.deadline.isEmpty ? "9999" : $0.deadline, 5 - $0.priority) < ($1.deadline.isEmpty ? "9999" : $1.deadline, 5 - $1.priority) }
         let readyIds = Set(readyTasks.map(\.id))
@@ -124,6 +117,7 @@ public enum PlanLogic {
             lanes[lane(task), default: []].append(task)
         }
         for stage in stages { lanes[stage] = inLaneOrder(stage, lanes[stage] ?? [], laneOrders[stage] ?? []) }
+        lanes["waiting"] = blockedCards(tasks, plan, today: today)
         return lanes
     }
 

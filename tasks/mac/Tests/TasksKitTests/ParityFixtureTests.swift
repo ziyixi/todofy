@@ -341,6 +341,41 @@ final class ParityFixtureTests: XCTestCase {
         XCTAssertEqual(shown.map(\.id), try XCTUnwrap(tray["expect"] as? [String]))
     }
 
+    func testBlockedLane() throws {
+        let file = try fixture("blocked-lane")
+        let today = try XCTUnwrap(file["today"] as? String)
+        let tasks = try XCTUnwrap(file["tasks"] as? [[String: Any]]).map { item in
+            TaskItem.with {
+                $0.id = item["id"] as? String ?? ""
+                $0.title = $0.id
+                $0.parentId = item["parent"] as? String ?? ""
+                $0.kind = item["kind"] as? String ?? "task"
+                $0.boardStage = item["board_stage"] as? String ?? ""
+                $0.stage = item["stage"] as? String ?? ""
+                $0.planningFlags = item["flags"] as? [String] ?? []
+                $0.deadline = item["deadline"] as? String ?? ""
+                $0.mustStart = item["must_start"] as? Bool ?? false
+                $0.priority = item["priority"] as? Int ?? 0
+                $0.recurrence = item["recurrence"] as? String ?? ""
+                $0.dependencies = [("waits_for", false), ("done_waits_for", true)].flatMap { key, done in
+                    (item[key] as? [String] ?? []).map { id in
+                        TasksApi.TaskDependency.with { $0.prerequisiteId = id; $0.title = id; $0.done = done }
+                    }
+                }
+            }
+        }
+        let lanes = PlanLogic.boardLanes(tasks, laneOrders: [:], today: today)
+        for (lane, ids) in try XCTUnwrap(file["lanes"] as? [String: [String]]) {
+            XCTAssertEqual(lanes[lane]?.map(\.id), ids, lane)
+        }
+        let byId = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
+        for (id, prerequisites) in try XCTUnwrap(file["blocked_by"] as? [String: [String]]) {
+            XCTAssertEqual(PlanLogic.blockedBy(try XCTUnwrap(byId[id]), byId).map(\.prerequisiteId), prerequisites, id)
+        }
+        // The week's list and the bets' meter count what Plan shows, not what waits.
+        XCTAssertEqual(PlanLogic.committed(PlanLogic.visible(tasks), laneOrders: [:]).map(\.id), ["b-venue"])
+    }
+
     func testBulkSelectionSkipsGoneAndDoneBeforeGrouping() throws {
         let file = try fixture("undo-plan")
         for item in try XCTUnwrap(file["selection_cases"] as? [[String: Any]]) {

@@ -129,6 +129,36 @@ test('description Done persists one task write and reopens as Markdown without a
   expect(writes).toBe(1);
 });
 
+test('Enter in a description starts a new line, and every line shows on one of its own', async ({
+  page,
+  request,
+}, testInfo) => {
+  const task = await createTask(request, 'First line');
+  await page.goto(`/?task=${task.id}#/inbox`);
+  const dialog = page.getByRole('dialog', { name: 'Task details', exact: true });
+  const description = dialog.getByRole('region', { name: 'Task description', exact: true });
+  await description.getByRole('button', { name: 'Edit description', exact: true }).click();
+  const input = description.getByRole('textbox', { name: 'Description', exact: true });
+  await input.press('ControlOrMeta+End');
+  for (const line of ['Second line', '', '- Item', 'under it']) {
+    await input.press('Enter');
+    await input.pressSequentially(line);
+  }
+  const typed = 'First line\nSecond line\n\n- Item\nunder it';
+  await expect(input).toHaveValue(typed);
+  await description.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(input).toHaveCount(0);
+  expect((await readTask(request, task.id)).description).toBe(typed);
+  // Two lines each, with no empty one between them.
+  for (const block of ['p', 'li']) {
+    const lines = await description
+      .locator(block)
+      .evaluate((element) => element.clientHeight / Number.parseFloat(getComputedStyle(element).lineHeight));
+    expect(Math.round(lines), block).toBe(2);
+  }
+  await page.screenshot({ path: testInfo.outputPath('description-lines.png') });
+});
+
 test('failed Done keeps its description draft open and reports no Saved state', async ({ page, request }) => {
   const task = await createTask(request, 'Original saved description.');
   await page.goto(`/?task=${task.id}#/inbox`);

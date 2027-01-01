@@ -1,11 +1,13 @@
 import SwiftUI
 import TasksKit
 
-/// Plan (planning-ui PlanView): the week's bets, then Review (Parked and the four stage lanes, filtered by area;
-/// cards drag between lanes) or Week (each commitment's steps, dragged onto the planning week's days).
+/// Plan (planning-ui PlanView): the week's bets, then Review (Parked, Blocked and the four stage lanes, filtered by
+/// area; cards drag between lanes) or Week (each commitment's steps, dragged onto the planning week's days). What
+/// waits for another task shows in Blocked and nowhere else here.
 struct PlanPage: View {
     @Environment(AppModel.self) private var app
     @Environment(\.compactPage) private var compact
+    @Environment(\.pageWidth) private var pageWidth
     @State private var model = PlanningModel.shared
     @AppStorage("plan.tab") private var tab = "review"
     @AppStorage("plan.area") private var area = "all"
@@ -14,7 +16,8 @@ struct PlanPage: View {
 
     var body: some View {
         let byId = model.byId
-        let committed = PlanLogic.committed(model.tasks, laneOrders: laneOrders)
+        let plan = PlanLogic.visibility(model.tasks)
+        let committed = PlanLogic.committed(plan.tasks, laneOrders: laneOrders)
         let counts = Dictionary(grouping: committed) { PlanLogic.effectiveArea($0, byId) }.mapValues(\.count)
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -31,7 +34,7 @@ struct PlanPage: View {
                         selected = id
                     }, onClose: { reviewing = false })
                 }
-                if tab == "review" { review } else { PlanWeek(selected: $selected, committed: committed) }
+                if tab == "review" { review(plan.tasks) } else { PlanWeek(selected: $selected, committed: committed, plan: plan) }
                 // Under Review and Week alike, as the web's planning-reset-note.
                 Text("Unfinished commitments return to candidates on Sunday; those chosen in Plan on Saturday stay for next week.")
                     .font(.system(size: 12)).foregroundStyle(Palette.muted)
@@ -92,29 +95,33 @@ struct PlanPage: View {
         }
     }
 
-    private var review: some View {
+    private func review(_ planTasks: [TaskItem]) -> some View {
         let byId = model.byId
         let lanes = PlanLogic.boardLanes(model.tasks, laneOrders: laneOrders, today: model.today)
         let shown = { (tasks: [TaskItem]) in
             area == "all" ? tasks : tasks.filter { PlanLogic.effectiveArea($0, byId) == area }
         }
-        // The web's review board: the candidate lanes side by side (two by two in a narrow window), and Committed in
-        // its own row below.
+        // The web's review board: the candidate lanes side by side (two to a row where five would get less than about
+        // 160 pt each), and Committed in its own row below.
+        let columns = pageWidth < 950 ? 2 : 5
         return VStack(alignment: .leading, spacing: 14) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: compact ? 2 : 4),
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: columns),
                       alignment: .leading, spacing: 12) {
-                ForEach([("parked", "Parked"), ("quarterly", "Quarter"), ("monthly", "Month"), ("weekly", "Week")], id: \.0) { lane in
-                    ReviewLane(lane: lane.0, title: lane.1, tasks: shown(lanes[lane.0] ?? []), laneTasks: lanes[lane.0] ?? [])
+                ForEach([("parked", "Parked"), ("waiting", "Blocked"), ("quarterly", "Quarter"), ("monthly", "Month"),
+                         ("weekly", "Week")], id: \.0) { lane in
+                    ReviewLane(lane: lane.0, title: lane.1, tasks: shown(lanes[lane.0] ?? []), laneTasks: lanes[lane.0] ?? [],
+                               planTasks: planTasks)
                 }
             }
             ReviewLane(lane: "committed", title: "Committed", tasks: shown(lanes["committed"] ?? []),
-                       laneTasks: lanes["committed"] ?? [], wide: true)
+                       laneTasks: lanes["committed"] ?? [], planTasks: planTasks, wide: true)
         }
     }
 }
 
 // ui: plan/lanes
-/// One Review lane: a tinted column of cards, and a drop that moves a card here (a stage, or Parked).
+/// One Review lane: a tinted column of cards, and a drop that moves a card here (a stage, or Parked). Blocked only
+/// shows: nothing is dropped there or dragged out, since a card is in it for as long as it waits and no longer.
 struct ReviewLane: View {
     @Environment(\.compactPage) private var compact
     @State private var model = PlanningModel.shared
@@ -123,9 +130,12 @@ struct ReviewLane: View {
     let tasks: [TaskItem]
     /// The whole lane, which an area filter never shortens: a reorder writes its order.
     let laneTasks: [TaskItem]
+    /// Every task Plan shows, without the waiting ones: a card counts its steps among them.
+    let planTasks: [TaskItem]
     /// Committed: a full-width row whose cards flow in columns.
     var wide = false
     @State private var targeted = false
+    private var blocked: Bool { lane == "waiting" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -139,10 +149,13 @@ struct ReviewLane: View {
             LazyVGrid(columns: wide ? [GridItem(.adaptive(minimum: 230), spacing: 8, alignment: .top)]
                 : [GridItem(.flexible(), alignment: .top)], alignment: .leading, spacing: 8) {
                 ForEach(tasks.prefix(100), id: \.id) { task in
-                    OutcomeCard(task: task, lane: lane, laneTasks: laneTasks)
+                    OutcomeCard(task: task, lane: lane, laneTasks: laneTasks, planTasks: planTasks)
                 }
             }
-            if tasks.isEmpty {
+            if tasks.isEmpty, blocked {
+                Text("Nothing is blocked").font(.system(size: 12)).foregroundStyle(Palette.subtle)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+            } else if tasks.isEmpty {
                 Text(lane == "parked" ? "Drop here to park" : "Drop an outcome here")
                     .font(.system(size: 12)).foregroundStyle(Palette.subtle)
                     .frame(maxWidth: .infinity, minHeight: 52)
@@ -158,11 +171,11 @@ struct ReviewLane: View {
             .strokeBorder(targeted ? Palette.accent : Color.clear, lineWidth: 1.5))
         .animation(.easeOut(duration: 0.12), value: targeted)
         .dropDestination(for: String.self) { ids, _ in
-            guard let id = ids.first, let task = model.byId[id] else { return false }
+            guard !blocked, let id = ids.first, let task = model.byId[id] else { return false }
             if laneTasks.contains(where: { $0.id == id }) { return false }
             Task { await OutcomeMoves.move(task, to: lane) }
             return true
-        } isTargeted: { targeted = $0 }
+        } isTargeted: { targeted = $0 && !blocked }
     }
 }
 
@@ -194,15 +207,19 @@ enum OutcomeMoves {
 
 // ui: plan/cards
 /// A Review card (planning-ui DraggableOutcome): title, area edge, steps, deadline and readiness, then Complete and,
-/// when it can start, Start. It drags between lanes; a click opens its details, where the rest is set.
+/// when it can start, Start. It drags between lanes; a click opens its details, where the rest is set. In Blocked it
+/// says what it waits for and stays put, with Complete alone.
 struct OutcomeCard: View {
     @Environment(AppModel.self) private var app
     @State private var model = PlanningModel.shared
     let task: TaskItem
     let lane: String
     let laneTasks: [TaskItem]
+    let planTasks: [TaskItem]
     @State private var hover = false
     @State private var dropAbove = false
+    // ui: plan/lanes.blocked
+    private var blocked: Bool { lane == "waiting" }
 
     var body: some View {
         let area = PlanLogic.effectiveArea(task, model.byId)
@@ -226,8 +243,8 @@ struct OutcomeCard: View {
         // Start marks a ready task in progress; Remove from Plan clears a saved stage or manual Parked flag. Both
         // show on hover left of Complete, so at rest the title keeps the card's width.
         .overlay(alignment: .topTrailing) {
-            let ready = PlanLogic.ready(task, today: model.today)
-            let removable = PlanLogic.explicitStage(task) != "none" || PlanLogic.isParked(task)
+            let ready = !blocked && PlanLogic.ready(task, today: model.today)
+            let removable = !blocked && (PlanLogic.explicitStage(task) != "none" || PlanLogic.isParked(task))
             if hover, ready || removable {
                 let busy = model.busy.contains(task.id) || app.busyIds.contains(task.id)
                 HStack(spacing: 4) {
@@ -273,7 +290,7 @@ struct OutcomeCard: View {
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture { Task { await app.openTask(task.id) } }
-        .kitDraggableRow(task.id, radius: 9) {
+        .kitDraggableRow(task.id, radius: 9, enabled: !blocked) {
             HStack(alignment: .top, spacing: 9) {
                 Capsule().fill(AreaChip.color(area)).frame(width: 3).padding(.vertical, 2)
                 Text(PlanLogic.displayedTitle(task.title))
@@ -288,35 +305,43 @@ struct OutcomeCard: View {
         // feature: plan.board.lane-order
         // A card of this lane dropped on another takes its place; one from another lane moves here.
         .dropDestination(for: String.self) { ids, _ in
-            guard let id = ids.first, id != task.id, let dragged = model.byId[id] else { return false }
+            guard !blocked, let id = ids.first, id != task.id, let dragged = model.byId[id] else { return false }
             if let from = laneTasks.firstIndex(where: { $0.id == id }), let to = laneTasks.firstIndex(where: { $0.id == task.id }) {
                 Task { await model.reorderLane(lane, laneTasks: laneTasks, from: from, to: to) }
             } else {
                 Task { await OutcomeMoves.move(dragged, to: lane) }
             }
             return true
-        } isTargeted: { dropAbove = $0 }
+        } isTargeted: { dropAbove = $0 && !blocked }
     }
 
     private var meta: some View {
-        let steps = PlanLogic.steps(of: task, in: model.tasks).filter { !$0.completed }
-        let planned = model.plannedThisWeek
+        let deadline = task.deadline.isEmpty ? [] : [Text("Deadline \(TaskDates.label(task.deadline, today: model.today))")
+            .foregroundColor(task.deadline < model.today ? Palette.danger : Palette.muted)]
         var parts: [Text] = []
-        if lane == "parked", PlanLogic.ready(task, today: model.today) {
-            parts.append(Text(task.dependencies.isEmpty ? "Start now" : "Prerequisites completed").foregroundColor(Palette.warn))
-        }
-        // The steps line both clients write (UiSpec.planCardSteps, fixtures/ui.json planCard), then the deadline.
-        parts.append(Text(UiSpec.planCardSteps(steps.count, planned: steps.filter { planned.contains($0.id) }.count,
-                                               noArea: PlanLogic.effectiveArea(task, model.byId) == "unassigned")))
-        if !task.deadline.isEmpty {
-            parts.append(Text("Deadline \(TaskDates.label(task.deadline, today: model.today))")
-                .foregroundColor(task.deadline < model.today ? Palette.danger : Palette.muted))
+        if blocked {
+            // The deadline first, as on the web: the line may end in an ellipsis.
+            let waits = PlanLogic.blockedText(task, model.byId)
+            parts = deadline + (waits.isEmpty ? [] : [Text(waits)])
+        } else {
+            if lane == "parked", PlanLogic.ready(task, today: model.today) {
+                parts.append(Text(task.dependencies.isEmpty ? "Start now" : "Prerequisites completed").foregroundColor(Palette.warn))
+            }
+            parts += [stepsLine] + deadline
         }
         if !task.keyResultTitle.isEmpty { parts.append(Text(Image(systemName: "target")) + Text(" \(task.keyResultTitle)")) }
-        return parts.dropFirst().reduce(parts[0]) { $0 + Text("  ·  ") + $1 }
+        return parts.dropFirst().reduce(parts.first ?? stepsLine) { $0 + Text("  ·  ") + $1 }
         .font(.system(size: 12))
         .foregroundStyle(Palette.muted)
         .lineLimit(2)
+    }
+
+    /// The steps line both clients write (UiSpec.planCardSteps, fixtures/ui.json planCard).
+    private var stepsLine: Text {
+        let steps = PlanLogic.steps(of: task, in: planTasks).filter { !$0.completed }
+        let planned = model.plannedThisWeek
+        return Text(UiSpec.planCardSteps(steps.count, planned: steps.filter { planned.contains($0.id) }.count,
+                                         noArea: PlanLogic.effectiveArea(task, model.byId) == "unassigned"))
     }
 }
 
@@ -412,6 +437,8 @@ struct PlanWeek: View {
     @State private var model = PlanningModel.shared
     @Binding var selected: String
     let committed: [TaskItem]
+    /// The plan without what waits, which the week leaves out of its steps, Quick tasks and days.
+    let plan: PlanLogic.Visibility
 
     var body: some View {
         let week = model.shownWeek
@@ -424,8 +451,8 @@ struct PlanWeek: View {
                 if let outcome { steps(outcome, week: week) }
             }
             QuickTray(tasks: PlanLogic.quickTray(
-                model.tasks, today: model.today, queued: queued(week),
-                steps: outcome.map { PlanLogic.steps(of: $0, in: model.tasks).filter { !PlanLogic.isParked($0) } } ?? []))
+                plan.tasks, today: model.today, queued: queued(week),
+                steps: outcome.map { PlanLogic.steps(of: $0, in: plan.tasks).filter { !PlanLogic.isParked($0) } } ?? []))
             HStack(spacing: 4) {
                 Button {
                     Task { await model.loadWeek(TaskDates.shift(week, days: -7)) }
@@ -454,11 +481,11 @@ struct PlanWeek: View {
             // Seven equal columns when they fit at 116 pt each; otherwise the days scroll sideways.
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 8) {
-                    ForEach(days, id: \.self) { day in PlanDay(day: day).frame(minWidth: 116, idealWidth: 116, maxWidth: .infinity) }
+                    ForEach(days, id: \.self) { day in PlanDay(day: day, hidden: plan.hidden).frame(minWidth: 116, idealWidth: 116, maxWidth: .infinity) }
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 8) {
-                        ForEach(days, id: \.self) { day in PlanDay(day: day).frame(width: 150) }
+                        ForEach(days, id: \.self) { day in PlanDay(day: day, hidden: plan.hidden).frame(width: 150) }
                     }
                 }
             }
@@ -499,7 +526,7 @@ struct PlanWeek: View {
     }
 
     private func steps(_ outcome: TaskItem, week: String) -> some View {
-        let steps = PlanLogic.steps(of: outcome, in: model.tasks).filter { !$0.completed }
+        let steps = PlanLogic.steps(of: outcome, in: plan.tasks).filter { !$0.completed }
         let planned = plannedDays(week)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -769,11 +796,17 @@ struct PlanDay: View {
     @Environment(AppModel.self) private var app
     @State private var model = PlanningModel.shared
     let day: String
+    /// What waits (PlanLogic.visibility): still in the day's queue, and on Focus, but not shown here.
+    let hidden: Set<String>
     @State private var targeted = false
 
+    private func shown(_ ids: [String]) -> [String] {
+        ids.filter { !hidden.contains($0) && !hidden.contains(model.focusTasks[$0]?.parentId ?? "") }
+    }
+
     var body: some View {
-        let queue = model.day(day)?.taskIds ?? []
-        let done = model.day(day)?.doneTaskIds ?? []
+        let queue = shown(model.day(day)?.taskIds ?? [])
+        let done = shown(model.day(day)?.doneTaskIds ?? [])
         let total = queue.reduce(0) { $0 + model.minutes($1) }
         let today = day == model.today
         VStack(alignment: .leading, spacing: 6) {

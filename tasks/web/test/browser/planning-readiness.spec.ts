@@ -91,11 +91,19 @@ test('completed prerequisites and deadline windows surface in Parked, and planni
   await page.goto('/#/plan');
   const parked = page.getByRole('region', { name: 'Parked', exact: true });
   await expect(parked.locator('[data-outcome-id="readiness-window"]')).toBeVisible();
-  await expect(parked.locator('[data-outcome-id="readiness-after"]')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Waiting', exact: true })).toHaveCount(0);
-  await expect(page.locator('[data-outcome-id="readiness-waiting"]')).toHaveCount(0);
+  // What waits shows in Blocked, whatever stage it has, and in no other column.
+  const blocked = page.getByRole('region', { name: 'Blocked', exact: true });
+  for (const id of ['readiness-waiting', 'readiness-after']) {
+    await expect(blocked.locator(`[data-outcome-id="${id}"]`)).toBeVisible();
+    await expect(page.locator(`[data-outcome-id="${id}"]`)).toHaveCount(1);
+  }
+  await expect(blocked.locator('[data-outcome-id="readiness-after"]')).toContainText(
+    'Waiting for “Synthetic prerequisite”',
+  );
+  await page.screenshot({ path: testInfo.outputPath('blocked.png') });
   await page.getByRole('tab', { name: 'Week', exact: true }).click();
-  await expect(page.getByText('Synthetic waiting action', { exact: true })).toHaveCount(0);
+  for (const title of ['Synthetic waiting action', 'Synthetic waiting outcome', 'Synthetic unlocked outcome'])
+    await expect(page.getByText(title, { exact: true })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Review', exact: true }).click();
   const before = await readTask(request, 'readiness-before');
   const response = await request.post('/api/tasks/v1/tasks/readiness-before:complete', {
@@ -108,6 +116,7 @@ test('completed prerequisites and deadline windows surface in Parked, and planni
   const ready = parked.locator('[data-outcome-id="readiness-after"]');
   await expect(ready).toBeVisible();
   await expect(ready).toContainText('Prerequisites completed');
+  await expect(blocked.locator('[data-outcome-id="readiness-after"]')).toHaveCount(0);
   await expect(parked.locator('.planning-outcome-card')).toHaveCount(5); // Two ready plus three manual.
   await page.screenshot({ path: testInfo.outputPath('parked-ready.png') });
   const savedBefore = await readTask(request, 'readiness-after');
@@ -193,8 +202,9 @@ test('a saved Waiting flag clears from task details, and the task returns to Pla
   });
   await page.goto('/#/plan');
   const month = page.getByRole('region', { name: 'Month', exact: true });
-  await expect(month).toBeVisible();
-  await expect(page.locator('[data-outcome-id="leave-waiting"]')).toHaveCount(0);
+  const blocked = page.getByRole('region', { name: 'Blocked', exact: true });
+  await expect(blocked.locator('[data-outcome-id="leave-waiting"]')).toBeVisible();
+  await expect(month.locator('[data-outcome-id="leave-waiting"]')).toHaveCount(0);
   await page.goto('/?task=leave-waiting#/plan');
   const dialog = page.getByRole('dialog', {
     name: 'Task details',
@@ -210,4 +220,5 @@ test('a saved Waiting flag clears from task details, and the task returns to Pla
   expect(saved.stage).toBe('monthly');
   await reloadAfterClosing(page);
   await expect(month.locator('[data-outcome-id="leave-waiting"]')).toBeVisible();
+  await expect(blocked.locator('[data-outcome-id="leave-waiting"]')).toHaveCount(0);
 });

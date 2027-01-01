@@ -77,8 +77,8 @@ untimed. Missing Quick estimates do not count as unknown, while stored estimates
 Task editors omit manual In progress, Waiting and On hold controls; saved flags retain their planning behavior and
 survive unrelated edits. Parked is a choice of the Stage selector: it sets Parked and clears the stage and Active, and
 Not planned clears both the stage and Parked.
-Native details show a saved Waiting or On hold as a small chip whose only action clears it, since Plan hides
-Waiting work. Choosing a planning stage there clears Parked and Waiting; Plan's Start and drag actions remain.
+Native details show a saved Waiting or On hold as a small chip whose only action clears it, since Plan keeps
+Waiting work in Review's Blocked column. Choosing a planning stage there clears Parked and Waiting; Plan's Start and drag actions remain.
 
 The sidebar places Search and Add task first, followed by Tasks (Inbox, Today, Upcoming, Mail), Planning
 (Goals, Plan, Focus, GTD), Favorites and My projects. Project branches expand independently and remember their open
@@ -327,9 +327,9 @@ edge was added. A set that keeps an edge keeps it as it is, done or not, so Plan
 prerequisite's next completion by removing it and adding it again.
 
 Completed prerequisites and open Deadline windows surface inactive tasks in Review's Parked area without
-changing their stored stages, dates or Focus queues; committed work shows that status in Committed. Plan hides
-Waiting/Blocked tasks and unfinished dependencies with their descendants in Review, Week, trays and calendar
-cards, without modifying Focus. Start or dragging a surfaced task to a stage acknowledges
+changing their stored stages, dates or Focus queues; committed work shows that status in Committed. Plan shows
+Waiting/Blocked tasks and unfinished dependencies with their descendants only in Review's Blocked column, right of
+Parked, and not in its other columns, Week, trays or calendar cards, without modifying Focus. Start or dragging a surfaced task to a stage acknowledges
 it with the existing active flag. Manual Parked remains a separate stored choice. Task details show
 read-only Dependents with clickable titles; only the dependent task's Depends on editor changes the edge.
 See [planning readiness](planning-readiness.md).

@@ -157,7 +157,28 @@ def plan_tasks() -> list[Task]:
         outcome("deck", "Prepare the Monday sync slides", "committed", "work", deadline="2026-12-15"),
         outcome("brakes", "Fix the bike brakes", "committed", "personal"),
         outcome("forms", "Send the insurance forms", "committed", "unassigned"),
+        # These wait, so they show in Blocked alone, whatever their stage.
+        outcome(
+            "slides",
+            "Present the quarterly review",
+            "committed",
+            "work",
+            deadline="2026-12-22",
+            **waits_for("Draft the quarterly review"),
+        ),
+        outcome(
+            "camera",
+            "Sell the old camera",
+            "monthly",
+            "personal",
+            **waits_for("Move photo backups to one place", "Close out old side projects"),
+        ),
     ]
+
+
+def waits_for(*titles: str) -> dict[str, Any]:
+    """The field of a task that other open tasks hold up."""
+    return {"dependencies": [{"prerequisite_id": f"before-{title}", "title": title} for title in titles]}
 
 
 def steps() -> list[Task]:

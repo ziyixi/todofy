@@ -6,6 +6,7 @@ import { BetGoal } from './BetGoal';
 import { addDays, effectiveArea } from './domain';
 import { betWords, words } from './i18n';
 import { committedOutcomes } from './planning-outcomes';
+import { planVisibility } from './plan-visibility';
 import type { BetArea, Language, PlanState, PlusActions, RenderGoalPicker, RunOperation } from './model';
 
 /** How many outcomes each area may commit to in a week: the bets' meters, as on the Mac. */
@@ -25,7 +26,7 @@ interface Props {
 /**
  * This account week's Work and Personal Bets, side by side in one card as on the Mac: each one line of the owner's
  * own text, kept by Tasks and tied to no task, edited in place, with how many of its area's commitment slots the
- * week uses and the goal it serves. An empty one shows last week's, with Keep. The week Week shows does not change
+ * week uses, those Plan shows as committed (a blocked one is not), and the goal it serves. An empty one shows last week's, with Keep. The week Week shows does not change
  * them; next week's are written in Saturday's weekly review.
  */
 export function WeeklyGoals({ plan, language, busy, run, actions, renderGoalPicker }: Props) {
@@ -33,7 +34,7 @@ export function WeeklyGoals({ plan, language, busy, run, actions, renderGoalPick
   const zh = language === 'zh';
   const text = words(language);
   const lastWeek = addDays(plan.week, -7);
-  const committed = committedOutcomes(plan);
+  const committed = committedOutcomes({ ...plan, tasks: planVisibility(plan).tasks });
   return (
     <section className="plus-weekly-goals" aria-label={zh ? '本周目标' : 'Weekly goals'}>
       <div className="plus-weekly-goal-grid">

@@ -4,7 +4,7 @@ import { committedOutcomes } from '../src/planning-outcomes';
 import { withStage } from '../src/plan-updates';
 import { planVisibility } from '../src/plan-visibility';
 import { quickTasks } from '../src/weekly-review';
-import { boardLanes, cardState, cardStatus, statusLine, type LaneId } from '../src/review-lanes';
+import { blockedBy, boardLanes, cardState, cardStatus, statusLine, type LaneId } from '../src/review-lanes';
 import type { PlanState, PlanningTask } from '../src/model';
 
 // A synthetic Thursday; "now" is its noon.
@@ -40,7 +40,7 @@ function laneIds(tasks: PlanningTask[], laneOrders: PlanState['laneOrders'] = {}
   ) as Record<LaneId, string[]>;
 }
 
-it('surfaces unstarted tasks in Parked once and hides waiting tasks from every lane', () => {
+it('surfaces unstarted tasks in Parked once and keeps waiting tasks in Blocked alone', () => {
   const tasks = [
     task('staged-start', {
       stage: 'committed',
@@ -98,7 +98,8 @@ it('surfaces unstarted tasks in Parked once and hides waiting tasks from every l
     monthly: [],
     weekly: ['dated', 'week'],
     committed: ['staged-start'],
-    waiting: [],
+    // The nearest horizon first: the step of a commitment, the week's, the month's, then the rest by deadline.
+    waiting: ['step-wait', 'dated-wait', 'staged-wait', 'past-wait', 'blocked'],
   });
   // A ready card keeps its start status: in Parked, or committed work in its own lane.
   expect(Object.fromEntries(tasks.map((item) => [item.id, cardState(item, TODAY)]))).toEqual({
@@ -119,7 +120,7 @@ it('surfaces unstarted tasks in Parked once and hides waiting tasks from every l
   });
 });
 
-it('orders automatic Parked cards by deadline then priority and excludes waiting tasks', () => {
+it('orders automatic Parked cards by deadline then priority, without waiting tasks', () => {
   const ids = laneIds([
     task('visa', { deadline: on(5), mustStart: true }),
     task('claim', { deadline: on(1), mustStart: true }),
@@ -135,10 +136,13 @@ it('orders automatic Parked cards by deadline then priority and excludes waiting
       updatedAt: '2026-10-01T09:00:00Z',
     }),
   ]);
-  expect([ids.parked, ids.waiting]).toEqual([['report', 'claim-p1', 'claim', 'visa'], []]);
+  expect([ids.parked, ids.waiting]).toEqual([
+    ['report', 'claim-p1', 'claim', 'visa'],
+    ['unknown', 'quote', 'contract'],
+  ]);
 });
 
-it('keeps manually parked tasks in Parked while excluding a parked task that waits', () => {
+it('keeps manually parked tasks in Parked, and a parked task that waits in Blocked', () => {
   const tasks = [
     task('plain', {
       planningFlags: ['parked'],
@@ -169,13 +173,50 @@ it('keeps manually parked tasks in Parked while excluding a parked task that wai
   // Longest untouched first, unknown ages last; in no other lane.
   expect(laneIds(tasks)).toEqual({
     start: [],
-    waiting: [],
+    waiting: ['waits'],
     parked: ['staged', 'plain', 'step'],
     quarterly: [],
     monthly: [],
     weekly: ['quick'],
     committed: ['outcome'],
   });
+});
+
+it('moves each card a wait takes off the board to Blocked, and no other task beneath it', () => {
+  const tasks = [
+    task('paper', { stage: 'monthly', explicitStage: 'monthly' }),
+    task('draft', { parentId: 'paper', stage: 'weekly', explicitStage: 'weekly' }),
+    task('figure', { parentId: 'draft', kind: 'step' }),
+    task('late', { parentId: 'paper', kind: 'step', deadline: on(-1), mustStart: true }),
+    task('aside', { parentId: 'paper', planningFlags: ['parked'] }),
+    task('habit', { parentId: 'paper', recurring: true, planningFlags: ['waiting'] }),
+    task('data'),
+    task('permit'),
+  ];
+  const dependencies = ['data', 'permit'].map((prerequisiteId) => ({ taskId: 'paper', prerequisiteId, done: false }));
+  const ids = (lanes: ReturnType<typeof boardLanes>) =>
+    Object.fromEntries(Object.entries(lanes).map(([lane, cards]) => [lane, cards.map((card) => card.id)]));
+  const free = ids(boardLanes({ tasks, dependencies: [], laneOrders: {} }, TODAY));
+  expect(free).toMatchObject({ monthly: ['paper'], weekly: ['draft'], parked: ['late', 'aside'], waiting: [] });
+  const plan = { tasks, dependencies, laneOrders: {} };
+  const held = ids(boardLanes(plan, TODAY));
+  expect(held).toEqual({
+    start: [],
+    parked: [],
+    quarterly: [],
+    monthly: [],
+    weekly: [],
+    committed: [],
+    waiting: ['draft', 'late', 'paper', 'aside'],
+  });
+  expect([...held.waiting!].sort()).toEqual(Object.values(free).flat().sort());
+  // A card beneath the waiting task names what that one waits for.
+  const names = (id: string) =>
+    blockedBy(
+      tasks.find((item) => item.id === id)!,
+      plan,
+    ).map((item) => item.id);
+  expect([names('paper'), names('draft'), names('data')]).toEqual([['data', 'permit'], ['data', 'permit'], []]);
 });
 
 it("lists the commitments Review's Committed lane shows, none of them parked", () => {
@@ -221,14 +262,15 @@ it('puts newly ready tasks before arranged automatic cards and the manual Parked
     laneIds(tasks, {
       // A task no longer in the lane is skipped; one never arranged follows the arranged ones.
       committed: ['three', 'gone', 'one'],
-      waiting: ['quote'],
+      waiting: ['contract'],
       // Manual cards keep their saved order; a new automatic card comes before old ready cards.
       parked: ['idea', 'visa', 'plan', 'claim', 'gone'],
       start: ['claim', 'visa'],
     }),
   ).toMatchObject({
     committed: ['three', 'one', 'two'],
-    waiting: [],
+    // No order is kept for Blocked: one stored for the former Waiting lane changes nothing.
+    waiting: ['quote', 'contract'],
     parked: ['report', 'visa', 'claim', 'idea', 'plan'],
     start: [],
   });
@@ -357,8 +399,8 @@ it("says each card's one status: how long is left, or how long untouched with th
   expect(status(task('plain', { planningFlags: ['waiting'] }), 'en')).toEqual([]);
 });
 
-/** Ready tasks appear once, manual parking remains, and waiting hides every stage combination. */
-it('hides every waiting task and shows eligible ready or parked tasks at most once', () => {
+/** Ready tasks appear once, manual parking remains, and waiting puts every stage combination in Blocked alone. */
+it('shows every waiting task in Blocked and eligible ready or parked tasks elsewhere, each at most once', () => {
   const marks = ['waiting', 'blocked', 'active', 'parked'];
   const stages = [
     { stage: 'none' as const },
@@ -401,9 +443,11 @@ it('hides every waiting task and shows eligible ready or parked tasks at most on
     const name = JSON.stringify(item);
     expect(shown, name).toBeLessThanOrEqual(1);
     if (labels.includes('waiting') || labels.includes('blocked')) {
-      expect(shown, name).toBe(0);
+      expect(shown, name).toBe(1);
+      expect(lanes.waiting, name).toContain(item);
       continue;
     }
+    expect(lanes.waiting, name).not.toContain(item);
     if (labels.includes('parked')) {
       expect(lanes.parked, name).toContain(item);
       continue;

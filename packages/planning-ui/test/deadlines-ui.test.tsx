@@ -93,11 +93,11 @@ const cards = (name: string) =>
 /** The board's status region, beside the lanes; dnd-kit adds another for drags. */
 const announced = () => document.querySelector('.review-board > .plus-sr-only[role="status"]')!.textContent;
 
-it('puts automatic Parked left of the four stage lanes and hides waiting tasks', async () => {
+it('puts automatic Parked and Blocked left of the four stage lanes, with every waiting task in Blocked alone', async () => {
   const { props } = await setup();
   const view = render(<PlanView {...props} />);
-  expect(laneNames()).toEqual(['Parked', 'Quarter', 'Month', 'Week', 'Committed']);
-  expect(document.querySelector('.review-lanes')!.getAttribute('data-lanes')).toBe('5');
+  expect(laneNames()).toEqual(['Parked', 'Blocked', 'Quarter', 'Month', 'Week', 'Committed']);
+  expect(document.querySelector('.review-lanes')!.getAttribute('data-lanes')).toBe('6');
   // Automatic Parked: title and one status, earliest deadline first; screen readers also hear the
   // area, which the card's edge shows, and the date the status does not say.
   expect(cards('Parked')).toEqual([
@@ -126,12 +126,13 @@ it('puts automatic Parked left of the four stage lanes and hides waiting tasks',
   ]);
   expect(screen.queryByRole('region', { name: 'Start now' })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Waiting' })).toBeNull();
-  expect(
-    screen.queryByRole('button', {
-      name: /^Hear back about the venue quote,/u,
-    }),
-  ).toBeNull();
-  expect(screen.queryByRole('button', { name: /^Lab access approval,/u })).toBeNull();
+  // They wait by their flag alone, so the card says for how long nothing changed.
+  expect(cards('Blocked')).toEqual([
+    'Hear back about the venue quote, No change in 11 days, Work, No priority',
+    'Lab access approval, No change in 3 days, Work, No priority',
+  ]);
+  for (const title of ['Hear back about the venue quote', 'Lab access approval'])
+    expect(screen.getAllByRole('button', { name: new RegExp(`^${title},`, 'u') })).toHaveLength(1);
   // In progress and no-lead tasks are not on the board.
   for (const title of ['Move house', 'Renew the car insurance'])
     expect(screen.queryByRole('button', { name: new RegExp(`^${title}`, 'u') })).toBeNull();
@@ -163,13 +164,14 @@ it("keeps the step counts on Week's commitment cards, which say nothing of waiti
   expect(overview.querySelector('.planning-outcome-status')).toBeNull();
 });
 
-it('hides Start now and Waiting while they have no cards', async () => {
+it('hides Start now while it has no cards, and keeps Blocked, which then says so', async () => {
   const { props } = await setup((data) => {
     data.plan.tasks = data.plan.tasks.filter((task) => !['draft', 'claim', 'venue', 'access'].includes(task.id));
   });
   render(<PlanView {...props} />);
-  expect(laneNames()).toEqual(['Parked', 'Quarter', 'Month', 'Week', 'Committed']);
-  expect(document.querySelector('.review-lanes')!.getAttribute('data-lanes')).toBe('5');
+  expect(laneNames()).toEqual(['Parked', 'Blocked', 'Quarter', 'Month', 'Week', 'Committed']);
+  expect(document.querySelector('.review-lanes')!.getAttribute('data-lanes')).toBe('6');
+  expect(lane('Blocked').textContent).toBe('Blocked0Nothing is blocked');
 });
 
 it('keeps Parked before the stages and shows it empty too', async () => {
@@ -179,8 +181,8 @@ it('keeps Parked before the stages and shows it empty too', async () => {
     });
   });
   render(<PlanView {...props} />);
-  expect(laneNames()).toEqual(['Parked', 'Quarter', 'Month', 'Week', 'Committed']);
-  expect(document.querySelector('.review-lanes')!.getAttribute('data-lanes')).toBe('5');
+  expect(laneNames()).toEqual(['Parked', 'Blocked', 'Quarter', 'Month', 'Week', 'Committed']);
+  expect(document.querySelector('.review-lanes')!.getAttribute('data-lanes')).toBe('6');
   // A parked card says its steps as any other does, as the Mac's card does; Weekly review says how long it sat.
   expect(cards('Parked')).toEqual(['Plan a small balcony garden, 1 step, Personal, No priority']);
   expect(lane('Parked').querySelector('.planning-outcome-counts')!.textContent).toBe('1 step');
@@ -221,7 +223,7 @@ it('shows every automatically surfaced card before the first three manual Parked
   expect(parked.querySelector('.review-lane-header > span')!.textContent).toBe('7');
 });
 
-it('surfaces ready staged tasks and date-rule candidates in Parked, keeps committed ones in Committed and hides staged waiting cards', async () => {
+it('surfaces ready staged tasks and date-rule candidates in Parked, keeps committed ones in Committed and moves staged waiting cards to Blocked', async () => {
   const { props } = await setup((data) => {
     const template = data.plan.tasks[0]!;
     data.plan.tasks.push({
@@ -254,7 +256,9 @@ it('surfaces ready staged tasks and date-rule candidates in Parked, keeps commit
   expect(
     [...committed.querySelectorAll('.planning-outcome-meta')].map((meta) => meta.lastElementChild!.textContent),
   ).toEqual(['2 steps · 2 planned · Deadline Oct 23', '2 days left', '5 days left', '1 step']);
-  expect(screen.queryByRole('button', { name: /^Organize the experiment notes,/u })).toBeNull();
+  // Committed work that waits is in Blocked, first as the nearest horizon, and nowhere else.
+  expect(cards('Blocked')[0]).toBe('Organize the experiment notes, No change in 7 days, Work, No priority');
+  expect(screen.getAllByRole('button', { name: /^Organize the experiment notes,/u })).toHaveLength(1);
 });
 
 it('marks a card in progress from its Start, in one confirmed write, and moves focus to the next Start', async () => {
@@ -399,7 +403,7 @@ it("shows Focus's quiet line only for due tasks with nothing planned, and opens 
   expect(document.querySelector('.plus-focus-runway')).toBeNull();
 });
 
-it('keeps the existing Focus deadline-line behavior and hides the waiting task from Plan', async () => {
+it('keeps the existing Focus deadline-line behavior and shows the waiting task in Blocked alone', async () => {
   const { data, props } = await setup((data) => {
     data.plan.tasks = data.plan.tasks.filter((task) => !['claim', 'visa'].includes(task.id));
     data.plan.tasks.find((task) => task.id === 'draft')!.planningFlags = ['waiting'];
@@ -424,8 +428,8 @@ it('keeps the existing Focus deadline-line behavior and hides the waiting task f
   expect(document.querySelector('.plus-focus-runway')).toBeNull();
   focus.unmount();
   render(<PlanView {...props} />);
-  expect(screen.queryByRole('region', { name: 'Waiting' })).toBeNull();
-  expect(screen.queryByRole('button', { name: /^Quarterly report draft,/u })).toBeNull();
+  expect(cards('Blocked')[0]).toMatch(/^Quarterly report draft, 2 days late/u);
+  expect(screen.getAllByRole('button', { name: /^Quarterly report draft,/u })).toHaveLength(1);
   expect(screen.queryByRole('region', { name: 'Start now' })).toBeNull();
 });
 

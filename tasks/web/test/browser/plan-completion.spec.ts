@@ -152,14 +152,19 @@ test.describe("Plan's cards", () => {
       const board = (await page.locator('.review-lanes').boundingBox())!;
       const bounds = (await committed.boundingBox())!;
       if (width === 1440) {
-        // Parked, Quarter, Month and Week keep one row of columns.
+        // Parked, Blocked, Quarter, Month and Week keep one row of columns, in that order.
         const columns = await page.locator('.review-lane:not([data-lane="committed"])').evaluateAll((nodes) =>
           nodes.map((node) => {
             const { x, y, width } = node.getBoundingClientRect();
             return { x, y, width };
           }),
         );
-        expect(columns).toHaveLength(4);
+        expect(columns).toHaveLength(5);
+        expect(
+          await page
+            .locator('.review-lane')
+            .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label'))),
+        ).toEqual(['Parked', 'Blocked', 'Quarter', 'Month', 'Week', 'Committed']);
         for (const [index, column] of columns.entries()) {
           expect(column.y).toBeCloseTo(columns[0]!.y, 0);
           expect(column.width).toBeCloseTo(columns[0]!.width, 0);

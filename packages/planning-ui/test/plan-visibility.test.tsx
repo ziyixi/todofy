@@ -25,7 +25,7 @@ function props(data: PlusData, actions: PlusActions): PlanViewProps {
   };
 }
 
-it('hides waiting flags, unfinished dependencies and descendants even when staged or manually parked', async () => {
+it('hides waiting flags, unfinished dependencies and descendants from every lane but Blocked, also when staged or parked', async () => {
   const data = await createPrototype().load();
   const task = (id: string, extra: Partial<PlanningTask> = {}): PlanningTask => ({
     ...data.plan.tasks[0]!,
@@ -72,12 +72,17 @@ it('hides waiting flags, unfinished dependencies and descendants even when stage
   expect(visible.tasks.map((task) => task.id)).toEqual(['available', 'prerequisite', 'manual-parked']);
   expect(planVisibility(plan)).toBe(visible);
   const lanes = boardLanes(plan, plan.today);
-  expect(lanes.waiting).toEqual([]);
-  expect(
-    Object.values(lanes)
-      .flat()
-      .map((task) => task.id),
-  ).toEqual(['manual-parked', 'available']);
+  // The committed one is the nearest; the task beneath it has a card too, since its own stage would give it one.
+  expect(lanes.waiting.map((task) => task.id)).toEqual(['dependent', 'child', 'waiting', 'blocked', 'parked-waiting']);
+  expect({ ...lanes, waiting: [] }).toEqual({
+    start: [],
+    waiting: [],
+    parked: [plan.tasks[8]],
+    quarterly: [],
+    monthly: [plan.tasks[0]],
+    weekly: [],
+    committed: [],
+  });
   expect(plan).toEqual(before);
 });
 
@@ -95,11 +100,15 @@ it('surfaces the formerly hidden task in Parked after its final prerequisite is 
   const before = structuredClone(dependent);
   const visit = props({ ...data, plan }, actions);
   const { rerender } = render(<PlanView {...visit} />);
+  // One prerequisite is done and the other is not, which its card names.
   expect(
-    screen.queryByRole('button', {
-      name: /^Collect references for the next idea,/u,
-    }),
-  ).toBeNull();
+    within(screen.getByRole('region', { name: 'Blocked' }))
+      .getAllByRole('button', { name: /^Collect references for the next idea,/u })
+      .map((card) => card.getAttribute('aria-label')),
+  ).toEqual([
+    'Collect references for the next idea, Waiting for “Clear out the old development branch”, Work, No priority',
+  ]);
+  expect(screen.getAllByRole('button', { name: /^Collect references for the next idea,/u })).toHaveLength(1);
   const completed = {
     ...plan,
     dependencies: plan.dependencies.map((edge) => ({ ...edge, done: true })),
@@ -143,7 +152,11 @@ it("filters Plan's commitments, steps, Quick and calendar while Focus keeps the 
   const visit = render(<App {...common} view="plan" />);
   await screen.findByRole('region', { name: 'Parked' });
   expect(screen.queryByRole('region', { name: 'Waiting' })).toBeNull();
-  expect(screen.queryByRole('button', { name: /^Ship the small website refresh,/u })).toBeNull();
+  // Blocked has it, first as this week's commitment; its area's meter no longer counts it.
+  const blocked = within(screen.getByRole('region', { name: 'Blocked' }));
+  expect(blocked.getAllByRole('button', { name: /^Ship the small website refresh,/u })).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: /^Ship the small website refresh,/u })).toHaveLength(1);
+  expect(screen.getByRole('meter', { name: 'Work commitments' }).getAttribute('aria-valuetext')).toBe('2 of 5');
   fireEvent.click(screen.getByRole('tab', { name: 'Week' }));
   expect(document.querySelector('.planning-commitment [data-outcome-id="release"]')).toBeNull();
   expect(

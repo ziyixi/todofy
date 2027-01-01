@@ -669,7 +669,7 @@ struct MenuAddStep: View {
 
     private var committed: [TaskItem] {
         let orders = Dictionary(planning.plan.laneOrders.map { ($0.lane, $0.taskIds) }, uniquingKeysWith: { first, _ in first })
-        return PlanLogic.committed(planning.tasks, laneOrders: orders).filter { !$0.completed }
+        return PlanLogic.committed(PlanLogic.visible(planning.tasks), laneOrders: orders).filter { !$0.completed }
     }
 
     private func parentTitle(_ id: String) -> String {

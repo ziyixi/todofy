@@ -1,7 +1,7 @@
 {
   "catalog": {"web": "df0828d07d684883", "mac": "949b2a166759bb9c"},
 
-  "date.panel": {"web": "a56aeca17e3bec16", "mac": "aeb296f493f26750", "one_sided": "mac: The Mac popup now takes pending form dates on outside clicks and saves. Web already handles this in SchedulePicker and useTypedDates."},
+  "date.panel": {"web": "997b8cbbc153f05a", "mac": "541f64e22be18ec3"},
 
   "focus": {"web": "3a8a15c18779caea", "mac": "f86a6a0b07e1be6c"},
 
@@ -9,19 +9,19 @@
 
   "gtd": {"web": "55b210f004295920", "mac": "a1231cd640419352", "one_sided": "web: The web wrote counts in the browser's language; the Mac's have no separators to translate"},
 
-  "kit": {"web": "a54bdc0469de654c", "mac": "c760c58452787cfb"},
+  "kit": {"web": "a54bdc0469de654c", "mac": "cbdf754cd0dab978", "one_sided": "mac: Return in the Mac's vertical KitTextField starts a new line and its Markdown keeps line breaks; the web's textarea and description preview already do"},
 
-  "lists": {"web": "663e90b7d230ae02", "mac": "43045d912d3eb7d1"},
+  "lists": {"web": "8fc915e2dbc09739", "mac": "43045d912d3eb7d1", "one_sided": "web: The web's Quick edit chip grows to show a repeating date whole; the Mac's chip already had no width limit"},
 
   "mail": {"web": "7b02b7e0a71163ad", "mac": "19b3c6f085467c36", "one_sided": "web: Web now uses the host error formatter for mail category saves. Mac already uses describeError."},
 
-  "plan": {"web": "bf4af9554bf6d713", "mac": "d2c4859bb7230687", "one_sided": "web: The logged time of a session that asks Still going? counts only the suggestion; StatusMarks.tsx draws it for Focus, and Plan shows nothing different"},
+  "plan": {"web": "2dacc5086b383019", "mac": "306e1ce6e86baf38"},
 
   "settings": {"web": "486f80d09e2ef91b", "mac": "aa776e668ede750f", "one_sided": "mac: The Mac named the summary's hour in the Mac's own language; the web's is in English already"},
 
-  "shell": {"web": "a271f57badb235e5", "mac": "bdddcbc362f413da", "one_sided": "web: Web dialogs handle browser keyboard code 229 while composing. AppKit handles composition natively."},
+  "shell": {"web": "b435dbe8c2dfb513", "mac": "bdddcbc362f413da", "one_sided": "web: The web drew a line after a list item on the same line; the Mac's renderer (Views/Kit/Markdown.swift) changed with it"},
 
-  "task.details": {"web": "5220ca56c98a7893", "mac": "fc8e4e38c13c5f68"},
+  "task.details": {"web": "cc87291fc432710d", "mac": "f765387a4cb9caa9"},
 
   "task.menu": {"web": "e525dccddd1ac414", "mac": "124327dd64b8fd2a", "one_sided": "mac: the Mac catches up with the web: Move to lists projects in the sidebar's order, subprojects under their parent"}
 }

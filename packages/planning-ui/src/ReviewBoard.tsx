@@ -20,7 +20,7 @@ import {
 import { pendingTask, predictStage, withStage } from './plan-updates';
 import { useGripRefocus, useLaneReorder } from './lane-reorder';
 import { planningSensors } from './row-drag';
-import { boardLanes, cardState, cardStatus, statusLine, type BoardLanes } from './review-lanes';
+import { blockedBy, boardLanes, cardState, cardStatus, statusLine, type BoardLanes } from './review-lanes';
 import { CompleteTaskButton, type CompletePlanningTask } from './CompleteTaskButton';
 import { PendingMark } from './StatusMarks';
 import { FullTitle, markCut } from './FullTitle';
@@ -54,6 +54,8 @@ export interface OutcomeCardProps {
   waitsFor?: readonly PlanningTask[];
   /** At least one prerequisite, with all of them complete. */
   dependenciesDone?: boolean;
+  /** In the Blocked lane: it waits, also when only a task above it does. */
+  blocked?: boolean;
   onClick: () => void;
   /** A double-click: Week's commitments select on a click and open their panel here. */
   onOpen?: () => void;
@@ -75,12 +77,13 @@ export function OutcomeCard({
   pending = false,
   waitsFor,
   dependenciesDone = false,
+  blocked = false,
   onClick,
   onOpen,
 }: OutcomeCardProps) {
   const priority = task.priority > 1 ? `P${5 - task.priority}` : language === 'zh' ? '未设优先级' : 'No priority';
   const title = displayedTitle(task.title);
-  const facts = cardFacts({ task, today, language, waitsFor, dependenciesDone });
+  const facts = cardFacts({ task, today, language, waitsFor, dependenciesDone, blocked });
   const area = outcomeArea(task, tasks, language);
   const counts = stepCounts(task, tasks, scheduledIds, language, effectiveArea(task, tasks) === 'unassigned');
   // Without a status, the Review board adds the deadline after the steps, as the Mac's card does.
@@ -147,10 +150,13 @@ function cardFacts({
   language,
   waitsFor,
   dependenciesDone,
+  blocked,
 }: Pick<OutcomeCardProps, 'task' | 'today' | 'language' | 'waitsFor'> & {
   dependenciesDone: boolean;
+  blocked: boolean;
 }) {
-  const state = today ? cardState(task, today, waitsFor, dependenciesDone) : undefined;
+  const own = today ? cardState(task, today, waitsFor, dependenciesDone) : undefined;
+  const state = blocked ? 'waiting' : own;
   const status: StatusParts = today && state ? cardStatus(task, state, today, language, waitsFor) : [];
   const dated = Boolean(task.deadline && state);
   const [first, second] = status;
@@ -201,6 +207,8 @@ function StatusPart({ part, first }: { part: StatusParts[number]; first: boolean
 
 interface Props {
   plan: PlanState;
+  /** The plan with the tasks `plan` hides: the Blocked lane's cards, the tasks above them and what they wait for. */
+  whole: PlanState;
   /** Each task's one lane, from boardLanes. */
   lanes: BoardLanes;
   days: DayPlan[];
@@ -241,42 +249,17 @@ function parseDragOperation(operation: DragOperation) {
   };
 }
 
-// feature: plan.board
-// ui: plan/lanes
-/**
- * Parked and the four stage lanes. Ready tasks surface in Parked: a drag into a stage
- * also marks them in progress, as Start does. A manually parked task leaves its parked flag behind
- * when moved to a stage; a drop into Parked still sets it aside. Inside every lane a card
- * dropped on another card takes its place: Tasks keeps the lane's order, and the order of
- * the moved card's siblings follows (not for Parked).
- */
-export function ReviewBoard({
-  plan,
-  lanes,
-  days,
-  area,
-  currentDate,
+/** What a card's own buttons do, Start and Remove from plan, and what the board says aloud after each. */
+function useCardActions({
+  board,
   language,
   busy,
-  pending,
   actions,
   run,
-  editTask,
-  completeTask,
-}: Props) {
+}: Pick<Props, 'language' | 'busy' | 'actions' | 'run'> & { board: RefObject<HTMLDivElement | null> }) {
   const text = words(language);
   const [announcement, setAnnouncement] = useState('');
-  // A card reordered in its lane keeps keyboard focus on its handle.
-  const { container: board, refocus } = useGripRefocus<HTMLDivElement>('.planning-outcome-card');
   const focusAfterStart = useStartFocus(board, busy);
-  const reorderLane = useLaneReorder(actions, run);
-  // The drag instructions every handle names, in the board's own shadow root.
-  const hintId = useId();
-  const plugins = useBoardPlugins(language);
-  const scheduledIds = new Set(days.flatMap((day) => day.taskIds.filter((id) => !day.completedTaskIds.includes(id))));
-  const shown = (id: LaneId) => lanes[id].filter((task) => area === 'all' || effectiveArea(task, plan.tasks) === area);
-  const columns = boardColumns(language);
-
   async function start(task: PlanningTask) {
     // The next card that can start, in the board's order now.
     const ids = [...(board.current?.querySelectorAll<HTMLElement>('.review-card-action') ?? [])].map(
@@ -298,6 +281,45 @@ export function ReviewBoard({
       if (ok) setAnnouncement(`${text.removedFromPlan}: ${displayedTitle(task.title)}`);
     });
   }
+  return { announcement, start, unplan };
+}
+
+// feature: plan.board
+// ui: plan/lanes
+/**
+ * Parked, Blocked and the four stage lanes. Ready tasks surface in Parked: a drag into a stage
+ * also marks them in progress, as Start does. A manually parked task leaves its parked flag behind
+ * when moved to a stage; a drop into Parked still sets it aside. Inside every lane a card
+ * dropped on another card takes its place: Tasks keeps the lane's order, and the order of
+ * the moved card's siblings follows (not for Parked). Blocked only shows: nothing is dropped
+ * there or dragged out, since a card is in it for as long as it waits and no longer.
+ */
+export function ReviewBoard({
+  plan,
+  whole,
+  lanes,
+  days,
+  area,
+  currentDate,
+  language,
+  busy,
+  pending,
+  actions,
+  run,
+  editTask,
+  completeTask,
+}: Props) {
+  // A card reordered in its lane keeps keyboard focus on its handle.
+  const { container: board, refocus } = useGripRefocus<HTMLDivElement>('.planning-outcome-card');
+  const { announcement, start, unplan } = useCardActions({ board, language, busy, actions, run });
+  const reorderLane = useLaneReorder(actions, run);
+  // The drag instructions every handle names, in the board's own shadow root.
+  const hintId = useId();
+  const plugins = useBoardPlugins(language);
+  const scheduledIds = new Set(days.flatMap((day) => day.taskIds.filter((id) => !day.completedTaskIds.includes(id))));
+  const shown = (id: LaneId) => lanes[id].filter((task) => area === 'all' || effectiveArea(task, whole.tasks) === area);
+  const columns = boardColumns(language);
+
   function drop(task: PlanningTask, from: LaneId, to: LaneId, positions: { start?: number; end?: number }) {
     // In its own lane a card moves only when dropped on another card, not on the lane.
     if (from === to) {
@@ -331,28 +353,44 @@ export function ReviewBoard({
           {dragInstructions(language)}
         </span>
         <div className="review-lanes" data-lanes={columns.length}>
-          {columns.map((column) => (
-            <ReviewLane
-              key={column.id}
-              lane={column.id}
-              stage={column.stage}
-              title={column.title}
-              label={column.label}
-              tasks={shown(column.id)}
-              positions={new Map(lanes[column.id].map((task, index) => [task.id, index]))}
-              plan={plan}
-              scheduledIds={scheduledIds}
-              today={currentDate}
-              language={language}
-              busy={busy}
-              pending={pending}
-              dragHint={hintId}
-              editTask={editTask}
-              completeTask={completeTask}
-              onStart={(task) => void start(task)}
-              onRemove={unplan}
-            />
-          ))}
+          {columns.map((column) =>
+            column.id === 'waiting' ? (
+              <BlockedLane
+                key={column.id}
+                title={column.title}
+                tasks={shown(column.id)}
+                plan={whole}
+                scheduledIds={scheduledIds}
+                today={currentDate}
+                language={language}
+                busy={busy}
+                pending={pending}
+                editTask={editTask}
+                completeTask={completeTask}
+              />
+            ) : (
+              <ReviewLane
+                key={column.id}
+                lane={column.id}
+                stage={column.stage}
+                title={column.title}
+                label={column.label}
+                tasks={shown(column.id)}
+                positions={new Map(lanes[column.id].map((task, index) => [task.id, index]))}
+                plan={plan}
+                scheduledIds={scheduledIds}
+                today={currentDate}
+                language={language}
+                busy={busy}
+                pending={pending}
+                dragHint={hintId}
+                editTask={editTask}
+                completeTask={completeTask}
+                onStart={(task) => void start(task)}
+                onRemove={unplan}
+              />
+            ),
+          )}
         </div>
         <p className="plus-sr-only" role="status">
           {announcement}
@@ -409,7 +447,7 @@ function BoardDragPreview({
   );
 }
 
-/** One of the board's lanes; stage and Parked lanes accept a planning change. */
+/** One of the board's lanes; stage and Parked lanes accept a planning change, Blocked none. */
 interface BoardColumn {
   id: LaneId;
   title: string;
@@ -417,10 +455,11 @@ interface BoardColumn {
   label?: string;
 }
 
-/** Parked, then the four stage lanes. */
+/** Parked, Blocked, then the four stage lanes. */
 function boardColumns(language: Language): BoardColumn[] {
   return [
     { id: 'parked' as const, title: words(language).parked, label: PARKED_LABEL },
+    { id: 'waiting' as const, title: words(language).blocked },
     ...reviewLanes(language).map((lane) => ({
       id: lane.stage,
       title: lane.title,
@@ -633,10 +672,7 @@ function ReviewLane({
       // A jump from Focus or the weekly review focuses the lane.
       tabIndex={-1}
     >
-      <header className="review-lane-header">
-        <h2>{title}</h2>
-        <span>{tasks.length}</span>
-      </header>
+      <LaneHeader title={title} count={tasks.length} />
       <div className="review-lane-cards">
         {cards.map((task, index) => (
           <DraggableOutcome
@@ -673,6 +709,15 @@ function ReviewLane({
   );
 }
 
+function LaneHeader({ title, count }: { title: string; count: number }) {
+  return (
+    <header className="review-lane-header">
+      <h2>{title}</h2>
+      <span>{count}</span>
+    </header>
+  );
+}
+
 /** What an empty lane that takes drops says. */
 function LaneEmpty({ lane, language }: { lane: LaneId; language: Language }) {
   let note = language === 'zh' ? '拖入事项' : 'Drop an outcome here';
@@ -697,6 +742,61 @@ function LaneMore({
     <button type="button" className="review-lane-more" aria-expanded={expanded} onClick={onToggle}>
       {expanded ? text.showFewer : text.moreItems(hidden)}
     </button>
+  );
+}
+
+// ui: plan/lanes.blocked
+/**
+ * The Blocked lane: what the board shows nowhere else because it waits (boardLanes). A card says what it waits for and
+ * its deadline; a click opens its details, where its dependencies are changed, and it can be completed. It does not
+ * drag, start or leave Plan, none of which would end its wait.
+ */
+function BlockedLane({
+  title,
+  tasks,
+  plan,
+  scheduledIds,
+  today,
+  language,
+  busy,
+  pending,
+  editTask,
+  completeTask,
+}: Pick<Props, 'language' | 'busy' | 'pending' | 'editTask' | 'completeTask'> & {
+  title: string;
+  tasks: PlanningTask[];
+  /** The complete plan (Props.whole). */
+  plan: PlanState;
+  scheduledIds: Set<string>;
+  today: string;
+}) {
+  return (
+    <section className="review-lane" aria-label={title} data-lane="waiting">
+      <LaneHeader title={title} count={tasks.length} />
+      <div className="review-lane-cards">
+        {tasks.map((task) => (
+          <div key={task.id} className="review-draggable is-fixed" data-state="waiting">
+            <OutcomeCard
+              task={task}
+              tasks={plan.tasks}
+              scheduledIds={scheduledIds}
+              today={today}
+              language={language}
+              waitsFor={blockedBy(task, plan)}
+              blocked
+              onClick={() => editTask(task)}
+            />
+            <CompleteTaskButton
+              task={task}
+              language={language}
+              disabled={busy || (pending?.has(pendingTask(task.id)) ?? false)}
+              onComplete={() => completeTask(task)}
+            />
+          </div>
+        ))}
+        {!tasks.length && <p className="review-lane-empty">{words(language).nothingBlocked}</p>}
+      </div>
+    </section>
   );
 }
 

@@ -1,8 +1,10 @@
+import AppKit
 import SwiftUI
 import TasksKit
 
 /// The kit's text field: the system text engine (typing, IME, undo) inside the kit's own chrome: paper, a hairline,
-/// 8 pt corners and an accent focus ring. `bare` drops the chrome for inline title fields.
+/// 8 pt corners and an accent focus ring. `bare` drops the chrome for inline title fields. Return submits; in a
+/// vertical field without `onSubmit`, a text area, it starts a new line (KitReturnKey).
 struct KitTextField: View {
     let prompt: String
     @Binding var text: String
@@ -15,8 +17,9 @@ struct KitTextField: View {
     var autofocus = false
     /// Hides what is typed (a secret).
     var secure = false
-    var onSubmit: () -> Void = {}
+    var onSubmit: (() -> Void)?
     @FocusState private var focused: Bool
+    @State private var returnKey = KitReturnKey()
 
     var body: some View {
         HStack(alignment: axis == .vertical ? .top : .center, spacing: 8) {
@@ -38,7 +41,7 @@ struct KitTextField: View {
             .lineSpacing(axis == .vertical ? 2.5 : 0)
             .foregroundStyle(Palette.fg)
             .focused($focused)
-            .onSubmit(onSubmit)
+            .onSubmit { onSubmit?() }
             if !text.isEmpty, !bare, axis == .horizontal, icon == "magnifyingglass" {
                 Button {
                     text = ""
@@ -70,6 +73,42 @@ struct KitTextField: View {
         .onAppear {
             if autofocus { DispatchQueue.main.async { focused = true } }
         }
+        .onChange(of: focused) { _, focused in
+            if focused, axis == .vertical, onSubmit == nil { returnKey.startLines() } else { returnKey.stop() }
+        }
+        .onDisappear { returnKey.stop() }
+    }
+}
+
+/// Return in a text area. SwiftUI's vertical field submits on Return and adds nothing, so Return looked dead there;
+/// the web's textarea starts a new line. This adds the line itself, as Option-Return does, while the area has the
+/// focus. Return with Command, Control or Option keeps its meaning, and one that ends a composition is the input
+/// method's.
+final class KitReturnKey {
+    private var monitor: Any?
+
+    func startLines() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            MainActor.assumeIsolated { Self.addsLine(event) } ? nil : event
+        }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    deinit { stop() }
+
+    @MainActor
+    private static func addsLine(_ event: NSEvent) -> Bool {
+        let returns: [UInt16] = [36, 76] // Return, and Enter on a number pad
+        guard returns.contains(event.keyCode), event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+              let editor = event.window?.firstResponder as? NSTextView, editor.isFieldEditor, !editor.hasMarkedText()
+        else { return false }
+        editor.insertNewlineIgnoringFieldEditor(nil)
+        return true
     }
 }
 

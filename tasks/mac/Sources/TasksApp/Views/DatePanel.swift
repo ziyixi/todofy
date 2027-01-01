@@ -51,18 +51,10 @@ struct DateField: View {
                 }
                 if date.isEmpty {
                     Text(deadline ? "Add deadline" : "Add date").foregroundStyle(Palette.fg2)
+                } else if let rule = recurrence?.wrappedValue, !rule.isEmpty {
+                    repeating(rule)
                 } else {
                     Text(summary).lineLimit(1)
-                    if let rule = recurrence?.wrappedValue, !rule.isEmpty {
-                        HStack(spacing: 3) {
-                            Image(systemName: "repeat").font(.system(size: 10.5))
-                            Text(Recurrence.label(rule)).lineLimit(1)
-                        }
-                        .font(.system(size: column ? 12 : 13))
-                        .foregroundStyle(Palette.subtle)
-                        .padding(.leading, column ? 0 : 2)
-                        .layoutPriority(1)
-                    }
                 }
                 if column {
                     Spacer(minLength: 0)
@@ -74,6 +66,7 @@ struct DateField: View {
             .font(.type(column ? .detailsText : .kitS))
             .foregroundStyle(date.isEmpty ? Palette.fg2 : color)
             .padding(.horizontal, column ? 7 : 8)
+            .padding(.vertical, 4)
             .frame(minHeight: column ? 34 : 28)
             .contentShape(Rectangle())
         }
@@ -82,6 +75,28 @@ struct DateField: View {
         .auditControl("picker", label: deadline ? "Deadline" : "Date")
         .accessibilityLabel(deadline ? "Deadline" : "Date")
         .accessibilityValue(date.isEmpty ? "None" : summary)
+    }
+
+    /// A repeating date: the next date matters most and is never cut. Its rule stands beside it, or under it where the
+    /// field has no room for both, and wraps there if it must.
+    private func repeating(_ rule: String) -> some View {
+        let label = HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Image(systemName: "repeat").font(.system(size: 10.5))
+            Text(Recurrence.label(rule)).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.system(size: column ? 12 : 13))
+        .foregroundStyle(Palette.subtle)
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(summary).lineLimit(1)
+                label
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(summary).lineLimit(1)
+                label
+            }
+        }
+        .multilineTextAlignment(.leading)
     }
 
     /// The web's CalendarDays for a date and CalendarRange for a deadline.

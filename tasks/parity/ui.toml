@@ -186,6 +186,10 @@ id = "description"
 title = "The description rendered as markdown; a double-click edits it, links still open"
 
 [[screen.element]]
+id = "description.lines"
+title = "Return in the description's editor starts a new line, and the rendered text shows every line break typed"
+
+[[screen.element]]
 id = "children"
 title = "Steps and Subtasks with an n of m count and a progress bar"
 
@@ -258,7 +262,7 @@ title = "Repeat above the month: presets, every N days, weeks, months or years, 
 
 [[screen.element]]
 id = "field"
-title = "The date field: the date (and time) in its tone, its repeat rule after it, Add date or Add deadline when empty"
+title = "The date field: the date (and time) in its tone, never cut, its repeat rule beside it or under it where both do not fit, Add date or Add deadline when empty"
 
 [[screen]]
 id = "task.menu"
@@ -372,6 +376,10 @@ title = "An outcome card: an area bar, the title, then its steps line (fixtures/
 [[screen.element]]
 id = "lanes"
 title = "Review lanes that take a dragged outcome"
+
+[[screen.element]]
+id = "lanes.blocked"
+title = "Blocked, right of Parked: every task Plan shows nowhere else because it waits, with what it waits for; its cards are not dragged, only opened or completed"
 
 [[screen.element]]
 id = "week.committed"

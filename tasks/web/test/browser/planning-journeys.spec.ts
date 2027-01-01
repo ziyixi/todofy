@@ -104,7 +104,7 @@ test('a Bet pasted beyond its limit says that no characters are left, clear of t
   }
 });
 
-test('a waiting task stays out of Plan, and completing its prerequisite in Focus settles it', async ({ page }) => {
+test('a waiting task shows in Blocked alone, and completing its prerequisite in Focus settles it', async ({ page }) => {
   // Focus completes the step in Tasks' own D1, on Tasks' today.
   const venue = crypto.randomUUID();
   const call = crypto.randomUUID();
@@ -118,12 +118,12 @@ test('a waiting task stays out of Plan, and completing its prerequisite in Focus
   });
   await openPlan(page, state);
   // The dependency was picked in Tasks' task details, which Plan opens (task-details specs cover the picker).
-  // Waiting work stays in Tasks, but is absent from Plan even when committed.
+  // Waiting work is in Review's Blocked column, which says what it waits for, and nowhere else, even when committed.
   const waiting = page.getByRole('button', {
     name: /^Synthetic launch,.*Waiting for “Synthetic venue call”/u,
   });
-  await expect(waiting).toHaveCount(0);
-  await expect(page.locator('[data-outcome-id="launch"]')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Blocked', exact: true }).locator(waiting)).toBeVisible();
+  await expect(page.locator('[data-outcome-id="launch"]')).toHaveCount(1);
 
   await page.getByRole('link', { name: 'Focus', exact: true }).click();
   const slot = page.locator(`.plus-focus-slot[data-task-id="${call}"]`);

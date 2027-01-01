@@ -65,7 +65,7 @@ const tasks = (today: string): SeedTask[] => [
   task('qa', 'Learn Rust for Workers', { stage: 'quarterly' }),
   task('ma', 'Photo book 2026', { area: 'personal', stage: 'monthly' }),
   task('wk', 'Call grandma', { area: 'personal', stage: 'weekly' }),
-  // Waiting tasks are retained in Tasks, including overdue ones, but never appear in Plan.
+  // Waiting tasks, including overdue ones, appear in Plan's Blocked column and nowhere else there.
   task('venue', 'Hear back about the venue quote', {
     planning_flags: ['waiting'],
     deadline: addDays(today, 9),
@@ -159,7 +159,8 @@ for (const width of WIDTHS)
       const [low, high] = view === 'review' ? [58, 76] : [32, 50];
       const heights = (await boxes(page, cards)).map((card) => card.height);
       expect(heights.filter((height) => Math.abs(height - low) > 1 && Math.abs(height - high) > 1)).toEqual([]);
-      expect(heights.filter((height) => Math.abs(height - low) <= 1).length).toBeGreaterThan(heights.length / 2);
+      const short = await boxes(page, `${cards}:is([data-outcome-id="p1"], [data-outcome-id="p3"])`);
+      expect(short.map((card) => Math.abs(card.height - low) <= 1)).toEqual([true, true]);
       // The meta line is left-aligned and never wraps or overflows.
       const meta = await page.locator('.planning-outcome-counts, .planning-outcome-status').evaluateAll((elements) =>
         elements.map((element) => ({
@@ -179,12 +180,15 @@ for (const width of WIDTHS)
     expect(new Set(commitments.map((card) => card.top)).size).toBe(11);
   });
 
-test("waiting tasks stay outside Plan even when overdue, and a Parked card's line stays on one line", async ({
+test("waiting tasks show in Blocked alone even when overdue, and a Parked card's line stays on one line", async ({
   page,
 }) => {
   await openPlan(page, 1440);
-  await expect(page.getByRole('region', { name: 'Waiting', exact: true })).toHaveCount(0);
-  for (const id of ['venue', 'visa']) await expect(page.locator(`[data-outcome-id="${id}"]`)).toHaveCount(0);
+  const blocked = page.getByRole('region', { name: 'Blocked', exact: true });
+  for (const id of ['venue', 'visa']) {
+    await expect(blocked.locator(`[data-outcome-id="${id}"]`)).toBeVisible();
+    await expect(page.locator(`[data-outcome-id="${id}"]`)).toHaveCount(1);
+  }
   // As on the Mac, a parked card says its steps; how long it sat is the weekly review's to say.
   const status = page.getByRole('region', { name: 'Parked', exact: true }).locator('.planning-outcome-meta');
   await expect(status).toHaveText('No steps yet');
