@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import unittest
+from collections.abc import Mapping
 from datetime import date, timedelta
 from decimal import Decimal
-from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -19,7 +19,7 @@ from research_datasets.fundamentals_derived import (
     normalize_facts,
 )
 from research_datasets.materialize import _anchor_market_caps
-from research_datasets.stores import FUND_CHANNELS, PriceStore
+from research_datasets.stores import FUND_CHANNELS, PriceStore, build_fund_store
 from tests.test_fundamentals_derived import CIK, make_fact
 
 COVER = "shares_outstanding_cover"
@@ -95,7 +95,11 @@ class ShareCountTest(unittest.TestCase):
         def replay(source: list[dict[str, Any]]) -> list[dict[date, Decimal | None]]:
             snapshots = []
 
-            def capture(clock: int, quarters: Any, periods: Periods) -> None:
+            def capture(
+                clock: int,
+                quarters: Mapping[str, Mapping[tuple[date, int], PeriodValue]],
+                periods: Mapping[str, Mapping[tuple[date | None, date], PeriodValue]],
+            ) -> None:
                 snapshots.append(periods["shares_outstanding"])
 
             facts, _ = normalize_facts(pd.DataFrame(source), time_policy="public_reconstructed")
@@ -185,11 +189,10 @@ class ShareCountTest(unittest.TestCase):
         )
         values = np.full((n, len(FUND_CHANNELS)), np.nan)
         values[:, FUND_CHANNELS.index("shares_outstanding")] = [v for v, _, _ in cases]
-        store = SimpleNamespace(
-            snap_offsets=np.arange(n + 1),
-            snap_epoch_ns=np.full(n, pd.Timestamp("2025-03-31T12:00:00Z").value),
-            quarter_values=values,
-        )
+        store = build_fund_store(None, [], time_policy="public_reconstructed", cal=cal)
+        store.snap_offsets = np.arange(n + 1)
+        store.snap_epoch_ns = np.full(n, pd.Timestamp("2025-03-31T12:00:00Z").value)
+        store.quarter_values = values
         actual = _anchor_market_caps(
             prices,
             store,
