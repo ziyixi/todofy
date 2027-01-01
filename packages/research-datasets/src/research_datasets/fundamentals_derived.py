@@ -6,11 +6,14 @@ import hashlib
 import json
 import math
 from bisect import bisect_left, bisect_right
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
+from itertools import pairwise
 from pathlib import Path
+from statistics import median
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -633,51 +636,182 @@ def _rescale_period_value(pv: PeriodValue, mult: Decimal, suffix: str) -> Period
     )
 
 
+MIN_TRUSTED_SHARES = Decimal(100_000)
+MAX_TRUSTED_SHARES = Decimal(50_000_000_000)
+_SHARE_CONCEPTS = (
+    "shares_outstanding_cover",
+    "shares_outstanding_bs",
+    "shares_weighted_diluted",
+    "shares_weighted_basic",
+)
+_Split = Callable[[date | None, date | None], float]
+_PeriodKey = tuple[date | None, date]
+_Periods = dict[str, dict[_PeriodKey, PeriodValue]]
+
+
+class _Share(NamedTuple):
+    name: str
+    key: _PeriodKey
+    pv: PeriodValue
+
+
+def _aligned(value: float, start: date, end: date, split: _Split | None) -> float:
+    if split is None or start == end:
+        return value
+    ratio = split(start, end)
+    return value * ratio if math.isfinite(ratio) and ratio > 0 else value
+
+
+def _share_clusters(rows: list[_Share], split: _Split | None) -> list[list[_Share]]:
+    """Compare only counts visible in this snapshot, on one split basis."""
+    anchor = max(row.pv.reference_date or row.key[1] for row in rows)
+    pairs = [
+        (_aligned(float(v.decimal_value), v.reference_date or v.period_end, anchor, split), row)
+        for row in rows
+        if (v := row.pv).decimal_value is not None and MIN_TRUSTED_SHARES <= v.decimal_value <= MAX_TRUSTED_SHARES
+    ]
+    pairs.sort(key=lambda pair: pair[0])
+    if not pairs:
+        return []
+
+    clusters: list[list[_Share]] = []
+    values = [v for v, _ in pairs]
+    gaps = [hi / lo for lo, hi in pairwise(values)]
+    edges = [0, *(i + 1 for i, gap in enumerate(gaps) if gap > 50), len(values)]
+    spans = list(pairwise(edges))
+    while spans:
+        start, stop = spans.pop()
+        if values[stop - 1] / values[start] > 100:
+            # Equal gaps split at the lower boundary first.
+            cut = max(range(start, stop - 1), key=gaps.__getitem__) + 1
+            spans.extend(((start, cut), (cut, stop)))
+        else:
+            clusters.append([row for _, row in pairs[start:stop]])
+    return clusters
+
+
+def _implied_shares(periods: _Periods, key: _PeriodKey) -> tuple[float, date] | None:
+    income = periods.get("net_income", {}).get(key)
+    if not income or not income.usable or not income.decimal_value:
+        return None
+    for name in ("eps_diluted", "eps_basic"):
+        eps = periods.get(name, {}).get(key)
+        if eps and eps.usable and eps.decimal_value and abs(eps.decimal_value) >= Decimal("0.0001"):
+            return abs(float(income.decimal_value) / float(eps.decimal_value)), eps.reference_date or key[1]
+    return None
+
+
+def _counts_by_end(periods: _Periods) -> dict[date, tuple[float, date]]:
+    """Prefer the shortest standard duration with usable income and per-share data."""
+    by_end: dict[date, tuple[float, date]] = {}
+    starts: dict[date, date] = {}
+    for start, end in periods.get("net_income", {}):
+        if start is None or not 60 <= (end - start).days <= 380 or start <= starts.get(end, date.min):
+            continue
+        implied = _implied_shares(periods, (start, end))
+        if implied is not None:
+            by_end[end] = implied
+            starts[end] = start
+    return by_end
+
+
+def _trusted_shares(
+    clusters: list[list[_Share]], by_end: dict[date, tuple[float, date]], split: _Split | None
+) -> list[_Share]:
+    if len(clusters) < 2:
+        return clusters[0] if clusters else []
+
+    # Repeated durations for a concept get only one vote per end date.
+    counts = [{(row.key[1], row.name) for row in group} for group in clusters]
+    by_group = [Counter(end for end, _ in votes) for votes in counts]
+    totals: Counter[date] = Counter()
+    for votes in by_group:
+        totals.update(votes)
+    scores = []
+    for group, votes in zip(clusters, by_group, strict=True):
+        supported = set()
+        for _, (_, end), pv in group:
+            basis = by_end.get(end)
+            if basis is not None and pv.decimal_value:
+                aligned = _aligned(*basis, pv.reference_date or end, split)
+                if 0.2 <= aligned / float(pv.decimal_value) <= 5.0:
+                    supported.add(end)
+        wins = sum(count < totals[end] < 2 * count for end, count in votes.items())
+        scores.append((len(votes), len(supported), wins))
+    best = max(scores)
+    return clusters[scores.index(best)] if scores.count(best) == 1 else []
+
+
 def _nearest_share_reference(
     pv: PeriodValue,
-    refs_by_ord: Mapping[int, list[tuple[int, float, date]]],
+    refs_by_ord: Mapping[int, list[PeriodValue]],
     sorted_ref_ords: Sequence[int],
-    ref_seq: int,
-    split_factor_fn: Callable[[date | None, date | None], float] | None,
+    split: _Split | None,
 ) -> float | None:
-    """Search outward by date, breaking equal-distance ties by the original observation order."""
-    n_ref_ords = len(sorted_ref_ords)
-    ref_val: float | None = None
-    if n_ref_ords:
-        pe_ord = pv.period_end.toordinal()
-        best_dist = 401
-        best_seq = ref_seq + 1
-        pos = bisect_left(sorted_ref_ords, pe_ord)
-        left = pos - 1
-        right = pos
-        while left >= 0 or right < n_ref_ords:
-            dl = pe_ord - sorted_ref_ords[left] if left >= 0 else 9999
-            dr = sorted_ref_ords[right] - pe_ord if right < n_ref_ords else 9999
-            d_min = min(dl, dr)
-            if d_min > 400 or d_min > best_dist:
-                break
-            check_ords: list[int] = []
-            if dl == d_min:
-                check_ords.append(sorted_ref_ords[left])
-                left -= 1
-            if dr == d_min:
-                check_ords.append(sorted_ref_ords[right])
-                right += 1
-            for r_ord in check_ords:
-                for r_seq, r_flt, r_ref in refs_by_ord[r_ord]:
-                    if d_min == best_dist and r_seq >= best_seq:
-                        continue
-                    f = split_factor_fn(r_ref, pv.reference_date) if split_factor_fn is not None else 1.0
-                    if f <= 0 or not math.isfinite(f):
-                        f = 1.0
-                    cand = r_flt * f
-                    if cand >= 100_000.0:
-                        best_dist = d_min
-                        best_seq = r_seq
-                        ref_val = cand
-                        if split_factor_fn is None:
-                            break
-    return ref_val
+    """Use the earlier date on an equal-distance tie and the median on that date."""
+    target = pv.period_end.toordinal()
+    i = bisect_left(sorted_ref_ords, target)
+    near = sorted_ref_ords[max(0, i - 1) : i + 1]
+    if not near:
+        return None
+    chosen = min(near, key=lambda day: (abs(day - target), day))
+    if abs(chosen - target) > 400:
+        return None
+    return median(
+        _aligned(ref.float_value, ref.reference_date or ref.period_end, pv.reference_date or pv.period_end, split)
+        for ref in refs_by_ord[chosen]
+    )
+
+
+def _share_multiplier(ratio: float) -> tuple[Decimal, str] | None:
+    if 500.0 <= ratio <= 2000.0:
+        return Decimal(1000), "scaled_1e3"
+    if 500_000.0 <= ratio <= 2_000_000.0:
+        return Decimal(1000000), "scaled_1e6"
+    if 5e-4 <= ratio <= 2e-3:
+        return Decimal("0.001"), "scaled_1e-3"
+    if 5e-7 <= ratio <= 2e-6:
+        return Decimal("0.000001"), "scaled_1e-6"
+    return None
+
+
+def _rescale_shares(periods: _Periods, split: _Split | None) -> None:
+    rows = [
+        _Share(name, key, pv)
+        for name in _SHARE_CONCEPTS
+        for key, pv in periods.get(name, {}).items()
+        if pv.usable and pv.decimal_value and pv.decimal_value > 0
+    ]
+    if not rows:
+        return
+    clusters = _share_clusters(rows, split)
+    if len(clusters) == 1 and len(clusters[0]) == len(rows):
+        return
+    by_end = _counts_by_end(periods)
+    trusted = _trusted_shares(clusters, by_end, split)
+    protected = {(row.name, row.key) for row in trusted}
+    refs: dict[int, list[PeriodValue]] = {}
+    for row in trusted:
+        refs.setdefault(row.key[1].toordinal(), []).append(row.pv)
+    ends = sorted(refs)
+
+    for name, key, pv in rows:
+        if (name, key) in protected:
+            continue
+        value = pv.float_value
+        if trusted:
+            ref_val = _nearest_share_reference(pv, refs, ends, split)
+        elif 0.0 < value < 50_000.0 or value > 50_000_000_000.0:
+            implied = by_end.get(key[1]) if key[0] is None else _implied_shares(periods, key)
+            if implied is None:
+                continue
+            ref_val = _aligned(*implied, pv.reference_date or key[1], split)
+            if not 100_000.0 <= ref_val <= 50_000_000_000.0:
+                continue
+        else:
+            continue
+        if ref_val is not None and (scale := _share_multiplier(ref_val / value)):
+            periods[name][key] = _rescale_period_value(pv, *scale)
 
 
 def _rescale_eps(
@@ -727,53 +861,7 @@ def _sanitize_unit_scales(
     split_factor_fn: Callable[[date | None, date | None], float] | None = None,
 ) -> None:
     """Correct 1e3 / 1e6 filer unit errors on shares and EPS values."""
-    share_concepts = (
-        "shares_outstanding_cover",
-        "shares_outstanding_bs",
-        "shares_weighted_diluted",
-        "shares_weighted_basic",
-    )
-    refs_by_ord: dict[int, list[tuple[int, float, date]]] = {}
-    ref_seq = 0
-    for c_name in share_concepts:
-        for pv in concept_periods.get(c_name, {}).values():
-            if pv.usable and pv.decimal_value is not None and pv.decimal_value >= Decimal(100000):
-                refs_by_ord.setdefault(pv.period_end.toordinal(), []).append(
-                    (ref_seq, float(pv.decimal_value), pv.reference_date)
-                )
-                ref_seq += 1
-    sorted_ref_ords = sorted(refs_by_ord)
-
-    for c_name in share_concepts:
-        p_map = concept_periods.get(c_name)
-        if not p_map:
-            continue
-        for key, pv in list(p_map.items()):
-            if not (pv.usable and pv.decimal_value is not None and pv.decimal_value > 0):
-                continue
-            ref_val = _nearest_share_reference(pv, refs_by_ord, sorted_ref_ords, ref_seq, split_factor_fn)
-            val_f = float(pv.decimal_value)
-            if ref_val is None and 0.0 < val_f < 50_000.0:
-                ni_pv = concept_periods.get("net_income", {}).get(key)
-                eps_pv = concept_periods.get("eps_diluted", {}).get(key) or concept_periods.get("eps_basic", {}).get(
-                    key
-                )
-                if (
-                    ni_pv is not None
-                    and eps_pv is not None
-                    and ni_pv.usable
-                    and eps_pv.usable
-                    and ni_pv.decimal_value
-                    and eps_pv.decimal_value
-                ):
-                    ref_val = abs(float(ni_pv.decimal_value) / float(eps_pv.decimal_value))
-            if ref_val is None or ref_val <= 0.0 or val_f <= 0.0:
-                continue
-            ratio = ref_val / val_f
-            if 500.0 <= ratio <= 2000.0:
-                p_map[key] = _rescale_period_value(pv, Decimal(1000), "scaled_1e3")
-            elif 500_000.0 <= ratio <= 2_000_000.0:
-                p_map[key] = _rescale_period_value(pv, Decimal(1000000), "scaled_1e6")
+    _rescale_shares(concept_periods, split_factor_fn)
 
     # Rescale shares_outstanding composite too if cover/bs changed
     cov_map = concept_periods.get("shares_outstanding_cover", {})

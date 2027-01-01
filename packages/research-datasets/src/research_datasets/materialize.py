@@ -30,7 +30,7 @@ from . import fundamentals_derived as _fund
 from . import labels as _labels
 from .cells import object_cells
 from .client import DatasetError
-from .constants import DEFAULT_HORIZONS, KEYS
+from .constants import DEFAULT_HORIZONS, KEYS, MCAP_BOUND_USD, MIN_PLAUSIBLE_MARKET_CAP_USD
 from .extra_features import risk_free_daily as _risk_free_daily
 from .feature_groups import (
     FEATURE_GROUPS,
@@ -449,6 +449,7 @@ def _anchor_market_caps(
     asset_idxs: np.ndarray,
     sess_idxs: np.ndarray,
     is_bench: np.ndarray,
+    adv21_usd: np.ndarray,
 ) -> np.ndarray:
     n = len(snap_ids)
     # Exact PIT market_cap_usd = raw_close * split_adjusted_shares from FundStore + PriceStore
@@ -518,8 +519,12 @@ def _anchor_market_caps(
                         if np.isfinite(cand_m) and cand_m > 0.0 and not (0.8 <= cand_m <= 1.25):
                             split_mult = cand_m
             mc_val = snap_sh[sp_id] * split_mult * px_r
-            if np.isfinite(mc_val) and mc_val > 0.0:
-                mcap_usd[i] = np.float32(mc_val)
+            if not MIN_PLAUSIBLE_MARKET_CAP_USD <= mc_val <= MCAP_BOUND_USD:
+                continue
+            adv = float(adv21_usd[i])
+            if mc_val >= 5e10 and np.isfinite(adv) and adv > 0 and mc_val / max(adv, 1e5) > 10_000:
+                continue
+            mcap_usd[i] = np.float32(mc_val)
     return mcap_usd
 
 
@@ -642,7 +647,14 @@ def _build_anchors(
     adv21_usd = np.where((dv21 >= 0.0) & (~is_bench), dv21, np.nan).astype(np.float32)
 
     mcap_usd = _anchor_market_caps(
-        price_store, fund_store, cal, snap_ids=snap_ids, asset_idxs=asset_idxs, sess_idxs=sess_idxs, is_bench=is_bench
+        price_store,
+        fund_store,
+        cal,
+        snap_ids=snap_ids,
+        asset_idxs=asset_idxs,
+        sess_idxs=sess_idxs,
+        is_bench=is_bench,
+        adv21_usd=adv21_usd,
     )
 
     df = pd.DataFrame(

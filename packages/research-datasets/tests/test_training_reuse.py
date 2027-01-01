@@ -433,7 +433,7 @@ class TestTrainingBundleReuse(unittest.TestCase):
             self.assertGreater(stats["rebuilt_x_rows"], 0)
             self.assertGreater(stats["reused_label_rows"], 0)
             self.assertGreater(stats["reused_bytes"], 0)
-            self.assertEqual(idx2["schema_version"], 3)
+            self.assertEqual(idx2["schema_version"], 4)
             compute.assert_called_once()
             tail = compute.call_args.args[1]
             self.assertEqual(len(tail), stats["rebuilt_x_rows"])
@@ -734,7 +734,7 @@ class TestTrainingBundleReuse(unittest.TestCase):
                 reuse_tail_sessions=15,
             )
             rebuilt = json.loads(next_index.read_text("utf-8"))
-            self.assertEqual(rebuilt["schema_version"], 3)
+            self.assertEqual(rebuilt["schema_version"], 4)
             self.assertEqual(rebuilt["reuse_stats"]["mode"], "cold")
 
             # 1. Recipe change -> cold rebuild.

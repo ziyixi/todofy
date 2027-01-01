@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import time, timedelta
 from types import MappingProxyType
 
-__version__ = "2.11.2"
+__version__ = "2.11.3"
 API = "v1"
 
 # The newest manifest layout this SDK reads; client_min_version is checked separately.
@@ -58,6 +58,7 @@ NEUTRAL_MIN_GROUP = 5
 SIZE_GROUPS = 5
 # Physical sanity bound for a point-in-time market capitalization in USD (20 trillion):
 # larger values are data errors and are treated as missing by size-weighted helpers.
+MIN_PLAUSIBLE_MARKET_CAP_USD = 1.0e6
 MCAP_BOUND_USD = 2e13
 
 FIELDS: tuple[str, ...] = (
