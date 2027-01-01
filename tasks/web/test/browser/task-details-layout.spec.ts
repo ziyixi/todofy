@@ -168,7 +168,7 @@ test('a repeating date shows whole in every width of the dialog, its rule under 
       expect(text.right, `the text at ${String(width)}px`).toBeLessThanOrEqual(button!.right);
       expect(text.bottom, `the text at ${String(width)}px`).toBeLessThanOrEqual(button!.bottom);
     }
-    for (const part of [date, rule.locator('span')]) await expect(part).toHaveCSS('text-overflow', 'clip');
+    for (const part of [date, rule.locator('span')]) await expect(part).toHaveCSS('overflow', 'visible');
     // The properties column of the wide dialog has no room for both on one line.
     if (width === 1440) expect(ruleText!.top).toBeGreaterThanOrEqual(dateText!.bottom - 2);
     await field.screenshot({ path: testInfo.outputPath(`repeating-date-${String(width)}.png`) });
