@@ -77,6 +77,12 @@ js_library(
 )
 
 js_library(
+    name = "CurrentYear",
+    srcs = [":CurrentYear.tsx"],
+    deps = ["//website:node_modules/react"],
+)
+
+js_library(
     name = "JsonLd",
     srcs = [":JsonLd.tsx"],
 )
@@ -97,6 +103,7 @@ js_library(
         "//website/src/styles:site_css",
     ],
     deps = [
+        ":CurrentYear",
         ":SiteHeader",
         "//website:node_modules/react",
         "//website/src/app:_site-data",
