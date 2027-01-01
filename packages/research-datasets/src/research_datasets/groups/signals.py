@@ -13,6 +13,7 @@ import pandas as pd
 from .. import clocks
 from ..constants import MCAP_BOUND_USD, MIN_PLAUSIBLE_MARKET_CAP_USD
 from ..feature_groups import GroupBuildContext, register_feature_group
+from .blocks import by_asset_blocks
 from .price import _effective_level, _rolling_mean, _rolling_std, _select_at_anchors
 
 _industry = importlib.import_module("research_datasets.industry")
@@ -59,9 +60,57 @@ def _clean_returns_and_dvol(
 def _market_series(prices: Any, mat: np.ndarray) -> np.ndarray:
     b_idx = prices.benchmark_idx
     if 0 <= b_idx < mat.shape[0]:
-        return mat[b_idx]
+        return mat[b_idx].astype(np.float64, copy=False)
     with np.errstate(invalid="ignore"):
-        return np.nanmean(mat, axis=0)
+        return np.nanmean(mat.astype(np.float64, copy=False), axis=0)
+
+
+def _clean_channel(prices: Any, name: str) -> np.ndarray:
+    """One price channel in memory, as float32 like the store, NaN where ``bar_invalid`` is set."""
+    values = np.array(prices.channel(name))
+    invalid = prices.channel("bar_invalid")
+    values[np.isfinite(invalid) & (invalid > 0.5)] = np.nan
+    return values
+
+
+@by_asset_blocks
+def _spillover_rows(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+    """Each anchor row's own 5d and 21d return over the market and 5d-vs-63d log dollar-volume shock (float64)."""
+    del params
+    prices = ctx.stores.prices
+    _, _, lvl, dvol = _clean_returns_and_dvol(ctx, need_ovn=False)
+    assert dvol is not None
+    n_assets, n_sess = lvl.shape
+    out: dict[str, np.ndarray] = {}
+    mkt_lvl = _market_series(prices, lvl)
+    for w in (5, 21):
+        target = np.full((n_assets, n_sess), np.nan, dtype=np.float64)
+        if n_sess > w:
+            p1, p0 = lvl[:, w:], lvl[:, :-w]
+            m1, m0 = mkt_lvl[w:], mkt_lvl[:-w]
+            ok = (
+                np.isfinite(p1)
+                & np.isfinite(p0)
+                & (p0 > 0)
+                & np.isfinite(m1)[None, :]
+                & np.isfinite(m0)[None, :]
+                & (m0 > 0)[None, :]
+            )
+            with np.errstate(invalid="ignore", divide="ignore"):
+                m_ret = np.broadcast_to((m1 / m0 - 1.0)[None, :], p1.shape)
+                target[:, w:][ok] = (p1[ok] / p0[ok] - 1.0) - m_ret[ok]
+        out[f"ret_{w}d"] = _select_at_anchors(target, ctx.stores.anchors, np.float64)
+
+    dv5 = _rolling_mean(dvol, 5, min_periods=3)
+    dv63 = _rolling_mean(dvol, 63, min_periods=20)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        dv_shock = np.where(
+            np.isfinite(dv5) & np.isfinite(dv63) & (dv5 > 0.0) & (dv63 > 0.0),
+            np.log(dv5 / dv63),
+            np.nan,
+        )
+    out["dvol_shock"] = _select_at_anchors(dv_shock, ctx.stores.anchors, np.float64)
+    return pd.DataFrame(out, index=ctx.stores.anchors.frame.index)
 
 
 def _rolling_ols_beta_1d(
@@ -229,47 +278,19 @@ def build_peer_spillover(
     top_k = int(params.get("top_k", 10))
     shrink_k = float(params.get("shrinkage_days", 20.0))
 
-    ret, ovn, lvl, dvol = _clean_returns_and_dvol(ctx)
-    assert ovn is not None and dvol is not None
+    # Market-residualized daily returns & overnight gaps, taken from these two for one window at a time
+    ret = _clean_channel(prices, "ret_1d")
+    ovn = _clean_channel(prices, "overnight_ret")
     n_assets, n_sess = ret.shape
     mkt_ret = _market_series(prices, ret)
     mkt_ovn = _market_series(prices, ovn)
 
-    # Market-residualized daily returns & overnight gaps
-    resid_ret = ret - mkt_ret[None, :]
-    resid_ovn = ovn - mkt_ovn[None, :]
-    del ret, ovn
+    def _residuals(daily: np.ndarray, market: np.ndarray, assets: np.ndarray, window: slice) -> np.ndarray:
+        return daily[assets, window].astype(np.float64) - market[None, window]
 
     # Trailing 5d / 21d excess returns and 5d-vs-63d log dollar-volume shock
-    ret_5d = np.full((n_assets, n_sess), np.nan, dtype=np.float64)
-    ret_21d = np.full((n_assets, n_sess), np.nan, dtype=np.float64)
-    mkt_lvl = _market_series(prices, lvl)
-    for w, target in ((5, ret_5d), (21, ret_21d)):
-        if n_sess > w:
-            p1, p0 = lvl[:, w:], lvl[:, :-w]
-            m1, m0 = mkt_lvl[w:], mkt_lvl[:-w]
-            ok = (
-                np.isfinite(p1)
-                & np.isfinite(p0)
-                & (p0 > 0)
-                & np.isfinite(m1)[None, :]
-                & np.isfinite(m0)[None, :]
-                & (m0 > 0)[None, :]
-            )
-            with np.errstate(invalid="ignore", divide="ignore"):
-                m_ret = np.broadcast_to((m1 / m0 - 1.0)[None, :], p1.shape)
-                target[:, w:][ok] = (p1[ok] / p0[ok] - 1.0) - m_ret[ok]
-
-    dv5 = _rolling_mean(dvol, 5, min_periods=3)
-    dv63 = _rolling_mean(dvol, 63, min_periods=20)
-    del lvl, dvol
-    with np.errstate(divide="ignore", invalid="ignore"):
-        dv_shock = np.where(
-            np.isfinite(dv5) & np.isfinite(dv63) & (dv5 > 0.0) & (dv63 > 0.0),
-            np.log(dv5 / dv63),
-            np.nan,
-        )
-    del dv5, dv63
+    own = _spillover_rows(ctx, {})
+    ret_5d, ret_21d, dv_shock = (own[c].to_numpy() for c in ("ret_5d", "ret_21d", "dvol_shock"))
 
     # PIT FF12 industry & CIK per anchor row
     ind_df = _industry.industry(ctx.version, ctx.samples, time_policy=ctx.time_policy)
@@ -306,9 +327,9 @@ def build_peer_spillover(
         c_sub = ciks_arr[rows].tolist()
         f_sub = ff12_arr[rows]
 
-        r5_sub = ret_5d[a_sub, s]
-        r21_sub = ret_21d[a_sub, s]
-        dv_sub = dv_shock[a_sub, s]
+        r5_sub = ret_5d[rows]
+        r21_sub = ret_21d[rows]
+        dv_sub = dv_shock[rows]
 
         def _industry_demean(
             block_in: np.ndarray, ind_codes: np.ndarray = f_sub
@@ -333,9 +354,9 @@ def build_peer_spillover(
             return blk
 
         # 63d window (min 20d overlap -> supports newly listed IPOs)
-        lo63 = max(0, s - 62)
-        blk_r63 = _industry_demean(resid_ret[a_sub, lo63 : s + 1])
-        blk_o63 = _industry_demean(resid_ovn[a_sub, lo63 : s + 1])
+        win63 = slice(max(0, s - 62), s + 1)
+        blk_r63 = _industry_demean(_residuals(ret, mkt_ret, a_sub, win63))
+        blk_o63 = _industry_demean(_residuals(ovn, mkt_ovn, a_sub, win63))
         sr5_63, sr21_63, sdv_63, smc_63 = _overlap_shrunk_topk_spillover(
             blk_r63,
             ciks=c_sub,
@@ -365,9 +386,9 @@ def build_peer_spillover(
 
         # 252d window (min 126d overlap)
         if s >= 125:
-            lo252 = max(0, s - 251)
-            blk_r252 = _industry_demean(resid_ret[a_sub, lo252 : s + 1])
-            blk_o252 = _industry_demean(resid_ovn[a_sub, lo252 : s + 1])
+            win252 = slice(max(0, s - 251), s + 1)
+            blk_r252 = _industry_demean(_residuals(ret, mkt_ret, a_sub, win252))
+            blk_o252 = _industry_demean(_residuals(ovn, mkt_ovn, a_sub, win252))
             sr5_252, sr21_252, sdv_252, _ = _overlap_shrunk_topk_spillover(
                 blk_r252,
                 ciks=c_sub,
@@ -544,36 +565,9 @@ def build_embedding_peer_spillover(
     if target_dim is None or not by_cik:
         return pd.DataFrame(data, index=af.index)
 
-    ret, _, lvl, dvol = _clean_returns_and_dvol(ctx)
-    assert dvol is not None
-    n_assets, n_sess = ret.shape
-    mkt_lvl = _market_series(prices, lvl)
-    ret_5d = np.full((n_assets, n_sess), np.nan, dtype=np.float64)
-    ret_21d = np.full((n_assets, n_sess), np.nan, dtype=np.float64)
-    for w, target in ((5, ret_5d), (21, ret_21d)):
-        if n_sess > w:
-            p1, p0 = lvl[:, w:], lvl[:, :-w]
-            m1, m0 = mkt_lvl[w:], mkt_lvl[:-w]
-            ok = (
-                np.isfinite(p1)
-                & np.isfinite(p0)
-                & (p0 > 0)
-                & np.isfinite(m1)[None, :]
-                & np.isfinite(m0)[None, :]
-                & (m0 > 0)[None, :]
-            )
-            with np.errstate(invalid="ignore", divide="ignore"):
-                m_ret = np.broadcast_to((m1 / m0 - 1.0)[None, :], p1.shape)
-                target[:, w:][ok] = (p1[ok] / p0[ok] - 1.0) - m_ret[ok]
-    dv5 = _rolling_mean(dvol, 5, min_periods=3)
-    dv63 = _rolling_mean(dvol, 63, min_periods=20)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        dv_shock = np.where(
-            np.isfinite(dv5) & np.isfinite(dv63) & (dv5 > 0.0) & (dv63 > 0.0),
-            np.log(dv5 / dv63),
-            np.nan,
-        )
-    del ret, lvl, dvol, dv5, dv63
+    n_assets, n_sess = prices.data.shape[:2]
+    own = _spillover_rows(ctx, {})
+    ret_5d, ret_21d, dv_shock = (own[c].to_numpy() for c in ("ret_5d", "ret_21d", "dvol_shock"))
 
     top_k = max(1, int(params.get("top_k", 10)))
     min_cos = float(params.get("min_cosine", 0.25))
@@ -597,7 +591,6 @@ def build_embedding_peer_spillover(
         emb_rows: list[int] = []
         emb_vecs: list[np.ndarray] = []
         emb_ciks: list[str] = []
-        emb_aids: list[int] = []
         for r_i in rows.tolist():
             a_i = int(ai[r_i])
             d_i = int(dec_ns[r_i])
@@ -613,7 +606,6 @@ def build_embedding_peer_spillover(
             emb_rows.append(r_i)
             emb_vecs.append(vec_list[pos_v])
             emb_ciks.append(c_pad)
-            emb_aids.append(a_i)
 
         m = len(emb_rows)
         if m < 2:
@@ -627,10 +619,9 @@ def build_embedding_peer_spillover(
                     sim_mat[i1, i2] = -np.inf
                     sim_mat[i2, i1] = -np.inf
 
-        a_arr = np.asarray(emb_aids, dtype=np.int64)
-        r5_v = ret_5d[a_arr, s]
-        r21_v = ret_21d[a_arr, s]
-        dv_v = dv_shock[a_arr, s]
+        r5_v = ret_5d[emb_rows]
+        r21_v = ret_21d[emb_rows]
+        dv_v = dv_shock[emb_rows]
         k_eff = min(top_k, m - 1)
         for i_loc, r_idx in enumerate(emb_rows):
             sims = sim_mat[i_loc]
@@ -714,6 +705,7 @@ _SEC_SHOCK_COLS: tuple[str, ...] = (
     default_params={"lookback_sessions": 21},
     description="Unexplained jump detector + delayed-filing-aware SEC 8-K retrospective shock & recovery.",
 )
+@by_asset_blocks
 def build_sec_shock_interaction(
     ctx: GroupBuildContext, params: Mapping[str, Any]
 ) -> pd.DataFrame:
@@ -1031,6 +1023,7 @@ def _daily_log_ret(arr: np.ndarray) -> np.ndarray:
     default_params={"window": 252},
     description="Causal 252d stock sensitivities to rates/credit/commodities/VIX/style + zero-param crisis crosses.",
 )
+@by_asset_blocks
 def build_macro_sensitivity_crisis(
     ctx: GroupBuildContext, params: Mapping[str, Any]
 ) -> pd.DataFrame:
@@ -1200,6 +1193,57 @@ def _demean_by_session(values: np.ndarray, session_idx: np.ndarray) -> np.ndarra
     return out
 
 
+def _macro_column(mstore: Any, name: str, n_sess: int) -> np.ndarray:
+    """One macro series over the price sessions, NaN where the store lacks it."""
+    out = np.full(n_sess, np.nan, dtype=np.float64)
+    if name in mstore.columns:
+        k = min(n_sess, mstore.data.shape[0])
+        out[:k] = mstore.data[:k, list(mstore.columns).index(name)].astype(np.float64)
+    return out
+
+
+@by_asset_blocks
+def _stock_macro_rows(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+    """Each anchor row's own market, rate and 63d BTC beta, 126d momentum and mean 21d dollar volume."""
+    prices, mstore, anchors = ctx.stores.prices, ctx.stores.macro, ctx.stores.anchors
+    win = int(params.get("window", 252))
+    mp = max(20, min(60, win // 2))
+    ret, _, lvl, dvol = _clean_returns_and_dvol(ctx, need_ovn=False)
+    assert dvol is not None
+    n_assets, n_sess = ret.shape
+    mkt_ret = _market_series(prices, ret)
+    resid = ret - mkt_ret[None, :]
+    own: dict[str, np.ndarray] = {
+        "mkt_beta": _select_at_anchors(_rolling_ols_beta_1d(ret, mkt_ret, min(win, n_sess), mp), anchors)
+    }
+    del ret
+
+    dgs10 = _macro_column(mstore, "raw_dgs10", n_sess) / 100.0
+    d10y_1d = np.full(n_sess, np.nan, dtype=np.float64)
+    if n_sess > 1:
+        d10y_1d[1:] = dgs10[1:] - dgs10[:-1]
+    btc_1d = _macro_column(mstore, "crypto_ret_1d_btc", n_sess)
+    for name, shock, window, periods in (
+        ("rate_beta", d10y_1d, min(win, n_sess), mp),
+        ("btc_beta", btc_1d, 63, 30),
+    ):
+        if np.isfinite(shock).sum() >= periods:
+            own[name] = _select_at_anchors(_rolling_ols_beta_1d(resid, shock, window, periods), anchors)
+        else:
+            own[name] = np.full(len(anchors.frame), np.nan, dtype=np.float32)
+    del resid
+
+    mom_126 = np.full((n_assets, n_sess), np.nan, dtype=np.float64)
+    w_mom = min(126, max(21, n_sess - 1))
+    if n_sess > w_mom:
+        p1, p0 = lvl[:, w_mom:], lvl[:, :-w_mom]
+        ok = np.isfinite(p1) & np.isfinite(p0) & (p0 > 0.0)
+        mom_126[:, w_mom:][ok] = p1[ok] / p0[ok] - 1.0
+    own["momentum"] = _select_at_anchors(mom_126, anchors)
+    own["dollar_volume"] = _select_at_anchors(_rolling_mean(dvol, 21, min_periods=10), anchors)
+    return pd.DataFrame(own, index=anchors.frame.index)
+
+
 @register_feature_group(
     "stock_macro_interactions",
     columns=_STOCK_MACRO_IX_COLS,
@@ -1218,66 +1262,17 @@ def build_stock_macro_interactions(
     if n == 0 or prices.data.shape[1] < 22 or mstore.data.shape[0] == 0:
         return pd.DataFrame(data, index=af.index)
 
-    win = int(params.get("window", 252))
-    mp = max(20, min(60, win // 2))
-    ret, _, lvl, dvol = _clean_returns_and_dvol(ctx)
-    assert dvol is not None
-    n_assets, n_sess = ret.shape
-    mkt_ret = _market_series(prices, ret)
-    resid = ret - mkt_ret[None, :]
-    m_pos = {c: idx for idx, c in enumerate(mstore.columns)}
+    n_sess = prices.data.shape[1]
+    own = _stock_macro_rows(ctx, params).astype(np.float64)
+    mkt_beta, rate_beta, btc_beta, mom_row = (
+        own[c].to_numpy() for c in ("mkt_beta", "rate_beta", "btc_beta", "momentum")
+    )
+    ldv_row = np.log1p(np.maximum(own["dollar_volume"].to_numpy(), 0.0))
 
     def _mvec(name: str) -> np.ndarray:
-        out_m = np.full(n_sess, np.nan, dtype=np.float64)
-        if name in m_pos:
-            k = min(n_sess, mstore.data.shape[0])
-            out_m[:k] = mstore.data[:k, m_pos[name]].astype(np.float64)
-        return out_m
-
-    # Stock rolling market beta, rate beta, and 63d BTC beta
-    mkt_beta_mat = _rolling_ols_beta_1d(ret, mkt_ret, min(win, n_sess), mp)
-    mkt_beta = _select_at_anchors(mkt_beta_mat, ctx.stores.anchors).astype(np.float64)
-    del mkt_beta_mat, ret
+        return _macro_column(mstore, name, n_sess)
 
     dgs10 = _mvec("raw_dgs10") / 100.0
-    d10y_1d = np.full(n_sess, np.nan, dtype=np.float64)
-    if n_sess > 1:
-        d10y_1d[1:] = dgs10[1:] - dgs10[:-1]
-    if np.isfinite(d10y_1d).sum() >= mp:
-        rate_beta_mat = _rolling_ols_beta_1d(resid, d10y_1d, min(win, n_sess), mp)
-        rate_beta = _select_at_anchors(rate_beta_mat, ctx.stores.anchors).astype(
-            np.float64
-        )
-        del rate_beta_mat
-    else:
-        rate_beta = np.full(n, np.nan, dtype=np.float64)
-
-    btc_1d = _mvec("crypto_ret_1d_btc")
-    if np.isfinite(btc_1d).sum() >= 30:
-        btc_beta_mat = _rolling_ols_beta_1d(resid, btc_1d, 63, 30)
-        btc_beta = _select_at_anchors(btc_beta_mat, ctx.stores.anchors).astype(
-            np.float64
-        )
-        del btc_beta_mat
-    else:
-        btc_beta = np.full(n, np.nan, dtype=np.float64)
-    del resid
-
-    # Trailing 126d momentum & 21d log dollar volume size proxy
-    mom_126 = np.full((n_assets, n_sess), np.nan, dtype=np.float64)
-    w_mom = min(126, max(21, n_sess - 1))
-    if n_sess > w_mom:
-        p1, p0 = lvl[:, w_mom:], lvl[:, :-w_mom]
-        ok = np.isfinite(p1) & np.isfinite(p0) & (p0 > 0.0)
-        mom_126[:, w_mom:][ok] = p1[ok] / p0[ok] - 1.0
-    mom_row = _select_at_anchors(mom_126, ctx.stores.anchors).astype(np.float64)
-    dv21_mat = _rolling_mean(dvol, 21, min_periods=10)
-    ldv_row = np.log1p(
-        np.maximum(
-            _select_at_anchors(dv21_mat, ctx.stores.anchors).astype(np.float64), 0.0
-        )
-    )
-    del lvl, dvol, mom_126, dv21_mat
 
     # PIT net leverage = (total_debt - cash) / total_assets & negative FCF/Assets duration proxy from FundStore
     si = af["session_idx"].to_numpy(dtype=np.int64, copy=False)

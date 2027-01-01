@@ -21,6 +21,7 @@ py_library(
         "fundamentals.py",
         "fundamentals_derived.py",
         "groups/__init__.py",
+        "groups/blocks.py",
         "groups/domain.py",
         "groups/insider_cmp.py",
         "groups/peer_relative.py",

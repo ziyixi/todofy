@@ -10,15 +10,16 @@ import pandas as pd
 
 from ..feature_groups import GroupBuildContext, register_feature_group
 from ..stores import Anchors, PriceStore
+from .blocks import by_asset_blocks
 
 
-def _select_at_anchors(matrix: np.ndarray, anchors: Anchors) -> np.ndarray:
-    """Gather ``[N_anchors]`` float32 values from ``[N_assets, T_sessions]`` array."""
+def _select_at_anchors(matrix: np.ndarray, anchors: Anchors, dtype: type[np.floating] = np.float32) -> np.ndarray:
+    """Gather ``[N_anchors]`` values of ``dtype`` from ``[N_assets, T_sessions]`` array."""
     ai = anchors.frame["asset_idx"].to_numpy(dtype=np.int64, copy=False)
     si = anchors.frame["session_idx"].to_numpy(dtype=np.int64, copy=False)
-    out = np.full(len(ai), np.nan, dtype=np.float32)
+    out = np.full(len(ai), np.nan, dtype=dtype)
     valid = (ai >= 0) & (ai < matrix.shape[0]) & (si >= 0) & (si < matrix.shape[1])
-    out[valid] = matrix[ai[valid], si[valid]].astype(np.float32, copy=False)
+    out[valid] = matrix[ai[valid], si[valid]].astype(dtype, copy=False)
     return out
 
 
@@ -153,6 +154,7 @@ def _momentum_columns(params: Mapping[str, Any]) -> tuple[str, ...]:
     default_params={"windows": [1, 5, 10, 21, 63, 126, 252]},
     description="Multi-horizon total-return momentum, 12m-1m skip-month, overnight/intraday decomposition.",
 )
+@by_asset_blocks
 def build_price_momentum_reversal(
     ctx: GroupBuildContext, params: Mapping[str, Any]
 ) -> pd.DataFrame:
@@ -233,6 +235,7 @@ def _vol_beta_columns(params: Mapping[str, Any]) -> tuple[str, ...]:
     default_params={"windows": [5, 21, 63]},
     description="Realized vol, downside semi-vol, Parkinson range vol, 63d market beta & idio vol.",
 )
+@by_asset_blocks
 def build_price_vol_beta(
     ctx: GroupBuildContext, params: Mapping[str, Any]
 ) -> pd.DataFrame:
@@ -325,6 +328,7 @@ def _range_anchor_columns(params: Mapping[str, Any]) -> tuple[str, ...]:
     default_params={"windows": [21, 63, 200, 252]},
     description="Distance from split-adjusted rolling highs/lows and moving averages.",
 )
+@by_asset_blocks
 def build_price_range_anchor(
     ctx: GroupBuildContext, params: Mapping[str, Any]
 ) -> pd.DataFrame:
@@ -403,6 +407,7 @@ _LIQUIDITY_COLS = (
     default_params={"windows": [5, 21, 63]},
     description="Dollar-volume scale, short-vs-long volume shock, Amihud illiquidity, spread, VWAP & trade intensity.",
 )
+@by_asset_blocks
 def build_price_liquidity_shock(
     ctx: GroupBuildContext, params: Mapping[str, Any]
 ) -> pd.DataFrame:

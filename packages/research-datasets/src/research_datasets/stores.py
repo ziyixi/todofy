@@ -286,6 +286,10 @@ class Anchors:
         )
 
 
+# The price table while it is written; ``PriceStore.save`` gives it its name.
+PRICE_STORE_DRAFT = ".price_store.tmp.npy"
+
+
 class PriceStore:
     """Compact memory-mappable ``[N_assets, T_sessions, C_price]`` float32 tensor."""
 
@@ -330,9 +334,12 @@ class PriceStore:
 
     def save(self, directory: Path) -> None:
         directory.mkdir(parents=True, exist_ok=True)
-        tmp_npy = directory / ".price_store.tmp.npy"
+        tmp_npy = directory / PRICE_STORE_DRAFT
         final_npy = directory / "price_store.npy"
-        np.save(tmp_npy, self.data, allow_pickle=False)
+        if isinstance(self.data, np.memmap) and Path(self.data.filename) == tmp_npy.resolve():
+            self.data.flush()  # build_price_store wrote it here already
+        else:
+            np.save(tmp_npy, self.data, allow_pickle=False)
         tmp_npy.replace(final_npy)
         meta = {
             "assets": list(self.assets),
@@ -538,6 +545,16 @@ def _stream_parquet_daily_returns(
     return True
 
 
+def _empty_price_table(shape: tuple[int, int, int], directory: Path | None) -> np.ndarray:
+    """A float32 table of NaN, in memory or, with ``directory``, in the draft file of ``PriceStore.save``."""
+    if directory is None or not shape[0] or not shape[1]:  # an empty file cannot be mapped
+        return np.full(shape, np.nan, dtype=np.float32)
+    directory.mkdir(parents=True, exist_ok=True)
+    table = np.lib.format.open_memmap(directory / PRICE_STORE_DRAFT, mode="w+", dtype=np.float32, shape=shape)
+    table.fill(np.nan)
+    return table
+
+
 def build_price_store(
     version: Any,
     assets: Sequence[str],
@@ -545,8 +562,13 @@ def build_price_store(
     *,
     benchmark_id: str | None = None,
     max_date: str | date | None = None,
+    directory: Path | None = None,
 ) -> PriceStore:
-    """Build compact ``float32 [N_assets, T_sessions, C_price]`` store without wide pivots."""
+    """Build compact ``float32 [N_assets, T_sessions, C_price]`` store without wide pivots.
+
+    With ``directory``, where the caller saves the store next, the table is a file there from the start: it holds
+    3 GB for 13,681 securities, which the system can write out and drop from memory when it needs the room.
+    """
     if max_date is not None:
         cutoff_d = clocks.day(max_date)
         sessions = [d for d in sessions if clocks.day(d) <= cutoff_d]
@@ -554,7 +576,7 @@ def build_price_store(
     asset_pos = {aid: idx for idx, aid in enumerate(asset_list)}
     day_pos = {d.isoformat(): idx for idx, d in enumerate(sessions)}
     n_assets, n_sessions = len(asset_list), len(sessions)
-    tensor = np.full((n_assets, n_sessions, len(PRICE_CHANNELS)), np.nan, dtype=np.float32)
+    tensor = _empty_price_table((n_assets, n_sessions, len(PRICE_CHANNELS)), directory)
 
     raw_fields = {
         "open": 0,
