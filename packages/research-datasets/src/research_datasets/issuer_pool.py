@@ -28,7 +28,7 @@ ISSUERS_PER_TASK = 32
 WORKER_MIB = 700
 RESERVE_MIB = 2560
 # With less than this left, a process gives its next batch back to the caller instead of starting it.
-LOWEST_MIB = 1024
+LOWEST_MIB = 1536
 
 _version: Any = None
 # State timelines being derived in the background, by the cache directory they are written to.
@@ -36,16 +36,17 @@ _ahead: dict[str, list[tuple[Future[Any], tuple[str, ...], frozenset[str]]]] = {
 
 
 def _cgroup_free_bytes(root: Path) -> int | None:
-    """What the container may still allocate; file cache it can drop counts as free. None without a limit."""
+    """What the container may still allocate: its limit less what the kernel cannot drop. None without a limit."""
     try:
-        limit = (root / "memory.max").read_text().strip()
-        if limit == "max":
-            return None
-        used = int((root / "memory.current").read_text())
-        stat = dict(line.split() for line in (root / "memory.stat").read_text().splitlines())
-    except (OSError, ValueError):
+        limit = int((root / "memory.max").read_text())
+    except (OSError, ValueError):  # no such counter outside a container, `max` without a limit
         return None
-    return int(limit) - used + int(stat.get("inactive_file", 0))
+    try:
+        rows = dict(line.split() for line in (root / "memory.stat").read_text().splitlines())
+        held = int(rows["anon"]) + int(rows["shmem"]) + int(rows["kernel"]) - int(rows["slab_reclaimable"])
+    except (OSError, KeyError, ValueError):
+        return 0
+    return limit - held
 
 
 def free_memory_mib(*, meminfo: Path = Path("/proc/meminfo"), cgroup: Path = Path("/sys/fs/cgroup")) -> int:
