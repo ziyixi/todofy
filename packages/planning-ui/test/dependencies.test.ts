@@ -165,7 +165,7 @@ it('writes the quiet texts in both languages', () => {
   expect(waitersText([invite, venue], 'en')).toBe('“Send invitations” and 1 more are waiting for this');
 });
 
-it('hides a task with unfinished prerequisites in every stage and surfaces it in Parked when ready', () => {
+it('keeps a task with unfinished prerequisites in Blocked whatever its stage and surfaces it in Parked when ready', () => {
   const venue = task('venue', {
     title: 'Book the venue',
     updatedAt: '2026-10-01T00:00:00Z',
@@ -183,10 +183,10 @@ it('hides a task with unfinished prerequisites in every stage and surfaces it in
   });
   const ids = (lanes: ReturnType<typeof boardLanes>) =>
     Object.fromEntries(Object.entries(lanes).map(([lane, cards]) => [lane, cards.map((card) => card.id)]));
-  // Its deadline window is open, but an unfinished prerequisite keeps it in Waiting.
+  // Its deadline window is open, but an unfinished prerequisite keeps it in Blocked.
   expect(ids(boardLanes(plan([waitsFor('invite', 'venue')]), TODAY))).toMatchObject({
     start: [],
-    waiting: [],
+    waiting: ['invite'],
     parked: [],
   });
   expect(cardState(invite, TODAY, [venue])).toBe('waiting');
@@ -194,14 +194,14 @@ it('hides a task with unfinished prerequisites in every stage and surfaces it in
     '等「Book the venue」',
     '10月20日截止',
   ]);
-  // An explicit stage does not make an unfinished dependency appear in Plan.
+  // An explicit stage does not put it on that stage's lane.
   const committed = {
     ...invite,
     stage: 'committed' as const,
     explicitStage: 'committed' as const,
   };
   const lanes = boardLanes(plan([waitsFor('invite', 'venue')], [venue, committed]), TODAY);
-  expect(ids(lanes)).toMatchObject({ waiting: [], committed: [], parked: [] });
+  expect(ids(lanes)).toMatchObject({ waiting: ['invite'], committed: [], parked: [] });
   // Once the venue is done, the task surfaces in Parked with its deadline reason.
   expect(ids(boardLanes(plan([waitsFor('invite', 'venue', { done: true })], [invite]), TODAY))).toMatchObject({
     start: [],

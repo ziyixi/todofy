@@ -85,7 +85,9 @@ export function PlanView(props: PlanViewProps) {
     'all',
     'work',
     'personal',
-    ...(Object.values(lanes).some((cards) => cards.some((task) => effectiveArea(task, plan.tasks) === 'unassigned'))
+    ...(Object.values(lanes).some((cards) =>
+      cards.some((task) => effectiveArea(task, props.plan.tasks) === 'unassigned'),
+    )
       ? (['unassigned'] as const)
       : []),
   ];
@@ -130,7 +132,7 @@ export function PlanView(props: PlanViewProps) {
         />
       )}
       {mode === 'review' ? (
-        <ReviewBoard {...displayed} lanes={lanes} area={shownArea} />
+        <ReviewBoard {...displayed} whole={props.plan} lanes={lanes} area={shownArea} />
       ) : (
         <PlanningWeek
           {...displayed}

@@ -88,19 +88,25 @@ it('derives the review lines from loaded data only', async () => {
   expect(unscheduledCommitments(plan, days).map((task) => task.id)).toEqual(['notes', 'desk']);
 });
 
-it('omits the Waiting lane and its tasks without writing any task', async () => {
+it('shows the waiting tasks in Blocked between Parked and Quarter without writing any task', async () => {
   const data = await props();
   const before = structuredClone(data.plan);
   render(<PlanView {...data} />);
   expect([...document.querySelectorAll('.review-lane')].map((lane) => lane.getAttribute('aria-label'))).toEqual([
     'Parked',
+    'Blocked',
     'Quarter',
     'Month',
     'Week',
     'Committed',
   ]);
   for (const title of ['Hear back about the venue quote', 'Lab access approval'])
-    expect(screen.queryByRole('button', { name: new RegExp(`^${title},`, 'u') })).toBeNull();
+    expect(
+      screen
+        .getByRole('button', { name: new RegExp(`^${title},`, 'u') })
+        .closest('.review-lane')!
+        .getAttribute('aria-label'),
+    ).toBe('Blocked');
   expect(data.run).not.toHaveBeenCalled();
   expect(data.plan).toEqual(before);
 });

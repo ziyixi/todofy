@@ -85,6 +85,10 @@
 .quick-add-footer .property-value {
   flex: 0 1 auto;
 }
+/* A date with its repeat rule is as wide as both; the row scrolls. */
+.quick-add-chips .property-trigger.has-date {
+  max-width: none;
+}
 .quick-add-error {
   margin: 0;
   padding: 0 16px 8px;

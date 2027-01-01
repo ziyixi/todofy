@@ -1,0 +1,75 @@
+{
+  "about": "Plan's Review lanes when tasks wait (web review-lanes.ts boardLanes/blockedBy, Mac PlanLogic.boardLanes/blockedBy). Synthetic tasks: one that waits, by flag or for an open prerequisite, and the cards beneath it are in Blocked and in no other lane. board_stage is the lane the server gives, stage the saved one; waits_for lists open prerequisites, done_waits_for finished ones; priority is the API's, 1 the highest.",
+  "today": "2026-10-20",
+  "tasks": [
+    { "id": "b-venue", "board_stage": "committed", "stage": "committed" },
+    { "id": "b-permit", "board_stage": "none", "stage": "none" },
+    {
+      "id": "b-launch",
+      "board_stage": "committed",
+      "stage": "committed",
+      "deadline": "2026-10-30",
+      "waits_for": ["b-venue"]
+    },
+    { "id": "b-launch-step", "kind": "step", "parent": "b-launch", "board_stage": "none", "stage": "none" },
+    {
+      "id": "b-party",
+      "board_stage": "committed",
+      "stage": "committed",
+      "deadline": "2026-10-24",
+      "waits_for": ["b-venue", "b-permit"]
+    },
+    { "id": "b-dated", "board_stage": "weekly", "stage": "none", "deadline": "2026-10-22", "flags": ["waiting"] },
+    { "id": "b-month", "board_stage": "monthly", "stage": "monthly", "waits_for": ["b-permit"] },
+    { "id": "b-month-week", "parent": "b-month", "board_stage": "weekly", "stage": "weekly" },
+    { "id": "b-month-plain", "parent": "b-month", "board_stage": "none", "stage": "none" },
+    { "id": "b-month-parked", "parent": "b-month", "board_stage": "none", "stage": "none", "flags": ["parked"] },
+    {
+      "id": "b-month-due",
+      "parent": "b-month",
+      "board_stage": "none",
+      "stage": "none",
+      "deadline": "2026-10-19",
+      "must_start": true
+    },
+    { "id": "b-quarter", "board_stage": "quarterly", "stage": "quarterly", "flags": ["waiting"], "priority": 3 },
+    { "id": "b-quarter-high", "board_stage": "quarterly", "stage": "quarterly", "flags": ["waiting"], "priority": 1 },
+    { "id": "b-plain", "board_stage": "none", "stage": "none", "waits_for": ["b-permit"] },
+    { "id": "b-parked", "board_stage": "none", "stage": "none", "flags": ["parked"], "waits_for": ["b-permit"] },
+    {
+      "id": "b-repeats",
+      "board_stage": "none",
+      "stage": "none",
+      "recurrence": "every week",
+      "waits_for": ["b-permit"]
+    },
+    { "id": "b-unlocked", "board_stage": "monthly", "stage": "monthly", "done_waits_for": ["b-permit"] },
+    { "id": "b-free", "board_stage": "weekly", "stage": "weekly" }
+  ],
+  "lanes": {
+    "parked": ["b-unlocked"],
+    "waiting": [
+      "b-party",
+      "b-launch",
+      "b-dated",
+      "b-month-week",
+      "b-month-due",
+      "b-month",
+      "b-quarter-high",
+      "b-quarter",
+      "b-plain",
+      "b-month-parked",
+      "b-parked"
+    ],
+    "quarterly": [],
+    "monthly": [],
+    "weekly": ["b-free"],
+    "committed": ["b-venue"]
+  },
+  "blocked_by": {
+    "b-party": ["b-venue", "b-permit"],
+    "b-launch": ["b-venue"],
+    "b-month-week": ["b-permit"],
+    "b-dated": []
+  }
+}

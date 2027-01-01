@@ -64,7 +64,7 @@ it('puts native states in the existing lanes and keeps tags unchanged on a stage
   const quick = { ...task, id: 'quick', planningFlags: ['quick'] };
   const lanes = boardLanes({ ...plan, tasks: [task, waiting, parked] }, '2026-10-17');
   expect(lanes.start).toEqual([]);
-  expect(lanes.waiting).toEqual([]);
+  expect(lanes.waiting.map((row) => row.id)).toEqual([waiting.id]);
   expect(lanes.parked.map((row) => row.id)).toEqual([task.id, parked.id]);
   expect(waits(waiting)).toBe(true);
   expect(quickTasks({ ...plan, tasks: [quick] }, '2026-10-17')).toEqual([quick]);

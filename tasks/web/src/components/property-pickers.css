@@ -39,21 +39,35 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A repeating date's rule after it, quieter, as on the Mac; the date stays whole and the rule is cut. */
-.property-trigger.has-date .property-value {
-  flex: 1 0 auto;
+/* A repeating date's rule after it, quieter, as on the Mac: on a line of its own when both do not fit on one, so that
+   neither is cut. */
+.property-date {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 9px;
+  min-width: 0;
+}
+.property-date > .property-value {
+  flex: 0 1 auto;
+  overflow: visible;
+  white-space: normal;
 }
 .property-repeat {
   display: inline-flex;
   flex: 0 1 auto;
-  align-items: center;
+  align-items: baseline;
   gap: 3px;
   min-width: 0;
-  overflow: hidden;
   color: var(--subtle);
   font-size: 12px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 1.35;
+}
+.property-repeat > svg {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  margin-top: 2px;
 }
 .property-chevron {
   color: var(--muted);

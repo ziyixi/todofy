@@ -113,4 +113,23 @@ final class PlanLogicTests: XCTestCase {
         XCTAssertEqual(counts.window, 0)
         XCTAssertEqual(counts.dependencies, 0)
     }
+
+    /// A Blocked card's line (planning-ui cardStatus): the one task it waits for, how many, or its untouched days.
+    func testABlockedCardSaysWhatItWaitsFor() {
+        func waiting(_ titles: [String]) -> TaskItem {
+            .with {
+                $0.id = "waits-\(titles.count)"
+                $0.dependencies = titles.map { title in .with { $0.prerequisiteId = title; $0.title = title } }
+            }
+        }
+        let one = waiting(["[TASK] Book the venue"])
+        let beneath = TaskItem.with { $0.id = "beneath"; $0.parentId = one.id }
+        let byId = [one.id: one, beneath.id: beneath]
+        XCTAssertEqual(PlanLogic.blockedText(one, byId), "Waiting for “Book the venue”")
+        XCTAssertEqual(PlanLogic.blockedText(beneath, byId), "Waiting for “Book the venue”")
+        XCTAssertEqual(PlanLogic.blockedText(waiting(["a", "b"]), byId), "Waiting for 2 tasks")
+        let now = Date()
+        let flagged = TaskItem.with { $0.id = "flagged"; $0.planningFlags = ["waiting"]; $0.updateTime = now.addingTimeInterval(-3 * 86_400) }
+        XCTAssertEqual(PlanLogic.blockedText(flagged, byId, now: now), "No change in 3 days")
+    }
 }

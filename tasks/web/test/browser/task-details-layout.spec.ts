@@ -135,6 +135,46 @@ test('reopening a task shows its dependencies with the dialog, with no check pen
   expect(again.section?.height).toBe(first.section?.height);
 });
 
+test('a repeating date shows whole in every width of the dialog, its rule under it where there is no room', async ({
+  page,
+  request,
+}, testInfo) => {
+  const task = await createResource(request, 'tasks', {
+    title: `Synthetic repeating date ${crypto.randomUUID()}`,
+    due_date: '2030-01-07',
+    recurrence: 'RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,FR;COUNT=24',
+  });
+  await page.goto(`/?task=${task.id}#/inbox`);
+  const field = page
+    .getByRole('dialog', { name: 'Task details', exact: true })
+    .getByRole('button', { name: 'Date', exact: true });
+  const [date, rule] = [field.locator('.property-value'), field.locator('.property-repeat')];
+  for (const width of [1440, 1024, 600, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    await settledBox(field);
+    // Where the text itself is drawn, which an ellipsis or a clipped box would hide part of.
+    const [button, dateText, ruleText] = await field.evaluate((element) => {
+      const text = (selector: string) => {
+        const range = document.createRange();
+        range.selectNodeContents(element.querySelector(selector)!);
+        return range;
+      };
+      return [element, text('.property-value'), text('.property-repeat > span')].map((shown) => {
+        const { top, right, bottom } = shown.getBoundingClientRect();
+        return { top, right, bottom };
+      });
+    });
+    for (const text of [dateText!, ruleText!]) {
+      expect(text.right, `the text at ${String(width)}px`).toBeLessThanOrEqual(button!.right);
+      expect(text.bottom, `the text at ${String(width)}px`).toBeLessThanOrEqual(button!.bottom);
+    }
+    for (const part of [date, rule.locator('span')]) await expect(part).toHaveCSS('overflow', 'visible');
+    // The properties column of the wide dialog has no room for both on one line.
+    if (width === 1440) expect(ruleText!.top).toBeGreaterThanOrEqual(dateText!.bottom - 2);
+    await field.screenshot({ path: testInfo.outputPath(`repeating-date-${String(width)}.png`) });
+  }
+});
+
 test('label selection floats above details and quick add without expanding either form', async ({ page, request }) => {
   const labels = [];
   const suffix = crypto.randomUUID();

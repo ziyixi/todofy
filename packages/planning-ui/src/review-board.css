@@ -231,6 +231,10 @@
   min-width: 0;
   cursor: grab;
 }
+/* ui: plan/lanes.blocked — a card that does not drag only opens. */
+.review-draggable.is-fixed {
+  cursor: pointer;
+}
 :is(.review-draggable, .planning-commitment).is-dragging {
   opacity: 0.3;
 }
@@ -377,7 +381,8 @@
   pointer-events: none;
   box-shadow: var(--plus-shadow-2);
 }
-@container review (max-width: 800px) {
+/* Five columns keep about 160px each, as on the Mac (PlanPage). */
+@container review (max-width: 860px) {
   .review-lanes[data-lanes] {
     --review-columns: 2;
   }
@@ -436,7 +441,8 @@
     > :is(.review-drag-handle, .review-card-remove, .planning-complete) {
     opacity: 0;
   }
-  :is(.review-draggable, .planning-commitment):is(:hover, :focus-within) > .planning-outcome-card::before {
+  :is(.review-draggable, .planning-commitment):not(.is-fixed):is(:hover, :focus-within)
+    > .planning-outcome-card::before {
     opacity: 0;
   }
 }
