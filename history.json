@@ -385,7 +385,6 @@
 {"checked_at": "2026-12-20T00:21:59Z", "merged_at": "2026-12-20T00:18:39Z", "source": "fccf74c62a837c6ac3942935a079abe44a59c2aa", "units": {"private": "2026-12-20T00:46:35Z", "ui": "2026-12-20T00:23:17Z"}},
 {"checked_at": "2026-12-17T21:24:49Z", "merged_at": "2026-12-17T21:21:16Z", "source": "081b0ae578460e96d304c5e1d523395b4b76183f", "units": {"dashboard": "2026-12-17T21:45:55Z", "personal-mcp": "2026-12-17T21:27:19Z", "private": "2026-12-17T21:42:21Z", "ui": "2026-12-17T21:26:21Z"}},
 {"checked_at": "2026-12-17T21:06:34Z", "merged_at": "2026-12-17T20:50:31Z", "source": "1bbfdd8cd50c385086d1c5fe4ab9f553f088bba7", "units": {"private": "2026-12-17T21:15:05Z", "ui": "2026-12-17T21:07:55Z"}},
-{"checked_at": "2026-12-17T20:52:47Z", "merged_at": "2026-12-17T20:44:02Z", "source": "514e55b829b6954c575fe07e6e63abbc11493105", "units": {"dashboard": "2026-12-17T20:56:27Z", "personal-mcp": "2026-12-17T20:55:23Z", "private": "2026-12-17T21:00:23Z", "ui": "2026-12-17T20:54:20Z"}},
-{"checked_at": "2026-12-17T20:14:43Z", "merged_at": "2026-12-17T20:11:12Z", "source": "777d8661718ae728edcad81fce4e5ca01ea81032", "units": {"private": "2026-12-17T20:46:07Z", "ui": "2026-12-17T20:16:35Z"}}
+{"checked_at": "2026-12-17T20:52:47Z", "merged_at": "2026-12-17T20:44:02Z", "source": "514e55b829b6954c575fe07e6e63abbc11493105", "units": {"dashboard": "2026-12-17T20:56:27Z", "personal-mcp": "2026-12-17T20:55:23Z", "private": "2026-12-17T21:00:23Z", "ui": "2026-12-17T20:54:20Z"}}
 ]
 }
