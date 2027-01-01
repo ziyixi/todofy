@@ -13,7 +13,7 @@ import { conflict, invalid, precondition, storage } from './errors.ts';
 import { movedReset } from './model.ts';
 import { MAX_RESET_DAYS, moveReset, nextReset, usualReset } from './planning.ts';
 
-const NAME = 'plan/commitmentReset';
+const NAME = 'commitmentReset';
 
 /** The stored move, as GetPlan's batch and the update read it; both null while none was made. */
 export interface ResetRow {

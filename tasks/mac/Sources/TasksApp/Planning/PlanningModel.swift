@@ -510,7 +510,7 @@ final class PlanningModel {
         do {
             plan.commitmentReset = try await api.updateCommitmentReset(.with {
                 $0.commitmentReset = .with {
-                    $0.name = "plan/commitmentReset"
+                    $0.name = "commitmentReset"
                     $0.resetDate = day
                 }
                 $0.updateMask = ["reset_date"]

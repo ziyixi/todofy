@@ -251,7 +251,7 @@ def singletons() -> dict[str, Any]:
             ],
             # Moved a week on, past the Sunday it would be.
             "commitment_reset": {
-                "name": "plan/commitmentReset",
+                "name": "commitmentReset",
                 "reset_date": "2026-12-20",
                 "usual_date": "2026-12-13",
                 "etag": "1",

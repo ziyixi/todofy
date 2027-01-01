@@ -519,7 +519,7 @@ function taskWrites({
     moveReset: async (date, etag) =>
       commitmentReset(
         await tasks.updateCommitmentReset({
-          commitmentReset: { name: 'plan/commitmentReset', resetDate: date },
+          commitmentReset: { name: 'commitmentReset', resetDate: date },
           updateMask: { paths: ['reset_date'] },
           etag,
         }),

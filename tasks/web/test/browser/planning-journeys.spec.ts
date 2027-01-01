@@ -117,7 +117,7 @@ test('the next weekly reset moves to another day and back to its Sunday', async 
   await panel.getByRole('button', { name: `Back to ${day(sunday!)}` }).press('Enter');
   await expect(page.getByRole('button', { name: `Resets ${day(sunday!)}` })).toBeFocused();
   expect((await reset()).reset_date).toBe(sunday);
-  expect(sent(state, '/api/tasks/v1/plan/commitmentReset').map((request) => request.body)).toEqual([
+  expect(sent(state, '/api/tasks/v1/commitmentReset').map((request) => request.body)).toEqual([
     { reset_date: later },
     { reset_date: sunday },
   ]);

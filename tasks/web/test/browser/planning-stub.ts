@@ -108,7 +108,7 @@ async function moveReset(api: TasksApi, days: number): Promise<void> {
   const day = addDays(String(reset.usual_date), days);
   if (reset.reset_date === day) return;
   const etag = typeof reset.etag === 'string' ? reset.etag : '';
-  await api.patch(`/api/tasks/v1/plan/commitmentReset?update_mask=reset_date&etag=${etag}`, { reset_date: day });
+  await api.patch(`/api/tasks/v1/commitmentReset?update_mask=reset_date&etag=${etag}`, { reset_date: day });
 }
 /** The synthetic project seeded tasks live in, so the Inbox stays as other specs left it. */
 const PROJECT = 'synthetic-planning';

@@ -51,12 +51,12 @@ message Plan {
 message CommitmentReset {
   option (google.api.resource) = {
     type: "tasks.ziyixi.science/CommitmentReset"
-    pattern: "plan/commitmentReset"
+    pattern: "commitmentReset"
     singular: "commitmentReset"
     plural: "commitmentResets"
   };
 
-  // Always plan/commitmentReset.
+  // Always commitmentReset.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
   // The day it begins with, YYYY-MM-DD: tomorrow or later. A write puts it at most 28 days ahead.
   string reset_date = 2 [(google.api.field_behavior) = REQUIRED];

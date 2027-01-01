@@ -252,7 +252,7 @@ Plan、规划事实、依赖、Focus 的队列、计时和用时记录都是 Tas
 | 拖入／移出搁置、移出计划 | UpdateTask，mask `planning_flags`（移出计划清掉已有的 `stage` 和 `parked`）：新加 `parked` 时 Tasks 去掉规划范围和 `active` | 保存的任务，合并单任务                                |
 | 调整列内顺序         | ReorderTasks：`lane_order` 是这一列的新顺序（Week 的承诺排序就是本周承诺一列）；`positions` 是移动卡片的兄弟任务交换后的位置，带 Plan 持有的 etag，不先读取，搁置时为空 | 保存的列顺序和这些任务新的位置与 etag，直接合并 |
 | 保存、清空、沿用目标，关联目标 | UpdateWeeklyBet：`weeklyBets/{周一}-{work\|personal}` 的 `text` 或 `key_result_id`，带 etag，只写 D1，不写任务 | 返回的 WeeklyBet 直接合并；冲突时重读一次 GetPlan     |
-| 改下一次每周重置     | UpdateCommitmentReset：`plan/commitmentReset` 的 `reset_date`，带 Plan 持有的 etag，不写任务 | 返回的日期直接合并 |
+| 改下一次每周重置     | UpdateCommitmentReset：`commitmentReset` 的 `reset_date`，带 Plan 持有的 etag，不写任务 | 返回的日期直接合并 |
 | 删除小步骤           | DeleteTask，Plan 持有的 etag 与固定 request ID | 确认后后台重新读取任务和 Focus |
 | 创建小步骤           | 每个步骤一次 CreateTask（`kind=step`、`duration_minutes`）                                       | 新步骤的 ID（按输入顺序），后台再读取                 |
 | 切周                 | ListFocusDays（七天，一次）                                                                      | 那周的队列与记录、它们提到的任务（并入 `FocusState.tasks`） |

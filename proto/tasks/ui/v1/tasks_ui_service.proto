@@ -386,7 +386,7 @@ service TasksUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc UpdateCommitmentReset(UpdateCommitmentResetRequest) returns (CommitmentReset) {
     option (google.api.http) = {
-      patch: "/api/tasks/v1/{commitment_reset.name=plan/commitmentReset}"
+      patch: "/api/tasks/v1/{commitment_reset.name=commitmentReset}"
       body: "commitment_reset"
     };
     option (common.effect.v1.effect) = EFFECT_CHANGE;

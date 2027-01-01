@@ -45,7 +45,7 @@ const move = (day: string, etag: string, today: string) =>
   updateCommitmentReset(
     harness.db,
     fromWire(UpdateCommitmentResetRequestSchema, {
-      commitment_reset: { name: 'plan/commitmentReset', reset_date: day },
+      commitment_reset: { name: 'commitmentReset', reset_date: day },
       etag,
     }).message,
     ZONE,
@@ -72,7 +72,7 @@ async function weeks(id: string) {
 
 test('Plan says when Committed resets: every Sunday until the owner moves one', async () => {
   expect((await plan(FRIDAY)).commitmentReset).toMatchObject({
-    name: 'plan/commitmentReset',
+    name: 'commitmentReset',
     resetDate: SUNDAY,
     usualDate: SUNDAY,
     etag: '',
@@ -183,9 +183,9 @@ test('the week GetPlan compares in SQL is the one every task is read with', asyn
 test('the page moves it over HTTP with the shown etag', async () => {
   const now = new Date();
   const day = addDays(now.toISOString().slice(0, 10), 9);
-  const response = await harness.mutate('PATCH', '/api/tasks/v1/plan/commitmentReset?update_mask=reset_date&etag=', {
+  const response = await harness.mutate('PATCH', '/api/tasks/v1/commitmentReset?update_mask=reset_date&etag=', {
     reset_date: day,
   });
   expect(response.status, await response.clone().text()).toBe(200);
-  expect(await response.json()).toMatchObject({ name: 'plan/commitmentReset', reset_date: day, etag: '1' });
+  expect(await response.json()).toMatchObject({ name: 'commitmentReset', reset_date: day, etag: '1' });
 });
