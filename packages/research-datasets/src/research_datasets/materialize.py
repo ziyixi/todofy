@@ -25,15 +25,18 @@ import pyarrow.parquet as pq
 import yaml
 
 from . import candidates as _candidates
-from . import clocks
+from . import clocks, issuer_pool
 from . import fundamentals_derived as _fund
 from . import labels as _labels
+from . import valuation as _valuation
 from .cells import object_cells
 from .client import DatasetError
 from .constants import DEFAULT_HORIZONS, KEYS, MCAP_BOUND_USD, MIN_PLAUSIBLE_MARKET_CAP_USD
 from .extra_features import risk_free_daily as _risk_free_daily
 from .feature_groups import (
+    DERIVED_GROUPS,
     FEATURE_GROUPS,
+    MCAP_GROUPS,
     GroupBuildContext,
     ensure_builtin_groups_loaded,
     group_columns,
@@ -170,6 +173,9 @@ class PublicSecFilings:
 
     def __init__(self, version: Any) -> None:
         self._version = version
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return PublicSecFilings, (self._version,)
 
     def __getattr__(self, name: str) -> Any:
         value = getattr(self._version, name)
@@ -1013,6 +1019,39 @@ def _feature_group_plan(
     return active_specs, all_cols, part_paths, declared_by_group, ordered_groups
 
 
+def _issuers_ahead(
+    version: Any,
+    stores: Stores,
+    active_specs: Sequence[tuple[str, Any, dict[str, Any], list[str], str, Path, list[str]]],
+    eff_policy: str,
+) -> issuer_pool.IssuerPool:
+    """Processes that derive the statement states the groups still to build will read, while others are built."""
+    to_build = {name for name, *_, path, _kept in active_specs if not path.is_file()}
+    wanted = to_build & (DERIVED_GROUPS | MCAP_GROUPS)
+    if not wanted or "fundamentals" not in _candidates.families(version):
+        return issuer_pool.IssuerPool(version, 0)
+    used = {stores.anchors.assets[i] for i in np.unique(stores.anchors.frame["asset_idx"].to_numpy())}
+    ciks = sorted(
+        {
+            str(record["cik"]).strip().zfill(10)
+            for record in _candidates.records(version.universe)
+            if str(record.get("asset_id") or "") in used and str(record.get("cik") or "").strip().isdigit()
+        }
+    )
+    pool = issuer_pool.IssuerPool(version, len(ciks))
+    pool.derive_ahead(
+        _fund.derive_states_ahead,
+        ciks,
+        _fund.state_cache_directory(version, time_policy=eff_policy),
+        [
+            tuple(_fund.DEFAULT_VIEWS),
+            *(_valuation.STATE_VIEW_SETS if wanted - {"fundamentals_pit", "fundamental_quality"} else ()),
+        ],
+        time_policy=eff_policy,
+    )
+    return pool
+
+
 def _materialize_parts(
     version: Any,
     stores: Stores,
@@ -1390,20 +1429,21 @@ def materialize(
         parts_dir,
         exclude_set,
     )
-    X, group_reports, cached_groups, recomputed_groups = _materialize_parts(
-        version,
-        stores,
-        anchors,
-        active_specs=active_specs,
-        all_cols=all_cols,
-        compute_features=compute_features,
-        return_matrix=return_matrix,
-        eff_policy=eff_policy,
-        bench_id=bench_id,
-        horizons=horizons,
-        _check_cancel=_check_cancel,
-        _emit=_emit,
-    )
+    with _issuers_ahead(version, stores, active_specs if compute_features else (), eff_policy):
+        X, group_reports, cached_groups, recomputed_groups = _materialize_parts(
+            version,
+            stores,
+            anchors,
+            active_specs=active_specs,
+            all_cols=all_cols,
+            compute_features=compute_features,
+            return_matrix=return_matrix,
+            eff_policy=eff_policy,
+            bench_id=bench_id,
+            horizons=horizons,
+            _check_cancel=_check_cancel,
+            _emit=_emit,
+        )
 
     y_df: pd.DataFrame | None = None
     if include_labels and "daily_returns" in _candidates.families(version):

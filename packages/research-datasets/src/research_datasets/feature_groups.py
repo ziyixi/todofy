@@ -113,6 +113,19 @@ def group_columns(name: str, params: Mapping[str, Any] | None = None) -> tuple[s
     return spec.resolve_columns(params or {})
 
 
+# Groups that read the joined statement views, and those that only need shares and market value from them.
+DERIVED_GROUPS = frozenset({"fundamentals_pit", "fundamental_quality", "valuation_dynamic"})
+MCAP_GROUPS = frozenset(
+    {
+        "insider_flow",
+        "insider_opportunistic",
+        "short_interest",
+        "llm_release_guidance",
+        "extraction_signals",
+    }
+)
+
+
 class GroupBuildContext:
     """Lazily cached shared inputs across feature groups for one materialize run."""
 
@@ -308,17 +321,9 @@ class GroupBuildContext:
         """Drop large derived DataFrame once no remaining group reads it directly."""
         if not self._derived_cache:
             return
-        direct_users = {"fundamentals_pit", "fundamental_quality", "valuation_dynamic"}
-        if remaining_groups & direct_users:
+        if remaining_groups & DERIVED_GROUPS:
             return
-        mcap_users = {
-            "insider_flow",
-            "insider_opportunistic",
-            "short_interest",
-            "llm_release_guidance",
-            "extraction_signals",
-        }
-        if remaining_groups & mcap_users:
+        if remaining_groups & MCAP_GROUPS:
             self.shares_and_mcap()
         self._derived_cache.clear()
         gc.collect()

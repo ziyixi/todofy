@@ -154,6 +154,22 @@ the reader saves terminal settlements separately. Label checks include those set
 exit, and a later settlement leaves an earlier checkpoint eligible. A changed input can still leave a shorter
 verified prefix available. The index version does not change the feature or label formulas.
 
+### How a server bundle replays filings
+
+Most of a bundle's time goes into replaying each issuer's filing history, which depends on that issuer alone. The
+SDK uses this in two ways, and both give the output of a serial cold build byte for byte:
+
+- `fundamental_states` keeps its frames in `cache_dir/derived/…` together with the issuers each one covers. A request
+  for the same views reads the issuers that any earlier request derived and replays only the others, so the prospective
+  day no longer repeats the work of the historical panel. Frames of other views are not reused: the concepts they load
+  decide an issuer's fiscal calendar.
+- `issuer_pool` shares the replay out to processes of 32 issuers a turn. While they derive the statement states, the
+  build goes on with the groups that do not read statements. One core stays with the build, and each process needs
+  700 MiB beyond a reserve of 2.5 GiB in the container (`memory.max`) and on the machine; with less room, a version that
+  cannot be pickled or a process that dies, the build does the work itself. Nothing needs to be set.
+
+Feature groups work on 256 assets at a time whenever a panel is wider than that, also for a single day.
+
 ### 2.11.3 Share count units and market value bounds
 
 Each statement snapshot groups split-adjusted share counts by scale. Distinct period ends, agreement with income

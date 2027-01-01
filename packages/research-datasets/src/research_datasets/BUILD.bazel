@@ -28,6 +28,7 @@ py_library(
         "groups/signals.py",
         "industry.py",
         "insider_opportunistic.py",
+        "issuer_pool.py",
         "labels.py",
         "materialize.py",
         "ml_models.py",

@@ -19,7 +19,7 @@ from typing import Any, NamedTuple
 import numpy as np
 import pandas as pd
 
-from . import asof, clocks
+from . import asof, clocks, issuer_pool
 from .cells import object_cells
 from .concepts import (
     ALL_CONCEPTS,
@@ -3208,6 +3208,7 @@ def fundamental_states(
     wanted = None if ciks is None else sorted({c for c in (_valid_cik(x) for x in ciks) if c is not None})
     known = _IssuerStates(set(), [], {}, Counter())
     if cache_paths is not None and wanted:
+        issuer_pool.settle(cache_paths[0].parent, target_views, wanted)
         known = _cached_issuer_states(cache_paths[0], target_views, wanted)
     missing = ciks if not known.covered else [c for c in wanted or () if c not in known.covered]
     derived = (
@@ -3243,6 +3244,17 @@ def fundamental_states(
         if wanted and derived.covered <= set(wanted):
             _save_state_request(_state_request_path(cache_paths[0], target_views), wanted, drops)
     return result
+
+
+def derive_states_ahead(version: Any, ciks: Sequence[str], *, time_policy: str, views: Sequence[str]) -> None:
+    """Leave the states of ``ciks`` in the cache, for a later ``fundamental_states`` of the same views."""
+    fundamental_states(version, time_policy=time_policy, ciks=ciks, views=views)
+
+
+def state_cache_directory(version: Any, *, time_policy: str) -> Path | None:
+    """Where the derived states of ``version`` are kept, None when it has no cache."""
+    paths = _state_cache_paths(version, time_policy=time_policy, ciks=None, target_views=None)
+    return None if paths is None else paths[0].parent
 
 
 def _derive_issuer_states(
@@ -3319,7 +3331,7 @@ def _join_state_frames(
     annual_only_steps: Mapping[str, Sequence[Sequence[Any]]],
 ) -> pd.DataFrame:
     """One frame, in the order and dtypes a single pass over all its issuers gives."""
-    steps = {k: annual_only_steps[k] for k in sorted(annual_only_steps)}
+    steps = {k: [(int(ns), bool(flag)) for ns, flag in annual_only_steps[k]] for k in sorted(annual_only_steps)}
     if not frames:
         return _format_state_frame(
             [], time_policy=time_policy, stats=stats, limitations=limitations, annual_only_steps=steps
@@ -3339,7 +3351,7 @@ def _join_state_frames(
         derivation_version=DERIVATION_VERSION,
         dropped_counts=dict(stats),
         limitations=list(limitations),
-        annual_only_steps={k: [[int(ns), bool(flag)] for ns, flag in seq] for k, seq in steps.items()},
+        annual_only_steps={k: [[ns, flag] for ns, flag in seq] for k, seq in steps.items()},
     )
     return result
 
