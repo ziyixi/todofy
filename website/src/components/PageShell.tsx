@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { getSiteData } from "@/app/_site-data";
 import styles from "@/styles/site.module.css";
 
+import { CurrentYear } from "./CurrentYear";
 import { SiteHeader, type NavigationSection } from "./SiteHeader";
 
 interface PageShellProps {
@@ -22,7 +23,9 @@ export async function PageShell({ children, current }: PageShellProps) {
         {children}
       </main>
       <footer className={styles.footer}>
-        <p>&copy; {new Date().getUTCFullYear()} Ziyi Xi</p>
+        <p>
+          &copy; <CurrentYear built={new Date().getUTCFullYear()} /> Ziyi Xi
+        </p>
         <a href="/feed.xml">RSS</a>
       </footer>
     </div>

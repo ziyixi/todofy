@@ -57,6 +57,18 @@ test.describe("public site", () => {
     expect(mainWidth).toBeLessThanOrEqual(800);
   });
 
+  test("the footer shows the current year on a site built in an earlier one", async ({ page }) => {
+    const consoleErrors: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "error") consoleErrors.push(message.text());
+    });
+
+    await page.clock.setFixedTime(new Date("2040-06-15T12:00:00Z"));
+    await page.goto("/");
+    await expect(page.getByRole("contentinfo")).toContainText("© 2040 Ziyi Xi");
+    expect(consoleErrors).toEqual([]);
+  });
+
   test("blog handles empty, fixture, and Notion article states", async ({ page }) => {
     const consoleErrors: string[] = [];
     page.on("console", (message) => {

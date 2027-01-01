@@ -44,6 +44,9 @@ retired. Do not restore their routes or touch the apex mail records when changin
   `blog/<slug>.html`), the RSC segment payloads (`**/__next.*.txt`) that client navigation fetches,
   `build-info.json`, `publication-state.json`, `feed.xml`, `sitemap.xml`, `robots.txt`, `404.html`. All
   routes are static (`dynamicParams = false`, `force-static` route handlers).
+- A page keeps whatever the build wrote until the next build, which only a change of code or content starts. What
+  depends on the day, such as the year in the footer
+  ([`CurrentYear.tsx`](../src/components/CurrentYear.tsx)), is therefore set in the visitor's browser.
 - The Worker has no script (`wrangler.toml` has no `main`). Requests for static assets are free and do not
   count as Worker requests or CPU. `html_handling = "auto-trailing-slash"` serves
   `/blog` from `blog.html`; the trailing-slash form of every canonical page and feed path (`/blog/`,
