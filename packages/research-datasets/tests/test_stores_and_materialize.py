@@ -1379,6 +1379,84 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
         self.assertEqual(int(fstore.snap_post_1d_ready_ns[0]), int(cal.closes[25]))
         self.assertAlmostEqual(float(fstore.snap_post_1d_ret[0]), 0.20, places=4)
 
+    def test_one_day_of_a_wide_universe_is_built_in_asset_batches(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from research_datasets import fundamentals_derived
+        from research_datasets.feature_groups import GroupBuildContext
+
+        day = date(2025, 6, 2)
+        assets = [f"{i:08x}-0000-4000-8000-{i:012x}" for i in range(300)]
+        # Every tenth security is a second share class of the issuer before it.
+        ciks = [f"{i - 1 if i % 10 == 9 else i:010d}" for i in range(1, 301)]
+        facts = [
+            {
+                "fact_id": f"f-{cik}",
+                "cik": cik,
+                "metric": "revenue",
+                "taxonomy": "us-gaap",
+                "tag": "Revenues",
+                "unit": "USD",
+                "currency": "USD",
+                "value": str(1000 + int(cik)),
+                "period_start": "2025-01-01",
+                "period_end": "2025-03-31",
+                "period_kind": "quarter",
+                "form": "10-Q",
+                "accession": f"a-{cik}",
+                "filed": "2025-05-01",
+                "public_at": "2025-05-01T12:00:00Z",
+                "public_date": "2025-05-01",
+                "public_time_precision": "second",
+                "observed_at": "2025-05-01T12:00:00Z",
+                "content_first_seen_at": "2025-05-01T12:00:00Z",
+                "observation_sequence": 1,
+                "is_retracted": False,
+            }
+            for cik in sorted(set(ciks[::40]))
+        ]
+        ver = _SyntheticVersion(
+            calendar=_nyse_sessions(day, 2),
+            universe=[
+                {"asset_id": a, "symbol": f"S{i}", "cik": c, "issuer_mapping_status": "verified"}
+                for i, (a, c) in enumerate(zip(assets, ciks, strict=True))
+            ],
+            families={"fundamentals": pd.DataFrame(facts)},
+            prices_adj=pd.DataFrame(),
+            prices_raw=pd.DataFrame(),
+        )
+        frame = pd.DataFrame(
+            {
+                "asset_id": assets,
+                "signal_session": day.isoformat(),
+                "entry_session": "2025-06-03",
+                "decision_at": pd.Timestamp("2025-06-03T12:00:00Z"),
+            }
+        ).sample(frac=1.0, random_state=7, ignore_index=True)
+        stores = SimpleNamespace(anchors=SimpleNamespace(frame=frame), prices=SimpleNamespace(sessions=()))
+        ctx = GroupBuildContext(version=ver, stores=stores, time_policy="public_reconstructed")  # type: ignore[arg-type]
+
+        batches = ctx.asset_batches()
+        self.assertEqual([len(names) <= 256 for names, _ in batches], [True, True])
+        self.assertEqual(sorted(np.concatenate([pos for _, pos in batches]).tolist()), list(range(300)))
+        cik_of = dict(zip(assets, ciks, strict=True))
+        issuers = [{cik_of[a] for a in names} for names, _ in batches]
+        self.assertFalse(issuers[0] & issuers[1])
+
+        whole = fundamentals_derived.derived_fundamentals(
+            ver,
+            ctx.samples,
+            time_policy="public_reconstructed",
+            stale_after_days={"q": 180, "i": 180, "ttm": 180, "fy": 460},
+        )
+        real = fundamentals_derived.derived_fundamentals
+        with patch.object(fundamentals_derived, "derived_fundamentals", side_effect=real) as build:
+            batched = ctx.derived_fundamentals()
+        self.assertEqual([len(c.args[1]) for c in build.call_args_list], [256, 44])
+        self.assertTrue(whole["revenue_q_value"].notna().any())
+        pd.testing.assert_frame_equal(batched, whole, check_exact=True)
+
     def test_build_earnings_pead_sue_masks_stale_and_old_sue(self) -> None:
         from unittest.mock import patch
 

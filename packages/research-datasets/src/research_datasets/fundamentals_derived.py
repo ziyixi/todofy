@@ -64,6 +64,13 @@ class _StateRow(NamedTuple):
 
 STATE_COLUMNS = _StateRow._fields
 
+DROP_REASONS: tuple[str, ...] = (
+    "dropped_unknown_clock_versions",
+    "dropped_invalid_clock_versions",
+    "dropped_unmapped_tags",
+    "dropped_unit_mismatch",
+)
+
 FISCAL_QUARTER_COLUMNS: tuple[str, ...] = (
     "cik",
     "concept",
@@ -363,23 +370,34 @@ def _ordered_fact_versions(chains: Mapping[tuple[str, str], list[FactVersion]], 
     return normalized
 
 
+def _drop_totals(
+    drops: Mapping[tuple[str, str], int], issuer_drops: Counter[tuple[str, str]] | None = None
+) -> dict[str, int]:
+    """Dropped rows by reason; ``issuer_drops`` takes the counts per ``(cik, reason)`` in."""
+    if issuer_drops is not None:
+        issuer_drops.update(drops)
+    totals = dict.fromkeys(DROP_REASONS, 0)
+    for (_cik, reason), count in drops.items():
+        totals[reason] += count
+    return totals
+
+
 def normalize_facts(
     facts: pd.DataFrame,
     *,
     time_policy: str,
     source_timezones: Mapping[str, str] | None = None,
     concepts: Collection[str] | None = None,
+    issuer_drops: Counter[tuple[str, str]] | None = None,
 ) -> tuple[list[FactVersion], dict[str, int]]:
-    """Normalize raw ``fundamentals`` rows into clock-filtered ``FactVersion`` items."""
+    """Normalize raw ``fundamentals`` rows into clock-filtered ``FactVersion`` items.
+
+    ``issuer_drops`` also collects the dropped counts per ``(cik, reason)``.
+    """
     clocks.policy(time_policy)
-    stats = {
-        "dropped_unknown_clock_versions": 0,
-        "dropped_invalid_clock_versions": 0,
-        "dropped_unmapped_tags": 0,
-        "dropped_unit_mismatch": 0,
-    }
+    drops: Counter[tuple[str, str]] = Counter()
     if facts is None or facts.empty:
-        return [], stats
+        return [], _drop_totals(drops)
 
     allowed_concepts = None if concepts is None else set(concepts)
     work, public_ns_arr, declared_invalid_arr, available_ns_arr = _fact_clock_inputs(
@@ -421,7 +439,7 @@ def normalize_facts(
 
         resolved = _resolve_concept_and_rank(taxonomies[idx], tags[idx], metrics[idx])
         if resolved is None:
-            stats["dropped_unmapped_tags"] += 1
+            drops[cik, "dropped_unmapped_tags"] += 1
             continue
         concept, tax_s, tag_s, tag_rank = resolved
         if allowed_concepts is not None and concept.name not in allowed_concepts:
@@ -430,7 +448,7 @@ def normalize_facts(
         retracted = bool(retracted_list[idx]) if pd.notna(retracted_list[idx]) else False
         unit_norm = _normalize_unit(concept, units[idx], currencies[idx])
         if unit_norm is None and not retracted:
-            stats["dropped_unit_mismatch"] += 1
+            drops[cik, "dropped_unit_mismatch"] += 1
             continue
         unit_s, currency_s = unit_norm if unit_norm is not None else ("", "")
 
@@ -446,10 +464,10 @@ def normalize_facts(
         pub_ns = int(public_ns_arr[idx])
         avail_ns = int(available_ns_arr[idx])
         if bool(declared_invalid_arr[idx]):
-            stats["dropped_invalid_clock_versions"] += 1
+            drops[cik, "dropped_invalid_clock_versions"] += 1
             continue
         if avail_ns == clocks.NAT:
-            stats["dropped_unknown_clock_versions"] += 1
+            drops[cik, "dropped_unknown_clock_versions"] += 1
             continue
 
         dec_val, raw_str = _fact_decimal(values[idx], retracted)
@@ -499,7 +517,7 @@ def normalize_facts(
         )
         chains.setdefault((cik, fact_id), []).append(version)
 
-    return _ordered_fact_versions(chains, time_policy), stats
+    return _ordered_fact_versions(chains, time_policy), _drop_totals(drops, issuer_drops)
 
 
 @dataclass(frozen=True)
@@ -2979,11 +2997,14 @@ _STATE_TEXT_COLUMNS = (
 )
 
 
-def _load_cached_states(parquet_path: Path, meta_path: Path) -> pd.DataFrame | None:
+def _load_cached_states(
+    parquet_path: Path, meta_path: Path, *, ciks: Sequence[str] | None = None
+) -> pd.DataFrame | None:
+    """A cached state frame, or only its rows of ``ciks``."""
     if not parquet_path.is_file() or not meta_path.is_file():
         return None
     try:
-        frame = pd.read_parquet(parquet_path)
+        frame = pd.read_parquet(parquet_path, filters=None if ciks is None else [("cik", "in", list(ciks))])
         meta = json.loads(meta_path.read_text("utf-8"))
     except Exception:  # noqa: BLE001
         return None
@@ -3036,6 +3057,72 @@ def _save_cached_states(frame: pd.DataFrame, parquet_path: Path, meta_path: Path
         tmp_meta.replace(meta_path)
     except OSError:
         return
+
+
+class _IssuerStates(NamedTuple):
+    """State frames of some issuers, with the diagnostics that belong to each of them."""
+
+    covered: set[str]
+    frames: list[pd.DataFrame]
+    annual_only_steps: dict[str, Sequence[Sequence[Any]]]
+    drops: Counter[tuple[str, str]]
+
+
+def _state_request_path(parquet_path: Path, target_views: Sequence[str] | None) -> Path:
+    """Beside a cached frame: which issuers it covers. The name holds the views, so equal views are found by name."""
+    views_key = json.dumps("ALL" if target_views is None else list(target_views))
+    views_digest = hashlib.sha256(views_key.encode("utf-8")).hexdigest()[:16]
+    return parquet_path.with_name(f"{parquet_path.stem}.{views_digest}.request.json")
+
+
+def _save_state_request(path: Path, ciks: Sequence[str], drops: Mapping[tuple[str, str], int]) -> None:
+    by_cik: dict[str, dict[str, int]] = {}
+    for (cik, reason), count in sorted(drops.items()):
+        by_cik.setdefault(cik, {})[reason] = int(count)
+    try:
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps({"ciks": list(ciks), "dropped": by_cik}) + "\n", "utf-8")
+        tmp.replace(path)
+    except OSError:
+        return
+
+
+def _cached_issuer_states(parquet_path: Path, target_views: Sequence[str] | None, ciks: Sequence[str]) -> _IssuerStates:
+    """What earlier requests for the same views already derived for ``ciks``.
+
+    An issuer's states follow from its own facts and split events alone, so its rows are
+    the same whichever other issuers were asked for with it. Other views are not reused:
+    the concepts they load decide an issuer's fiscal calendar.
+    """
+    found = _IssuerStates(set(), [], {}, Counter())
+    wanted = set(ciks)
+    pattern = _state_request_path(parquet_path, target_views).name.removeprefix(parquet_path.stem)
+    for request_path in sorted(parquet_path.parent.glob(f"*{pattern}")):
+        open_ciks = wanted - found.covered
+        if not open_ciks:
+            break
+        try:
+            request = json.loads(request_path.read_text("utf-8"))
+            here = sorted(open_ciks.intersection(request["ciks"]))
+            dropped = request["dropped"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if not here:
+            continue
+        entry = request_path.with_name(request_path.name.removesuffix(pattern))
+        frame = _load_cached_states(Path(f"{entry}.parquet"), Path(f"{entry}.meta.json"), ciks=here)
+        if frame is None:
+            continue
+        steps = frame.attrs.get("annual_only_steps", {})
+        found.covered.update(here)
+        if not frame.empty:
+            found.frames.append(frame)
+        for cik in here:
+            if cik in steps:
+                found.annual_only_steps[cik] = steps[cik]
+            for reason, count in dropped.get(cik, {}).items():
+                found.drops[cik, reason] += count
+    return found
 
 
 def _cik_batches_for_facts(
@@ -3118,15 +3205,55 @@ def fundamental_states(
         if cached is not None:
             return cached
 
-    totals = {
-        "dropped_unknown_clock_versions": 0,
-        "dropped_invalid_clock_versions": 0,
-        "dropped_unmapped_tags": 0,
-        "dropped_unit_mismatch": 0,
-    }
-    annual_only_steps: dict[str, list[tuple[int, bool]]] = {}
-    manifest: Mapping[str, Any] = {}
+    wanted = None if ciks is None else sorted({c for c in (_valid_cik(x) for x in ciks) if c is not None})
+    known = _IssuerStates(set(), [], {}, Counter())
+    if cache_paths is not None and wanted:
+        known = _cached_issuer_states(cache_paths[0], target_views, wanted)
+    missing = ciks if not known.covered else [c for c in wanted or () if c not in known.covered]
+    derived = (
+        _derive_issuer_states(
+            version_or_material,
+            time_policy=time_policy,
+            ciks=missing,
+            target_views=target_views,
+            base_needed=base_needed,
+        )
+        if missing is None or len(missing) or not known.covered
+        else None
+    )
+    parts = [known] if derived is None else [known, derived]
+    drops: Counter[tuple[str, str]] = Counter()
+    steps: dict[str, Sequence[Sequence[Any]]] = {}
+    for part in parts:
+        drops.update(part.drops)
+        steps.update(part.annual_only_steps)
+    manifest, _ = _extract_manifest_and_universe(version_or_material)
+    result = _join_state_frames(
+        [frame for part in parts for frame in part.frames],
+        time_policy=time_policy,
+        stats=_drop_totals(drops),
+        limitations=[
+            *manifest.get("limitations", []),
+            "Derived fundamentals (single quarters, TTM, YoY) are computed from as-filed XBRL facts.",
+        ],
+        annual_only_steps=steps,
+    )
+    if cache_paths is not None and derived is not None:
+        _save_cached_states(result, *cache_paths)
+        if wanted and derived.covered <= set(wanted):
+            _save_state_request(_state_request_path(cache_paths[0], target_views), wanted, drops)
+    return result
 
+
+def _derive_issuer_states(
+    version_or_material: Any,
+    *,
+    time_policy: str,
+    ciks: Sequence[str] | None,
+    target_views: Sequence[str] | None,
+    base_needed: set[str] | None,
+) -> _IssuerStates:
+    """Replay every filing of ``ciks``, one issuer after another; ``covered`` names the issuers with facts."""
     # When computing annual-only detection accurately under concept projection,
     # include revenue_total/total_assets if needed; base_needed=None reads all.
     norm_concepts = (
@@ -3134,24 +3261,22 @@ def fundamental_states(
         if base_needed is None
         else (set(base_needed) | {"revenue_total", "revenue_contracts", "net_income_parent"})
     )
+    out = _IssuerStates(set(), [], {}, Counter())
     split_events_by_cik = _cik_split_events(version_or_material, ciks)
-    cik_batches = _cik_batches_for_facts(version_or_material, ciks, batch_size=128)
-    batch_frames: list[pd.DataFrame] = []
-    for cik_batch in cik_batches:
+    for cik_batch in _cik_batches_for_facts(version_or_material, ciks, batch_size=128):
         manifest, frames = _iter_fact_frames(version_or_material, cik_batch)
         zones = manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
         by_cik_buffer: dict[str, list[FactVersion]] = {}
         for chunk in frames:
             if chunk is None or chunk.empty:
                 continue
-            versions, stats = normalize_facts(
+            versions, _ = normalize_facts(
                 chunk,
                 time_policy=time_policy,
                 source_timezones=zones,
                 concepts=norm_concepts,
+                issuer_drops=out.drops,
             )
-            for key, count in stats.items():
-                totals[key] = totals.get(key, 0) + count
             for fact in versions:
                 by_cik_buffer.setdefault(fact.cik, []).append(fact)
             versions.clear()
@@ -3165,13 +3290,14 @@ def fundamental_states(
             split_fn = (lambda d0, d1, _evs=evs: _split_ratio_between(_evs, d0, d1)) if evs else None
             machine = IssuerStateMachine(cik, target_views=target_views, split_factor_fn=split_fn)
             machine.ingest(issuer_versions)
+            out.covered.add(cik)
             batch_rows.extend(machine.rows)
             if machine.annual_only_steps:
-                annual_only_steps[cik] = machine.annual_only_steps
+                out.annual_only_steps[cik] = machine.annual_only_steps
             del issuer_versions, machine
         by_cik_buffer.clear()
         if batch_rows:
-            batch_frames.append(
+            out.frames.append(
                 _format_state_frame(
                     batch_rows,
                     time_policy=time_policy,
@@ -3181,49 +3307,40 @@ def fundamental_states(
                 )
             )
             batch_rows.clear()
+    return out
 
-    limitations = [
-        *manifest.get("limitations", []),
-        "Derived fundamentals (single quarters, TTM, YoY) are computed from as-filed XBRL facts.",
-    ]
-    if not batch_frames:
-        result = _format_state_frame(
-            [],
-            time_policy=time_policy,
-            stats=totals,
-            limitations=limitations,
-            annual_only_steps=annual_only_steps,
+
+def _join_state_frames(
+    frames: list[pd.DataFrame],
+    *,
+    time_policy: str,
+    stats: Mapping[str, int],
+    limitations: Sequence[str],
+    annual_only_steps: Mapping[str, Sequence[Sequence[Any]]],
+) -> pd.DataFrame:
+    """One frame, in the order and dtypes a single pass over all its issuers gives."""
+    steps = {k: annual_only_steps[k] for k in sorted(annual_only_steps)}
+    if not frames:
+        return _format_state_frame(
+            [], time_policy=time_policy, stats=stats, limitations=limitations, annual_only_steps=steps
         )
-    elif len(batch_frames) == 1:
-        result = batch_frames[0]
-        result.attrs.update(
-            time_policy=time_policy,
-            derivation_version=DERIVATION_VERSION,
-            dropped_counts=dict(totals),
-            limitations=list(limitations),
-            annual_only_steps={
-                k: [[int(ns), bool(flag)] for ns, flag in steps] for k, steps in sorted(annual_only_steps.items())
-            },
-        )
+    if len(frames) == 1:
+        result = frames[0]
     else:
-        result = pd.concat(batch_frames, ignore_index=True)
-        batch_frames.clear()
+        result = pd.concat(frames, ignore_index=True)
+        frames.clear()
         result["status"] = pd.Categorical(result["status"], categories=list(FUNDAMENTAL_STATUSES))
         for col in ("cik", "view", "basis", "tag", "currency"):
             result[col] = result[col].astype("category")
         result.sort_values(["cik", "view", "available_at"], kind="mergesort", inplace=True)
         result.reset_index(drop=True, inplace=True)
-        result.attrs.update(
-            time_policy=time_policy,
-            derivation_version=DERIVATION_VERSION,
-            dropped_counts=dict(totals),
-            limitations=list(limitations),
-            annual_only_steps={
-                k: [[int(ns), bool(flag)] for ns, flag in steps] for k, steps in sorted(annual_only_steps.items())
-            },
-        )
-    if cache_paths is not None:
-        _save_cached_states(result, *cache_paths)
+    result.attrs.update(
+        time_policy=time_policy,
+        derivation_version=DERIVATION_VERSION,
+        dropped_counts=dict(stats),
+        limitations=list(limitations),
+        annual_only_steps={k: [[int(ns), bool(flag)] for ns, flag in seq] for k, seq in steps.items()},
+    )
     return result
 
 

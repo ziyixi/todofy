@@ -141,7 +141,7 @@ class GroupBuildContext:
         self._shares_cache: pd.Series | None = None
         self._mcap_cache: pd.Series | None = None
         self._derived_cache: dict[tuple[Any, ...], pd.DataFrame] = {}
-        self._batches_cache: dict[tuple[int, int], list[tuple[list[str], np.ndarray]]] = {}
+        self._batches_cache: dict[int, list[tuple[list[str], np.ndarray]]] = {}
         # Group diagnostics surfaced in the materialize report (only when a group writes one).
         self.report: dict[str, Any] = {}
         # Set by materialize: reads an already-verified part of a built group, or None.
@@ -180,11 +180,9 @@ class GroupBuildContext:
             self._samples_cache = af[[*KEYS, "decision_at"]].copy()
         return self._samples_cache
 
-    def asset_batches(
-        self, *, batch_size: int = 256, chunk_threshold: int = 100_000
-    ) -> list[tuple[list[str], np.ndarray]]:
-        """Group sample row positions into CIK-coherent asset batches on large panels."""
-        key = (int(batch_size), int(chunk_threshold))
+    def asset_batches(self, *, batch_size: int = 256) -> list[tuple[list[str], np.ndarray]]:
+        """Group sample row positions into CIK-coherent asset batches on wide panels."""
+        key = int(batch_size)
         if key not in self._batches_cache:
             samples = self.samples
             aids = samples["asset_id"].astype(str).tolist()
@@ -192,7 +190,7 @@ class GroupBuildContext:
             for idx, aid in enumerate(aids):
                 by_asset.setdefault(aid, []).append(idx)
             unique_assets = list(by_asset)
-            if len(samples) <= chunk_threshold or len(unique_assets) <= batch_size:
+            if len(unique_assets) <= batch_size:
                 self._batches_cache[key] = [(unique_assets, np.arange(len(samples), dtype=np.int64))]
             else:
                 cik_map: dict[str, str] = {}
@@ -247,7 +245,10 @@ class GroupBuildContext:
             # Group into CIK-ordered ~256-asset batches on large panels so raw SEC
             # FactVersion/StateRow working sets stay bounded (< 300 MB) and each batch
             # reads a nearly disjoint slice of CIK-indexed fundamentals Parquet parts.
-            if len(samples) > 100_000 and "fundamentals" in self.families:
+            # One day of a wide universe has few rows but the filings of every issuer, so the
+            # number of assets counts too; only large panels keep ages in 32 bit.
+            wide = len(samples) > 100_000 or samples["asset_id"].nunique() > 256
+            if wide and "fundamentals" in self.families:
                 aids = samples["asset_id"].astype(str).tolist()
                 by_asset: dict[str, list[int]] = {}
                 for idx_r, aid in enumerate(aids):
@@ -273,7 +274,7 @@ class GroupBuildContext:
                         provenance=False,
                     )
                     for col_n in sub_d.columns:
-                        if col_n.endswith("_age_days"):
+                        if len(samples) > 100_000 and col_n.endswith("_age_days"):
                             sub_d[col_n] = sub_d[col_n].astype(np.float32)
                     chunks.append(sub_d)
                     if hasattr(self.version, "clear_cache"):
