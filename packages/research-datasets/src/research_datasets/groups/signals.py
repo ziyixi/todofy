@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from .. import clocks
+from ..constants import MCAP_BOUND_USD, MIN_PLAUSIBLE_MARKET_CAP_USD
 from ..feature_groups import GroupBuildContext, register_feature_group
 from .price import _effective_level, _rolling_mean, _rolling_std, _select_at_anchors
 
@@ -1315,9 +1316,8 @@ def build_stock_macro_interactions(
         mc_raw = pd.to_numeric(af["market_cap_usd"], errors="coerce").to_numpy(
             dtype=np.float64
         )
-        size_char = np.where(
-            np.isfinite(mc_raw) & (mc_raw > 0.0), np.log(mc_raw), ldv_row
-        )
+        valid_cap = np.isfinite(mc_raw) & (mc_raw >= MIN_PLAUSIBLE_MARKET_CAP_USD) & (mc_raw <= MCAP_BOUND_USD)
+        size_char = np.log(mc_raw, where=valid_cap, out=np.asarray(ldv_row, dtype=np.float64).copy())
     else:
         size_char = ldv_row
 

@@ -147,12 +147,22 @@ consecutive server training-bundle builds without changing `bundle.json` keys or
   rows in bounded-memory 2-way streaming chunks, producing output bit-for-bit identical to a cold rebuild. Any historical
   mutation, recipe/operator change, schema expansion, or corrupted prior shard falls back cleanly to a cold rebuild.
 
-Reuse index v3 records the inputs classified in `training_reuse.FAMILY_USES`. A v2 index requires a cold build.
+Reuse index v4 records the inputs classified in `training_reuse.FAMILY_USES`. Earlier indexes require a cold build.
 Time-stamped feature records use the reader's time policy and the last included decision, normally 06:00 New York on
 the next session, inclusive. Historical mappings and membership retain their effective dates. While loading prices
 the reader saves terminal settlements separately. Label checks include those settlements through their last possible
 exit, and a later settlement leaves an earlier checkpoint eligible. A changed input can still leave a shorter
 verified prefix available. The index version does not change the feature or label formulas.
+
+### 2.11.3 Share count units and market value bounds
+
+Each statement snapshot groups split-adjusted share counts by scale. Distinct period ends, agreement with income
+per share and a majority of concepts at a shared end date break ties in that order. With equal support, neither
+group rescales the other. A later report can resolve the tie only for subsequent snapshots.
+
+Anchor values outside USD 1 million to 20 trillion are missing. At USD 50 billion and above, a value over 10,000
+times positive 21-day average dollar volume (floor USD 100,000) is also missing. The next build uses new parts
+while previously saved bundles remain readable.
 
 ### 2.11.2 Nested source changes and delisting coverage
 

@@ -31,7 +31,7 @@ from .raw_diagnostics import _sec_available_ns
 from .release_features import _avail_series, _sec_public_series
 from .stores import Anchors, EventStore, FundStore, MacroStore, PriceStore, Stores
 
-REUSE_INDEX_SCHEMA_VERSION = 3
+REUSE_INDEX_SCHEMA_VERSION = 4
 DEFAULT_REUSE_TAIL_SESSIONS = 120
 MAX_SESSION_CHECKPOINTS = 16
 
