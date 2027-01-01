@@ -66,8 +66,9 @@ QWEN = "Qwen/Qwen3-Embedding-4B"
 OTHER_MODEL = "other/model-x"
 
 # Digest of "group:builder_hash" lines for the enabled default-recipe groups, captured
-# with the 2.11.3 size input bounds. Cache keys also cover the installed package.
-DEFAULT_OPERATOR_HASH_DIGEST = "e42dbd470a53658987d2cfb0f74170b6e93e07b1442e97f4fc9da7380f607852"
+# with the 2.11.3 size input bounds and the price groups in blocks of securities. Cache keys
+# also cover the installed package.
+DEFAULT_OPERATOR_HASH_DIGEST = "75654aa7b0bdc3cbd5ed5f936408c826616bb221415b6126bae7bf8ed49e58da"
 
 
 def _default_builder_hash_lines() -> list[str]:

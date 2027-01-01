@@ -170,6 +170,16 @@ SDK uses this in two ways, and both give the output of a serial cold build byte 
 
 Feature groups work on 256 assets at a time whenever a panel is wider than that, also for a single day.
 
+### Memory of a training bundle build
+
+What a build holds in memory does not grow with the number of securities where that can be avoided. The price table is
+a file from the start. A feature that needs only a security's own history and the benchmark's is built for 255
+securities at a time (`groups/blocks.py`, `@by_asset_blocks`), and the risk labels read their daily tables the same way.
+On synthetic prices of 13,681 securities and 2,767 sessions each of these steps took 0.1 to 0.25 GiB above the loaded
+store, where whole tables took 1.5 to 2.6 GiB. A new group that reads whole price channels takes the decorator too, or,
+when it compares securities with each other, splits off the part that does not, as `peer_spillover` does. The values do
+not depend on the block size: `tests/test_asset_blocks.py` compares them bit by bit.
+
 ### 2.11.3 Share count units and market value bounds
 
 Each statement snapshot groups split-adjusted share counts by scale. Distinct period ends, agreement with income

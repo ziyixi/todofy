@@ -900,9 +900,11 @@ def _build_store_components(
     if _preloaded_price_store is not None:
         pstore = _preloaded_price_store
     else:
-        pstore = build_price_store(version, all_assets, cal.days, benchmark_id=bench_id, max_date=max_d)
-        # Persist PriceStore immediately and reopen memory-mapped so FundStore/EventStore
-        # builds do not stack their RSS on top of the 570 MB writable PriceStore array.
+        pstore = build_price_store(
+            version, all_assets, cal.days, benchmark_id=bench_id, max_date=max_d, directory=stores_dir
+        )
+        # Persist PriceStore immediately and reopen it read-only and memory-mapped, so that
+        # the FundStore and EventStore builds do not stack their memory on top of it.
         pstore.save(stores_dir)
         del pstore
         _clear_version_cache(version)

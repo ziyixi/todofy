@@ -705,6 +705,21 @@ def welch_beta_252d(
     before regressing on ``r_m``. Sessions with ``< min_periods`` valid bars fall back to
     the same-day cross-sectional median beta.
     """
+    beta = _welch_slopes(ret, mkt_ret, rf_daily, bar_invalid=bar_invalid, window=window, min_periods=min_periods)
+    _fill_with_day_median(beta)
+    return beta
+
+
+def _welch_slopes(
+    ret: np.ndarray,
+    mkt_ret: np.ndarray,
+    rf_daily: np.ndarray | None,
+    *,
+    bar_invalid: np.ndarray | None,
+    window: int,
+    min_periods: int,
+) -> np.ndarray:
+    """Each security's own Welch beta, NaN where it has too few valid bars."""
     r_arr = np.asarray(ret, dtype=np.float64)
     n_assets, n_sess = r_arr.shape
     out = np.full((n_assets, n_sess), np.nan, dtype=np.float64)
@@ -747,15 +762,16 @@ def welch_beta_252d(
             ok = (cnt >= mp) & (denom > 1e-12)
             sub_out[ok] = numer[ok] / denom[ok]
         out[a0:a1] = sub_out
+    return out
 
-    # Cross-sectional median fallback per day for newly listed / <min_periods stocks
-    for t in range(n_sess):
-        col = out[:, t]
+
+def _fill_with_day_median(beta: np.ndarray) -> None:
+    """Cross-sectional median fallback per day for newly listed / <min_periods stocks, in place."""
+    for t in range(beta.shape[1]):
+        col = beta[:, t]
         fin = np.isfinite(col)
         if fin.any() and not fin.all():
-            med = float(np.median(col[fin]))
-            out[~fin, t] = med
-    return out
+            beta[~fin, t] = float(np.median(col[fin]))
 
 
 def residual_vol_63d(
@@ -770,6 +786,22 @@ def residual_vol_63d(
     floor_quantile: float = 0.10,
 ) -> np.ndarray:
     """Causal 63d daily residual return volatility with cross-sectional floor protection."""
+    vol = _residual_vols(ret, mkt_ret, beta, rf_daily, bar_invalid=bar_invalid, window=window, min_periods=min_periods)
+    _raise_to_day_quantile(vol, floor_quantile)
+    return vol
+
+
+def _residual_vols(
+    ret: np.ndarray,
+    mkt_ret: np.ndarray,
+    beta: np.ndarray,
+    rf_daily: np.ndarray | None,
+    *,
+    bar_invalid: np.ndarray | None,
+    window: int,
+    min_periods: int,
+) -> np.ndarray:
+    """Each security's own residual volatility, before the day's floor."""
     r_arr = np.asarray(ret, dtype=np.float64)
     b_arr = np.asarray(beta, dtype=np.float64)
     n_assets, n_sess = r_arr.shape
@@ -816,15 +848,18 @@ def residual_vol_63d(
             resid_var = np.maximum(0.0, v_yy - 2.0 * b_sub * c_xy + (b_sub**2) * v_xx)
             sub_out[ok] = np.sqrt(resid_var[ok])
         out[a0:a1] = sub_out
-
-    if 0.0 < floor_quantile < 1.0:
-        for t in range(n_sess):
-            col = out[:, t]
-            fin = np.isfinite(col) & (col > 0.0)
-            if fin.any():
-                floor_t = float(np.quantile(col[fin], floor_quantile))
-                out[fin, t] = np.maximum(col[fin], floor_t)
     return out
+
+
+def _raise_to_day_quantile(vol: np.ndarray, quantile: float) -> None:
+    """Lift every positive volatility to at least that day's ``quantile`` over all securities, in place."""
+    if not 0.0 < quantile < 1.0:
+        return
+    for t in range(vol.shape[1]):
+        col = vol[:, t]
+        fin = np.isfinite(col) & (col > 0.0)
+        if fin.any():
+            vol[fin, t] = np.maximum(col[fin], float(np.quantile(col[fin], quantile)))
 
 
 def norm_ppf_vec(p: np.ndarray) -> np.ndarray:
@@ -936,64 +971,82 @@ def gauss_rank_cross_section(
     return out
 
 
+def _returns_and_invalid(price_store: Any, assets: slice) -> tuple[np.ndarray, np.ndarray]:
+    """Daily returns and the ``bar_invalid`` channel of a few securities, as float64 in memory."""
+    return (
+        price_store.channel("ret_1d")[assets].astype(np.float64),
+        price_store.channel("bar_invalid")[assets].astype(np.float64),
+    )
+
+
+def _bad_bars(bar_invalid: np.ndarray) -> np.ndarray:
+    return np.isfinite(bar_invalid) & (bar_invalid > 0.5)
+
+
+def _beta_and_residual_vol(
+    price_store: Any, mkt_ret: np.ndarray, rf_arr: np.ndarray, sessions: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Floored Welch beta and residual volatility ``[N_assets, len(sessions)]`` at the session positions only.
+
+    A security's own part needs its whole history, which is read for ``_CHUNK`` securities at a time. The day's median
+    and floor need all securities, but only on the days that are asked for.
+    """
+    n_assets, n_sess = price_store.data.shape[:2]
+    chunks = [slice(a0, min(n_assets, a0 + _CHUNK)) for a0 in range(0, n_assets, _CHUNK)]
+    beta = np.empty((n_assets, len(sessions)), dtype=np.float64)
+    for assets in chunks:
+        ret, invalid = _returns_and_invalid(price_store, assets)
+        slopes = _welch_slopes(ret, mkt_ret, rf_arr, bar_invalid=invalid, window=252, min_periods=200)
+        beta[assets] = slopes[:, sessions]
+    _fill_with_day_median(beta)
+    vol = np.empty_like(beta)
+    for assets in chunks:
+        ret, invalid = _returns_and_invalid(price_store, assets)
+        daily_beta = np.full((len(ret), n_sess), np.nan, dtype=np.float64)
+        daily_beta[:, sessions] = beta[assets]
+        own = _residual_vols(ret, mkt_ret, daily_beta, rf_arr, bar_invalid=invalid, window=63, min_periods=42)
+        vol[assets] = own[:, sessions]
+    _raise_to_day_quantile(vol, 0.10)
+    return beta, vol
+
+
 def _excess_return_prefixes(
-    ret: np.ndarray, mkt_ret: np.ndarray, rf_arr: np.ndarray, bad_mask: np.ndarray, chunk: int
+    ret: np.ndarray, mkt_ret: np.ndarray, rf_arr: np.ndarray, bad_mask: np.ndarray
 ) -> tuple[np.ndarray, ...]:
-    n_assets, n_sess = ret.shape
-    # Prefix sums of daily excess returns & market excess returns (chunked to limit peak RAM)
+    """Prefix sums of daily excess returns & market excess returns."""
     rm = mkt_ret - rf_arr
     rm_fin = np.isfinite(rm)[None, :]
-    rm_row = np.where(rm_fin, rm[None, :], 0.0)
-    rc_csum = np.zeros((n_assets, n_sess + 1), dtype=np.int32)
-    rx_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
-    ry_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
-    rxx_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
-    ryy_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
-    rxy_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
-    for a0 in range(0, n_assets, chunk):
-        a1 = min(n_assets, a0 + chunk)
-        ri = np.where(bad_mask[a0:a1], np.nan, ret[a0:a1] - rf_arr[None, :])
-        rv_ok = np.isfinite(ri) & rm_fin
-        rx = np.where(rv_ok, rm_row, 0.0)
-        ry = np.where(rv_ok, ri, 0.0)
-        np.cumsum(rv_ok.astype(np.int32), axis=1, out=rc_csum[a0:a1, 1:])
-        np.cumsum(rx, axis=1, out=rx_csum[a0:a1, 1:])
-        np.cumsum(ry, axis=1, out=ry_csum[a0:a1, 1:])
-        np.cumsum(rx * rx, axis=1, out=rxx_csum[a0:a1, 1:])
-        np.cumsum(ry * ry, axis=1, out=ryy_csum[a0:a1, 1:])
-        np.cumsum(rx * ry, axis=1, out=rxy_csum[a0:a1, 1:])
-    return rc_csum, rx_csum, ry_csum, rxx_csum, ryy_csum, rxy_csum
+    ri = np.where(bad_mask, np.nan, ret - rf_arr[None, :])
+    rv_ok = np.isfinite(ri) & rm_fin
+    rx = np.where(rv_ok, np.where(rm_fin, rm[None, :], 0.0), 0.0)
+    ry = np.where(rv_ok, ri, 0.0)
+    return _prefix_sums(rv_ok.astype(np.int32)), *(_prefix_sums(v) for v in (rx, ry, rx * rx, ry * ry, rx * ry))
 
 
-def _volume_and_levels(price_store: Any, bad_mask: np.ndarray, chunk: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    n_assets, n_sess = bad_mask.shape
-    # Trailing 21d mean dollar volume & prefix sums (chunked)
-    dv_cnt_csum = np.zeros((n_assets, n_sess + 1), dtype=np.int32)
-    dv_sum_csum = np.zeros((n_assets, n_sess + 1), dtype=np.float64)
-    close_ch = price_store.channel("close_raw")
-    vol_ch = price_store.channel("volume_raw")
-    for a0 in range(0, n_assets, chunk):
-        a1 = min(n_assets, a0 + chunk)
-        c_sub = close_ch[a0:a1].astype(np.float64)
-        v_sub = vol_ch[a0:a1].astype(np.float64)
-        ok_dv = ~bad_mask[a0:a1] & np.isfinite(c_sub) & (c_sub > 0.0) & np.isfinite(v_sub) & (v_sub >= 0.0)
-        dvol = np.where(ok_dv, c_sub * v_sub, 0.0)
-        np.cumsum(ok_dv.astype(np.int32), axis=1, out=dv_cnt_csum[a0:a1, 1:])
-        np.cumsum(dvol, axis=1, out=dv_sum_csum[a0:a1, 1:])
+def _prefix_sums(values: np.ndarray) -> np.ndarray:
+    """``out[:, t]`` is the sum of the first ``t`` sessions."""
+    out = np.zeros((values.shape[0], values.shape[1] + 1), dtype=values.dtype)
+    np.cumsum(values, axis=1, out=out[:, 1:])
+    return out
 
+
+def _volume_and_levels(
+    price_store: Any, assets: slice, bad_mask: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Prefix counts and sums of dollar volume, and the clean level matrix, of a few securities."""
+    close = price_store.channel("close_raw")[assets].astype(np.float64)
+    volume = price_store.channel("volume_raw")[assets].astype(np.float64)
+    ok_dv = ~bad_mask & np.isfinite(close) & (close > 0.0) & np.isfinite(volume) & (volume >= 0.0)
     # Clean level matrix (float32 suffices for drawdown ratios, 50% smaller)
-    tr_ch = price_store.channel("tr_index")
-    adj_ch = price_store.channel("close_adj")
-    lvl = np.full((n_assets, n_sess), np.nan, dtype=np.float32)
-    for a0 in range(0, n_assets, chunk):
-        a1 = min(n_assets, a0 + chunk)
-        tr_sub = tr_ch[a0:a1]
-        adj_sub = adj_ch[a0:a1]
-        has_tr = np.any(np.isfinite(tr_sub) & (tr_sub > 0.0), axis=1, keepdims=True)
-        sub_l = np.where(has_tr, tr_sub, adj_sub)
-        bad_l = bad_mask[a0:a1] | ~(np.isfinite(sub_l) & (sub_l > 0.0))
-        lvl[a0:a1] = np.where(bad_l, np.nan, sub_l).astype(np.float32)
-    return dv_cnt_csum, dv_sum_csum, lvl
+    tr = price_store.channel("tr_index")[assets]
+    has_tr = np.any(np.isfinite(tr) & (tr > 0.0), axis=1, keepdims=True)
+    lvl = np.where(has_tr, tr, price_store.channel("close_adj")[assets])
+    bad_l = bad_mask | ~(np.isfinite(lvl) & (lvl > 0.0))
+    return (
+        _prefix_sums(ok_dv.astype(np.int32)),
+        _prefix_sums(np.where(ok_dv, close * volume, 0.0)),
+        np.where(bad_l, np.nan, lvl).astype(np.float32),
+    )
 
 
 def _forward_risk_targets(
@@ -1062,6 +1115,56 @@ def _forward_risk_targets(
     return fwd_rvol, fwd_rel_dvol, fwd_max_dd
 
 
+def _risk_targets(
+    price_store: Any,
+    ai: np.ndarray,
+    si: np.ndarray,
+    in_cut: Mapping[int, np.ndarray],
+    *,
+    beta_row: np.ndarray,
+    mkt_ret: np.ndarray,
+    rf_arr: np.ndarray,
+) -> dict[int, tuple[np.ndarray, ...]]:
+    """Forward risk targets of every horizon in ``in_cut``, read for ``_CHUNK`` securities at a time."""
+    out = {h: tuple(np.full(len(ai), np.nan, dtype=np.float64) for _ in range(3)) for h in in_cut}
+    used = np.flatnonzero(np.logical_or.reduce(list(in_cut.values()))) if in_cut else np.zeros(0, dtype=np.int64)
+    used = used[np.argsort(ai[used] // _CHUNK, kind="stable")]
+    for rows in np.split(used, np.flatnonzero(np.diff(ai[used] // _CHUNK)) + 1):
+        if not len(rows):
+            continue
+        first = int(ai[rows[0]]) // _CHUNK * _CHUNK
+        assets = slice(first, first + _CHUNK)
+        ret, invalid = _returns_and_invalid(price_store, assets)
+        bad_mask = _bad_bars(invalid)
+        excess_prefixes = _excess_return_prefixes(ret, mkt_ret, rf_arr, bad_mask)
+        volume_and_levels = _volume_and_levels(price_store, assets, bad_mask)
+        for h, inside in in_cut.items():
+            found = _forward_risk_targets(
+                h,
+                ai[rows] - first,
+                si[rows],
+                beta_row[rows],
+                entry=si[rows] + 1,
+                end=si[rows] + h,
+                in_cut=inside[rows],
+                excess_prefixes=excess_prefixes,
+                volume_and_levels=volume_and_levels,
+            )
+            for whole, part in zip(out[h], found, strict=True):
+                whole[rows] = part
+    return out
+
+
+def _market_returns(price_store: Any, benchmark_idx: int) -> np.ndarray:
+    """The benchmark's daily returns, or without one the mean of all securities, over valid bars."""
+    if 0 <= benchmark_idx < len(price_store.data):
+        ret, invalid = _returns_and_invalid(price_store, slice(benchmark_idx, benchmark_idx + 1))
+        return np.where(_bad_bars(invalid), np.nan, ret)[0]
+    ret, invalid = _returns_and_invalid(price_store, slice(None))
+    with np.errstate(invalid="ignore"):
+        return np.nanmean(np.where(_bad_bars(invalid), np.nan, ret), axis=0)
+
+
 def attach_risk_adjusted_labels(
     labels_df: pd.DataFrame,
     anchors_frame: pd.DataFrame,
@@ -1080,17 +1183,8 @@ def attach_risk_adjusted_labels(
         return result
 
     n_assets, n_sess = price_store.data.shape[0], price_store.data.shape[1]
-    ret = price_store.channel("ret_1d").astype(np.float64)
-    bar_inv = price_store.channel("bar_invalid").astype(np.float64)
-    bad_mask = np.isfinite(bar_inv) & (bar_inv > 0.5)
-
     b_idx = price_store.benchmark_idx if benchmark_idx is None else int(benchmark_idx)
-    if 0 <= b_idx < n_assets:
-        mkt_ret = ret[b_idx].copy()
-        mkt_ret[bad_mask[b_idx]] = np.nan
-    else:
-        with np.errstate(invalid="ignore"):
-            mkt_ret = np.nanmean(np.where(bad_mask, np.nan, ret), axis=0)
+    mkt_ret = _market_returns(price_store, b_idx)
 
     rf_arr = np.zeros(n_sess, dtype=np.float64)
     if rf_daily is not None:
@@ -1098,27 +1192,17 @@ def attach_risk_adjusted_labels(
         k_rf = min(len(raw_rf), n_sess)
         rf_arr[:k_rf] = np.where(np.isfinite(raw_rf[:k_rf]), raw_rf[:k_rf], 0.0)
 
-    beta_mat = welch_beta_252d(ret, mkt_ret, rf_arr, bar_invalid=bar_inv, window=252, min_periods=200)
-    rvol_mat = residual_vol_63d(
-        ret,
-        mkt_ret,
-        beta_mat,
-        rf_arr,
-        bar_invalid=bar_inv,
-        window=63,
-        min_periods=42,
-        floor_quantile=0.10,
-    )
-
     ai = anchors_frame["asset_idx"].to_numpy(dtype=np.int64, copy=False)
     si = anchors_frame["session_idx"].to_numpy(dtype=np.int64, copy=False)
     in_bounds = (ai >= 0) & (ai < n_assets) & (si >= 0) & (si < n_sess)
 
     beta_row = np.full(n_rows, np.nan, dtype=np.float64)
     rvol_row = np.full(n_rows, np.nan, dtype=np.float64)
-    beta_row[in_bounds] = beta_mat[ai[in_bounds], si[in_bounds]]
-    rvol_row[in_bounds] = rvol_mat[ai[in_bounds], si[in_bounds]]
-    del beta_mat, rvol_mat
+    signal_sessions, signal_pos = np.unique(si[in_bounds], return_inverse=True)
+    beta, rvol = _beta_and_residual_vol(price_store, mkt_ret, rf_arr, signal_sessions)
+    beta_row[in_bounds] = beta[ai[in_bounds], signal_pos]
+    rvol_row[in_bounds] = rvol[ai[in_bounds], signal_pos]
+    del beta, rvol
     result["welch_beta_252d"] = beta_row
     result["resid_vol_63d"] = rvol_row
 
@@ -1133,11 +1217,9 @@ def attach_risk_adjusted_labels(
     log_rf_csum = np.zeros(n_sess + 1, dtype=np.float64)
     np.cumsum(np.log1p(np.clip(rf_arr, -0.5, 1.0)), out=log_rf_csum[1:])
 
-    chunk = 256
-    excess_prefixes = _excess_return_prefixes(ret, mkt_ret, rf_arr, bad_mask, chunk)
-    del ret, bar_inv
-    volume_and_levels = _volume_and_levels(price_store, bad_mask, chunk)
-    del bad_mask
+    entry = si + 1
+    in_cut = {int(h): in_bounds & (entry >= 0) & (si + int(h) <= last_idx) for h in horizons}
+    risk = _risk_targets(price_store, ai, si, in_cut, beta_row=beta_row, mkt_ret=mkt_ret, rf_arr=rf_arr)
 
     is_bench = (
         anchors_frame["is_benchmark"].fillna(False).to_numpy(dtype=bool)
@@ -1162,18 +1244,13 @@ def attach_risk_adjusted_labels(
             else pair_ok
         )
 
-        entry = si + 1
-        end = si + h_int
-        in_cut = in_bounds & (entry >= 0) & (end <= last_idx)
-
+        inside = in_cut[h_int]
         rf_h = np.full(n_rows, np.nan, dtype=np.float64)
-        if in_cut.any():
-            e_ic = entry[in_cut]
-            x_ic = end[in_cut]
-            rf_h[in_cut] = np.expm1(log_rf_csum[x_ic + 1] - log_rf_csum[e_ic])
+        if inside.any():
+            rf_h[inside] = np.expm1(log_rf_csum[si[inside] + h_int + 1] - log_rf_csum[entry[inside]])
 
         beta_adj = np.where(
-            pair_ok & in_cut & np.isfinite(beta_row) & np.isfinite(rf_h),
+            pair_ok & inside & np.isfinite(beta_row) & np.isfinite(rf_h),
             (a_ret - rf_h) - beta_row * (b_ret - rf_h),
             np.nan,
         )
@@ -1183,20 +1260,9 @@ def attach_risk_adjusted_labels(
             beta_adj / sigma_h,
             np.nan,
         )
-        gr_rank = gauss_rank_cross_section(ir_ret, sessions_col, trainable & ~is_bench & in_cut)
+        gr_rank = gauss_rank_cross_section(ir_ret, sessions_col, trainable & ~is_bench & inside)
 
-        fwd_rvol, fwd_rel_dvol, fwd_max_dd = _forward_risk_targets(
-            h_int,
-            ai,
-            si,
-            beta_row,
-            entry=entry,
-            end=end,
-            in_cut=in_cut,
-            excess_prefixes=excess_prefixes,
-            volume_and_levels=volume_and_levels,
-        )
-
+        fwd_rvol, fwd_rel_dvol, fwd_max_dd = risk[h_int]
         result[f"h{h_int}_rf_return"] = rf_h
         result[f"h{h_int}_beta_adj_return"] = beta_adj
         result[f"h{h_int}_ir_return"] = ir_ret
