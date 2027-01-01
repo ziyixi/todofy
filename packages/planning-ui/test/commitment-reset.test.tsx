@@ -35,7 +35,9 @@ it("moves the next reset from Committed's title row, and back to its Sunday", as
   const trigger = committed.getByRole('button', { name: 'Resets Sun, Oct 18' });
   expect(trigger.classList.contains('is-moved')).toBe(false);
   fireEvent.click(trigger);
-  expect(panel().getByText(/As Sun, Oct 18 begins, .* Those chosen on Sat, Oct 17 stay\./u)).toBeTruthy();
+  expect(
+    panel().getByText(/As Sun, Oct 18 begins, .* Those chosen on Sat, Oct 17 stay\. Later resets are on Sundays\./u),
+  ).toBeTruthy();
   // Nothing to go back to, and neither today nor a day past four weeks can be chosen.
   expect(panel().queryByRole('button', { name: /^Back to/u })).toBeNull();
   expect(
@@ -52,7 +54,7 @@ it("moves the next reset from Committed's title row, and back to its Sunday", as
   expect(move.mock.calls).toEqual([['2026-10-25', '']]);
   expect(moved.classList.contains('is-moved')).toBe(true);
 
-  await waitFor(() => expect((moved as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect(moved.getAttribute('aria-disabled')).toBeNull());
   fireEvent.click(moved);
   fireEvent.click(panel().getByRole('button', { name: 'Back to Sun, Oct 18' }));
   await committed.findByRole('button', { name: 'Resets Sun, Oct 18' });

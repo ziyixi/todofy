@@ -421,8 +421,8 @@ export function resetWords(language: Language) {
       resets: (date: string) => `${date} 0 点重置`,
       change: '改这一次重置的日期',
       title: '下一次重置',
-      what: (date: string, before: string) => `${date} 0 点，没做完的承诺回到本周待选；${before}当天选的承诺留下。`,
-      after: '之后还是每周日。',
+      what: (date: string, before: string) =>
+        `${date} 0 点，没做完的承诺回到本周待选；${before}当天选的承诺留下。再往后还是每周日。`,
       back: (date: string) => `改回 ${date}`,
       // The weekly review's fifth line.
       nextWeek: '下周承诺与目标',
@@ -438,8 +438,7 @@ export function resetWords(language: Language) {
     change: 'Change the day of this reset',
     title: 'Next weekly reset',
     what: (date: string, before: string) =>
-      `As ${date} begins, unfinished commitments go back to Week. Those chosen on ${before} stay.`,
-    after: 'After that, every Sunday.',
+      `As ${date} begins, unfinished commitments go back to Week. Those chosen on ${before} stay. Later resets are on Sundays.`,
     back: (date: string) => `Back to ${date}`,
     // The weekly review's fifth line.
     nextWeek: "Next week's commitments and goals",

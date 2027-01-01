@@ -73,19 +73,15 @@ private struct CommitmentResetPanel: View {
                 MonthGrid(month: shown, today: today, selected: date,
                           allowed: TaskDates.shift(today, days: 1)...TaskDates.shift(today, days: WeeklyReset.maxDays), pick: pick)
             }
-            Rectangle().fill(Palette.line).frame(height: 1)
-            HStack(spacing: 8) {
-                Text("After that, every Sunday.").font(.system(size: 12)).foregroundStyle(Palette.muted)
-                Spacer(minLength: 0)
-                if date != usual {
-                    Button(WeeklyReset.back(usual, today: today)) { pick(usual) }.buttonStyle(.kitLink)
-                }
+            if date != usual {
+                Rectangle().fill(Palette.line).frame(height: 1)
+                Button(WeeklyReset.back(usual, today: today)) { pick(usual) }.buttonStyle(.kitLink)
+                    .padding(.horizontal, 6)
+                    .padding(.bottom, 2)
             }
-            .padding(.horizontal, 6)
-            .padding(.bottom, 2)
         }
         .padding(10)
-        .frame(width: 284)
+        .frame(width: 266)
         .glass()
         .auditSurface("plan.reset")
     }

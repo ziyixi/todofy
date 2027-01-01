@@ -146,7 +146,7 @@ Start ahead 接受真实 Deadline 前 0–365 天，按 Tasks 的账户日期及
 
 ### 下一次每周重置
 
-Committed 的标题行右端写着未完成的承诺下一次什么时候回到 Week，例如“1月3日周日 0 点重置”／`Resets Sun, Jan 3`；Review 和 Week 都有（`CommitmentReset.tsx`，数据是 GetPlan 的 `commitment_reset`，Worker 还没有这一项时不显示）。点开是一个小面板：一句话说明那天 0 点会发生什么、前一天选的承诺留下，下面是月历，可选明天到 28 天内的一天，选中就保存并关上（UpdateCommitmentReset，带 etag，同一天重发不再写）。改过的日期用强调色，面板底部多一个“改回 1月3日周日”。只改这一次，之后仍是每周日；周目标、GTD 的周和日历不跟着动。规则见 [Tasks 设计](../../../tasks/docs/design.md#the-next-weekly-reset)。
+Committed 的标题行右端写着未完成的承诺下一次什么时候回到 Week，例如“1月3日周日 0 点重置”／`Resets Sun, Jan 3`；Review 和 Week 都有（`CommitmentReset.tsx`，数据是 GetPlan 的 `commitment_reset`，Worker 还没有这一项时不显示）。点开是一个小面板：几句话说明那天 0 点会发生什么、前一天选的承诺留下、再往后还是每周日，下面是月历，可选明天到 28 天内的一天，选中就保存并关上（UpdateCommitmentReset，带 etag，同一天重发不再写）。改过的日期用强调色，面板底部多一个“改回 1月3日周日”。只改这一次，之后仍是每周日；周目标、GTD 的周和日历不跟着动。规则见 [Tasks 设计](../../../tasks/docs/design.md#the-next-weekly-reset)。
 
 ### 周六选择留到下周
 

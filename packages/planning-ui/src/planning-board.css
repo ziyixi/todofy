@@ -130,13 +130,8 @@
   line-height: 1.45;
 }
 .planning-reset-foot {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
   padding: 8px 6px 2px;
   border-top: 1px solid var(--pc-separator);
-  color: var(--pc-muted);
-  font-size: 12px;
 }
 
 .plus-root .planning-complete {

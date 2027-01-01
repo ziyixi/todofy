@@ -24,6 +24,7 @@ interface Props {
  * that one reset. The ones after it stay on Sundays.
  */
 export function CommitmentReset({ plan, language, busy, run, actions }: Props) {
+  // Only marked while a write runs (aria-disabled): a disabled button would drop the focus that closing gives back.
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const { reset } = plan;
@@ -49,8 +50,8 @@ export function CommitmentReset({ plan, language, busy, run, actions }: Props) {
         aria-haspopup="dialog"
         aria-expanded={open}
         title={text.change}
-        disabled={busy}
-        onClick={() => setOpen(!open)}
+        aria-disabled={busy || undefined}
+        onClick={() => !busy && setOpen(!open)}
       >
         <RotateCcw size={12} aria-hidden="true" />
         {text.resets(day(reset.date))}
@@ -78,14 +79,13 @@ export function CommitmentReset({ plan, language, busy, run, actions }: Props) {
             today={plan.today}
             label={text.title}
           />
-          <div className="planning-reset-foot">
-            <span>{text.after}</span>
-            {moved && (
+          {moved && (
+            <div className="planning-reset-foot">
               <button type="button" className="pc-link" onClick={() => move(reset.usualDate)}>
                 {text.back(day(reset.usualDate))}
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </Popover>
       </KitLanguageScope>
     </>

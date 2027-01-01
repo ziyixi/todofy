@@ -15,7 +15,7 @@
 
   "mail": {"web": "7b02b7e0a71163ad", "mac": "19b3c6f085467c36", "one_sided": "web: Web now uses the host error formatter for mail category saves. Mac already uses describeError."},
 
-  "plan": {"web": "5e0990366e717102", "mac": "cd90ae322b779046"},
+  "plan": {"web": "e273e73cfac5fcf1", "mac": "46c950d8e6a858a5"},
 
   "settings": {"web": "486f80d09e2ef91b", "mac": "aa776e668ede750f", "one_sided": "mac: The Mac named the summary's hour in the Mac's own language; the web's is in English already"},
 
