@@ -181,9 +181,10 @@ class IssuerPoolTest(unittest.TestCase):
             (cgroup / "memory.max").write_text("max\n")
             self.assertEqual(issuer_pool.free_memory_mib(meminfo=meminfo, cgroup=cgroup), 8000)
             (cgroup / "memory.max").write_text(f"{4096 * 2**20}\n")
-            (cgroup / "memory.current").write_text(f"{3000 * 2**20}\n")
-            (cgroup / "memory.stat").write_text(f"anon 1\ninactive_file {500 * 2**20}\n")
-            self.assertEqual(issuer_pool.free_memory_mib(meminfo=meminfo, cgroup=cgroup), 1596)
+            self.assertEqual(issuer_pool.free_memory_mib(meminfo=meminfo, cgroup=cgroup), 0)
+            stat = {"anon": 2000, "file": 900, "shmem": 300, "kernel": 250, "slab_reclaimable": 50}
+            (cgroup / "memory.stat").write_text("".join(f"{k} {v * 2**20}\n" for k, v in stat.items()))
+            self.assertEqual(issuer_pool.free_memory_mib(meminfo=meminfo, cgroup=cgroup), 4096 - 2500)
             self.assertEqual(issuer_pool.free_memory_mib(meminfo=Path(tmp) / "none", cgroup=cgroup), 0)
         room = issuer_pool.RESERVE_MIB + 2 * issuer_pool.WORKER_MIB
         for free, cores, tasks, workers in (
