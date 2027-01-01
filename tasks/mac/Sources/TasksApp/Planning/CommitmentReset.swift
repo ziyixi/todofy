@@ -63,7 +63,7 @@ private struct CommitmentResetPanel: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Next weekly reset").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
                 Text(WeeklyReset.what(date, today: today))
-                    .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                    .font(.system(size: 12)).foregroundStyle(Palette.muted).lineSpacing(2.5)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 6)
