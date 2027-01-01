@@ -387,10 +387,12 @@ class TrainingContractGoldenTests(unittest.TestCase):
             training_contract.recipe_contract(),
         )
 
-    def test_feature_group_builders_of_2_8_4_are_unchanged(self) -> None:
+    def test_original_group_set_with_2_11_3_market_value_bounds(self) -> None:
         expected = self.golden["operator_hashes"]
         self.assertEqual(len(expected["groups"]), 27)
-        self.assertEqual(training_contract.operator_hash_contract(expected["groups"]), expected)
+        # Keep the original fixture intact. Version 2.11.3 bounds the size input to the macro interactions.
+        current = training_contract.operator_hash_contract(expected["groups"])
+        self.assertEqual(current["digest"], "7389a7b1d9378a74a928056348d999ce009d53024573e9f06e7bef4bb5aabd90")
 
     def test_default_server_bundle_columns_meta_and_values_are_frozen(self) -> None:
         fixtures = self.golden["fixtures"]
@@ -1380,7 +1382,7 @@ class UniquenessWeightTests(unittest.TestCase):
 
 class VersionAndExportTests(unittest.TestCase):
     def test_version_and_public_names(self) -> None:
-        self.assertEqual(research_datasets.__version__, "2.11.2")
+        self.assertEqual(research_datasets.__version__, "2.11.3")
         for name in (
             "DailyReturnsPanel",
             "daily_returns_panel",

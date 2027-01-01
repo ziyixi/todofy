@@ -47,7 +47,7 @@ from . import clocks
 from . import fundamentals_derived as _fund
 from . import sec_events as _sec_events
 from .cells import object_cells
-from .constants import MCAP_BOUND_USD
+from .constants import MCAP_BOUND_USD, MIN_PLAUSIBLE_MARKET_CAP_USD
 from .price_reader import projected_prices as _projected_prices
 
 # The package exports a function named ``industry``; bind the module explicitly.
@@ -73,7 +73,6 @@ BUNDLE_RAW_DIAGNOSTIC_COLUMNS: tuple[str, ...] = (
     "raw_earn_days_until_next",
     "raw_veto_non_reliance_365d",
 )
-MIN_PLAUSIBLE_MARKET_CAP_USD = 1.0e6
 # Same upper bound the label and risk helpers use for size weighting.
 MAX_PLAUSIBLE_MARKET_CAP_USD = float(MCAP_BOUND_USD)
 EARN_NEXT_BASES: tuple[str, ...] = tuple(_sec_events.NEXT_BASES)
