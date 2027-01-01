@@ -1197,7 +1197,8 @@ def _materialize_labels(
 ) -> pd.DataFrame:
     labels_path = stores_dir / f"labels_{'_'.join(map(str, horizons))}.parquet"
     if labels_path.is_file():
-        y_df = pq.read_table(labels_path).to_pandas()
+        # A computed frame takes its keys from the anchors, and a bundle file records the type they have.
+        y_df = pq.read_table(labels_path).to_pandas().astype({key: anchors.frame[key].dtype for key in KEYS})
     else:
         y_df = _compute_labels(
             version,
