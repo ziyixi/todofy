@@ -179,12 +179,12 @@
           "verified_at": "2027-01-01T21:01:54Z"
         },
         "c034e5e1c379cbd6": {
-          "action": "deferred",
+          "action": "released",
           "desired": "be2fd07050f4339504273b2624d592ee7fd39229",
-          "reason": "busy",
-          "run_id": "53248017764",
-          "source": "00a5f7175fbdc1a3295c2acbc276bb5036344c61",
-          "verified_at": "2027-01-02T04:31:34Z"
+          "reason": "changed",
+          "run_id": "53299311419",
+          "source": "be2fd07050f4339504273b2624d592ee7fd39229",
+          "verified_at": "2027-01-02T12:50:25Z"
         },
         "c27a5a9b5d99f1e1": {
           "action": "unchanged",
@@ -202,9 +202,9 @@
         }
       },
       "released_source": "2f7d61542d39fe97e76e10e716f7be550523a017",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/53287441191",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/53299311419",
       "source": "2f7d61542d39fe97e76e10e716f7be550523a017",
-      "verified_at": "2027-01-02T11:00:40Z"
+      "verified_at": "2027-01-02T12:53:38Z"
     },
     "recall": {
       "kind": "worker",
