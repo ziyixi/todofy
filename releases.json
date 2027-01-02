@@ -172,7 +172,7 @@
       "private_units": {
         "b1d258fae267e79d": {
           "action": "unchanged",
-          "desired": "6a13259dc9e30954de6f4b61054af2338ffb7eda",
+          "desired": "e725f5369eff8e9ab1603534dece8f121161c3ab",
           "reason": "unchanged",
           "run_id": "53198449750",
           "source": "8fcc3249a25d158f0a63edc813504b6a2177c491",
@@ -180,15 +180,15 @@
         },
         "c034e5e1c379cbd6": {
           "action": "released",
-          "desired": "6a13259dc9e30954de6f4b61054af2338ffb7eda",
+          "desired": "e725f5369eff8e9ab1603534dece8f121161c3ab",
           "reason": "changed",
-          "run_id": "53219737023",
-          "source": "6a13259dc9e30954de6f4b61054af2338ffb7eda",
-          "verified_at": "2027-01-02T00:05:33Z"
+          "run_id": "53225099225",
+          "source": "e725f5369eff8e9ab1603534dece8f121161c3ab",
+          "verified_at": "2027-01-02T00:53:07Z"
         },
         "c27a5a9b5d99f1e1": {
           "action": "unchanged",
-          "desired": "6a13259dc9e30954de6f4b61054af2338ffb7eda",
+          "desired": "e725f5369eff8e9ab1603534dece8f121161c3ab",
           "reason": "unchanged",
           "run_id": "53198449750",
           "source": "8fcc3249a25d158f0a63edc813504b6a2177c491",
@@ -201,16 +201,10 @@
           "conclusion": "success"
         }
       },
-      "released_source": "807381dbb0efb4f01ad78de10ce94b2b7dba31c7",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/53219737023",
-      "source": "807381dbb0efb4f01ad78de10ce94b2b7dba31c7",
-      "unverified": {
-        "created_at": "2027-01-02T00:47:20Z",
-        "run_id": 53225099225,
-        "source": "534aaf399bdc3e4bdeba69e13f3cdf79939a38e1",
-        "state": "in_progress"
-      },
-      "verified_at": "2027-01-02T00:08:08Z"
+      "released_source": "534aaf399bdc3e4bdeba69e13f3cdf79939a38e1",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/53225099225",
+      "source": "534aaf399bdc3e4bdeba69e13f3cdf79939a38e1",
+      "verified_at": "2027-01-02T00:55:39Z"
     },
     "recall": {
       "kind": "worker",
