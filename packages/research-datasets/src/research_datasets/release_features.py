@@ -7,7 +7,7 @@ import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -352,6 +352,46 @@ def _prior_revenue(
     return matches[0] if len(matches) == 1 and matches[0] > 0 else math.nan
 
 
+class _ReleaseDocument(NamedTuple):
+    document_id: str
+    avail_ns: int
+    public_ns: int
+    eligible: bool
+    order: tuple[int, bool, str]  # the first in this order speaks for the release
+
+
+def _documents_by_release(docs: pd.DataFrame) -> dict[tuple[str, str], list[_ReleaseDocument]]:
+    def texts(name: str, missing: str) -> list[str]:
+        if name not in docs.columns:
+            return [missing] * len(docs)
+        return docs[name].fillna(missing).astype(str).tolist()
+
+    documents: dict[tuple[str, str], list[_ReleaseDocument]] = {}
+    for cik, accession, unnamed, sequence, document_id, avail_ns, public_ns, role, capture in zip(
+        docs["cik"].tolist(),
+        docs["accession"].tolist(),
+        docs["document_id"].isna().tolist(),
+        docs["sequence"].tolist(),
+        docs["document_id"].tolist(),
+        docs["_avail_ns"].tolist(),
+        docs["_public_ns"].tolist(),
+        texts("role", "") if "role" in docs.columns else texts("role", "press_release"),
+        texts("capture_status", "captured"),
+        strict=True,
+    ):
+        if pd.isna(accession):
+            continue
+        document = _ReleaseDocument(
+            document_id=str(document_id),
+            avail_ns=int(avail_ns),
+            public_ns=int(public_ns),
+            eligible=role in _ELIGIBLE_ROLES and capture == "captured",
+            order=(int(sequence), unnamed, str(document_id)),
+        )
+        documents.setdefault((str(cik), str(accession)), []).append(document)
+    return documents
+
+
 def _releases_by_cik(
     docs_df: pd.DataFrame | None, unique_ciks: Sequence[str], policy: str, cal_cutoffs: np.ndarray
 ) -> dict[str, list[dict[str, Any]]]:
@@ -372,46 +412,20 @@ def _releases_by_cik(
             if "sequence" not in docs.columns:
                 docs["sequence"] = 1
             docs["sequence"] = pd.to_numeric(docs["sequence"], errors="coerce").fillna(999).astype(int)
-            for (cik, accession), grp in docs.groupby(["cik", "accession"], sort=False):
-                role_col = (
-                    grp["role"].fillna("").astype(str)
-                    if "role" in grp.columns
-                    else pd.Series("press_release", index=grp.index)
+            for (cik, accession), rows in _documents_by_release(docs).items():
+                eligible = [row for row in rows if row.eligible]
+                chosen = min(eligible, key=lambda row: row.order) if eligible else None
+                avail_ns = chosen.avail_ns if chosen else min(row.avail_ns for row in rows)
+                releases_by_cik.setdefault(cik, []).append(
+                    {
+                        "accession": accession,
+                        "document_id": chosen.document_id if chosen else "",
+                        "avail_ns": avail_ns,
+                        "public_ns": chosen.public_ns if chosen else min(row.public_ns for row in rows),
+                        "first_sess_idx": int(np.searchsorted(cal_cutoffs, avail_ns, side="left")),
+                        "captured": chosen is not None,
+                    }
                 )
-                cap_col = (
-                    grp["capture_status"].fillna("captured").astype(str)
-                    if "capture_status" in grp.columns
-                    else pd.Series("captured", index=grp.index)
-                )
-                eligible = grp[role_col.isin(_ELIGIBLE_ROLES) & (cap_col == "captured")]
-                avail_ns = int(grp["_avail_ns"].min())
-                pub_ns = int(grp["_public_ns"].min())
-                first_sess_idx = int(np.searchsorted(cal_cutoffs, avail_ns, side="left")) if len(cal_cutoffs) else 0
-                if not eligible.empty:
-                    chosen = eligible.sort_values(["sequence", "document_id"], kind="stable").iloc[0]
-                    releases_by_cik.setdefault(str(cik), []).append(
-                        {
-                            "accession": str(accession),
-                            "document_id": str(chosen["document_id"]),
-                            "avail_ns": int(chosen["_avail_ns"]),
-                            "public_ns": int(chosen["_public_ns"]),
-                            "first_sess_idx": int(np.searchsorted(cal_cutoffs, int(chosen["_avail_ns"]), side="left"))
-                            if len(cal_cutoffs)
-                            else 0,
-                            "captured": True,
-                        }
-                    )
-                else:
-                    releases_by_cik.setdefault(str(cik), []).append(
-                        {
-                            "accession": str(accession),
-                            "document_id": "",
-                            "avail_ns": avail_ns,
-                            "public_ns": pub_ns,
-                            "first_sess_idx": first_sess_idx,
-                            "captured": False,
-                        }
-                    )
     for rels in releases_by_cik.values():
         rels.sort(key=lambda item: (item["avail_ns"], item["accession"]))
     return releases_by_cik
