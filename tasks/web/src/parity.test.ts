@@ -175,7 +175,9 @@ interface QuickFixture {
 it("lists Plan's Quick tasks as the fixtures say", () => {
   const file = fixture<QuickFixture>('quick-tasks');
   const tasks = file.tasks.map(
-    ({ flags, ...task }) => ({ ...task, title: task.id, planningFlags: flags }) as unknown as PlanningTask,
+    ({ flags, priority, ...task }) =>
+      // As planning-ui's api.ts reads it: Plan's highest is 4.
+      ({ ...task, title: task.id, planningFlags: flags, priority: 5 - priority }) as unknown as PlanningTask,
   );
   const plan = { tasks, timezone: 'UTC' };
   expect(quickTasks(plan, file.today).map((task) => task.id)).toEqual(file.quick);

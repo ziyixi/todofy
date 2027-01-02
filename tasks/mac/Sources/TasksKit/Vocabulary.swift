@@ -7,6 +7,11 @@ public typealias TaskLabel = TasksApi.Label
 public typealias SavedFilter = TasksApi.SavedFilter
 public typealias Catalog = TasksApi.Catalog
 
+extension TaskItem {
+    /// Where its priority sorts: 1 is the highest, and a task without one is normal, 4.
+    public var priorityRank: Int { priority == 0 ? 4 : priority }
+}
+
 /// The fields a task's details write (tasks/web/src/api.ts TASK_EDIT_FIELDS).
 public let taskEditFields = [
     "title", "description", "project_id", "section_id", "parent_id", "label_ids", "priority", "due_date",
