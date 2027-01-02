@@ -2525,7 +2525,7 @@ class IssuerStateMachine:
             name, period = key[0], (key[1], key[2])
             changed.add(name)
             keys_of.setdefault(name, []).append(period)
-            if (value := self._evaluate_base(*key)) is not None:
+            if key in self.by_period and (value := self._evaluate_base(*key)) is not None:
                 self._base[name][period] = value
         self._stale.clear()
 
