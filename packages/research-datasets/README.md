@@ -179,7 +179,8 @@ process takes the last group of the recipe first, while the build comes from the
 when the build gets there is done by the build. It needs more than two cores and 1.75 GiB of the same memory. Where that
 is not enough for both, as in a container of 8 GiB, the issuer processes go first and this one starts before the next
 group once they are done. It knows only the built-in groups, so a build with groups of the caller's own does without
-it, and so does a build inside a daemon process. A group that reads another group's part or the statement states does not belong on that list.
+it, and so does a build inside a daemon process. A group that reads another group's part or the statement states does
+not belong on that list.
 
 Feature groups work on 256 assets at a time whenever a panel is wider than that, also for a single day.
 
