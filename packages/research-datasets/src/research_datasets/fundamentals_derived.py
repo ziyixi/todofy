@@ -3341,6 +3341,9 @@ def _join_state_frames(
     else:
         result = pd.concat(frames, ignore_index=True)
         frames.clear()
+        # A frame without any text in such a column holds it under another dtype, which the joined one would take over.
+        for col in ("raw_value", "accessions"):
+            result[col] = pd.Series([v if isinstance(v, str) else None for v in result[col]], index=result.index)
         result["status"] = pd.Categorical(result["status"], categories=list(FUNDAMENTAL_STATUSES))
         for col in ("cik", "view", "basis", "tag", "currency"):
             result[col] = result[col].astype("category")

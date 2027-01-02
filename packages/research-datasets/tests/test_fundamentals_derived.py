@@ -2093,6 +2093,19 @@ class TrailingAndFiscalQuartersTest(unittest.TestCase):
                 ),
                 make_fact(f"no-{i}", "NoSuchTag", "1", "2025-01-01", "2025-03-31", cik=cik),
             ]
+        # Only the second issuer has the quarter a year before.
+        rows.append(
+            make_fact(
+                "rev-ago",
+                "Revenues",
+                "90",
+                "2024-01-01",
+                "2024-03-31",
+                cik=ciks[1],
+                accession="acc-ago",
+                public_at="2024-05-01T12:00:00Z",
+            )
+        )
         policy, views = "public_reconstructed", ("revenue_q", "revenue_ttm")
         replayed: list[str] = []
         real = IssuerStateMachine.ingest
@@ -2129,6 +2142,13 @@ class TrailingAndFiscalQuartersTest(unittest.TestCase):
             replayed.clear()
             states(warm, ciks[:2], ("revenue_q",))
             self.assertEqual(replayed, ciks[:2])
+            # An issuer without any value in a view leaves the dtypes of the joined frame alone.
+            growth = ("revenue_q_yoy",)
+            for cik in ciks[:2]:
+                states(warm, [cik], growth)
+            fresh = states(cold, ciks[:2], growth)
+            self.assertEqual(fresh.groupby("cik", observed=True)["raw_value"].count().to_list(), [0, 1])
+            pd.testing.assert_frame_equal(states(warm, ciks[:2], growth), fresh, check_exact=True)
             # An entry that cannot be read is derived again.
             for path in Path(tmp).rglob("*.parquet"):
                 path.write_bytes(b"broken")

@@ -354,6 +354,7 @@ def admission(event: dict) -> set[Observation]:
             "open",
             "freeze_window",
             "production_execution_active",
+            "research_execution_active",
             "weekly_freeze_queued",
             "weekly_freezing",
             "weekly_awaiting_archive",
