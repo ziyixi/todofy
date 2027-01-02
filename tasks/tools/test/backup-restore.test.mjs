@@ -91,6 +91,7 @@ function seed(db) {
       ('2026-W42','created','t-done',5,7),('2026-W41','unknown','',4,NULL);
     INSERT INTO task_inbox_routes(source,project_id,updated_at) VALUES('home','work',6);
     INSERT INTO reminder_settings VALUES('settings',1,15,0,7);
+    INSERT INTO commitment_reset VALUES('reset','2026-10-19','2026-11-01','2026-11-02',2,3,6);
     INSERT INTO task_inbox_days(source,day,requests) VALUES('home','2026-10-19',2),('watch','2026-10-19',1);
   `);
   db.prepare("INSERT INTO tasks(id,title,description,created_at,updated_at) VALUES('t-nul','NUL',?,1,1)").run(
@@ -230,7 +231,8 @@ test('a backup round-trips with its ids, revisions, sequences and labels, and a 
     assert.equal(target.prepare("SELECT sequence FROM completions WHERE id='c-new'").get().sequence, 10);
   }));
 
-const BEFORE_REMINDERS = RESTORE_ORDER.filter((name) => name !== 'reminder_settings');
+const BEFORE_RESET = RESTORE_ORDER.filter((name) => name !== 'commitment_reset');
+const BEFORE_REMINDERS = BEFORE_RESET.filter((name) => name !== 'reminder_settings');
 const BEFORE_GTD_REPORT = BEFORE_REMINDERS.filter((name) => !GTD_REPORT_TABLES.includes(name));
 const BEFORE_GOALS = BEFORE_GTD_REPORT.filter((name) => !GOAL_TABLES.includes(name));
 const BEFORE_MAIL_GTD = BEFORE_GOALS.filter((name) => !MAIL_GTD_TABLES.includes(name));
@@ -246,6 +248,17 @@ test('a backup before reminder preferences keeps all older tables and leaves pre
       assert.equal(target.prepare('SELECT count(*) AS n FROM reminder_settings').get().n, 0);
     },
     { tables: BEFORE_REMINDERS },
+  ));
+
+test('a backup before the first movable reset leaves the resets on Sundays', () =>
+  withBackup(
+    (root, source) => {
+      const target = migrated();
+      target.exec(restoreSql(readBackup(root)).sql);
+      for (const table of BEFORE_RESET) assert.deepEqual(dump(target)[table], dump(source)[table], table);
+      assert.equal(target.prepare('SELECT count(*) AS n FROM commitment_reset').get().n, 0);
+    },
+    { tables: BEFORE_RESET },
   ));
 
 test('a backup made before Goals restores empty goal tables and unset task and Bet links', () =>
@@ -552,7 +565,7 @@ test('the CLI restores and verifies a backup made before the Focus tables', () =
       assert.equal(passed.status, 0, passed.stderr);
       assert.match(
         passed.stdout,
-        /PASS requests rows=1\/1\nPASS day_steps rows=0\/0\nPASS focus_entries rows=0\/0\nPASS focus_timer rows=1\/1\nPASS task_dependencies rows=0\/0\nPASS weekly_bets rows=0\/0\nPASS plan_board rows=1\/1\nPASS mail_settings rows=1\/1\nPASS gtd_days rows=0\/0\nPASS weekly_reviews rows=0\/0\nPASS task_inbox_routes rows=0\/0\nPASS task_inbox_days rows=0\/0\nPASS objectives rows=0\/0\nPASS key_results rows=0\/0\nPASS goal_progress rows=0\/0\nPASS gtd_week_commitments rows=0\/0\nPASS gtd_reporting rows=1\/1\nPASS reminder_settings rows=0\/0\nverify PASS\n$/,
+        /PASS requests rows=1\/1\nPASS day_steps rows=0\/0\nPASS focus_entries rows=0\/0\nPASS focus_timer rows=1\/1\nPASS task_dependencies rows=0\/0\nPASS weekly_bets rows=0\/0\nPASS plan_board rows=1\/1\nPASS mail_settings rows=1\/1\nPASS gtd_days rows=0\/0\nPASS weekly_reviews rows=0\/0\nPASS task_inbox_routes rows=0\/0\nPASS task_inbox_days rows=0\/0\nPASS objectives rows=0\/0\nPASS key_results rows=0\/0\nPASS goal_progress rows=0\/0\nPASS gtd_week_commitments rows=0\/0\nPASS gtd_reporting rows=1\/1\nPASS reminder_settings rows=0\/0\nPASS commitment_reset rows=0\/0\nverify PASS\n$/,
       );
     },
     { tables: BEFORE_FOCUS, beforePlanning: true, todofy: true },
@@ -573,7 +586,7 @@ test('the CLI writes the SQL owner-only, warns about a moving snapshot and verif
       assert.match(passed.stdout, new RegExp(`PASS schema_version ${FILES.at(-1)}\n`));
       assert.match(
         passed.stdout,
-        /PASS requests rows=1\/1\nPASS day_steps rows=2\/2\nPASS focus_entries rows=2\/2\nPASS focus_timer rows=1\/1\nPASS task_dependencies rows=2\/2\nPASS weekly_bets rows=1\/1\nPASS plan_board rows=1\/1\nPASS mail_settings rows=1\/1\nPASS gtd_days rows=2\/2\nPASS gtd_week_commitments rows=1\/1\nPASS gtd_reporting rows=1\/1\nPASS weekly_reviews rows=2\/2\nPASS task_inbox_routes rows=1\/1\nPASS task_inbox_days rows=2\/2\nPASS reminder_settings rows=1\/1\nverify PASS\n$/,
+        /PASS requests rows=1\/1\nPASS day_steps rows=2\/2\nPASS focus_entries rows=2\/2\nPASS focus_timer rows=1\/1\nPASS task_dependencies rows=2\/2\nPASS weekly_bets rows=1\/1\nPASS plan_board rows=1\/1\nPASS mail_settings rows=1\/1\nPASS gtd_days rows=2\/2\nPASS gtd_week_commitments rows=1\/1\nPASS gtd_reporting rows=1\/1\nPASS weekly_reviews rows=2\/2\nPASS task_inbox_routes rows=1\/1\nPASS task_inbox_days rows=2\/2\nPASS reminder_settings rows=1\/1\nPASS commitment_reset rows=1\/1\nverify PASS\n$/,
       );
       new DatabaseSync(file).exec('DELETE FROM requests');
       const failed = verify();

@@ -312,7 +312,8 @@ written by the same UpdateTask as the task's content under one etag; ordinary la
 classifications. The rules are the Worker's (`worker/src/planning.ts`): a commitment is for a week
 (`committed_week`, a stable Monday ID, the next one when chosen on Saturday) and reads as `weekly` once that week has ended, with
 no write. Planning weeks run Sunday through Saturday in the account time zone; Saturday midnight starts the new week,
-Sunday choices belong to it and Monday causes no extra rollover. Stored Monday goal/history IDs and daily queue dates stay unchanged;
+Sunday choices belong to it and Monday causes no extra rollover. The owner may move the next of these resets to another
+day, tomorrow up to 28 days ahead ([below](#the-next-weekly-reset)). Stored Monday goal/history IDs and daily queue dates stay unchanged;
 newly parking a task clears its stage and `active`; Quick implies Standalone action and has no stage; no deadline means
 no start-ahead days. Each Task answers its rolled `stage`, Review's lane (`board_stage`), `must_start` and
 `missing_lead` for Tasks' today.
@@ -333,6 +334,18 @@ Parked, and not in its other columns, Week, trays or calendar cards, without mod
 it with the existing active flag. Manual Parked remains a separate stored choice. Task details show
 read-only Dependents with clickable titles; only the dependent task's Depends on editor changes the edge.
 See [planning readiness](planning-readiness.md).
+
+### The next weekly reset
+
+Plan shows when unfinished commitments next return to Week, and the owner can move that one reset (UpdateCommitmentReset,
+`worker/src/commitment-reset.ts`, migration `0019_commitment_reset.sql`). One row says what was chosen: until the start
+of `reset_on` commitments are for `held_week`, and from then on for `next_week` until the calendar's own week is later.
+So a reset moved past its Sunday keeps every commitment until the new day, one moved before it ends the week early and
+what is chosen after it stays over that Sunday, and every later reset is a Sunday again with no write or job. The choices
+of the last day before the reset stay, as Saturday's do; when the reset is moved to tomorrow, what was chosen earlier
+today is not one of them until it is kept in the weekly review, which marks what stays. Without a row nothing is moved.
+Goals and the calendar keep their weeks. GTD counts a commitment in each calendar week it is held in
+(`gtd_week_commitments`, filled by the day's count). The next reset's date answers in GetPlan (`commitment_reset`) with the day it would be unmoved.
 
 Plan's weekly goals (`weekly_bets`, one line per week and area, this and next week writable) and the owner's
 order of each Review lane (`plan_board`, one document) are read by GetPlan with next week's commitments, in

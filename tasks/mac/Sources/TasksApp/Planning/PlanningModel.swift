@@ -27,6 +27,8 @@ final class PlanningModel {
     @ObservationIgnored private var requests = KeptRequests()
     /// The app's planRevision this model last read for (follow).
     @ObservationIgnored private var readRevision = 0
+    /// Plan's own confirmed writes: a load that began before one reads Plan again rather than take it back.
+    @ObservationIgnored private var planWrites = 0
     /// Start's timer kind, shared by Focus and the menu bar and kept on this Mac: a pomodoro's seconds, 0 counts up.
     var timerTarget: Int = UserDefaults.standard.object(forKey: "focus.timer-target") as? Int ?? 25 * 60 {
         didSet { UserDefaults.standard.set(timerTarget, forKey: "focus.timer-target") }
@@ -66,15 +68,17 @@ final class PlanningModel {
         loading = true
         error = ""
         defer { loading = false }
+        let writes = planWrites
         do {
-            async let plan = api.getPlan(.with { $0.name = "plan" })
+            async let plan = readPlan()
             async let listed = loadTasks()
             async let timer = api.getFocusTimer(.with { $0.name = "focusTimer" })
             async let shown = readWeek(requested)
-            let (planValue, tasksValue, timerValue, daysValue) = try await (plan, listed, timer, shown)
+            let (planRead, tasksValue, timerValue, daysValue) = try await (plan, listed, timer, shown)
             let day = daysValue.today
             var current: TasksApi.ListFocusDaysResponse?
             if !day.isEmpty, !daysValue.days.contains(where: { $0.day == day }) { current = try await readDays(day, day) }
+            let planValue = try await writes == planWrites ? planRead : readPlan()
             self.plan = planValue
             tasks = tasksValue
             self.timer = timerValue
@@ -87,6 +91,8 @@ final class PlanningModel {
             self.error = describeError(error)
         }
     }
+
+    private func readPlan() async throws -> TasksApi.Plan { try await api.getPlan(.with { $0.name = "plan" }) }
 
     private func loadTasks() async throws -> [TaskItem] {
         var listed: [TaskItem] = []
@@ -121,7 +127,7 @@ final class PlanningModel {
     }
 
     /// One day (Focus' day navigation reads it alone when it is outside the loaded week, and today is read every few
-    /// minutes). Once it says that a new week has begun, the plan and its week are read again.
+    /// minutes). Once it says that a new week has begun or Committed was reset, the plan and its week are read again.
     func loadDay(_ day: String) async {
         let before = GtdLogic.planningWeekStart(today)
         do {
@@ -130,7 +136,9 @@ final class PlanningModel {
             self.error = describeError(error)
             return
         }
-        if !tasks.isEmpty, GtdLogic.planningWeekStart(today) != before { await load(week: week) }
+        let reset = plan.commitmentReset?.resetDate ?? ""
+        let isOver = !reset.isEmpty && reset <= today
+        if !tasks.isEmpty, isOver || GtdLogic.planningWeekStart(today) != before { await load(week: week) }
     }
 
     /// Shows the week from `start`, a Sunday; empty goes back to the current week.
@@ -411,12 +419,22 @@ final class PlanningModel {
                 $0.updateMask = paths
             })
             if let index = tasks.firstIndex(where: { $0.id == saved.id }) { tasks[index] = saved }
+            keep(saved, chosen: paths.contains("stage") && saved.stage == "committed")
         } catch let failure as RpcStatusError where failure.reason == "ETAG_MISMATCH" {
             error = "This task changed elsewhere. Plan has been read again."
             await load(week: week)
         } catch {
             self.error = describeError(error)
         }
+    }
+
+    /// On the last day before the weekly reset a commitment chosen now is kept over it: the review shows it at once.
+    private func keep(_ saved: TaskItem, chosen: Bool) {
+        let reset = plan.commitmentReset?.resetDate ?? ""
+        guard WeeklyReset.reviewLine(week: plan.weekStart, today: today, reset: reset).keep else { return }
+        plan.nextWeekTaskIds = WeeklyReset.kept(
+            plan.nextWeekTaskIds, task: saved.id, chosen: chosen, committed: saved.stage == "committed")
+        planWrites += 1
     }
 
     // feature: mac.menu-bar
@@ -491,14 +509,43 @@ final class PlanningModel {
                 $0.etag = current?.etag ?? ""
             })
             plan.weeklyBets = plan.weeklyBets.filter { !($0.area == area && $0.weekStart == weekStart) } + [saved]
+            planWrites += 1
             return true
         } catch let failure as RpcStatusError where failure.reason == "ETAG_MISMATCH" {
             error = "This goal changed elsewhere. It has been read again."
-            if let value = try? await api.getPlan(.with { $0.name = "plan" }) { plan = value }
+            if let value = try? await readPlan() { plan = value }
         } catch {
             self.error = describeError(error)
         }
         return false
+    }
+
+    // MARK: Weekly reset
+
+    // feature: plan.reset
+    /// Moves the next weekly reset of Committed to `day`; the ones after it stay on Sundays. The new day shows at
+    /// once, and Plan is read again for the commitments it now keeps.
+    func moveReset(to day: String) async {
+        guard let current = plan.commitmentReset, current.resetDate != day, !busy.contains("reset") else { return }
+        busy.insert("reset")
+        defer { busy.remove("reset") }
+        do {
+            plan.commitmentReset = try await api.updateCommitmentReset(.with {
+                $0.commitmentReset = .with {
+                    $0.name = "commitmentReset"
+                    $0.resetDate = day
+                }
+                $0.updateMask = ["reset_date"]
+                $0.etag = current.etag
+            })
+            planWrites += 1
+            if let value = try? await readPlan() { plan = value }
+        } catch let failure as RpcStatusError where failure.reason == "ETAG_MISMATCH" {
+            error = "The reset was moved elsewhere. It has been read again."
+            if let value = try? await readPlan() { plan = value }
+        } catch {
+            self.error = describeError(error)
+        }
     }
 
     // MARK: Lane order (ReorderTasks)

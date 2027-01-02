@@ -345,10 +345,9 @@ it('folds Committed to its heading line and keeps the runway line and Next steps
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(grid()?.hidden).toBe(true);
   expect(filter.hidden).toBe(true);
-  // The heading line keeps the count and never repeats the selected title: the tray names it.
-  expect(toggle.closest('div')!.textContent).toBe(
-    'Committed4 outcomes2 commitments have nothing planned in these 7 days',
-  );
+  // The heading line keeps the count and the next reset and never repeats the selected title: the tray names it.
+  const heading = /^Committed4 outcomesResets Sun, Oct 18.*2 commitments have nothing planned in these 7 days$/u;
+  expect(toggle.closest('div')!.textContent).toMatch(heading);
   expect(
     screen.getByRole('region', {
       name: 'Next steps: Ship the small website refresh',
@@ -370,9 +369,7 @@ it('folds Committed to its heading line and keeps the runway line and Next steps
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
   expect(grid()?.hidden).toBe(false);
   expect(filter.hidden).toBe(false);
-  expect(toggle.closest('div')!.textContent).toBe(
-    'Committed4 outcomes2 commitments have nothing planned in these 7 days',
-  );
+  expect(toggle.closest('div')!.textContent).toMatch(heading);
   // Clicking the selected commitment keeps it selected.
   const selected = document.querySelector<HTMLElement>('.planning-outcome-card.is-selected')!;
   fireEvent.click(selected);

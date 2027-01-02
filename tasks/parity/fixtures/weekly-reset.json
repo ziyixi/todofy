@@ -1,0 +1,106 @@
+{
+  "about": "The next weekly reset of Committed as both clients show it (rule TASKS-PARITY): the words of its date and its panel (`kept`: Plan names commitments it already keeps), and what the weekly review's fifth line offers on a day. `week` is the Monday that names the account's week, which runs from the Sunday before it; the reset is at the start of `reset`, so only the day before it takes choices that stay.",
+  "words": [
+    {
+      "today": "2030-01-04",
+      "date": "2030-01-06",
+      "usual": "2030-01-06",
+      "kept": false,
+      "label": "Resets Sun, Jan 6",
+      "what": "As Sun, Jan 6 begins, unfinished commitments go back to Week. Those chosen on Sat, Jan 5 stay. Later resets are on Sundays.",
+      "back": ""
+    },
+    {
+      "today": "2030-01-04",
+      "date": "2030-01-13",
+      "usual": "2030-01-06",
+      "kept": false,
+      "label": "Resets Sun, Jan 13",
+      "what": "As Sun, Jan 13 begins, unfinished commitments go back to Week. Those chosen on Sat, Jan 12 stay. Later resets are on Sundays.",
+      "back": "Back to Sun, Jan 6"
+    },
+    {
+      "today": "2030-01-05",
+      "date": "2030-01-06",
+      "usual": "2030-01-06",
+      "kept": false,
+      "label": "Resets Sun, Jan 6",
+      "what": "As Sun, Jan 6 begins, unfinished commitments go back to Week. Those marked “Kept for next week” in the weekly review stay. Later resets are on Sundays.",
+      "back": ""
+    },
+    {
+      "today": "2030-01-05",
+      "date": "2030-01-09",
+      "usual": "2030-01-06",
+      "kept": true,
+      "label": "Resets Wed, Jan 9",
+      "what": "As Wed, Jan 9 begins, unfinished commitments go back to Week. Those already kept for next week and those chosen on Tue, Jan 8 stay. Later resets are on Sundays.",
+      "back": "Back to Sun, Jan 6"
+    }
+  ],
+  "review": [
+    {
+      "about": "Friday, the reset on its Sunday: both choices come on Saturday",
+      "today": "2030-01-04",
+      "week": "2029-12-31",
+      "reset": "2030-01-06",
+      "keep": false,
+      "bets": "",
+      "note": "On Saturday, choose commitments to keep and write next week's goals here"
+    },
+    {
+      "about": "Saturday, the reset on its Sunday",
+      "today": "2030-01-05",
+      "week": "2029-12-31",
+      "reset": "2030-01-06",
+      "keep": true,
+      "bets": "next",
+      "note": ""
+    },
+    {
+      "about": "Saturday, the reset moved a week on: everything stays",
+      "today": "2030-01-05",
+      "week": "2029-12-31",
+      "reset": "2030-01-13",
+      "keep": false,
+      "bets": "next",
+      "note": "Commitments stay until Sun, Jan 13"
+    },
+    {
+      "about": "Friday, the reset moved to Saturday",
+      "today": "2030-01-04",
+      "week": "2029-12-31",
+      "reset": "2030-01-05",
+      "keep": true,
+      "bets": "",
+      "note": ""
+    },
+    {
+      "about": "Wednesday, the reset moved to Saturday",
+      "today": "2030-01-02",
+      "week": "2029-12-31",
+      "reset": "2030-01-05",
+      "keep": false,
+      "bets": "",
+      "note": "On Saturday, write next week's goals here; choose commitments to keep on Fri, Jan 4"
+    },
+    {
+      "about": "Sunday: this week's goals, which Saturday may have left unwritten",
+      "today": "2030-01-06",
+      "week": "2030-01-07",
+      "reset": "2030-01-13",
+      "keep": false,
+      "bets": "this",
+      "note": ""
+    },
+    {
+      "about": "Sunday, the reset moved to Monday",
+      "today": "2030-01-06",
+      "week": "2030-01-07",
+      "reset": "2030-01-07",
+      "keep": true,
+      "bets": "this",
+      "note": ""
+    }
+  ]
+}

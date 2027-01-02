@@ -9,6 +9,7 @@ import {
   goalLinks,
   childCounts,
   dependencyList,
+  movedReset,
   taskProjection,
   checkedId,
   taskMessage,
@@ -23,7 +24,7 @@ export async function getTask(db: D1Database, id: string): Promise<TaskRow> {
   const row = await storage(() =>
     db
       .prepare(
-        `SELECT t.*,${childCounts},${goalLinks},${dependencyList},
+        `SELECT t.*,${movedReset},${childCounts},${goalLinks},${dependencyList},
         (SELECT json_group_array(json_object('task_id',task_id,'title',title)) FROM
           (SELECT d.task_id,w.title FROM task_dependencies d JOIN tasks w ON w.id=d.task_id
           WHERE d.prerequisite_id=t.id AND d.deleted_at IS NULL AND w.deleted_at IS NULL

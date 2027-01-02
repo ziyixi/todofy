@@ -156,6 +156,11 @@ export const BACKUP_TABLES: readonly D1Table[] = [
     columns: ['id', 'timed', 'timed_lead_minutes', 'daily_summary', 'summary_hour'],
     key: ['id'],
   },
+  {
+    name: 'commitment_reset',
+    columns: ['id', 'held_week', 'reset_on', 'next_week', 'revision', 'created_at', 'updated_at'],
+    key: ['id'],
+  },
 ];
 /** The newest entry of the change feed: the restore tool warns when it moved while the job ran. */
 async function changeSequence(db: D1Database): Promise<number> {

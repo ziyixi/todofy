@@ -89,10 +89,49 @@
 .planning-danger-text {
   color: var(--plus-danger);
 }
-.planning-reset-note {
+/* Committed's title row: when its unfinished tasks go back to Week, pushed to the row's end. */
+.plus-root .planning-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: -3px 0 -3px auto;
+  padding: 3px 7px;
+  border-radius: 6px;
   color: var(--plus-muted);
   font-size: 12px;
-  margin: 20px 0 0;
+  white-space: nowrap;
+}
+.plus-root .planning-reset:hover,
+.plus-root .planning-reset[aria-expanded='true'] {
+  background: var(--plus-hover);
+  color: var(--plus-text);
+}
+/* Moved off its Sunday, it says so in the accent. */
+.plus-root .planning-reset.is-moved {
+  color: var(--plus-accent);
+}
+/* The panel floats in the page's body, outside Plan: the library's own tokens. */
+.planning-reset-body {
+  display: grid;
+  gap: 8px;
+  width: min-content;
+}
+.planning-reset-text {
+  padding: 4px 6px 0;
+  font-size: 13px;
+}
+.planning-reset-text strong {
+  font-weight: 600;
+}
+.planning-reset-text p {
+  margin: 3px 0 0;
+  color: var(--pc-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.planning-reset-foot {
+  padding: 8px 6px 2px;
+  border-top: 1px solid var(--pc-separator);
 }
 
 .plus-root .planning-complete {

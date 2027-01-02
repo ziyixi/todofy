@@ -28,8 +28,8 @@ const actions = {
 The transport receives the root proto `HttpCall` and returns a `Response`. Plan, the tasks' planning facts and
 dependencies, Focus, the weekly review's two facts and the Mail categories are Tasks' own `TasksUiService`, sent to
 its same-origin `/api/tasks/v1/*`: a load is one wave of GetPlan, ListTasks pages, ListFocusDays and GetFocusTimer;
-every planning write is one UpdateTask, ReorderTasks or UpdateWeeklyBet, sent under the etag Plan holds with no read
-first; the review reads GetWeeklyReview when it opens (the review task and the mail Todofy still holds). Host
+every planning write is one UpdateTask, ReorderTasks, UpdateWeeklyBet or UpdateCommitmentReset, sent under the etag
+Plan holds with no read first; the review reads GetWeeklyReview when it opens (the review task and the mail Todofy still holds). Host
 callbacks open a task in Tasks' own task dialog (`onOpenTask`: Plan and Focus have no editor of their own, as on
 the Mac) and Tasks' Mail and GTD pages; `renderGoalPicker` draws Tasks' picker for the goal a weekly bet serves.
 `snapshot`/`onSnapshot` keep confirmed content in page memory; `planView`/`onPlanView` optionally remember IDs

@@ -35,10 +35,6 @@ struct PlanPage: View {
                     }, onClose: { reviewing = false })
                 }
                 if tab == "review" { review(plan.tasks) } else { PlanWeek(selected: $selected, committed: committed, plan: plan) }
-                // Under Review and Week alike, as the web's planning-reset-note.
-                Text("Unfinished commitments return to candidates on Sunday; those chosen in Plan on Saturday stay for next week.")
-                    .font(.system(size: 12)).foregroundStyle(Palette.muted)
-                    .padding(.top, 2)
             }
             .pageColumn(Theme.boardWidth)
         }
@@ -143,6 +139,7 @@ struct ReviewLane: View {
                 Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
                 Text("\(tasks.count)").font(.system(size: 12)).foregroundStyle(Palette.muted).monospacedDigit()
                 Spacer(minLength: 0)
+                if lane == "committed" { CommitmentReset() }
             }
             .padding(.horizontal, 6)
             .padding(.bottom, 10)
@@ -495,8 +492,12 @@ struct PlanWeek: View {
     // ui: plan/week.committed
     private func commitments(_ outcome: TaskItem?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Committed").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
-                .padding(.horizontal, 6).padding(.bottom, 6)
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text("Committed").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
+                Spacer(minLength: 0)
+                CommitmentReset()
+            }
+            .padding(.leading, 6).padding(.bottom, 6)
             if committed.isEmpty {
                 Text("Nothing committed this week.").font(.system(size: 12.5)).foregroundStyle(Palette.muted).padding(.horizontal, 6)
             }

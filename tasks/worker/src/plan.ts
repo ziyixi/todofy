@@ -1,6 +1,6 @@
 /**
- * Plan (proto/tasks/ui/v1/plan.proto). GetPlan reads the week's Bets, the arranged Review lanes and next week's
- * choices in one batch of three primary-key or indexed reads. UpdateWeeklyBet writes one Bet by compare-and-set: a
+ * Plan (proto/tasks/ui/v1/plan.proto). GetPlan reads the week's Bets, the arranged Review lanes with the next weekly
+ * reset, and next week's choices in one batch of three primary-key or indexed reads. UpdateWeeklyBet writes one Bet by compare-and-set: a
  * value write without a receipt, so sending the saved text again answers it as saved.
  */
 import { updatePaths } from '@ziyixi/proto/field-mask';
@@ -15,6 +15,7 @@ import {
 } from '@ziyixi/proto/tasks/ui/v1/plan_pb';
 import type { GetPlanRequest, UpdateWeeklyBetRequest } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { localDate, validDate } from '@ziyixi/task-dates';
+import { KEPT_WEEK, resetColumns, resetMessage, type ResetRow } from './commitment-reset.ts';
 import { conflict, invalid, precondition, storage } from './errors.ts';
 import type { Check } from './focus.ts';
 import { selectableKeyResult, validateKeyResultLink } from './goal-validation.ts';
@@ -64,15 +65,15 @@ export async function getPlan(db: D1Database, input: GetPlanRequest, zone: strin
           ON k.id=b.key_result_id AND k.deleted_at IS NULL WHERE b.week_start IN (?,?,?)`,
         )
         .bind(...betWeeks(week)),
-      db.prepare("SELECT lanes FROM plan_board WHERE id='board'"),
+      db.prepare(`SELECT (SELECT lanes FROM plan_board WHERE id='board') AS lanes,${resetColumns}`),
       // D1 never runs ANALYZE, and without statistics SQLite prefers tasks_deadline here: name the partial index,
       // whose WHERE terms the query repeats.
       db
         .prepare(
           `SELECT id FROM tasks INDEXED BY tasks_committed WHERE stage='committed' AND deleted_at IS NULL
-          AND committed_week>? AND completed=0 AND recurrence='' ORDER BY committed_week LIMIT ${String(NEXT_WEEK_TASKS)}`,
+          AND committed_week>=${KEPT_WEEK} AND completed=0 AND recurrence='' ORDER BY committed_week LIMIT ${String(NEXT_WEEK_TASKS)}`,
         )
-        .bind(week),
+        .bind(today, week, week),
     ]),
   );
   const betRows = (bets?.results ?? []) as unknown as BetRow[];
@@ -81,7 +82,8 @@ export async function getPlan(db: D1Database, input: GetPlanRequest, zone: strin
       left.week_start.localeCompare(right.week_start) ||
       BET_AREAS.indexOf(left.area as never) - BET_AREAS.indexOf(right.area as never),
   );
-  const lanes = JSON.parse((board?.results[0] as { lanes?: string } | undefined)?.lanes ?? '{}') as Lanes;
+  const [arranged] = (board?.results ?? []) as unknown as (ResetRow & { lanes: string | null })[];
+  const lanes = JSON.parse(arranged?.lanes ?? '{}') as Lanes;
   return create(PlanSchema, {
     name: 'plan',
     timeZone: zone,
@@ -90,6 +92,7 @@ export async function getPlan(db: D1Database, input: GetPlanRequest, zone: strin
     weeklyBets: betRows.map(betMessage),
     laneOrders: laneOrders(lanes),
     nextWeekTaskIds: (chosen?.results ?? []).map((row) => String(row.id)),
+    ...(arranged ? { commitmentReset: resetMessage(arranged, today) } : {}),
   });
 }
 

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {
   AWAY_AFTER_MS,
   BEAT_MS,
@@ -11,11 +11,14 @@ import {
   type IdleEvent,
   type Phase,
 } from '@ziyixi/planning-ui/idle-pause';
+import { addDays } from '@ziyixi/planning-ui/domain';
+import { resetWords } from '@ziyixi/planning-ui/i18n';
 import type { DayQueue, PlanningTask } from '@ziyixi/planning-ui/model';
+import { readableDate } from '@ziyixi/planning-ui/PlanningCalendar';
 import { outcomeStepsLine } from '@ziyixi/planning-ui/planning-outcomes';
 import { blockedBy, boardLanes } from '@ziyixi/planning-ui/review-lanes';
 import { ringProgress } from '@ziyixi/planning-ui/StatusMarks';
-import { quickTasks, quickTray } from '@ziyixi/planning-ui/weekly-review';
+import { goalsLine, quickTasks, quickTray } from '@ziyixi/planning-ui/weekly-review';
 import { laidMilestones } from './goal-milestones';
 import { pastedTitles, PASTE_MAX } from './pasted-tasks';
 import {
@@ -239,6 +242,32 @@ it("moves what waits to Review's Blocked lane as the fixtures say", () => {
       id,
     ).toEqual(prerequisites);
   }
+});
+
+interface WeeklyResetFixture {
+  words: { today: string; date: string; usual: string; kept: boolean; label: string; what: string; back: string }[];
+  review: { about: string; today: string; week: string; reset: string; keep: boolean; bets: string }[];
+}
+
+it("says when the weekly reset is and what it does in the fixtures' words", () => {
+  const text = resetWords('en');
+  for (const { today, date, usual, kept, label, what, back } of fixture<WeeklyResetFixture>('weekly-reset').words) {
+    vi.useFakeTimers({ now: Date.parse(`${today}T12:00:00Z`), toFake: ['Date'] });
+    const day = (value: string) => readableDate(value, 'en');
+    const before = addDays(date, -1);
+    expect(text.resets(day(date))).toBe(label);
+    expect(text.what(day(date), text.stay(day(before), before === today, kept))).toBe(what);
+    expect(date === usual ? '' : text.back(day(usual))).toBe(back);
+    vi.useRealTimers();
+  }
+});
+
+it("offers what the weekly review's fifth line has on each day as the fixtures say", () => {
+  for (const { about, today, week, reset, keep, bets } of fixture<WeeklyResetFixture>('weekly-reset').review)
+    expect(goalsLine({ week, reset: { date: reset, usualDate: reset, etag: '' } }, today), about).toMatchObject({
+      keep,
+      bets,
+    });
 });
 
 interface UndoPlanFixture {

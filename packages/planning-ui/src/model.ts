@@ -72,14 +72,24 @@ export interface PlanState {
    * Tasks' today, which Plan's week, lanes and statuses count from, as Focus does (FocusState.date).
    */
   today: string;
-  /** Commitments chosen on this week's Saturday, which Sunday's rollover keeps. */
+  /** Commitments chosen on the last day before the weekly reset, which keeps them. */
   nextWeekTaskIds: string[];
+  /** When unfinished commitments next return to Week. */
+  reset?: CommitmentReset | undefined;
   /** Every dependency of the listed tasks, IDs only. */
   dependencies: TaskDependency[];
   /** The Bets saved for last, this and next week; a week and area with none is absent. */
   weeklyBets: WeeklyBet[];
   /** The Review lanes the owner arranged, each first to last by task ID; a lane never arranged is absent. */
   laneOrders: Partial<Record<LaneId, string[]>>;
+}
+/** The next weekly reset of Committed, at the start of its day in the account's time zone. */
+export interface CommitmentReset {
+  date: string;
+  /** The Sunday it would be had the owner not moved it; `date` itself when it was not moved. */
+  usualDate: string;
+  /** Sent back to move it; empty until the first move. */
+  etag: string;
 }
 /** One week's Work or Personal Bet, optionally pointing to an annual result. */
 export interface WeeklyBet {
@@ -198,6 +208,7 @@ export type Confirmed =
   | TimerSnapshot
   | WeeklyBet
   | WeeklyBet[]
+  | { reset: CommitmentReset }
   | ReorderResult
   | EstimateResult
   | SavedEntry
@@ -323,6 +334,8 @@ export interface PlusActions {
    * changed elsewhere or its week has ended.
    */
   setWeeklyBet: (bet: WeeklyBet, fields?: WeeklyBetField[]) => Promise<WeeklyBet>;
+  /** Moves the next weekly reset of Committed to `date`; the ones after it stay on Sundays. */
+  moveReset: (date: string, etag: string) => Promise<CommitmentReset>;
   /** Appends sub-tasks under `task`; answers their IDs, in the entered order. */
   createSteps: (task: PlanningTask, steps: StepDraft[], requestId: string) => Promise<string[]>;
   updateLead: (task: PlanningTask, deadline: string, leadDays: number) => Promise<PlanningTask>;

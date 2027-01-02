@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { DragDropProvider, DragOverlay, useDragOperation, useDroppable } from '@dnd-kit/react';
 import { useSortable } from '@dnd-kit/react/sortable';
 import { SortableKeyboardPlugin } from '@dnd-kit/dom/sortable';
@@ -21,6 +21,7 @@ import { pendingTask, predictStage, withStage } from './plan-updates';
 import { useGripRefocus, useLaneReorder } from './lane-reorder';
 import { planningSensors } from './row-drag';
 import { blockedBy, boardLanes, cardState, cardStatus, statusLine, type BoardLanes } from './review-lanes';
+import { CommitmentReset } from './CommitmentReset';
 import { CompleteTaskButton, type CompletePlanningTask } from './CompleteTaskButton';
 import { PendingMark } from './StatusMarks';
 import { FullTitle, markCut } from './FullTitle';
@@ -388,6 +389,11 @@ export function ReviewBoard({
                 completeTask={completeTask}
                 onStart={(task) => void start(task)}
                 onRemove={unplan}
+                headerEnd={
+                  column.id === 'committed' && (
+                    <CommitmentReset plan={plan} language={language} busy={busy} run={run} actions={actions} />
+                  )
+                }
               />
             ),
           )}
@@ -616,6 +622,7 @@ function ReviewLane({
   completeTask,
   onStart,
   onRemove,
+  headerEnd,
 }: {
   lane: LaneId;
   /** A stage lane's stage. */
@@ -639,6 +646,8 @@ function ReviewLane({
   completeTask: CompletePlanningTask;
   onStart?: (task: PlanningTask) => void;
   onRemove?: (task: PlanningTask) => void;
+  /** Shown at the end of the title row: Committed's weekly reset. */
+  headerEnd?: ReactNode;
 }) {
   const { ref } = useDroppable({
     id: `review-lane:${lane}`,
@@ -672,7 +681,9 @@ function ReviewLane({
       // A jump from Focus or the weekly review focuses the lane.
       tabIndex={-1}
     >
-      <LaneHeader title={title} count={tasks.length} />
+      <LaneHeader title={title} count={tasks.length}>
+        {headerEnd}
+      </LaneHeader>
       <div className="review-lane-cards">
         {cards.map((task, index) => (
           <DraggableOutcome
@@ -709,11 +720,12 @@ function ReviewLane({
   );
 }
 
-function LaneHeader({ title, count }: { title: string; count: number }) {
+function LaneHeader({ title, count, children }: { title: string; count: number; children?: ReactNode }) {
   return (
     <header className="review-lane-header">
       <h2>{title}</h2>
       <span>{count}</span>
+      {children}
     </header>
   );
 }

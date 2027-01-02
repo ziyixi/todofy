@@ -76,7 +76,6 @@ export function PlanView(props: PlanViewProps) {
   const state = usePlanState(props, plan.week);
   const { mode, area, setArea, reviewing, setReviewing, progress, setProgress, section } = state;
   const reviewButton = useRef<HTMLButtonElement>(null);
-  const text = words(language);
   const weekProgress: ReviewProgress =
     progress.week === plan.week ? { lines: progress.lines, kept: progress.kept } : { lines: [], kept: [] };
   useViewSync(state, weekProgress, plan.week, props.onPlanView);
@@ -146,7 +145,6 @@ export function PlanView(props: PlanViewProps) {
           onAddingStep={state.setAddingStep}
         />
       )}
-      <p className="planning-reset-note">{text.reset}</p>
     </section>
   );
 }

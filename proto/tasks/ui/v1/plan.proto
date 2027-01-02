@@ -1,7 +1,8 @@
 // (-- api-linter: core::0142::time-field-type=disabled
 //     aip.dev/not-precedent: weeks and days are account-local calendar date text, YYYY-MM-DD, like Task.due_date. --)
-// Plan, which Tasks owns: the account week, the weekly Bets, the Review lanes the owner arranged and next week's
-// choices. A task's own planning facts (stage, area, lead days, flags and dependencies) are fields of Task.
+// Plan, which Tasks owns: the account week, the weekly Bets, the Review lanes the owner arranged, next week's choices
+// and the weekly reset of Committed. A task's own planning facts (stage, area, lead days, flags and dependencies) are
+// fields of Task.
 syntax = "proto3";
 
 package tasks.ui.v1;
@@ -38,8 +39,33 @@ message Plan {
   repeated WeeklyBet weekly_bets = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The Review lanes the owner arranged, in board order, each first to last; a lane never arranged is absent.
   repeated LaneOrder lane_orders = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // At most 100 open tasks committed for a later week: a commitment chosen on this week's Saturday.
+  // At most 100 open tasks committed for a later week: a commitment chosen on the last day before the weekly reset.
   repeated string next_week_task_ids = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When unfinished commitments next return to weekly.
+  CommitmentReset commitment_reset = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The next weekly reset of Committed: at the start of its day, account-local, every unfinished commitment returns to
+// weekly, except those chosen on the day before. It is every Sunday; the owner may move the next one, and the resets
+// after that one are on Sundays again.
+message CommitmentReset {
+  option (google.api.resource) = {
+    type: "tasks.ziyixi.science/CommitmentReset"
+    pattern: "commitmentReset"
+    singular: "commitmentReset"
+    plural: "commitmentResets"
+  };
+
+  // Always commitmentReset.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The day it begins with, YYYY-MM-DD: tomorrow or later. A write puts it at most 28 days ahead.
+  string reset_date = 2 [(google.api.field_behavior) = REQUIRED];
+  // The Sunday it would be on had the owner not moved it; reset_date itself when it was not moved.
+  string usual_date = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Changes with each move; empty until the first.
+  string etag = 4 [(google.api.field_behavior) = OPTIONAL];
+  // When the owner last moved a reset.
+  google.protobuf.Timestamp update_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // One week's Work or Personal Bet, optionally connected to an annual Key Result.

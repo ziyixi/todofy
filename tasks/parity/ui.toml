@@ -340,6 +340,7 @@ web = [
   "packages/planning-ui/src/BetText.tsx",
   "packages/planning-ui/src/QuickTasks.tsx",
   "packages/planning-ui/src/AddStep.tsx",
+  "packages/planning-ui/src/CommitmentReset.tsx",
   "packages/planning-ui/src/WeeklyReview.tsx",
   "packages/planning-ui/src/LeadSelect.tsx",
   "packages/planning-ui/src/CompleteTaskButton.tsx",
@@ -354,6 +355,7 @@ web = [
 ]
 mac = [
   "tasks/mac/Sources/TasksApp/Planning/PlanPage.swift",
+  "tasks/mac/Sources/TasksApp/Planning/CommitmentReset.swift",
   "tasks/mac/Sources/TasksApp/Planning/WeeklyReview.swift",
 ]
 
@@ -380,6 +382,10 @@ title = "Review lanes that take a dragged outcome"
 [[screen.element]]
 id = "lanes.blocked"
 title = "Blocked, right of Parked: every task Plan shows nowhere else because it waits, with what it waits for; its cards are not dragged, only opened or completed"
+
+[[screen.element]]
+id = "lanes.reset"
+title = "At the end of Committed's title row, in Review and in Week: when its unfinished tasks go back to Week, tinted when moved off its Sunday; it opens a month to move that one reset (fixtures/weekly-reset.json)"
 
 [[screen.element]]
 id = "week.committed"

@@ -376,6 +376,37 @@ final class ParityFixtureTests: XCTestCase {
         XCTAssertEqual(PlanLogic.committed(PlanLogic.visible(tasks), laneOrders: [:]).map(\.id), ["b-venue"])
     }
 
+    func testWeeklyReset() throws {
+        let file = try fixture("weekly-reset")
+        for item in try XCTUnwrap(file["words"] as? [[String: Any]]) {
+            let today = try XCTUnwrap(item["today"] as? String)
+            let date = try XCTUnwrap(item["date"] as? String)
+            let usual = try XCTUnwrap(item["usual"] as? String)
+            let kept = try XCTUnwrap(item["kept"] as? Bool)
+            XCTAssertEqual(WeeklyReset.label(date, today: today), item["label"] as? String)
+            XCTAssertEqual(WeeklyReset.what(date, today: today, kept: kept), item["what"] as? String)
+            XCTAssertEqual(date == usual ? "" : WeeklyReset.back(usual, today: today), item["back"] as? String)
+        }
+        for item in try XCTUnwrap(file["review"] as? [[String: Any]]) {
+            let line = WeeklyReset.reviewLine(
+                week: try XCTUnwrap(item["week"] as? String), today: try XCTUnwrap(item["today"] as? String),
+                reset: try XCTUnwrap(item["reset"] as? String))
+            let about = item["about"] as? String ?? ""
+            XCTAssertEqual(line.keep, item["keep"] as? Bool, about)
+            XCTAssertEqual(line.bets, item["bets"] as? String, about)
+            XCTAssertEqual(line.note, item["note"] as? String, about)
+        }
+    }
+
+    /// As planning-ui's withNextWeek: a choice on the last day is kept, and a task no longer committed is not.
+    func testKeptForNextWeek() {
+        XCTAssertEqual(WeeklyReset.kept(["1"], task: "2", chosen: true, committed: true), ["1", "2"])
+        XCTAssertEqual(WeeklyReset.kept(["1", "2"], task: "1", chosen: true, committed: true), ["2", "1"])
+        XCTAssertEqual(WeeklyReset.kept(["1", "2"], task: "1", chosen: false, committed: true), ["2", "1"])
+        XCTAssertEqual(WeeklyReset.kept(["1", "2"], task: "1", chosen: false, committed: false), ["2"])
+        XCTAssertEqual(WeeklyReset.kept(["1"], task: "2", chosen: false, committed: true), ["1"])
+    }
+
     func testBulkSelectionSkipsGoneAndDoneBeforeGrouping() throws {
         let file = try fixture("undo-plan")
         for item in try XCTUnwrap(file["selection_cases"] as? [[String: Any]]) {

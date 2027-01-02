@@ -10,11 +10,11 @@
 // service binding gives generic access with the same protobuf messages, without exposing a machine-auth route: a
 // `read` binding may only read, and a `read-write` binding may also write. A caller that only creates tasks binds the
 // create-only TaskInbox instead (tasks.inbox.v1). Bodies are bounded to 64 KiB.
-// Every mutation but UpdateWeeklyBet, UpdateMailCategories, UpdateReminderSettings, CheckFocusStep, UpdateMacApp and the
-// push device methods requires a UUIDv4 or UUIDv5 request_id. Exact replays return the original response; reusing it for
+// Every mutation but UpdateWeeklyBet, UpdateCommitmentReset, UpdateMailCategories, UpdateReminderSettings,
+// CheckFocusStep, UpdateMacApp and the push device methods requires a UUIDv4 or UUIDv5 request_id. Exact replays return the original response; reusing it for
 // different input is rejected. Updates require the current etag and an explicit update_mask. UpdateWeeklyBet,
-// UpdateMailCategories, UpdateReminderSettings and CheckFocusStep are value writes: sending the saved value again
-// answers it as saved; UpdateMacApp is a report, whose repeats only add the time between them. A push device is named by its endpoint, so
+// UpdateCommitmentReset, UpdateMailCategories, UpdateReminderSettings and CheckFocusStep are value writes: sending the
+// saved value again answers it as saved; UpdateMacApp is a report, whose repeats only add the time between them. A push device is named by its endpoint, so
 // saving the same subscription again updates the same device.
 syntax = "proto3";
 
@@ -380,6 +380,17 @@ service TasksUiService {
     };
     option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "weekly_bet,update_mask";
+  }
+  // Moves the next weekly reset of Committed to another day; the ones after it stay on Sundays.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc UpdateCommitmentReset(UpdateCommitmentResetRequest) returns (CommitmentReset) {
+    option (google.api.http) = {
+      patch: "/api/tasks/v1/{commitment_reset.name=commitmentReset}"
+      body: "commitment_reset"
+    };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option (google.api.method_signature) = "commitment_reset,update_mask";
   }
   // The annual Objectives and concise Key Results; progress history is not read.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -1256,6 +1267,19 @@ message UpdateWeeklyBetRequest {
   // text and/or key_result_id. Empty means text, preserving clients that only edit the line.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
   // The etag shown, empty when the week and area had none; separate from the fields being updated.
+  // (-- api-linter: core::0134::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: this concurrency token stays outside the masked resource body. --)
+  // (-- api-linter: core::0154::no-duplicate-etag=disabled
+  //     aip.dev/not-precedent: the shared HTTP client masks resource bodies; this token must survive an update_mask. --)
+  string etag = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+// Input to UpdateCommitmentReset.
+message UpdateCommitmentResetRequest {
+  // The reset's name and its new day.
+  CommitmentReset commitment_reset = 1 [(google.api.field_behavior) = REQUIRED];
+  // reset_date, which empty means too.
+  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The etag shown, empty when the owner had moved no reset yet; separate from the fields being updated.
   // (-- api-linter: core::0134::request-unknown-fields=disabled
   //     aip.dev/not-precedent: this concurrency token stays outside the masked resource body. --)
   // (-- api-linter: core::0154::no-duplicate-etag=disabled

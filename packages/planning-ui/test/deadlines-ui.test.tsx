@@ -143,10 +143,10 @@ it('puts automatic Parked and Blocked left of the four stage lanes, with every w
       .filter((child) => !child.hasAttribute('data-dnd-overlay'))
       .map((child) => child.className);
   // The area filter sits in the toolbar's one row, as on the Mac.
-  expect(sections()).toEqual(['planning-toolbar', 'review-board', 'planning-reset-note']);
+  expect(sections()).toEqual(['planning-toolbar', 'review-board']);
   expect(document.querySelector('.planning-toolbar .planning-area-filter')).not.toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: 'Week' }));
-  expect(sections()).toEqual(['planning-toolbar', 'planning-week', 'planning-reset-note']);
+  expect(sections()).toEqual(['planning-toolbar', 'planning-week']);
   expect(document.querySelectorAll('details')).toHaveLength(0);
   view.unmount();
 });

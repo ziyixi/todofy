@@ -169,6 +169,22 @@ test("Focus: a step's time records", async ({ page }, testInfo) => {
   expect(problems).toEqual([]);
 });
 
+test('Plan: when Committed resets next, moved a week on', async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
+  const { measure, problems } = measurer(page, testInfo);
+  await stubPlanning(page, {
+    tasks: [{ id: crypto.randomUUID(), title: 'Draft the quarterly review', area: 'work', stage: 'committed' }],
+    resetMovedBy: 7,
+  });
+  await page.goto('/#/plan');
+  await page
+    .getByRole('region', { name: 'Committed', exact: true })
+    .getByRole('button', { name: /^Resets/u })
+    .click();
+  await measure('plan.reset', page.getByRole('dialog', { name: 'Next weekly reset' }));
+  expect(problems).toEqual([]);
+});
+
 test('Mail: its categories and deleting a mail', async ({ page }, testInfo) => {
   test.setTimeout(60_000);
   const { measure, problems } = measurer(page, testInfo);

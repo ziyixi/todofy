@@ -11,7 +11,6 @@ const en = {
   weekly: 'If there’s room this week',
   monthly: 'This month',
   none: 'No plan',
-  reset: 'Unfinished commitments return to candidates on Sunday; those chosen in Plan on Saturday stay for next week.',
   softLimit: 'Above your usual limit. Keep it if this week needs it.',
   candidates: 'candidates',
   markActive: 'Mark in progress',
@@ -159,8 +158,8 @@ const en = {
   betTitle: (area: 'work' | 'personal'): string => (area === 'work' ? 'Work bet' : 'Personal bet'),
   slotsOf: (count: number, limit: number) => `${count} of ${limit}`,
   commitments: (area: string) => `${area} commitments`,
-  saturdayRule:
-    'Commitments chosen in Plan on Saturday stay for next week; the rest reset on Sunday as usual. Goals are saved for each week and never cleared.',
+  lastDayRule:
+    'Commitments kept for next week stay; the rest go back to Week at midnight. Goals are saved for each week and never cleared.',
   // Focus's logged time and its records.
   est: (minutes: string) => `Est. ${minutes}`,
   logged: (time: string) => `${time} logged`,
@@ -199,7 +198,6 @@ const zh: typeof en = {
   weekly: '本周有余力再做',
   monthly: '本月待选',
   none: '暂不安排',
-  reset: '每周日，未完成的承诺会回到待选；在 Plan 中周六选的承诺会留到下周。',
   softLimit: '超过平常的数量。这周需要的话可以保留。',
   candidates: '待选',
   markActive: '标为进行中',
@@ -342,7 +340,7 @@ const zh: typeof en = {
   betTitle: (area: 'work' | 'personal') => (area === 'work' ? '工作目标' : '生活目标'),
   slotsOf: (count: number, limit: number) => `${count}/${limit}`,
   commitments: (area: string) => `${area}承诺`,
-  saturdayRule: '在 Plan 中周六选的承诺会留到下周，其余的周日照常重置。目标按周保存，不会被清除。',
+  lastDayRule: '标着“已留到下周”的承诺会留下，其余的今晚 0 点回到本周待选。目标按周保存，不会被清除。',
   est: (minutes: string) => `预计 ${minutes}`,
   logged: (time: string) => `已用 ${time}`,
   otherTime: '其他用时',
@@ -414,6 +412,49 @@ export function betWords(language: Language, area: BetArea, week: 'this' | 'next
     saved: `${next ? "Next week's " + name : title} goal saved`,
     cleared: `${next ? "Next week's " + name : title} goal cleared`,
     kept: `Kept last week's ${name} goal`,
+  };
+}
+/** The weekly reset of Committed: its date on the title row and the panel that moves it. Dates come written out. */
+export function resetWords(language: Language) {
+  if (language === 'zh')
+    return {
+      resets: (date: string) => `${date} 0 点重置`,
+      change: '改这一次重置的日期',
+      title: '下一次重置',
+      what: (date: string, stay: string) => `${date} 0 点，没做完的承诺回到本周待选；${stay}留下。再往后还是每周日。`,
+      // On the last day itself the review's marks say it: what was chosen before a move to tonight does not stay.
+      stay: (day: string, tonight: boolean, kept: boolean) =>
+        tonight ? '周回顾里标着“已留到下周”的' : `${kept ? '已留到下周的和' : ''}${day}当天选的承诺`,
+      back: (date: string) => `改回 ${date}`,
+      // The weekly review's fifth line.
+      nextWeek: '下周承诺与目标',
+      toKeep: '要留下的承诺',
+      nextGoals: '下周目标',
+      thisGoals: '本周目标',
+      later: (date: string) => `承诺留到 ${date} 0 点`,
+      onSaturday: '周六可在这里选留到下周的承诺，并写下周目标',
+      onLastDay: (day: string) => `周六可在这里写下周目标；要留下的承诺在 ${day} 选`,
+    };
+  return {
+    resets: (date: string) => `Resets ${date}`,
+    change: 'Change the day of this reset',
+    title: 'Next weekly reset',
+    what: (date: string, stay: string) =>
+      `As ${date} begins, unfinished commitments go back to Week. ${stay} stay. Later resets are on Sundays.`,
+    // On the last day itself the review's marks say it: what was chosen before a move to tonight does not stay.
+    stay: (day: string, tonight: boolean, kept: boolean) =>
+      tonight
+        ? 'Those marked “Kept for next week” in the weekly review'
+        : `Those ${kept ? 'already kept for next week and those ' : ''}chosen on ${day}`,
+    back: (date: string) => `Back to ${date}`,
+    // The weekly review's fifth line.
+    nextWeek: "Next week's commitments and goals",
+    toKeep: 'Commitments to keep',
+    nextGoals: "Next week's goals",
+    thisGoals: "This week's goals",
+    later: (date: string) => `Commitments stay until ${date}`,
+    onSaturday: "On Saturday, choose commitments to keep and write next week's goals here",
+    onLastDay: (day: string) => `On Saturday, write next week's goals here; choose commitments to keep on ${day}`,
   };
 }
 /** One Bet line's copy (betWords). */

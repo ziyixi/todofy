@@ -30,7 +30,8 @@ import { taskValues, validateTask } from './task-validation.ts';
 import { LAST_PLACE, leftPlace, moveTaskDescendants, siblingList, unnamedPlace } from './task-moves.ts';
 import { checkedDay, commitChecked, type Check } from './focus.ts';
 import { COUNT_UP_SECONDS } from './focus-ask.ts';
-import { plannedRow } from './planning.ts';
+import { plannedRow, planningWeekId } from './planning.ts';
+import { readMovedReset } from './commitment-reset.ts';
 import { dependencyUpdate, restorableDependencies, restoreDependencies } from './task-dependencies.ts';
 import { selectableKeyResult } from './goal-validation.ts';
 
@@ -80,13 +81,25 @@ const subtree = `WITH RECURSIVE descendants(id) AS (SELECT id FROM tasks WHERE i
 /** The timer's session when it times the completed task or one of its descendants, up to the bound day. */
 const relatedTimer = `focus_timer WHERE id='timer' AND state<>'idle' AND day<=? AND task_id IN (SELECT id FROM descendants)`;
 
-/** Keep the first membership even after the task leaves this week or commits to a later one. */
-function recordCommitment(db: D1Database, row: TaskRow, now: number): D1PreparedStatement[] {
-  if (row.stage !== 'committed' || !row.committed_week) return [];
+/**
+ * Keep the first membership even after the task leaves this week or commits to a later one. A commitment is in the
+ * calendar's week it is written in, and a Saturday's for the week after in that one. Around a reset the owner moved,
+ * collectDay adds the later weeks an open one stays in. Only a choice (`chosen`) counts completed work, or a week ahead.
+ */
+function recordCommitment(
+  db: D1Database,
+  row: TaskRow,
+  today: string,
+  now: number,
+  chosen: boolean,
+): D1PreparedStatement[] {
+  const calendar = planningWeekId(today);
+  const ahead = today === addDays(calendar, 5) && row.committed_week === addDays(calendar, 7);
+  if (row.stage !== 'committed' || !row.committed_week || (!chosen && (row.completed || ahead))) return [];
   return [
     db
       .prepare('INSERT OR IGNORE INTO gtd_week_commitments(week_start,task_id,created_at) VALUES(?,?,?)')
-      .bind(row.committed_week, row.id, now),
+      .bind(ahead ? row.committed_week : calendar, row.id, now),
   ];
 }
 
@@ -169,8 +182,15 @@ export async function createTask(db: D1Database, input: CreateTaskRequest, now: 
   const id = input.taskId ? checkedId(input.taskId) : crypto.randomUUID();
   const given = taskValues(input.task);
   autoFillRecurrenceDate(given, today, zone, now);
+  // Only a commitment's week depends on the moved reset.
+  const moved = given.stage === 'committed' ? await readMovedReset(db) : '';
   const row: TaskRow = {
-    ...plannedRow(unplanned, given, today, given.stage !== 'none'),
+    ...plannedRow(
+      { ...unplanned, moved_reset: moved },
+      { ...given, moved_reset: moved },
+      today,
+      given.stage !== 'none',
+    ),
     id,
     revision: 1,
     created_at: now,
@@ -193,7 +213,7 @@ export async function createTask(db: D1Database, input: CreateTaskRequest, now: 
   );
   const placeholders = columns.map((column) => (column === 'sort_order' && append ? LAST_PLACE : '?'));
   const write = db.prepare(`INSERT INTO tasks(${columns.join(',')}) VALUES(${placeholders.join(',')})`).bind(...values);
-  const writes = [write, ...recordCommitment(db, row, now)];
+  const writes = [write, ...recordCommitment(db, row, today, now, true)];
   // Append and freeze its actual position in the same transaction, including concurrent creates.
   if (append) writes.push(settleReceipt(db, id, input.requestId));
   const response = await commitChecked(
@@ -366,7 +386,7 @@ export async function updateTask(db: D1Database, input: UpdateTaskRequest, now: 
         now,
         id,
       ),
-    ...recordCommitment(db, row, now),
+    ...recordCommitment(db, row, today, now, paths.includes('stage')),
     ...undo,
   ];
   if (row.project_id !== old.project_id) {

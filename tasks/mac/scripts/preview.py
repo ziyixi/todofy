@@ -249,6 +249,13 @@ def singletons() -> dict[str, Any]:
                 {"area": "work", "week_start": "2026-12-07", "text": "Ship the redesigned Mac app"},
                 {"area": "personal", "week_start": "2026-12-07", "text": "Three easy runs"},
             ],
+            # Moved a week on, past the Sunday it would be.
+            "commitment_reset": {
+                "name": "commitmentReset",
+                "reset_date": "2026-12-20",
+                "usual_date": "2026-12-13",
+                "etag": "1",
+            },
         },
         "focusTimer": {
             "name": "focusTimer",

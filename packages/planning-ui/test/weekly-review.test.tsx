@@ -416,7 +416,7 @@ it("keeps this week's commitments for next week only on Saturday, when clicked",
   await screen.findByRole('region', { name: 'Committed' });
   const review = openReview();
   const next = within(line(review, "Next week's commitments and goals"));
-  expect(next.getByText(/chosen in Plan on Saturday/u)).toBeTruthy();
+  expect(next.getByText(/Commitments kept for next week stay/u)).toBeTruthy();
   // Release, research, notes and desk are this week's; the charting library is kept.
   fireEvent.click(next.getByRole('button', { name: 'Choose commitments to keep (4)' }));
   const row = (title: string) =>

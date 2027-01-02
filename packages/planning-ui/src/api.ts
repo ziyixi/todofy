@@ -7,6 +7,7 @@ import {
   type FocusTimer as ApiFocusTimer,
 } from '@ziyixi/proto/tasks/ui/v1/focus_pb';
 import type {
+  CommitmentReset as ApiCommitmentReset,
   LaneOrder as ApiLaneOrder,
   Plan as ApiPlan,
   WeeklyBet as ApiWeeklyBet,
@@ -21,6 +22,7 @@ import { PlanningError } from './failure';
 import type {
   Area,
   BetArea,
+  CommitmentReset,
   DayPlan,
   DependencyResult,
   DayQueue,
@@ -123,6 +125,9 @@ function weeklyBet(bet: ApiWeeklyBet): WeeklyBet | undefined {
     etag: bet.etag,
   };
 }
+function commitmentReset(reset: ApiCommitmentReset): CommitmentReset {
+  return { date: reset.resetDate, usualDate: reset.usualDate, etag: reset.etag };
+}
 /** The lanes Tasks keeps an order for, in board order. */
 const LANES: readonly string[] = ['start', 'waiting', 'parked', 'quarterly', 'monthly', 'weekly', 'committed'];
 /** A lane's saved order; undefined for a lane this build does not know. */
@@ -135,6 +140,7 @@ function planMetadata(plan: ApiPlan): PlanMetadata {
     today: plan.today,
     timezone: plan.timeZone,
     nextWeekTaskIds: plan.nextWeekTaskIds,
+    reset: plan.commitmentReset && commitmentReset(plan.commitmentReset),
     weeklyBets: plan.weeklyBets.flatMap((bet) => weeklyBet(bet) ?? []),
     laneOrders: Object.fromEntries(
       plan.laneOrders.flatMap((order) => {
@@ -498,11 +504,26 @@ function taskWrites({
   forget,
 }: ActionContext): Pick<
   PlusActions,
-  'updateTask' | 'setWeeklyBet' | 'createSteps' | 'updateLead' | 'deleteTask' | 'setDependencies' | 'reorderTasks'
+  | 'updateTask'
+  | 'setWeeklyBet'
+  | 'moveReset'
+  | 'createSteps'
+  | 'updateLead'
+  | 'deleteTask'
+  | 'setDependencies'
+  | 'reorderTasks'
 > {
   return {
     updateTask: (task, update) => savePlanning(tasks, task, update),
     setWeeklyBet: (bet, fields) => writeWeeklyBet(tasks, bet, fields),
+    moveReset: async (date, etag) =>
+      commitmentReset(
+        await tasks.updateCommitmentReset({
+          commitmentReset: { name: 'commitmentReset', resetDate: date },
+          updateMask: { paths: ['reset_date'] },
+          etag,
+        }),
+      ),
     async createSteps(task, steps, requestId) {
       // Each step's task and request IDs are fixed once per add, so a retry creates none twice.
       const ids = sameAs(requestId, () =>

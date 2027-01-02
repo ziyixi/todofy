@@ -37,6 +37,7 @@ New captures stay out of Git ([design QA](../design-qa.md)).
   many have a completion from that first Sunday through the last such week's Saturday. A month's last week is
   judged through its Saturday, even in the next month, and its first partial week belongs to the month before.
   A Task committed in two weeks still counts once; a later release from commitment does not erase the earlier plan.
+  A commitment that a [moved weekly reset](design.md#the-next-weekly-reset) holds over a Sunday is committed to both weeks.
 - Step rate counts unique non-Routine literal Steps ever placed in a day queue inside the selected dates, and
   how many have a completion inside those dates. Moving/removing a queued Step does not erase or duplicate it.
 - Child progress shows current direct Steps. Dates describe the selected period. A parent returned only as

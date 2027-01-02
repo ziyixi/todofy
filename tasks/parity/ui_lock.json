@@ -1,7 +1,7 @@
 {
   "catalog": {"web": "df0828d07d684883", "mac": "949b2a166759bb9c"},
 
-  "date.panel": {"web": "997b8cbbc153f05a", "mac": "541f64e22be18ec3"},
+  "date.panel": {"web": "997b8cbbc153f05a", "mac": "a2db51d5a10f5a80", "one_sided": "mac: the month's name and arrows became a view of their own, which the weekly reset's panel shares; the date panel draws the same"},
 
   "focus": {"web": "3a8a15c18779caea", "mac": "f86a6a0b07e1be6c"},
 
@@ -15,7 +15,7 @@
 
   "mail": {"web": "7b02b7e0a71163ad", "mac": "19b3c6f085467c36", "one_sided": "web: Web now uses the host error formatter for mail category saves. Mac already uses describeError."},
 
-  "plan": {"web": "2dacc5086b383019", "mac": "306e1ce6e86baf38"},
+  "plan": {"web": "782954970373b751", "mac": "d669b12994a9a6d5"},
 
   "settings": {"web": "486f80d09e2ef91b", "mac": "aa776e668ede750f", "one_sided": "mac: The Mac named the summary's hour in the Mac's own language; the web's is in English already"},
 

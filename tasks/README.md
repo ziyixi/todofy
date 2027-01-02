@@ -19,7 +19,7 @@ bazel build //tasks
 - Goals：年度 Objective/KR 与周 Bets、Tasks 的可选关联。Step 继承父任务关联，完成工作不会自动完成 KR。
 - GTD：完成与耗时回顾，区分 Tasks、Steps 和 Routine；统计口径见[说明](docs/gtd.md)。
 
-日历周从周日开始，未完成承诺在周六结束后回到候选。Deadline 的提前窗口和已完成的依赖会把任务浮现到
+日历周从周日开始，未完成承诺在周六结束后回到候选；Plan 显示下一次是哪天，可以只把这一次改到别的日子。Deadline 的提前窗口和已完成的依赖会把任务浮现到
 Parked 待安排，不发送定时提醒。保存主任务关闭详情；保存从父任务打开的子任务/Step 返回父任务。
 
 可安装桌面 PWA，也可加到 iPhone 主屏：手机宽度下是底部标签栏（Inbox、Today、Upcoming、Focus、More）、

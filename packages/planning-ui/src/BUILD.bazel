@@ -281,6 +281,7 @@ js_library(
     srcs = [":ReviewBoard.tsx"],
     types = [":ReviewBoard.tsx"],
     deps = [
+        ":CommitmentReset",
         ":CompleteTaskButton",
         ":FullTitle",
         ":StatusMarks",
@@ -326,6 +327,7 @@ js_library(
     types = [":PlanningWeek.tsx"],
     deps = [
         ":AddStep",
+        ":CommitmentReset",
         ":CompleteTaskButton",
         ":FullTitle",
         ":PlanningCalendar",
@@ -369,6 +371,21 @@ js_library(
     deps = [
         ":bets",
         ":model",
+        "//packages/planning-ui:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "CommitmentReset",
+    srcs = [":CommitmentReset.tsx"],
+    types = [":CommitmentReset.tsx"],
+    deps = [
+        ":PlanningCalendar",
+        ":domain",
+        ":i18n",
+        ":model",
+        "//packages/planning-ui:node_modules/@ziyixi/ui-kit",
+        "//packages/planning-ui:node_modules/lucide-react",
         "//packages/planning-ui:node_modules/react",
     ],
 )
@@ -779,6 +796,7 @@ copied_source_files(
         "App.tsx",
         "BetGoal.tsx",
         "BetText.tsx",
+        "CommitmentReset.tsx",
         "CompleteTaskButton.tsx",
         "FocusBlock.tsx",
         "FocusEntries.tsx",

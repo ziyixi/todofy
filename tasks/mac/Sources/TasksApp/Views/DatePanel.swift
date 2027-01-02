@@ -235,7 +235,7 @@ struct DatePanel: View {
                 }), date: value.date.isEmpty ? today : value.date, today: today)
             }
             KitMenuDivider()
-            monthHeader(shown)
+            MonthHeader(month: shown) { month = $0 }
             MonthGrid(month: shown, today: today, selected: value.date) { pick($0) }
                 .padding(.horizontal, 4)
             if showsTime {
@@ -297,31 +297,6 @@ struct DatePanel: View {
             Quick(title: "This weekend", date: Vocabulary.thisWeekend(today), icon: "sofa", color: Palette.tasksBlue),
             Quick(title: "Next week", date: Vocabulary.nextWeek(today), icon: "calendar.badge.plus", color: Palette.tasksPurple),
         ]
-    }
-
-    private func monthHeader(_ shown: String) -> some View {
-        HStack(spacing: 2) {
-            Text(TaskDates.monthYear(shown)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
-            Spacer()
-            Button {
-                month = MonthGrid.add(shown, months: -1)
-            } label: {
-                Image(systemName: "chevron.left")
-            }
-            .buttonStyle(.kitIcon(size: 26))
-            .accessibilityLabel("Previous month")
-            Button {
-                month = MonthGrid.add(shown, months: 1)
-            } label: {
-                Image(systemName: "chevron.right")
-            }
-            .buttonStyle(.kitIcon(size: 26))
-            .accessibilityLabel("Next month")
-        }
-        .padding(.leading, 10)
-        .padding(.trailing, 4)
-        .padding(.top, 2)
-        .padding(.bottom, 6)
     }
 
     // ui: date.panel/time
@@ -488,12 +463,45 @@ struct DatePanel: View {
     private func dismiss() { Overlays.shared.dismiss(from: level.map { $0 - 1 }) }
 }
 
+/// The month's name over its days, and the arrows that turn it.
+struct MonthHeader: View {
+    let month: String
+    let turn: (String) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Text(TaskDates.monthYear(month)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
+            Spacer()
+            Button {
+                turn(MonthGrid.add(month, months: -1))
+            } label: {
+                Image(systemName: "chevron.left")
+            }
+            .buttonStyle(.kitIcon(size: 26))
+            .accessibilityLabel("Previous month")
+            Button {
+                turn(MonthGrid.add(month, months: 1))
+            } label: {
+                Image(systemName: "chevron.right")
+            }
+            .buttonStyle(.kitIcon(size: 26))
+            .accessibilityLabel("Next month")
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .padding(.top, 2)
+        .padding(.bottom, 6)
+    }
+}
+
 // ui: date.panel/month
 /// A month of days, Sunday first: the chosen day filled with the accent, today ringed, other months' days faint.
 struct MonthGrid: View {
     let month: String
     let today: String
     let selected: String
+    /// The days that can be chosen; the others are faint and do nothing. Every day when nil.
+    var allowed: ClosedRange<String>?
     let pick: (String) -> Void
 
     var body: some View {
@@ -511,6 +519,7 @@ struct MonthGrid: View {
                         DayCell(day: day, inMonth: day.prefix(7) == month.prefix(7), today: day == today, selected: day == selected) {
                             pick(day)
                         }
+                        .disabled(allowed.map { !$0.contains(day) } ?? false)
                         .frame(maxWidth: .infinity)
                     }
                 }
@@ -540,6 +549,7 @@ private struct DayCell: View {
     let today: Bool
     let selected: Bool
     let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
     @State private var hover = false
 
     var body: some View {
@@ -547,14 +557,14 @@ private struct DayCell: View {
             Text(String(Int(day.suffix(2)) ?? 0))
                 .font(.system(size: 12.5, weight: selected || today ? .semibold : .regular))
                 .monospacedDigit()
-                .foregroundStyle(selected ? Palette.onAccent : (today ? Palette.accentFg : (inMonth ? Palette.fg : Palette.tick)))
+                .foregroundStyle(selected ? Palette.onAccent : (today ? Palette.accentFg : (inMonth && enabled ? Palette.fg : Palette.tick)))
                 .frame(width: 30, height: 30)
                 .background {
                     if selected {
                         Circle().fill(Palette.accent)
                     } else if today {
                         Circle().strokeBorder(Palette.accent, lineWidth: 1.5)
-                    } else if hover {
+                    } else if hover, enabled {
                         Circle().fill(Palette.hover)
                     }
                 }

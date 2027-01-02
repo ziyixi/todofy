@@ -15,6 +15,7 @@ import { reorderTasks } from './task-order.ts';
 import { listFocusDays, moveFocusStep } from './focus.ts';
 import { checkFocusStep } from './focus-check.ts';
 import { commandFocusTimer, getFocusTimer } from './focus-timer.ts';
+import { updateCommitmentReset } from './commitment-reset.ts';
 import { getPlan, updateWeeklyBet } from './plan.ts';
 import { createFocusEntry, deleteFocusEntry, updateFocusEntry } from './focus-entries.ts';
 import { convertMailItem, getMailCategories, updateMailCategories } from './mail.ts';
@@ -69,6 +70,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof TasksUiService>, ApiContex
   deleteGoalProgress: (input, { env, now }) => deleteGoalProgress(env.DB, input, now),
   getPlan: (input, { env, now }) => getPlan(env.DB, input, accountZone(env), now),
   updateWeeklyBet: (input, { env, now }) => updateWeeklyBet(env.DB, input, accountZone(env), now),
+  updateCommitmentReset: (input, { env, now }) => updateCommitmentReset(env.DB, input, accountZone(env), now),
   listFocusDays: (input, { env, now }) => listFocusDays(env.DB, input, accountZone(env), now),
   moveFocusStep: (input, { env, now }) => moveFocusStep(env.DB, input, now),
   checkFocusStep: (input, { env, now }) => checkFocusStep(env.DB, input, now, accountZone(env)),
