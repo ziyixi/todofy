@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
+from functools import partial
 from typing import Any
 
 import pandas as pd
@@ -198,12 +199,12 @@ class IssuerReplayTest(unittest.TestCase):
 
     def test_a_withdrawn_filing_takes_its_total_with_it(self) -> None:
         """The only filing with noncontrolling interests goes: every total is read anew, also the one that ended."""
-        second = {"accession": "a-2", "public_at": "2019-08-01T12:00:00Z"}
-        withdrawn = {**second, "observed_at": "2019-09-10T12:00:00Z", "observation_sequence": 2, "is_retracted": True}
+        second = partial(make_fact, accession="a-2", public_at="2019-08-01T12:00:00Z")
+        withdrawn = partial(second, observed_at="2019-09-10T12:00:00Z", observation_sequence=2, is_retracted=True)
         facts = [
             make_fact("q1", "ProfitLoss", "100", "2019-01-01", "2019-03-31", public_at="2019-05-01T12:00:00Z"),
             *(
-                make_fact(name, tag, value, "2019-04-01", "2019-06-30", **filing)
+                filing(name, tag, value, "2019-04-01", "2019-06-30")
                 for filing in (second, withdrawn)
                 for name, tag, value in (
                     ("q2", "ProfitLoss", "200"),
@@ -228,23 +229,23 @@ class IssuerReplayTest(unittest.TestCase):
 
     def test_four_quarters_stand_in_for_an_ambiguous_year(self) -> None:
         """Also once the next fiscal year overlaps the last quarter by a day and so takes it out of its slot."""
-        tag, per_share = "EarningsPerShareDiluted", {"unit": "USD/shares"}
-        annual = {"form": "10-K", "period_kind": "annual", "public_at": "2020-02-20T12:00:00Z"}
+        tag, per_share = "EarningsPerShareDiluted", "USD/shares"
+        annual = partial(make_fact, form="10-K", period_kind="annual", public_at="2020-02-20T12:00:00Z")
         facts = [
-            make_fact("q1", tag, "0.10", "2019-01-01", "2019-03-31", public_at="2019-05-01T12:00:00Z", **per_share),
-            make_fact("q2", tag, "0.10", "2019-04-01", "2019-06-30", public_at="2019-08-01T12:00:00Z", **per_share),
-            make_fact("q3", tag, "0.10", "2019-07-01", "2019-09-30", public_at="2019-11-01T12:00:00Z", **per_share),
-            make_fact("q4", tag, "0.10", "2019-10-01", "2019-12-31", accession="k-1", **annual, **per_share),
-            make_fact("y1", tag, "0.40", "2019-01-01", "2019-12-31", accession="k-1", **annual, **per_share),
-            make_fact("y2", tag, "0.45", "2019-01-01", "2019-12-31", accession="k-2", **annual, **per_share),
-            make_fact(
+            make_fact("q1", tag, "0.10", "2019-01-01", "2019-03-31", public_at="2019-05-01T12:00:00Z", unit=per_share),
+            make_fact("q2", tag, "0.10", "2019-04-01", "2019-06-30", public_at="2019-08-01T12:00:00Z", unit=per_share),
+            make_fact("q3", tag, "0.10", "2019-07-01", "2019-09-30", public_at="2019-11-01T12:00:00Z", unit=per_share),
+            annual("q4", tag, "0.10", "2019-10-01", "2019-12-31", accession="k-1", unit=per_share),
+            annual("y1", tag, "0.40", "2019-01-01", "2019-12-31", accession="k-1", unit=per_share),
+            annual("y2", tag, "0.45", "2019-01-01", "2019-12-31", accession="k-2", unit=per_share),
+            annual(
                 "next",
                 "Revenues",
                 "10",
                 "2019-12-31",
                 "2020-12-31",
                 accession="k-3",
-                **{**annual, "public_at": "2021-02-20T12:00:00Z"},
+                public_at="2021-02-20T12:00:00Z",
             ),
         ]
         version = {"manifest": {}, "universe": [], "fundamentals": pd.DataFrame(facts)}
