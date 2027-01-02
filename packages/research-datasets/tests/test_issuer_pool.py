@@ -78,7 +78,7 @@ def _refuses(version: Any, ciks: Sequence[str]) -> None:
 
 class IssuerPoolTest(unittest.TestCase):
     def two_processes(self) -> Any:
-        return patch.multiple(issuer_pool, worker_count=lambda _tasks: 2, ISSUERS_PER_TASK=2)
+        return patch.multiple(issuer_pool, worker_count=lambda _tasks, **_: 2, ISSUERS_PER_TASK=2)
 
     def test_states_derived_ahead_equal_a_serial_run(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, self.two_processes():
@@ -229,6 +229,8 @@ class IssuerPoolTest(unittest.TestCase):
                 patch.object(issuer_pool.os, "sched_getaffinity", return_value=set(range(cores)), create=True),
             ):
                 self.assertEqual(issuer_pool.worker_count(tasks), workers)
+                # Memory that another process of the caller's may still take is not theirs.
+                self.assertEqual(issuer_pool.worker_count(tasks, beside_mib=free), 0)
 
 
 if __name__ == "__main__":
