@@ -1667,6 +1667,8 @@ def build_server_training_bundle(
         prefix="price_store",
         target_shard_bytes=price_shard_raw_bytes,
     )
+    if on_progress is not None and prospective_next_session is not None:
+        on_progress("writing_training_bundle", "prospective_tail", 0, 0)
     tail_raw = _prepare_prospective_tail(
         dataset,
         prospective_next_session=prospective_next_session,

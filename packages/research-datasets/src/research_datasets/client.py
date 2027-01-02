@@ -1002,6 +1002,10 @@ class Dataset:
         self._df_cache: dict[tuple[Any, ...], pd.DataFrame] = {}
         self._training_bundle_cache: dict[str, Any] = {}
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        # Another process opens the same version again; frames read here stay here.
+        return Dataset, (self._client, self.manifest, self.manifest_sha256)
+
     def __repr__(self) -> str:
         rows = self.manifest.get("bar_counts", {})
         return (

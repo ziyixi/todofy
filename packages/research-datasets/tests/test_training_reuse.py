@@ -385,6 +385,37 @@ class TestTrainingBundleReuse(unittest.TestCase):
                     _concat_parts(third, rebuilt["artifacts"][kind]),
                 )
 
+    def test_a_build_stopped_at_any_step_goes_on_to_the_same_files(self) -> None:
+        sessions = self._sessions()
+        with tempfile.TemporaryDirectory() as tmp, warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            root = Path(tmp)
+            base = _build_rich_synthetic_version(sessions=sessions)
+            version = _slice_version_to_sessions(base, sessions, dataset_id="ds-v1", cache_dir=root / "c1")
+            steps: list[tuple[str, str]] = []
+
+            def build(name: str, cache: str, stop_at: tuple[str, str] | None = None) -> dict[str, bytes]:
+                def progress(phase: str, step: str, _done: int, _total: int) -> None:
+                    steps.append((phase, step))
+                    if (phase, step) == stop_at:
+                        raise InterruptedError(step)
+
+                out = root / name
+                out.mkdir()
+                build_server_training_bundle(
+                    version, out, recipe_yaml=_COMPACT_RECIPE, cache_dir=root / cache, on_progress=progress
+                )
+                return {path.name: path.read_bytes() for path in out.iterdir()}
+
+            undisturbed = build("undisturbed", "cache")
+            stops = [step for step in dict.fromkeys(steps) if step[0] in {"building_stores", "building_features"}]
+            self.assertGreater(len(stops), 4)
+            for number, stop in enumerate([stops[0], stops[len(stops) // 2], stops[-1], steps[-1]]):
+                with self.subTest(stop=stop):
+                    with self.assertRaises(InterruptedError):
+                        build(f"cut-{number}", f"cache-{number}", stop)
+                    self.assertEqual(build(f"resumed-{number}", f"cache-{number}"), undisturbed)
+
     def test_cross_week_prefix_reuse_matches_cold_build_bitwise(self) -> None:
         all_sessions = self._sessions()
         week1_sessions = all_sessions[:-15]

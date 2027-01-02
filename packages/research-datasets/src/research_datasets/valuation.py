@@ -75,6 +75,9 @@ _DEBT_HISTORY_VIEWS: tuple[str, ...] = (
     "long_term_debt_noncurrent_i",
     "long_term_debt_i",
 )
+_HISTORY_VIEWS: tuple[str, ...] = ("shares_outstanding_i", *_DEBT_HISTORY_VIEWS)
+# The state timelines one valuation reads, as it asks for them.
+STATE_VIEW_SETS: tuple[tuple[str, ...], ...] = (_VALUATION_REQUIRED_VIEWS, _HISTORY_VIEWS)
 
 _USABLE_VAL_STATUSES = frozenset({"ok", "approximate", "split_unverified"})
 
@@ -1023,7 +1026,7 @@ def _valuation_history(
             version_or_material,
             time_policy=time_policy,
             ciks=mapped_ciks,
-            views=("shares_outstanding_i", *_DEBT_HISTORY_VIEWS),
+            views=_HISTORY_VIEWS,
         )
         if mapped_ciks
         else pd.DataFrame()

@@ -10,13 +10,13 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
 
 from . import candidates as _candidates
-from . import clocks
+from . import clocks, issuer_pool
 from . import fundamentals_derived as _fund
 from . import sec_events as _sec_events
 from .cells import object_cells
@@ -286,6 +286,10 @@ class Anchors:
         )
 
 
+# The price table while it is written; ``PriceStore.save`` gives it its name.
+PRICE_STORE_DRAFT = ".price_store.tmp.npy"
+
+
 class PriceStore:
     """Compact memory-mappable ``[N_assets, T_sessions, C_price]`` float32 tensor."""
 
@@ -330,9 +334,12 @@ class PriceStore:
 
     def save(self, directory: Path) -> None:
         directory.mkdir(parents=True, exist_ok=True)
-        tmp_npy = directory / ".price_store.tmp.npy"
+        tmp_npy = directory / PRICE_STORE_DRAFT
         final_npy = directory / "price_store.npy"
-        np.save(tmp_npy, self.data, allow_pickle=False)
+        if isinstance(self.data, np.memmap) and Path(self.data.filename) == tmp_npy.resolve():
+            self.data.flush()  # build_price_store wrote it here already
+        else:
+            np.save(tmp_npy, self.data, allow_pickle=False)
         tmp_npy.replace(final_npy)
         meta = {
             "assets": list(self.assets),
@@ -538,6 +545,16 @@ def _stream_parquet_daily_returns(
     return True
 
 
+def _empty_price_table(shape: tuple[int, int, int], directory: Path | None) -> np.ndarray:
+    """A float32 table of NaN, in memory or, with ``directory``, in the draft file of ``PriceStore.save``."""
+    if directory is None or not shape[0] or not shape[1]:  # an empty file cannot be mapped
+        return np.full(shape, np.nan, dtype=np.float32)
+    directory.mkdir(parents=True, exist_ok=True)
+    table = np.lib.format.open_memmap(directory / PRICE_STORE_DRAFT, mode="w+", dtype=np.float32, shape=shape)
+    table.fill(np.nan)
+    return table
+
+
 def build_price_store(
     version: Any,
     assets: Sequence[str],
@@ -545,8 +562,13 @@ def build_price_store(
     *,
     benchmark_id: str | None = None,
     max_date: str | date | None = None,
+    directory: Path | None = None,
 ) -> PriceStore:
-    """Build compact ``float32 [N_assets, T_sessions, C_price]`` store without wide pivots."""
+    """Build compact ``float32 [N_assets, T_sessions, C_price]`` store without wide pivots.
+
+    With ``directory``, where the caller saves the store next, the table is a file there from the start: it holds
+    3 GB for 13,681 securities, which the system can write out and drop from memory when it needs the room.
+    """
     if max_date is not None:
         cutoff_d = clocks.day(max_date)
         sessions = [d for d in sessions if clocks.day(d) <= cutoff_d]
@@ -554,7 +576,7 @@ def build_price_store(
     asset_pos = {aid: idx for idx, aid in enumerate(asset_list)}
     day_pos = {d.isoformat(): idx for idx, d in enumerate(sessions)}
     n_assets, n_sessions = len(asset_list), len(sessions)
-    tensor = np.full((n_assets, n_sessions, len(PRICE_CHANNELS)), np.nan, dtype=np.float32)
+    tensor = _empty_price_table((n_assets, n_sessions, len(PRICE_CHANNELS)), directory)
 
     raw_fields = {
         "open": 0,
@@ -1073,6 +1095,137 @@ def _fund_snapshot_matrix(
     return mat
 
 
+class _FundPart(NamedTuple):
+    """Snapshots of a batch of issuers, before the price reaction to each is looked up."""
+
+    snapshots: list[int]  # per issuer, in the order asked for
+    epoch_ns: np.ndarray
+    public_ns: np.ndarray
+    quarters: np.ndarray  # per snapshot
+    values: np.ndarray
+    period_end_ordinals: np.ndarray
+    quarter_public_ns: np.ndarray
+    totals: dict[str, int]
+
+
+def _fund_part(version: Any, ciks: Sequence[str], *, time_policy: str, max_ns: int | None) -> _FundPart:
+    """Replay the filings of ``ciks``, one issuer after another."""
+    totals = dict.fromkeys(_fund.DROP_REASONS, 0)
+    splits = _fund._cik_split_events(version, ciks)
+    by_cik = _fund_facts_by_cik(version, list(ciks), time_policy, max_ns, totals)
+    snapshots: list[int] = []
+    epochs: list[int] = []
+    publics: list[int] = []
+    quarters: list[int] = []
+    values: list[np.ndarray] = []
+    pe_ords: list[int] = []
+    q_pub_ns: list[int] = []
+    for cik in ciks:
+        before = len(epochs)
+        versions = by_cik.pop(cik, [])
+        raw_splits = splits.get(cik, ())
+        cur_snap_day: list[date | None] = [None]
+
+        def _causal_split_fn(
+            d_from: date | None,
+            d_to: date | None,
+            *,
+            _evs: Sequence[tuple[date, float]] = raw_splits,
+            _day_box: list[date | None] = cur_snap_day,
+        ) -> float:
+            if not _evs or d_from is None or d_to is None:
+                return 1.0
+            cap_day = _day_box[0]
+            causal_evs = [(ex_d, r) for ex_d, r in _evs if ex_d <= cap_day] if cap_day is not None else list(_evs)
+            return _fund._split_ratio_between(causal_evs, d_from, d_to)
+
+        split_fn = _causal_split_fn if raw_splits else None
+
+        batch_pub_map: dict[int, int] = {}
+        for v in versions:
+            ep = int(v.available_ns)
+            if v.public_ns != NAT:
+                prev_pub = batch_pub_map.get(ep)
+                pv_ns = int(v.public_ns)
+                batch_pub_map[ep] = pv_ns if prev_pub is None else max(prev_pub, pv_ns)
+
+        def _on_snapshot(
+            epoch_ns: int,
+            quarters_by_concept: Mapping[str, Mapping[tuple[date, int], _fund.PeriodValue]],
+            concept_periods: Mapping[str, Mapping[tuple[date | None, date], _fund.PeriodValue]],
+            *,
+            _split_fn: Any = split_fn,
+            _day_box: list[date | None] = cur_snap_day,
+            _pub_map: Mapping[int, int] = batch_pub_map,
+        ) -> None:
+            dur_by_pe = _duration_channels(quarters_by_concept, concept_periods)
+            inst_by_pe = _instant_channels(quarters_by_concept, concept_periods)
+            all_pes = sorted(set(dur_by_pe) | set(inst_by_pe))
+            if not all_pes:
+                return
+            mat = _fund_snapshot_matrix(
+                all_pes,
+                dur_by_pe,
+                inst_by_pe,
+                snap_day=_day_box[0],
+                epoch_ns=epoch_ns,
+                split_fn=_split_fn,
+                q_pe_ords=pe_ords,
+                q_pub_ns=q_pub_ns,
+            )
+            epochs.append(int(epoch_ns))
+            publics.append(_pub_map.get(int(epoch_ns), int(epoch_ns)))
+            quarters.append(len(all_pes))
+            values.append(mat)
+
+        if versions:
+            _replay_by_instant(cik, versions, cur_snap_day, split_fn, _on_snapshot)
+        snapshots.append(len(epochs) - before)
+    return _FundPart(
+        snapshots=snapshots,
+        epoch_ns=np.asarray(epochs, dtype=np.int64),
+        public_ns=np.asarray(publics, dtype=np.int64),
+        quarters=np.asarray(quarters, dtype=np.int64),
+        values=np.concatenate(values, axis=0) if values else np.empty((0, len(FUND_CHANNELS)), dtype=np.float32),
+        period_end_ordinals=np.asarray(pe_ords, dtype=np.int32),
+        quarter_public_ns=np.asarray(q_pub_ns, dtype=np.int64),
+        totals=totals,
+    )
+
+
+def _replay_by_instant(
+    cik: str,
+    versions: list[_fund.FactVersion],
+    day_box: list[date | None],
+    split_fn: Any,
+    on_snapshot: Callable[..., None],
+) -> None:
+    """Feed an issuer's facts to the state machine, all facts of one instant together."""
+    versions.sort(key=lambda v: (v.available_ns, v.observation_sequence))
+    machine = _fund.IssuerStateMachine(
+        cik,
+        target_views=(),
+        record_quarters=(
+            *_FUND_QUARTER_CONCEPTS,
+            "shares_weighted_diluted",
+            "shares_weighted_basic",
+        ),
+        split_factor_fn=split_fn,
+        snapshot_callback=on_snapshot,
+        update_ledger=False,
+    )
+    idx = 0
+    total_v = len(versions)
+    while idx < total_v:
+        epoch_ns = int(versions[idx].available_ns)
+        end_idx = idx + 1
+        while end_idx < total_v and int(versions[end_idx].available_ns) == epoch_ns:
+            end_idx += 1
+        day_box[0] = pd.Timestamp(epoch_ns, unit="ns", tz="UTC").tz_convert(clocks.NEW_YORK).date()
+        machine._apply_batch(versions[idx:end_idx], epoch_ns)
+        idx = end_idx
+
+
 def build_fund_store(
     version: Any,
     ciks: Sequence[str],
@@ -1106,169 +1259,56 @@ def build_fund_store(
         )
 
     max_ns = _cutoff_close_ns(cal, max_date)
-    manifest_obj = getattr(version, "manifest", None)
-    part_idx = manifest_obj.get("part_index") if isinstance(manifest_obj, Mapping) else None
-    has_cik_part_index = isinstance(part_idx, Sequence) and any(
-        isinstance(item, Mapping) and item.get("family") == "fundamentals" and "first_cik" in item for item in part_idx
-    )
-    batch_size = 128 if (has_cik_part_index and len(unique_ciks) > 128) else len(unique_ciks)
-    cik_batches = [unique_ciks[i : i + batch_size] for i in range(0, len(unique_ciks), max(1, batch_size))]
-    cik_splits = _fund._cik_split_events(version, unique_ciks)
+    with issuer_pool.IssuerPool(version, len(unique_ciks)) as pool:
+        batches = _fund_batches(version, unique_ciks, issuer_pool.ISSUERS_PER_TASK if pool.parallel else 128)
+        parts = list(pool.map(_fund_part, batches, time_policy=time_policy, max_ns=max_ns))
 
-    totals = {
-        "dropped_unknown_clock_versions": 0,
-        "dropped_invalid_clock_versions": 0,
-        "dropped_unmapped_tags": 0,
-        "dropped_unit_mismatch": 0,
-    }
-    snap_cik_idx: list[int] = []
-    snap_epoch_ns: list[int] = []
-    snap_offsets: list[int] = [0]
-    q_values_chunks: list[np.ndarray] = []
-    q_pe_ords: list[int] = []
-    q_pub_ns: list[int] = []
-    snap_pre_ret: list[float] = []
-    snap_p1_ret: list[float] = []
-    snap_p3_ret: list[float] = []
-    snap_p1_ns: list[int] = []
-    snap_p3_ns: list[int] = []
-    cik_starts = np.zeros(len(unique_ciks), dtype=np.int64)
-    cik_ends = np.zeros(len(unique_ciks), dtype=np.int64)
-
-    c_idx_base = 0
-    for cik_batch in cik_batches:
-        by_cik = _fund_facts_by_cik(version, cik_batch, time_policy, max_ns, totals)
-
-        for offset_i, cik in enumerate(cik_batch):
-            c_idx = c_idx_base + offset_i
-            cik_starts[c_idx] = len(snap_epoch_ns)
-            versions = by_cik.pop(cik, [])
-            if not versions:
-                cik_ends[c_idx] = len(snap_epoch_ns)
-                continue
-            versions.sort(key=lambda v: (v.available_ns, v.observation_sequence))
-            primary_aid = (primary_asset_of_cik or {}).get(cik, -1)
-            raw_splits = cik_splits.get(cik, ())
-            cur_snap_day: list[date | None] = [None]
-
-            def _causal_split_fn(
-                d_from: date | None,
-                d_to: date | None,
-                *,
-                _evs: Sequence[tuple[date, float]] = raw_splits,
-                _day_box: list[date | None] = cur_snap_day,
-            ) -> float:
-                if not _evs or d_from is None or d_to is None:
-                    return 1.0
-                cap_day = _day_box[0]
-                causal_evs = [(ex_d, r) for ex_d, r in _evs if ex_d <= cap_day] if cap_day is not None else list(_evs)
-                return _fund._split_ratio_between(causal_evs, d_from, d_to)
-
-            split_fn = _causal_split_fn if raw_splits else None
-
-            batch_pub_map: dict[int, int] = {}
-            for v in versions:
-                ep = int(v.available_ns)
-                if v.public_ns != NAT:
-                    prev_pub = batch_pub_map.get(ep)
-                    pv_ns = int(v.public_ns)
-                    batch_pub_map[ep] = pv_ns if prev_pub is None else max(prev_pub, pv_ns)
-
-            def _on_snapshot(
-                epoch_ns: int,
-                quarters_by_concept: Mapping[str, Mapping[tuple[date, int], _fund.PeriodValue]],
-                concept_periods: Mapping[str, Mapping[tuple[date | None, date], _fund.PeriodValue]],
-                *,
-                _c_idx: int = c_idx,
-                _primary_aid: int = primary_aid,
-                _split_fn: Any = split_fn,
-                _day_box: list[date | None] = cur_snap_day,
-                _pub_map: Mapping[int, int] = batch_pub_map,
-            ) -> None:
-                dur_by_pe = _duration_channels(quarters_by_concept, concept_periods)
-                inst_by_pe = _instant_channels(quarters_by_concept, concept_periods)
-                all_pes = sorted(set(dur_by_pe) | set(inst_by_pe))
-                if not all_pes:
-                    return
-                mat = _fund_snapshot_matrix(
-                    all_pes,
-                    dur_by_pe,
-                    inst_by_pe,
-                    snap_day=_day_box[0],
-                    epoch_ns=epoch_ns,
-                    split_fn=_split_fn,
-                    q_pe_ords=q_pe_ords,
-                    q_pub_ns=q_pub_ns,
-                )
-
-                snap_pub_ns = _pub_map.get(int(epoch_ns), int(epoch_ns))
-                pre_r, p1_r, p3_r, r1_ns, r3_ns = _reaction_window_metrics(
-                    _primary_aid,
-                    snap_pub_ns,
-                    price_store,
-                    cal,
-                    max_decision_ns=max_ns,
-                )
-                snap_cik_idx.append(_c_idx)
-                snap_epoch_ns.append(int(epoch_ns))
-                q_values_chunks.append(mat)
-                snap_offsets.append(snap_offsets[-1] + len(all_pes))
-                snap_pre_ret.append(pre_r)
-                snap_p1_ret.append(p1_r)
-                snap_p3_ret.append(p3_r)
-                snap_p1_ns.append(r1_ns)
-                snap_p3_ns.append(r3_ns)
-
-            machine = _fund.IssuerStateMachine(
-                cik,
-                target_views=(),
-                record_quarters=(
-                    *_FUND_QUARTER_CONCEPTS,
-                    "shares_weighted_diluted",
-                    "shares_weighted_basic",
-                ),
-                split_factor_fn=split_fn,
-                snapshot_callback=_on_snapshot,
-                update_ledger=False,
-            )
-            idx = 0
-            total_v = len(versions)
-            while idx < total_v:
-                epoch_ns = int(versions[idx].available_ns)
-                end_idx = idx + 1
-                while end_idx < total_v and int(versions[end_idx].available_ns) == epoch_ns:
-                    end_idx += 1
-                cur_snap_day[0] = pd.Timestamp(epoch_ns, unit="ns", tz="UTC").tz_convert(clocks.NEW_YORK).date()
-                machine._apply_batch(versions[idx:end_idx], epoch_ns)
-                idx = end_idx
-
-            cik_ends[c_idx] = len(snap_epoch_ns)
-        by_cik.clear()
-        c_idx_base += len(cik_batch)
-
-    q_values = (
-        np.concatenate(q_values_chunks, axis=0)
-        if q_values_chunks
-        else np.empty((0, len(FUND_CHANNELS)), dtype=np.float32)
-    )
+    counts = np.asarray([n for part in parts for n in part.snapshots], dtype=np.int64)
+    cik_ends = np.cumsum(counts)
+    snap_cik_idx = np.repeat(np.arange(len(unique_ciks)), counts)
+    totals = dict.fromkeys(_fund.DROP_REASONS, 0)
+    for part in parts:
+        for reason, count in part.totals.items():
+            totals[reason] += count
+    assets = primary_asset_of_cik or {}
+    asset_of_issuer = [assets.get(cik, -1) for cik in unique_ciks]
+    public_ns = np.concatenate([part.public_ns for part in parts])
+    reactions = [
+        _reaction_window_metrics(asset_of_issuer[issuer], public, price_store, cal, max_decision_ns=max_ns)
+        for issuer, public in zip(snap_cik_idx.tolist(), public_ns.tolist(), strict=True)
+    ]
+    pre_ret, post_1d, post_3d, ready_1d, ready_3d = zip(*reactions, strict=True) if reactions else ((),) * 5
     return FundStore(
         ciks=unique_ciks,
-        snap_cik_idx=np.asarray(snap_cik_idx, dtype=np.int32),
-        snap_epoch_ns=np.asarray(snap_epoch_ns, dtype=np.int64),
-        snap_offsets=np.asarray(snap_offsets, dtype=np.int64),
-        quarter_values=q_values.astype(np.float32, copy=False),
-        quarter_period_end_ordinals=np.asarray(q_pe_ords, dtype=np.int32),
-        quarter_public_ns=np.asarray(q_pub_ns, dtype=np.int64),
-        snap_pre_ret_21d=np.asarray(snap_pre_ret, dtype=np.float32),
-        snap_post_1d_ret=np.asarray(snap_p1_ret, dtype=np.float32),
-        snap_post_3d_ret=np.asarray(snap_p3_ret, dtype=np.float32),
-        snap_post_1d_ready_ns=np.asarray(snap_p1_ns, dtype=np.int64),
-        snap_post_3d_ready_ns=np.asarray(snap_p3_ns, dtype=np.int64),
-        cik_snap_starts=cik_starts,
+        snap_cik_idx=snap_cik_idx.astype(np.int32),
+        snap_epoch_ns=np.concatenate([part.epoch_ns for part in parts]),
+        snap_offsets=np.concatenate([[0], np.cumsum(np.concatenate([part.quarters for part in parts]))]).astype(
+            np.int64
+        ),
+        quarter_values=np.concatenate([part.values for part in parts], axis=0),
+        quarter_period_end_ordinals=np.concatenate([part.period_end_ordinals for part in parts]),
+        quarter_public_ns=np.concatenate([part.quarter_public_ns for part in parts]),
+        snap_pre_ret_21d=np.asarray(pre_ret, dtype=np.float32),
+        snap_post_1d_ret=np.asarray(post_1d, dtype=np.float32),
+        snap_post_3d_ret=np.asarray(post_3d, dtype=np.float32),
+        snap_post_1d_ready_ns=np.asarray(ready_1d, dtype=np.int64),
+        snap_post_3d_ready_ns=np.asarray(ready_3d, dtype=np.int64),
+        cik_snap_starts=cik_ends - counts,
         cik_snap_ends=cik_ends,
         time_policy=time_policy,
         dropped_counts=totals,
     )
+
+
+def _fund_batches(version: Any, ciks: list[str], size: int) -> list[list[str]]:
+    """Batches of issuers; a version without a CIK part index reads every fact each time, so it gets one batch."""
+    manifest_obj = getattr(version, "manifest", None)
+    part_idx = manifest_obj.get("part_index") if isinstance(manifest_obj, Mapping) else None
+    indexed = isinstance(part_idx, Sequence) and any(
+        isinstance(item, Mapping) and item.get("family") == "fundamentals" and "first_cik" in item for item in part_idx
+    )
+    step = size if indexed else len(ciks)
+    return [ciks[i : i + step] for i in range(0, len(ciks), step)]
 
 
 EVENT_SOURCES: tuple[str, ...] = (

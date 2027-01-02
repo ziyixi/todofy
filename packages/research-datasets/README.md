@@ -26,9 +26,7 @@ ds = research_datasets.load(
 audit = ds.audit(symbols=["AAPL", "MSFT", "GOOG", "GOOGL"], strict=True)
 
 # Read frozen data families as pandas DataFrames.
-bars = ds.prices(
-    ["AAPL", "MSFT"], start="2025-12-01", end="2026-10-30", adjusted="both"
-)
+bars = ds.prices(["AAPL", "MSFT"], start="2025-12-01", end="2026-10-30", adjusted="both")
 close_wide = ds.prices(["AAPL", "MSFT"], wide="close")
 quarterly_facts = ds.fundamentals(
     ["GOOG", "GOOGL"],
@@ -153,6 +151,33 @@ the next session, inclusive. Historical mappings and membership retain their eff
 the reader saves terminal settlements separately. Label checks include those settlements through their last possible
 exit, and a later settlement leaves an earlier checkpoint eligible. A changed input can still leave a shorter
 verified prefix available. The index version does not change the feature or label formulas.
+
+### How a server bundle replays filings
+
+Most of a bundle's time goes into replaying each issuer's filing history, which depends on that issuer alone. The
+SDK uses this in two ways, and both give the output of a serial cold build byte for byte:
+
+- `fundamental_states` keeps its frames in `cache_dir/derived/…` together with the issuers each one covers. A request
+  for the same views reads the issuers that any earlier request derived and replays only the others, so the prospective
+  day no longer repeats the work of the historical panel. Frames of other views are not reused: the concepts they load
+  decide an issuer's fiscal calendar.
+- `issuer_pool` shares the replay out to processes of 32 issuers a turn. While they derive the statement states, the
+  build goes on with the groups that do not read statements. One core stays with the build, and each process needs
+  700 MiB beyond a reserve of 2.5 GiB in the container (`memory.max`) and on the machine; with less room, a version that
+  cannot be pickled, or a process that dies or cannot start, the build does the work itself. Nothing needs to be set,
+  but a script of your own needs the usual `if __name__ == "__main__":`, since each process imports it again.
+
+Feature groups work on 256 assets at a time whenever a panel is wider than that, also for a single day.
+
+### Memory of a training bundle build
+
+What a build holds in memory does not grow with the number of securities where that can be avoided. The price table is
+a file from the start. A feature that needs only a security's own history and the benchmark's is built for 255
+securities at a time (`groups/blocks.py`, `@by_asset_blocks`), and the risk labels read their daily tables the same way.
+On synthetic prices of 13,681 securities and 2,767 sessions each of these steps took 0.1 to 0.25 GiB above the loaded
+store, where whole tables took 1.5 to 2.6 GiB. A new group that reads whole price channels takes the decorator too, or,
+when it compares securities with each other, splits off the part that does not, as `peer_spillover` does. The values do
+not depend on the block size: `tests/test_asset_blocks.py` compares them bit by bit.
 
 ### 2.11.3 Share count units and market value bounds
 

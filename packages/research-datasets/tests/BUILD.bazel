@@ -19,6 +19,7 @@ unittest_test(
         "test_fundamental_ratios.py",
         "test_fundamentals_derived.py",
         "test_industry.py",
+        "test_issuer_pool.py",
         "test_labels.py",
         "test_ml_models.py",
         "test_ml_pipeline.py",
@@ -42,6 +43,7 @@ unittest_test(
         "tests.test_fundamental_ratios",
         "tests.test_fundamentals_derived",
         "tests.test_industry",
+        "tests.test_issuer_pool",
         "tests.test_labels",
         "tests.test_ml_models",
         "tests.test_ml_pipeline",
@@ -72,6 +74,7 @@ unittest_test(
     size = "medium",
     srcs = [
         "suite.py",
+        "test_asset_blocks.py",
         "test_extra_features.py",
         "test_fundamentals_truncation.py",
         "test_sdk.py",
@@ -84,6 +87,7 @@ unittest_test(
         "training_contract.py",
     ],
     args = [
+        "tests.test_asset_blocks",
         "tests.test_fundamentals_truncation",
         "tests.test_sdk_v26",
         "tests.test_sdk_v27",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 from unittest.mock import call, patch
 
@@ -2059,6 +2060,99 @@ class TrailingAndFiscalQuartersTest(unittest.TestCase):
                 fundamental_states(empty, time_policy="observed_content") for _ in ("cold", "warm")
             )
             pd.testing.assert_frame_equal(warm_empty, cold_empty, check_exact=True)
+
+    def test_issuers_cached_with_others_are_reused_exactly(self) -> None:
+        """A request whose issuers were derived in other batches reads them back, and only
+        replays the issuers nobody asked for yet; the frame is the one a cold run gives."""
+        ciks = [f"{i:010d}" for i in range(1, 6)]
+        rows = []
+        for i, cik in enumerate(ciks[:4]):  # the fifth issuer has no facts
+            rows += [
+                make_fact(
+                    f"rev-{i}",
+                    "Revenues",
+                    str(100 + i),
+                    "2025-01-01",
+                    "2025-03-31",
+                    cik=cik,
+                    accession=f"acc-{i}",
+                    currency="EUR" if i == 2 else "USD",
+                    unit="EUR" if i == 2 else "USD",
+                ),
+                make_fact(
+                    f"rev-fy-{i}",
+                    "Revenues",
+                    "400",
+                    "2024-01-01",
+                    "2024-12-31",
+                    cik=cik,
+                    form="10-K",
+                    period_kind="annual",
+                    accession=f"acc-fy-{i}",
+                    public_at="2025-02-15T12:00:00Z",
+                ),
+                make_fact(f"no-{i}", "NoSuchTag", "1", "2025-01-01", "2025-03-31", cik=cik),
+            ]
+        # Only the second issuer has the quarter a year before.
+        rows.append(
+            make_fact(
+                "rev-ago",
+                "Revenues",
+                "90",
+                "2024-01-01",
+                "2024-03-31",
+                cik=ciks[1],
+                accession="acc-ago",
+                public_at="2024-05-01T12:00:00Z",
+            )
+        )
+        policy, views = "public_reconstructed", ("revenue_q", "revenue_ttm")
+        replayed: list[str] = []
+        real = IssuerStateMachine.ingest
+
+        def counting(machine: IssuerStateMachine, versions: Any) -> None:
+            replayed.append(machine.cik)
+            real(machine, versions)
+
+        def states(material: dict[str, Any], wanted: list[str], columns: tuple[str, ...] = views) -> pd.DataFrame:
+            return fundamental_states(material, time_policy=policy, ciks=wanted, views=columns)
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(IssuerStateMachine, "ingest", counting):
+            cold = make_material(rows)
+            warm = make_material(rows, cache_dir=tmp, manifest_sha256="d" * 64)
+            warm["manifest"]["dataset_id"] = "ds-other-batches"
+            states(warm, ciks[:2])
+            states(warm, [ciks[2], ciks[4]])
+            for wanted, new in (
+                ([ciks[0], ciks[2], ciks[4]], []),
+                ([ciks[1]], []),
+                ([ciks[4]], []),
+                ([ciks[0], ciks[3]], [ciks[3]]),
+                (ciks, []),
+            ):
+                with self.subTest(wanted=wanted):
+                    replayed.clear()
+                    got = states(warm, wanted)
+                    self.assertEqual(replayed, new)
+                    fresh = states(cold, wanted)
+                    pd.testing.assert_frame_equal(got, fresh, check_exact=True)
+                    self.assertEqual(got.attrs, fresh.attrs)
+            self.assertEqual(got.attrs["dropped_counts"]["dropped_unmapped_tags"], 4)
+            # Other views load other concepts, which decide the fiscal calendar: never mixed.
+            replayed.clear()
+            states(warm, ciks[:2], ("revenue_q",))
+            self.assertEqual(replayed, ciks[:2])
+            # An issuer without any value in a view leaves the dtypes of the joined frame alone.
+            growth = ("revenue_q_yoy",)
+            for cik in ciks[:2]:
+                states(warm, [cik], growth)
+            fresh = states(cold, ciks[:2], growth)
+            self.assertEqual(fresh.groupby("cik", observed=True)["raw_value"].count().to_list(), [0, 1])
+            pd.testing.assert_frame_equal(states(warm, ciks[:2], growth), fresh, check_exact=True)
+            # An entry that cannot be read is derived again.
+            for path in Path(tmp).rglob("*.parquet"):
+                path.write_bytes(b"broken")
+            pd.testing.assert_frame_equal(states(warm, ciks[1:3]), states(cold, ciks[1:3]), check_exact=True)
 
     def test_derived_fallbacks_gross_profit_liabilities_cash_equity_and_debt(
         self,
