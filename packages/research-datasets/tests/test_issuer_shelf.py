@@ -38,7 +38,7 @@ def _facts(**revenue: int) -> list[dict[str, Any]]:
     """A quarter and a balance of each issuer; ``revenue`` corrects that of an issuer, as ``i1=90``."""
     rows = []
     for i, cik in enumerate(CIKS):
-        filing = {"cik": cik, "accession": f"{cik}-25-000001"}
+        filing: dict[str, Any] = {"cik": cik, "accession": f"{cik}-25-000001"}
         worth = str(revenue.get(f"i{i}", 100 + i))
         rows += [
             make_fact(f"rev-{i}", "Revenues", worth, "2025-01-01", "2025-03-31", **filing),
@@ -84,7 +84,7 @@ def _week(root: Path, name: str, facts: list[dict[str, Any]], *, splits: Sequenc
         prices_raw=pd.DataFrame(),
     )
     version.manifest_sha256 = name * 64
-    version._client = SimpleNamespace(cache_dir=root / name, issuer_results_dir=root / "shared")  # type: ignore[attr-defined]
+    version._client = SimpleNamespace(cache_dir=root / name, issuer_results_dir=root / "shared")
     return version
 
 
@@ -187,7 +187,7 @@ class IssuerShelfTest(unittest.TestCase):
 
     def test_without_a_shared_place_a_dataset_keeps_its_own(self) -> None:
         version = _week(self.root, "a", _facts())
-        del version._client.issuer_results_dir  # type: ignore[attr-defined]
+        del version._client.issuer_results_dir
         first = derived.fiscal_quarters(version, time_policy=POLICY, ciks=CIKS, concepts=QUARTERS)
         with _Replays() as replayed:
             again = derived.fiscal_quarters(version, time_policy=POLICY, ciks=CIKS, concepts=QUARTERS)

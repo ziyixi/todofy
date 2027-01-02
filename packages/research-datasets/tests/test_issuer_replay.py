@@ -128,7 +128,7 @@ class _Filer:
             )
             sequence = len(self.facts) + 1
             self.facts.append(
-                replace(fact, available_ns=clock, order_key=clock, observation_sequence=sequence, **change)  # type: ignore[arg-type]
+                replace(fact, available_ns=clock, order_key=clock, observation_sequence=sequence, **change)
             )
 
 

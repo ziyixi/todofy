@@ -2525,8 +2525,8 @@ class IssuerStateMachine:
             name, period = key[0], (key[1], key[2])
             changed.add(name)
             keys_of.setdefault(name, []).append(period)
-            if key in self.by_period:
-                self._base[name][period] = self._evaluate_base(*key)
+            if (value := self._evaluate_base(*key)) is not None:
+                self._base[name][period] = value
         self._stale.clear()
 
         has_nci = any(
@@ -2822,6 +2822,7 @@ class IssuerStateMachine:
             )
 
         ends: Sequence[int] = history.ends
+        at_end: Callable[[int], Sequence[PeriodValue]]
         if base_suffix == "i":
             ends, at_end = history.instant_ends, lambda day: (history.instants[day],)
         elif base_suffix == "fy":
