@@ -5,21 +5,24 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from bisect import bisect_left, bisect_right
+from bisect import bisect_left, bisect_right, insort
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
+from functools import cached_property, partial
 from itertools import pairwise
+from operator import is_
 from pathlib import Path
 from statistics import median
 from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
-from . import asof, clocks, issuer_pool
+from . import asof, clocks, issuer_pool, issuer_shelf
 from .cells import object_cells
 from .concepts import (
     ALL_CONCEPTS,
@@ -63,6 +66,34 @@ class _StateRow(NamedTuple):
 
 
 STATE_COLUMNS = _StateRow._fields
+
+
+class _StateColumns(NamedTuple):
+    """State rows by column: the two numbers of each row, and every other column as its distinct values and codes."""
+
+    available_at: np.ndarray
+    value: np.ndarray
+    coded: dict[str, tuple[list[Any], np.ndarray]]
+
+    @classmethod
+    def of(cls, rows: Sequence[_StateRow]) -> _StateColumns:
+        coded = {}
+        for name in STATE_COLUMNS:
+            if name not in ("available_at", "value"):
+                index: dict[Any, int] = {}
+                codes = [index.setdefault(getattr(row, name), len(index)) for row in rows]
+                coded[name] = (list(index), np.asarray(codes, dtype=np.int32))
+        return cls(
+            available_at=np.asarray([row.available_at for row in rows], dtype=np.int64),
+            value=np.asarray([row.value for row in rows], dtype=np.float64),
+            coded=coded,
+        )
+
+    def rows(self) -> Iterator[_StateRow]:
+        columns = {name: [values[code] for code in codes.tolist()] for name, (values, codes) in self.coded.items()}
+        columns |= {"available_at": self.available_at.tolist(), "value": self.value.tolist()}
+        return map(_StateRow._make, zip(*(columns[name] for name in STATE_COLUMNS), strict=True))
+
 
 DROP_REASONS: tuple[str, ...] = (
     "dropped_unknown_clock_versions",
@@ -206,11 +237,15 @@ class PeriodValue:
     currency: str
     reference_date: date
 
-    @property
+    @cached_property
+    def end_day(self) -> int:
+        return self.period_end.toordinal()
+
+    @cached_property
     def usable(self) -> bool:
         return self.status in {"ok", "approximate"} and self.decimal_value is not None
 
-    @property
+    @cached_property
     def float_value(self) -> float:
         if not self.usable or self.decimal_value is None:
             return float("nan")
@@ -580,11 +615,27 @@ def _combine_period_add(
     )
 
 
+class _Reuse:
+    """Values made from other values, kept while the very objects they were made from come back."""
+
+    def __init__(self) -> None:
+        self._made: dict[tuple[Any, ...], tuple[tuple[Any, ...], Any]] = {}
+
+    def __call__(self, label: str, sources: tuple[Any, ...], make: Callable[[], Any]) -> Any:
+        key = (label, *map(id, sources))
+        held = self._made.get(key)
+        if held is None:
+            # Holding the sources keeps their ids from being given to other objects.
+            held = self._made[key] = (sources, make())
+        return held[1]
+
+
 def _fill_derived_fallbacks(
     concept_periods: dict[str, dict[tuple[date | None, date], PeriodValue]],
     all_duration_keys: Sequence[tuple[date | None, date]],
     all_instant_keys: Sequence[tuple[date | None, date]],
     has_nci: bool,
+    reuse: _Reuse,
 ) -> None:
     """Populate derived fallbacks for gross_profit, total_liabilities, and cash."""
     gp_map = concept_periods.setdefault("gross_profit", {})
@@ -596,7 +647,11 @@ def _fill_derived_fallbacks(
         rev = rev_map.get(key)
         cor = cor_map.get(key)
         if rev is not None and cor is not None:
-            pv = _combine_period_add(rev, cor, -1, "rev_minus_cor", start=key[0], end=key[1])
+            pv = reuse(
+                "rev_minus_cor",
+                (rev, cor),
+                partial(_combine_period_add, rev, cor, -1, "rev_minus_cor", start=key[0], end=key[1]),
+            )
             if pv is not None:
                 gp_map[key] = pv
 
@@ -614,11 +669,19 @@ def _fill_derived_fallbacks(
                 ep = eq_p_map.get(key)
                 mi = mi_map.get(key)
                 if ep is not None and mi is not None:
-                    eq_tot = _combine_period_add(ep, mi, 1, "eq_plus_mi", start=None, end=key[1])
+                    eq_tot = reuse(
+                        "eq_plus_mi",
+                        (ep, mi),
+                        partial(_combine_period_add, ep, mi, 1, "eq_plus_mi", start=None, end=key[1]),
+                    )
                 elif ep is not None and not has_nci:
                     eq_tot = ep
             if le is not None and eq_tot is not None:
-                pv = _combine_period_add(le, eq_tot, -1, "le_minus_eq", start=None, end=key[1])
+                pv = reuse(
+                    "le_minus_eq",
+                    (le, eq_tot),
+                    partial(_combine_period_add, le, eq_tot, -1, "le_minus_eq", start=None, end=key[1]),
+                )
                 if pv is not None:
                     tl_map[key] = pv
 
@@ -629,7 +692,9 @@ def _fill_derived_fallbacks(
             continue
         cr = cr_map.get(key)
         if cr is not None:
-            cash_map[key] = _relabel_period(cr, "incl_restricted", force_approximate=True)
+            cash_map[key] = reuse(
+                "incl_restricted", (cr,), partial(_relabel_period, cr, "incl_restricted", force_approximate=True)
+            )
 
     for c_name in ("gross_profit", "total_liabilities", "cash"):
         if not concept_periods[c_name]:
@@ -793,7 +858,7 @@ def _share_multiplier(ratio: float) -> tuple[Decimal, str] | None:
     return None
 
 
-def _rescale_shares(periods: _Periods, split: _Split | None) -> None:
+def _rescale_shares(periods: _Periods, split: _Split | None, reuse: _Reuse) -> None:
     rows = [
         _Share(name, key, pv)
         for name in _SHARE_CONCEPTS
@@ -829,15 +894,37 @@ def _rescale_shares(periods: _Periods, split: _Split | None) -> None:
         else:
             continue
         if ref_val is not None and (scale := _share_multiplier(ref_val / value)):
-            periods[name][key] = _rescale_period_value(pv, *scale)
+            periods[name][key] = reuse(scale[1], (pv,), partial(_rescale_period_value, pv, *scale))
+
+
+def _eps_scale(pv: PeriodValue, ni_pv: PeriodValue, sh_pv: PeriodValue, split: _Split | None) -> PeriodValue:
+    """``pv``, rescaled when eps * shares / net_income is off by ~1e3 or ~1e6."""
+    assert pv.decimal_value is not None and ni_pv.decimal_value is not None and sh_pv.decimal_value is not None
+    sh_f = float(sh_pv.decimal_value)
+    if split is not None:
+        f = split(sh_pv.reference_date, pv.reference_date)
+        if f > 0 and math.isfinite(f):
+            sh_f *= f
+    ratio = abs(float(pv.decimal_value) * sh_f / float(ni_pv.decimal_value))
+    if 500.0 <= ratio <= 2000.0:
+        return _rescale_period_value(pv, Decimal("0.001"), "scaled_1e-3")
+    if 500_000.0 <= ratio <= 2_000_000.0:
+        return _rescale_period_value(pv, Decimal("0.000001"), "scaled_1e-6")
+    if 5e-4 <= ratio <= 2e-3:
+        return _rescale_period_value(pv, Decimal(1000), "scaled_1e3")
+    if 5e-7 <= ratio <= 2e-6:
+        return _rescale_period_value(pv, Decimal(1000000), "scaled_1e6")
+    return pv
 
 
 def _rescale_eps(
     concept_periods: dict[str, dict[tuple[date | None, date], PeriodValue]],
-    split_factor_fn: Callable[[date | None, date | None], float] | None = None,
+    split_factor_fn: _Split | None,
+    reuse: _Reuse,
 ) -> None:
-    # Rescale EPS when eps * shares / net_income is off by ~1e3 or ~1e6
     ni_map = concept_periods.get("net_income", {})
+    basic_shares = concept_periods.get("shares_weighted_basic", {})
+    outstanding = concept_periods.get("shares_outstanding", {})
     for eps_name, sh_pref in (
         ("eps_diluted", "shares_weighted_diluted"),
         ("eps_basic", "shares_weighted_basic"),
@@ -845,41 +932,29 @@ def _rescale_eps(
         eps_map = concept_periods.get(eps_name)
         if not eps_map or not ni_map:
             continue
+        shares = concept_periods.get(sh_pref, {})
         for key, pv in list(eps_map.items()):
-            if not (pv.usable and pv.decimal_value is not None and pv.decimal_value != 0):
+            if not (pv.usable and pv.decimal_value):
                 continue
             ni_pv = ni_map.get(key)
-            if not (ni_pv is not None and ni_pv.usable and ni_pv.decimal_value and ni_pv.decimal_value != 0):
+            if not (ni_pv is not None and ni_pv.usable and ni_pv.decimal_value):
                 continue
-            sh_pv = (
-                concept_periods.get(sh_pref, {}).get(key)
-                or concept_periods.get("shares_weighted_basic", {}).get(key)
-                or concept_periods.get("shares_outstanding", {}).get((None, key[1]))
-            )
+            sh_pv = shares.get(key) or basic_shares.get(key) or outstanding.get((None, key[1]))
             if sh_pv is None or not sh_pv.usable or not sh_pv.decimal_value or sh_pv.decimal_value <= 0:
                 continue
-            sh_f = float(sh_pv.decimal_value)
-            if split_factor_fn is not None:
-                f = split_factor_fn(sh_pv.reference_date, pv.reference_date)
-                if f > 0 and math.isfinite(f):
-                    sh_f *= f
-            ratio = abs(float(pv.decimal_value) * sh_f / float(ni_pv.decimal_value))
-            if 500.0 <= ratio <= 2000.0:
-                eps_map[key] = _rescale_period_value(pv, Decimal("0.001"), "scaled_1e-3")
-            elif 500_000.0 <= ratio <= 2_000_000.0:
-                eps_map[key] = _rescale_period_value(pv, Decimal("0.000001"), "scaled_1e-6")
-            elif 5e-4 <= ratio <= 2e-3:
-                eps_map[key] = _rescale_period_value(pv, Decimal(1000), "scaled_1e3")
-            elif 5e-7 <= ratio <= 2e-6:
-                eps_map[key] = _rescale_period_value(pv, Decimal(1000000), "scaled_1e6")
+            scaled = reuse("eps", (pv, ni_pv, sh_pv), partial(_eps_scale, pv, ni_pv, sh_pv, split_factor_fn))
+            if scaled is not pv:
+                eps_map[key] = scaled
 
 
 def _sanitize_unit_scales(
     concept_periods: dict[str, dict[tuple[date | None, date], PeriodValue]],
     split_factor_fn: Callable[[date | None, date | None], float] | None = None,
+    reuse: _Reuse | None = None,
 ) -> None:
     """Correct 1e3 / 1e6 filer unit errors on shares and EPS values."""
-    _rescale_shares(concept_periods, split_factor_fn)
+    reuse = reuse or _Reuse()
+    _rescale_shares(concept_periods, split_factor_fn, reuse)
 
     # Rescale shares_outstanding composite too if cover/bs changed
     cov_map = concept_periods.get("shares_outstanding_cover", {})
@@ -890,11 +965,11 @@ def _sanitize_unit_scales(
             cov = cov_map.get(key)
             bs = bs_map.get(key)
             if cov is not None:
-                so_map[key] = _relabel_period(cov, "cover")
+                so_map[key] = reuse("cover", (cov,), partial(_relabel_period, cov, "cover"))
             elif bs is not None:
-                so_map[key] = _relabel_period(bs, "balance_sheet")
+                so_map[key] = reuse("balance_sheet", (bs,), partial(_relabel_period, bs, "balance_sheet"))
 
-    _rescale_eps(concept_periods, split_factor_fn)
+    _rescale_eps(concept_periods, split_factor_fn, reuse)
 
 
 def _scale_decimal_to_ref(
@@ -1341,94 +1416,494 @@ def _pick_ytd(
     return match
 
 
-def _ttm_bridge(
-    e: date,
-    current_periods: Sequence[PeriodValue],
-    annual_ends: Sequence[int],
-    fy_by_end: Mapping[date, PeriodValue],
-    periods_by_start: Mapping[int, list[tuple[int, int, PeriodValue]]],
-) -> PeriodValue | None:
-    for ytd_cur in current_periods:
-        assert ytd_cur.period_start is not None
-        s_cur = ytd_cur.period_start
-        len_cur = _inclusive_days(s_cur, e)
-        expected_annual_end = s_cur.toordinal() - 1
-        annual_first = bisect_left(annual_ends, expected_annual_end - 5)
-        annual_last = bisect_right(annual_ends, expected_annual_end + 5)
-        fy_prev = None
-        for end in reversed(annual_ends[annual_first:annual_last]):
-            annual = fy_by_end[date.fromordinal(end)]
-            if annual.usable and annual.period_start is not None and annual.currency == ytd_cur.currency:
-                fy_prev = annual
-                break
-        if fy_prev is None:
-            continue
-        assert fy_prev.period_start is not None
-        prior_start = fy_prev.period_start.toordinal()
-        expected_prior_end = _prev_year_date(e)
-        matches = []
-        for start in range(prior_start - 3, prior_start + 4):
-            for order, days, period in periods_by_start.get(start, ()):
-                distance = abs((period.period_end - expected_prior_end).days)
-                if period.currency == ytd_cur.currency and distance <= 7 and abs(days - len_cur) <= 7:
-                    matches.append((distance, order, period))
-        if not matches:
-            continue
-        # Equal-distance periods keep the order of the original period map.
-        ytd_prev = min(matches)[2]
-        ttm_start = ytd_prev.period_end + timedelta(days=1)
-        if not (350 <= _inclusive_days(ttm_start, e) <= 380):
-            continue
-        assert (
-            fy_prev.decimal_value is not None
-            and ytd_cur.decimal_value is not None
-            and ytd_prev.decimal_value is not None
+_Calendar = tuple[list[_FiscalYearSlots], set[tuple[date, date]]]
+_NO_CALENDAR: _Calendar = ([], set())
+# Stands for a period until the whole batch is in.
+_PENDING = PeriodValue("", None, None, 0, None, date.min, "", "", "", "", date.min)
+
+
+def _same_objects(a: Sequence[Any], b: Sequence[Any]) -> bool:
+    return len(a) == len(b) and all(map(is_, a, b))
+
+
+class _FiscalFacts:
+    """What the current facts say about the fiscal calendar, counted so that a filing costs only its own facts."""
+
+    def __init__(self) -> None:
+        self._durations: Counter[tuple[date, date]] = Counter()
+        self._years: Counter[tuple[date, date]] = Counter()
+        self._ytd_starts: Counter[date] = Counter()
+        self._quarters: Counter[tuple[date, date]] = Counter()
+        self._interims: Counter[tuple[date, int]] = Counter()
+        self._quarterly_forms = 0
+        self._short_durations = 0
+        self._annual_facts = 0
+        self._calendar: _Calendar = _NO_CALENDAR
+        self._outdated = False
+
+    def _count(self, counter: Counter[Any], key: Any, step: int) -> None:
+        before = counter[key]
+        if before + step:
+            counter[key] = before + step
+        else:
+            del counter[key]
+        if not before or not before + step:
+            self._outdated = True
+
+    def note(self, v: FactVersion, step: int) -> None:
+        """Count a fact in (``step`` 1) or out (-1)."""
+        if v.form_base in PERIODIC_QUARTER_FORMS:
+            self._quarterly_forms += step
+        if v.period_start is None:
+            return
+        pair = (v.period_start, v.period_end)
+        days = _inclusive_days(v.period_start, v.period_end)
+        if days < 350:
+            self._short_durations += step
+        self._count(self._durations, pair, step)
+        if days in {84, 168, 252} and v.form_base == "10-Q" and v.decimal_value is not None:
+            self._count(self._interims, (v.period_start, days), step)
+        if _is_annual_period_fact(v, days):
+            self._annual_facts += step
+            self._count(self._years, pair, step)
+        elif 168 <= days <= 196 or 259 <= days <= 287:
+            if not v.form_base or v.form_base in PERIODIC_QUARTER_FORMS or v.form_base in PERIODIC_ANNUAL_FORMS:
+                self._count(self._ytd_starts, v.period_start, step)
+        elif 77 <= days <= 105:
+            self._count(self._quarters, pair, step)
+
+    @property
+    def annual_only(self) -> bool:
+        return not self._quarterly_forms and not self._short_durations and self._annual_facts > 0
+
+    def calendar(self) -> _Calendar:
+        """Fiscal years with their quarter ends, and the annual periods; the same object while nothing in it changes."""
+        if self._outdated:
+            years = set(self._years)
+            quarters = sorted(self._quarters)
+            interim_lengths: dict[date, set[int]] = {}
+            for start, days in self._interims:
+                interim_lengths.setdefault(start, set()).add(days)
+            starts = _fiscal_year_starts(years, set(self._ytd_starts), quarters)
+            calendar = (_calendar_slots(starts, set(self._durations), years, quarters, interim_lengths), years)
+            if calendar != self._calendar:
+                self._calendar = calendar
+            self._outdated = False
+        return self._calendar
+
+
+_Entry = tuple[int, date, int, PeriodValue]  # start day, period end, length in days, value
+
+
+class _SlotQuarters(NamedTuple):
+    """The quarters of one fiscal year, and the years around it that they depend on."""
+
+    slots: _FiscalYearSlots
+    upper_end: date | None
+    quarters: dict[tuple[date, int], PeriodValue]
+
+
+class _Quarters(dict[tuple[date, int], PeriodValue]):
+    """``(fy_start, quarter_num) -> PeriodValue``, also by the day on which a quarter ends."""
+
+    @cached_property
+    def by_end(self) -> dict[int, list[PeriodValue]]:
+        ending: dict[int, list[PeriodValue]] = {}
+        for pv in self.values():
+            if pv.end_day in ending:
+                ending[pv.end_day].append(pv)
+            else:
+                ending[pv.end_day] = [pv]
+        return ending
+
+
+_NO_QUARTERS = _Quarters()
+
+
+class _PeriodHistory:
+    """One concept's periods, indexed by day, and what was last derived from them."""
+
+    def __init__(self) -> None:
+        self.periods: dict[_PeriodKey, PeriodValue] = {}
+        self._days: dict[_PeriodKey, int] = {}
+        # Durations by their start day, and the same entries by their end day.
+        self.start_days: list[int] = []
+        self.durations: list[_Entry] = []
+        self.ends: list[int] = []
+        self._ending: dict[int, list[_Entry]] = {}
+        self.instants: dict[int, PeriodValue] = {}
+        self.instant_ends: list[int] = []
+        self._positions: dict[_PeriodKey, int] | None = None
+        # Quarters by fiscal year, and the start days of the periods that changed since they were derived.
+        self.touched: set[int] = set()
+        self.calendar: _Calendar = _NO_CALENDAR
+        self.by_slot: dict[date, _SlotQuarters] = {}
+        self.quarters = _NO_QUARTERS
+        self.legs: tuple[Any, ...] = ()
+        self.merged = _NO_QUARTERS
+        self.trailing: _TrailingYears | None = None
+
+    def _drop(self, key: _PeriodKey) -> None:
+        start, end = key
+        last = end.toordinal()
+        if start is None:
+            del self.instants[last], self.instant_ends[bisect_left(self.instant_ends, last)]
+            return
+        first = start.toordinal()
+        at = bisect_left(self.start_days, first)
+        while self.durations[at][1] != end:
+            at += 1
+        same_end = self._ending[last]
+        same_end.remove(self.durations[at])
+        if not same_end:
+            del self._ending[last], self.ends[bisect_left(self.ends, last)]
+        del self.start_days[at], self.durations[at]
+        self.touched.add(first)
+
+    def _add(self, key: _PeriodKey, pv: PeriodValue) -> None:
+        start, end = key
+        last = end.toordinal()
+        if start is None:
+            insort(self.instant_ends, last)
+            self.instants[last] = pv
+            return
+        days = self._days.get(key)
+        if days is None:
+            days = self._days[key] = _inclusive_days(start, end)
+        first = start.toordinal()
+        entry = (first, end, days, pv)
+        at = bisect_right(self.start_days, first)
+        self.start_days.insert(at, first)
+        self.durations.insert(at, entry)
+        if last not in self._ending:
+            insort(self.ends, last)
+            self._ending[last] = []
+        self._ending[last].append(entry)
+        self.touched.add(first)
+
+    def update(self, periods: Mapping[_PeriodKey, PeriodValue]) -> None:
+        """Take in the concept's periods as they stand now. ``self.periods`` stays the same object if none changed."""
+        seen = self.periods
+        new = [key for key, pv in periods.items() if seen.get(key) is not pv]
+        gone = [key for key in seen if key not in periods]
+        if not new and not gone:
+            return
+        for key in gone:
+            self._drop(key)
+        for key in new:
+            if key in seen:
+                self._drop(key)
+            self._add(key, periods[key])
+        self.periods = dict(periods)
+        self._positions = None
+
+    def position(self, pv: PeriodValue) -> int:
+        """Where the period stands among the concept's periods: first or last of these decides a tie."""
+        if self._positions is None:
+            self._positions = {key: at for at, key in enumerate(self.periods)}
+        return self._positions[(pv.period_start, pv.period_end)]
+
+    def ending(self, day: int, shortest: int, longest: int) -> list[PeriodValue]:
+        """Durations of ``shortest`` to ``longest`` days that end on ``day``, in the order of the periods."""
+        found = [pv for _, _, days, pv in self._ending.get(day, ()) if shortest <= days <= longest]
+        return sorted(found, key=self.position) if len(found) > 1 else found
+
+    def fiscal_years(self, day: int, fy_periods: set[tuple[date, date]]) -> list[PeriodValue]:
+        """The annual periods that end on ``day``, in the order of the periods."""
+        return [pv for pv in self.ending(day, 350, 380) if (pv.period_start, pv.period_end) in fy_periods]
+
+
+def _quarters_ending(history: _PeriodHistory, quarters: _Quarters, day: int) -> list[PeriodValue]:
+    """Reported quarters that end on ``day``, with the derived ones in their place or after them."""
+    pool = {(pv.period_start, pv.period_end): pv for pv in history.ending(day, 77, 105)}
+    pool.update({(pv.period_start, pv.period_end): pv for pv in quarters.by_end.get(day, ())})
+    return list(pool.values())
+
+
+def _values_before(end: date, ends: Sequence[int], at_end: Callable[[int], Sequence[PeriodValue]]) -> list[PeriodValue]:
+    """The values that can be the one a year before ``end``, or show that there was an earlier one."""
+    year_before = _prev_year_date(end).toordinal()
+    near = bisect_left(ends, year_before - 7)
+    last = min(bisect_right(ends, year_before + 60), bisect_left(ends, end.toordinal()))
+    found = [pv for day in ends[near:last] for pv in at_end(day)]
+    while not found and near:
+        near -= 1
+        found = list(at_end(ends[near]))
+    return found
+
+
+class _TrailingYears:
+    """Trailing twelve-month values of one concept by period end, each worked out when asked for.
+
+    A view needs the newest one and the one a year before, out of a value for every period end ever reported.
+    """
+
+    def __init__(
+        self,
+        spec: Concept | CompositeSpec,
+        history: _PeriodHistory,
+        fy_periods: set[tuple[date, date]],
+        quarters: _Quarters,
+        split_factor_fn: _Split | None,
+    ) -> None:
+        self.made_from: tuple[Any, ...] = (history.periods, fy_periods, quarters)
+        self._spec = spec
+        self._history = history
+        self._fy_periods = fy_periods
+        self._quarters = quarters.by_end
+        self._split = split_factor_fn
+        self._values: dict[int, PeriodValue | None] = {}
+        self.ends = sorted({*history.ends, *self._quarters})
+
+    def at(self, day: int) -> PeriodValue | None:
+        """The value for a period end, given as its day number."""
+        if day not in self._values:
+            self._values[day] = self._value(day)
+        return self._values[day]
+
+    def at_end(self, day: int) -> tuple[PeriodValue, ...]:
+        pv = self.at(day)
+        return () if pv is None else (pv,)
+
+    def newest(self) -> PeriodValue | None:
+        """The newest usable value, or the newest one of any status when there is none."""
+        newest = None
+        for day in reversed(self.ends):
+            pv = self.at(day)
+            if pv is not None and pv.usable:
+                return pv
+            newest = newest or pv
+        return newest
+
+    def _fiscal_year(self, day: int) -> PeriodValue | None:
+        return max(
+            self._history.fiscal_years(day, self._fy_periods),
+            key=lambda pv: pv.period_start or date.min,
+            default=None,
         )
-        val = fy_prev.decimal_value + ytd_cur.decimal_value - ytd_prev.decimal_value
-        st = "approximate" if "approximate" in {fy_prev.status, ytd_cur.status, ytd_prev.status} else "ok"
+
+    def _quarter(self, day: int) -> PeriodValue | None:
+        for quarters in (self._quarters.get(day, ()), self._history.ending(day, 77, 105)):
+            for pv in reversed(quarters):
+                if pv.usable:
+                    return pv
+        return None
+
+    def _value(self, day: int) -> PeriodValue | None:
+        # 1. Fiscal year end -> reported/composite FY directly.
+        fiscal_year = self._fiscal_year(day)
+        if fiscal_year is not None and fiscal_year.usable:
+            return _relabel_period(fiscal_year, "fiscal_year")
+        # 2. YTD bridge: FY_prev + YTD_cur(S, e) - YTD_prev(S_prev, e - 1y +-7d).
+        if self._spec.additive:
+            bridged = self._bridge(day)
+            if bridged is not None:
+                return bridged
+        # 3. Sum of 4 contiguous quarters spanning 350..380 days.
+        if self._spec.additive or fiscal_year is not None or day in self._quarters:
+            quarter_sum = self._quarter_sum(day)
+            if quarter_sum is not None:
+                return quarter_sum
+        if fiscal_year is not None:
+            return replace(fiscal_year, decimal_value=None, raw_value=None, basis="fiscal_year")
+        return None
+
+    def _bridge(self, day: int) -> PeriodValue | None:
+        history = self._history
+        current = [pv for pv in history.ending(day, 77, 290) if pv.usable]
+        current.sort(key=lambda pv: pv.period_start or pv.period_end)
+        for ytd_cur in current:
+            assert ytd_cur.period_start is not None
+            expected_annual_end = ytd_cur.period_start.toordinal() - 1
+            for end in range(expected_annual_end + 5, expected_annual_end - 6, -1):
+                fy_prev = self._fiscal_year(end)
+                if fy_prev is not None and fy_prev.usable and fy_prev.currency == ytd_cur.currency:
+                    break
+            else:
+                continue
+            assert fy_prev is not None and fy_prev.period_start is not None
+            prior_start = fy_prev.period_start.toordinal()
+            prior_end = _prev_year_date(ytd_cur.period_end)
+            len_cur = _inclusive_days(ytd_cur.period_start, ytd_cur.period_end)
+            first = bisect_left(history.start_days, prior_start - 3)
+            last = bisect_right(history.start_days, prior_start + 3)
+            matches = [
+                (abs((pe - prior_end).days), pv)
+                for _, pe, days, pv in history.durations[first:last]
+                if abs(days - len_cur) <= 7
+                and abs((pe - prior_end).days) <= 7
+                and pv.usable
+                and pv.currency == ytd_cur.currency
+            ]
+            if not matches:
+                continue
+            # Equal-distance periods keep the order of the original period map.
+            nearest = min(distance for distance, _ in matches)
+            ytd_prev = min((pv for distance, pv in matches if distance == nearest), key=history.position)
+            ttm_start = ytd_prev.period_end + timedelta(days=1)
+            if 350 <= _inclusive_days(ttm_start, ytd_cur.period_end) <= 380:
+                return _bridged_year(fy_prev, ytd_cur, ytd_prev, ttm_start)
+        return None
+
+    def _previous_quarter(self, current: PeriodValue) -> PeriodValue | None:
+        assert current.period_start is not None
+        expected_end = current.period_start.toordinal() - 1
+        latest = min(expected_end + 5, current.period_end.toordinal() - 1)
+        for day in range(latest, expected_end - 6, -1):
+            previous = self._quarter(day)
+            if previous is not None and previous.currency == current.currency:
+                return previous
+        return None
+
+    def _quarter_sum(self, day: int) -> PeriodValue | None:
+        newest = self._quarter(day)
+        if newest is None:
+            return None
+        quarters = [newest]
+        while len(quarters) < 4:
+            if quarters[0].period_start is None:
+                return None
+            previous = self._previous_quarter(quarters[0])
+            if previous is None:
+                return None
+            quarters.insert(0, previous)
+        first = quarters[0].period_start
+        if first is None or not 350 <= _inclusive_days(first, newest.period_end) <= 380:
+            return None
+        target_ref = max(q.reference_date for q in quarters)
+        q1, q2, q3, q4 = (_scale_decimal_to_ref(q, self._spec.unit_kind, target_ref, self._split) for q in quarters)
+        val = q1 + q2 + q3 + q4
+        is_eps = self._spec.name in {"eps_diluted", "eps_basic"}
         return PeriodValue(
-            status=st,
+            status="approximate" if is_eps or any(q.status == "approximate" for q in quarters) else "ok",
             decimal_value=val,
             raw_value=_format_decimal(val),
-            available_ns=max(
-                fy_prev.available_ns,
-                ytd_cur.available_ns,
-                ytd_prev.available_ns,
-            ),
-            period_start=ttm_start,
-            period_end=e,
-            basis="ytd_bridge",
-            accessions=_join_accessions(
-                fy_prev.accessions,
-                ytd_cur.accessions,
-                ytd_prev.accessions,
-            ),
-            tag=ytd_cur.tag,
-            currency=ytd_cur.currency,
-            reference_date=max(
-                fy_prev.reference_date,
-                ytd_cur.reference_date,
-                ytd_prev.reference_date,
-            ),
+            available_ns=max(q.available_ns for q in quarters),
+            period_start=first,
+            period_end=newest.period_end,
+            basis="quarter_sum",
+            accessions=_join_accessions(*(q.accessions for q in quarters)),
+            tag=newest.tag,
+            currency=newest.currency,
+            reference_date=target_ref,
         )
-    return None
 
 
-def _annual_values_by_end(
-    fy_periods: set[tuple[date, date]], period_map: Mapping[tuple[date | None, date], PeriodValue]
-) -> dict[date, PeriodValue]:
-    fy_by_end: dict[date, PeriodValue] = {}
-    for fy_start, fy_end in sorted(fy_periods):
-        pv = period_map.get((fy_start, fy_end))
-        if pv is not None:
-            prev = fy_by_end.get(fy_end)
-            if prev is None or (pv.period_start or date.min) >= (prev.period_start or date.min):
-                fy_by_end[fy_end] = pv
-    return fy_by_end
+def _bridged_year(fy_prev: PeriodValue, ytd_cur: PeriodValue, ytd_prev: PeriodValue, start: date) -> PeriodValue:
+    """The fiscal year before, moved on by this year's first months in place of last year's."""
+    parts = (fy_prev, ytd_cur, ytd_prev)
+    assert fy_prev.decimal_value is not None and ytd_cur.decimal_value is not None
+    assert ytd_prev.decimal_value is not None
+    val = fy_prev.decimal_value + ytd_cur.decimal_value - ytd_prev.decimal_value
+    return PeriodValue(
+        status="approximate" if any(pv.status == "approximate" for pv in parts) else "ok",
+        decimal_value=val,
+        raw_value=_format_decimal(val),
+        available_ns=max(pv.available_ns for pv in parts),
+        period_start=start,
+        period_end=ytd_cur.period_end,
+        basis="ytd_bridge",
+        accessions=_join_accessions(*(pv.accessions for pv in parts)),
+        tag=ytd_cur.tag,
+        currency=ytd_cur.currency,
+        reference_date=max(pv.reference_date for pv in parts),
+    )
+
+
+class _TrailingPair(_TrailingYears):
+    """A composite's own trailing values, and for the ends without one the sum of its two legs."""
+
+    def __init__(
+        self, own: _TrailingYears, leg_a: _TrailingYears, leg_b: _TrailingYears, *, sign: int, basis: str
+    ) -> None:
+        self.made_from = (own, leg_a, leg_b)
+        self._own, self._a, self._b = own, leg_a, leg_b
+        self._sign, self._basis = sign, basis
+        self._values = {}
+        self.ends = sorted({*own.ends, *leg_a.ends})
+
+    def _value(self, day: int) -> PeriodValue | None:
+        own = self._own.at(day)
+        if own is not None:
+            return own
+        pa_v = self._a.at(day)
+        if pa_v is None or not pa_v.usable:
+            return None
+        near = self._b.ends[bisect_left(self._b.ends, day - 3) : bisect_right(self._b.ends, day + 3)]
+        matching = [
+            pb_v
+            for end in near
+            if (pb_v := self._b.at(end)) is not None
+            and pb_v.usable
+            and pa_v.currency == pb_v.currency
+            and pa_v.period_start is not None
+            and pb_v.period_start is not None
+            and abs((pa_v.period_start - pb_v.period_start).days) <= 3
+        ]
+        if not matching:
+            return None
+        pb_v = min(matching, key=lambda cand: abs(cand.period_end.toordinal() - day))
+        return _leg_sum(pa_v, pb_v, self._sign, self._basis)
+
+
+def _leg_sum(pa_v: PeriodValue, pb_v: PeriodValue, sign: int, basis: str) -> PeriodValue:
+    """Two usable values of one currency, over the first one's period."""
+    assert pa_v.decimal_value is not None and pb_v.decimal_value is not None
+    val = pa_v.decimal_value + pb_v.decimal_value * sign
+    return PeriodValue(
+        status="approximate" if "approximate" in {pa_v.status, pb_v.status} else "ok",
+        decimal_value=val,
+        raw_value=_format_decimal(val),
+        available_ns=max(pa_v.available_ns, pb_v.available_ns),
+        period_start=pa_v.period_start,
+        period_end=pa_v.period_end,
+        basis=basis,
+        accessions=_join_accessions(pa_v.accessions, pb_v.accessions),
+        tag=pa_v.tag,
+        currency=pa_v.currency,
+        reference_date=max(pa_v.reference_date, pb_v.reference_date),
+    )
+
+
+# Composites that also come from two separately derived legs: first, second, sign, basis.
+_LEGS = {
+    "fcf": ("operating_cash_flow", "capex", -1, "ocf_minus_capex"),
+    "ebitda": ("operating_income", "d_and_a", 1, "oi_plus_da"),
+}
+# Composites whose rule asks whether the issuer reports noncontrolling interests at all.
+_NCI_COMPOSITES = frozenset({"net_income", "equity"})
+# Base concepts that fallbacks and unit corrections change within one refresh.
+_CORRECTED = (
+    "gross_profit",
+    "total_liabilities",
+    "cash",
+    "shares_outstanding",
+    "eps_diluted",
+    "eps_basic",
+    *_SHARE_CONCEPTS,
+)
+
+
+def _with_their_legs(names: Collection[str]) -> tuple[str, ...]:
+    """``names``, and the concepts that their separately derived legs come from."""
+    return tuple(sorted({*names, *(leg for name in names if name in _LEGS for leg in _LEGS[name][:2])}))
+
+
+def _is_annual_period_fact(v: FactVersion, days: int) -> bool:
+    if not (350 <= days <= 380):
+        return False
+    if v.form_base:
+        return v.form_base in PERIODIC_ANNUAL_FORMS
+    return v.period_kind_hint != "quarter"
 
 
 class IssuerStateMachine:
-    """Pure-Python point-in-time state machine for one CIK."""
+    """Pure-Python point-in-time state machine for one CIK.
+
+    Every filing asks for the same derivation over all periods known by then. Values are kept between filings as long
+    as the very objects they came from are still in place, so a filing costs the periods it touches; the result is the
+    one a machine without any memory gives.
+    """
 
     def __init__(
         self,
@@ -1469,9 +1944,20 @@ class IssuerStateMachine:
         self._needs_fiscal_calendar = bool(self.record_quarters) or any(
             suffix not in {"i", "i_yoy"} for _, _, suffix in self._parsed_views
         )
+        trailing = {name for _, name, suffix in self._parsed_views if suffix in {"ttm", "ttm_yoy"}}
+        quarterly = {name for _, name, suffix in self._parsed_views if suffix in {"q", "q_yoy"}}
+        self._trailing_names = _with_their_legs(trailing)
+        self._quarter_names = _with_their_legs(quarterly | trailing | set(self.record_quarters))
+        self._followed = tuple(dict.fromkeys((*self._quarter_names, *(name for _, name, _ in self._parsed_views))))
+
         self.current: dict[str, FactVersion] = {}
         self.by_period: dict[tuple[str, date | None, date], set[str]] = {}
-        self._base_values: dict[tuple[str, date | None, date], PeriodValue] = {}
+        self._fiscal = _FiscalFacts()
+        # Values of the base concepts, in the order of ``by_period``, and how many concepts report a period.
+        self._base: _Periods = {}
+        self._reported: Counter[_PeriodKey] = Counter()
+        self._stale: dict[tuple[str, date | None, date], None] = {}
+        self.forget()
         self.last_emitted: dict[str, tuple[Any, ...]] = {}
         self.rows: list[_StateRow] = []
         self.annual_only_steps: list[tuple[int, bool]] = []
@@ -1489,26 +1975,44 @@ class IssuerStateMachine:
             self._apply_batch(versions[idx:end_idx], batch_clock)
             idx = end_idx
 
+    def forget(self) -> None:
+        """Drop every value kept between filings, as is due when the split function starts to answer differently."""
+        self._stale.update(dict.fromkeys(self.by_period))
+        self._composites: _Periods = {name: {} for name in COMPOSITES}
+        self._has_nci: bool | None = None
+        self._reuse = _Reuse()
+        self._histories = {name: _PeriodHistory() for name in self._followed}
+        self._pairs: dict[str, _TrailingPair] = {}
+        self._seen: dict[str, tuple[Any, ...]] = {}
+
     def _apply_batch(self, batch: Sequence[FactVersion], batch_clock: int) -> None:
         # An observation can move between periods. Invalidate both affected values
         # and let the next refresh evaluate each period after the whole batch.
         for version in batch:
             previous = self.current.get(version.fact_id)
+            if not version.is_retracted:
+                self._fiscal.note(version, 1)
             if previous is not None:
+                self._fiscal.note(previous, -1)
                 old_key = (previous.concept, previous.period_start, previous.period_end)
                 bucket = self.by_period.get(old_key)
                 if bucket is not None:
-                    self._base_values.pop(old_key, None)
                     bucket.discard(version.fact_id)
+                    self._stale[old_key] = None
                     if not bucket:
-                        del self.by_period[old_key]
+                        del self.by_period[old_key], self._base[old_key[0]][old_key[1:]]
+                        self._reported[old_key[1:]] -= 1
             if version.is_retracted:
                 self.current.pop(version.fact_id, None)
             else:
                 self.current[version.fact_id] = version
                 new_key = (version.concept, version.period_start, version.period_end)
-                self.by_period.setdefault(new_key, set()).add(version.fact_id)
-                self._base_values.pop(new_key, None)
+                if new_key not in self.by_period:
+                    self.by_period[new_key] = set()
+                    self._base.setdefault(new_key[0], {})[new_key[1:]] = _PENDING
+                    self._reported[new_key[1:]] += 1
+                self.by_period[new_key].add(version.fact_id)
+                self._stale[new_key] = None
 
         self._refresh_views(batch_clock)
 
@@ -1516,11 +2020,12 @@ class IssuerStateMachine:
         fact_ids = self.by_period.get((concept_name, start, end))
         if not fact_ids:
             return None
-        active = [self.current[fid] for fid in fact_ids]
-        max_order = max(v.order_key for v in active)
-        at_order = [v for v in active if v.order_key == max_order]
-        best_rank = min(v.tag_rank for v in at_order)
-        candidates = [v for v in at_order if v.tag_rank == best_rank]
+        candidates = [self.current[fid] for fid in fact_ids]
+        if len(candidates) > 1:
+            max_order = max(v.order_key for v in candidates)
+            candidates = [v for v in candidates if v.order_key == max_order]
+            best_rank = min(v.tag_rank for v in candidates)
+            candidates = [v for v in candidates if v.tag_rank == best_rank]
 
         # Prefer USD when dual-currency convenience facts share the same tag and clock.
         currencies = {v.currency for v in candidates}
@@ -1581,11 +2086,10 @@ class IssuerStateMachine:
         name: str,
         start: date | None,
         end: date,
-        base_cache: Mapping[tuple[str, date | None, date], PeriodValue],
         has_nci: bool,
     ) -> PeriodValue | None:
         def get(c: str) -> PeriodValue | None:
-            return base_cache.get((c, start, end))
+            return self._base.get(c, {}).get((start, end))
 
         if name == "revenue":
             tot = get("revenue_total")
@@ -1641,47 +2145,6 @@ class IssuerStateMachine:
             return _total_debt_for_period(get, start, end)
 
         return None
-
-    def _is_annual_period_fact(self, v: FactVersion) -> bool:
-        if v.period_start is None:
-            return False
-        days = _inclusive_days(v.period_start, v.period_end)
-        if not (350 <= days <= 380):
-            return False
-        if v.form_base:
-            return v.form_base in PERIODIC_ANNUAL_FORMS
-        return v.period_kind_hint != "quarter"
-
-    def _build_fiscal_calendar(
-        self,
-    ) -> tuple[list[_FiscalYearSlots], set[tuple[date, date]]]:
-        duration_periods: set[tuple[date, date]] = set()
-        fy_periods: set[tuple[date, date]] = set()
-        ytd_starts: set[date] = set()
-        quarter_periods: set[tuple[date, date]] = set()
-        interim_lengths: dict[date, set[int]] = {}
-
-        for v in self.current.values():
-            if v.period_start is None:
-                continue
-            pair = (v.period_start, v.period_end)
-            duration_periods.add(pair)
-            days = _inclusive_days(v.period_start, v.period_end)
-            if days in {84, 168, 252} and v.form_base == "10-Q" and v.decimal_value is not None:
-                interim_lengths.setdefault(v.period_start, set()).add(days)
-            if self._is_annual_period_fact(v):
-                fy_periods.add(pair)
-            elif 168 <= days <= 196 or 259 <= days <= 287:
-                if not v.form_base or v.form_base in PERIODIC_QUARTER_FORMS or v.form_base in PERIODIC_ANNUAL_FORMS:
-                    ytd_starts.add(v.period_start)
-            elif 77 <= days <= 105:
-                quarter_periods.add(pair)
-
-        q3m_periods = sorted(quarter_periods)
-
-        fy_starts = _fiscal_year_starts(fy_periods, ytd_starts, q3m_periods)
-        slots = _calendar_slots(fy_starts, duration_periods, fy_periods, q3m_periods, interim_lengths)
-        return slots, fy_periods
 
     def _subtract_ytd(
         self,
@@ -1751,78 +2214,6 @@ class IssuerStateMachine:
             reference_date=target_ref,
         )
 
-    def _ttm_from_quarters(
-        self,
-        spec: Concept | CompositeSpec,
-        e: date,
-        usable_quarters_by_end: Mapping[date, PeriodValue],
-        quarter_ends: Sequence[int],
-    ) -> PeriodValue | None:
-        def prev_quarter(current: PeriodValue) -> PeriodValue | None:
-            assert current.period_start is not None
-            expected_end = current.period_start.toordinal() - 1
-            earliest = expected_end - 5
-            latest = min(expected_end + 5, current.period_end.toordinal() - 1)
-            position = bisect_right(quarter_ends, latest)
-            while position and quarter_ends[position - 1] >= earliest:
-                position -= 1
-                previous = usable_quarters_by_end[date.fromordinal(quarter_ends[position])]
-                if previous.currency == current.currency:
-                    return previous
-            return None
-
-        is_eps = spec.name in {"eps_diluted", "eps_basic"}
-        q4 = usable_quarters_by_end.get(e)
-        if q4 is not None and q4.period_start is not None:
-            q3 = prev_quarter(q4)
-            q2 = prev_quarter(q3) if q3 is not None and q3.period_start is not None else None
-            q1 = prev_quarter(q2) if q2 is not None and q2.period_start is not None else None
-            if (
-                q1 is not None
-                and q2 is not None
-                and q3 is not None
-                and q1.period_start is not None
-                and 350 <= _inclusive_days(q1.period_start, q4.period_end) <= 380
-            ):
-                assert (
-                    q1.decimal_value is not None
-                    and q2.decimal_value is not None
-                    and q3.decimal_value is not None
-                    and q4.decimal_value is not None
-                )
-                target_ref = max(q.reference_date for q in (q1, q2, q3, q4))
-                val = (
-                    _scale_decimal_to_ref(q1, spec.unit_kind, target_ref, self._split_factor_fn)
-                    + _scale_decimal_to_ref(q2, spec.unit_kind, target_ref, self._split_factor_fn)
-                    + _scale_decimal_to_ref(q3, spec.unit_kind, target_ref, self._split_factor_fn)
-                    + _scale_decimal_to_ref(q4, spec.unit_kind, target_ref, self._split_factor_fn)
-                )
-                st = "approximate" if (is_eps or any(q.status == "approximate" for q in (q1, q2, q3, q4))) else "ok"
-                return PeriodValue(
-                    status=st,
-                    decimal_value=val,
-                    raw_value=_format_decimal(val),
-                    available_ns=max(
-                        q1.available_ns,
-                        q2.available_ns,
-                        q3.available_ns,
-                        q4.available_ns,
-                    ),
-                    period_start=q1.period_start,
-                    period_end=q4.period_end,
-                    basis="quarter_sum",
-                    accessions=_join_accessions(
-                        q1.accessions,
-                        q2.accessions,
-                        q3.accessions,
-                        q4.accessions,
-                    ),
-                    tag=q4.tag,
-                    currency=q4.currency,
-                    reference_date=target_ref,
-                )
-        return None
-
     def _fill_twelve_week_interims(
         self,
         spec: Concept | CompositeSpec,
@@ -1854,257 +2245,183 @@ class IssuerStateMachine:
     def _derive_quarters_for_concept(
         self,
         spec: Concept | CompositeSpec,
-        slots_list: Sequence[_FiscalYearSlots],
-        fy_periods: set[tuple[date, date]],
-        period_map: Mapping[tuple[date | None, date], PeriodValue],
-    ) -> dict[tuple[date, int], PeriodValue]:
+        history: _PeriodHistory,
+        calendar: _Calendar,
+    ) -> _Quarters:
         """Return ``(fy_start, quarter_num) -> PeriodValue`` for 1..4."""
-        result: dict[tuple[date, int], PeriodValue] = {}
-        if not period_map:
-            return result
-
-        # Bound candidates by start day before applying the quarter's eligibility rules.
-        dur_entries: list[tuple[int, date, int, PeriodValue]] = []
-        for (ps, pe), pv in period_map.items():
-            if ps is not None:
-                dur_entries.append((ps.toordinal(), pe, _inclusive_days(ps, pe), pv))
-        dur_entries.sort(key=lambda item: item[0])
-        start_days = [entry[0] for entry in dur_entries]
-
-        is_eps = spec.name in {"eps_diluted", "eps_basic"}
-
-        for idx, slots in enumerate(slots_list):
-            s = slots.start
+        if history.calendar is calendar and not history.touched:
+            return history.quarters
+        slots_list, fy_periods = calendar
+        # Quarters of a fiscal year start within it, so a changed period concerns only the years around it.
+        touched = history.touched | {start.toordinal() for start, _ in fy_periods ^ history.calendar[1]}
+        by_slot: dict[date, _SlotQuarters] = {}
+        derived = False
+        for idx, slots in enumerate(slots_list if history.durations else ()):
             upper_end = slots_list[idx + 1].start if idx + 1 < len(slots_list) else None
-
-            q1 = _pick_direct_3m(start_days, dur_entries, s, s, (-3, 15), expected_end=slots.e1, upper_end=upper_end)
-            if q1 is not None:
-                result[(s, 1)] = q1
-
-            e1_ref = q1.period_end if q1 is not None else slots.e1
-            q2 = _pick_direct_3m(
-                start_days,
-                dur_entries,
-                e1_ref + timedelta(days=1) if e1_ref is not None else None,
-                s,
-                (74, 108),
-                expected_end=slots.e2,
-                upper_end=upper_end,
-            )
-            if q2 is None and spec.additive:
-                ytd6 = _pick_ytd(start_days, dur_entries, s, 168, 196)
-                ytd3 = _pick_ytd(start_days, dur_entries, s, 77, 105)
-                if ytd6 is not None and ytd3 is not None:
-                    q2 = self._subtract_ytd(spec, ytd6, ytd3, "ytd_difference")
-            if q2 is not None:
-                result[(s, 2)] = q2
-
-            e2_ref = q2.period_end if q2 is not None else slots.e2
-            q3 = _pick_direct_3m(
-                start_days,
-                dur_entries,
-                e2_ref + timedelta(days=1) if e2_ref is not None else None,
-                s,
-                (165, 199),
-                expected_end=slots.e3,
-                upper_end=upper_end,
-            )
-            if q3 is None and spec.additive:
-                ytd9 = _pick_ytd(start_days, dur_entries, s, 259, 287)
-                ytd6 = _pick_ytd(start_days, dur_entries, s, 168, 196)
-                if ytd9 is not None and ytd6 is not None:
-                    q3 = self._subtract_ytd(spec, ytd9, ytd6, "ytd_difference")
-
-            e3_ref = q3.period_end if q3 is not None else slots.e3
-            q4 = _pick_direct_3m(
-                start_days,
-                dur_entries,
-                e3_ref + timedelta(days=1) if e3_ref is not None else None,
-                s,
-                (256, 290),
-                expected_end=slots.e4,
-                upper_end=upper_end,
-            )
-            if q4 is None and (spec.additive or is_eps):
-                fy_pv = _pick_ytd(start_days, dur_entries, s, 350, 380, fy_periods=fy_periods)
-                ytd9 = _pick_ytd(start_days, dur_entries, s, 259, 287)
-                if fy_pv is not None and ytd9 is not None:
-                    q4 = self._subtract_ytd(
-                        spec,
-                        fy_pv,
-                        ytd9,
-                        "fy_minus_ytd_approx" if is_eps else "fy_minus_ytd",
-                        approx=is_eps,
-                    )
-                elif (
-                    is_eps
-                    and fy_pv is not None
-                    and q1 is not None
-                    and q2 is not None
-                    and q3 is not None
-                    and q1.usable
-                    and q2.usable
-                    and q3.usable
-                    and fy_pv.usable
-                    and len({q1.currency, q2.currency, q3.currency, fy_pv.currency}) == 1
-                ):
-                    d_start = q3.period_end + timedelta(days=1)
-                    d_end = fy_pv.period_end
-                    if 77 <= _inclusive_days(d_start, d_end) <= 105:
-                        assert (
-                            fy_pv.decimal_value is not None
-                            and q1.decimal_value is not None
-                            and q2.decimal_value is not None
-                            and q3.decimal_value is not None
-                        )
-                        target_ref = max(
-                            fy_pv.reference_date,
-                            q1.reference_date,
-                            q2.reference_date,
-                            q3.reference_date,
-                        )
-                        val = _scale_decimal_to_ref(fy_pv, spec.unit_kind, target_ref, self._split_factor_fn) - (
-                            _scale_decimal_to_ref(q1, spec.unit_kind, target_ref, self._split_factor_fn)
-                            + _scale_decimal_to_ref(q2, spec.unit_kind, target_ref, self._split_factor_fn)
-                            + _scale_decimal_to_ref(q3, spec.unit_kind, target_ref, self._split_factor_fn)
-                        )
-                        q4 = PeriodValue(
-                            status="approximate",
-                            decimal_value=val,
-                            raw_value=_format_decimal(val),
-                            available_ns=max(
-                                fy_pv.available_ns,
-                                q1.available_ns,
-                                q2.available_ns,
-                                q3.available_ns,
-                            ),
-                            period_start=d_start,
-                            period_end=d_end,
-                            basis="fy_minus_ytd_approx",
-                            accessions=_join_accessions(
-                                fy_pv.accessions,
-                                q1.accessions,
-                                q2.accessions,
-                                q3.accessions,
-                            ),
-                            tag=fy_pv.tag,
-                            currency=fy_pv.currency,
-                            reference_date=target_ref,
-                        )
-            # Preserve the existing concept-specific choices, including Q4's original Q3
-            # reference. Use the inferred weekly calendar only for missing usable quarters.
-            if spec.additive and slots.twelve_week_interims:
-                q3, q4 = self._fill_twelve_week_interims(
+            first, last = slots.start.toordinal() - 10, slots.start.toordinal() + 350
+            kept = history.by_slot.get(slots.start)
+            if (
+                kept is None
+                or kept.slots != slots
+                or kept.upper_end != upper_end
+                or any(first <= day <= last for day in touched)
+            ):
+                # Bound candidates by start day before applying the quarter's eligibility rules.
+                lo, hi = bisect_left(history.start_days, first), bisect_right(history.start_days, last)
+                quarters = self._derive_slot(
                     spec,
-                    s,
-                    q3,
-                    q4,
-                    period_map=period_map,
-                    start_days=start_days,
-                    dur_entries=dur_entries,
+                    slots,
+                    upper_end,
+                    start_days=history.start_days[lo:hi],
+                    dur_entries=history.durations[lo:hi],
+                    period_map=history.periods,
                     fy_periods=fy_periods,
                 )
-            if q3 is not None:
-                result[(s, 3)] = q3
-            if q4 is not None:
-                result[(s, 4)] = q4
+                kept = _SlotQuarters(slots, upper_end, quarters)
+                derived = True
+            by_slot[slots.start] = kept
+        if derived or by_slot.keys() != history.by_slot.keys():
+            history.quarters = _Quarters(item for slot in by_slot.values() for item in slot.quarters.items())
+        history.by_slot = by_slot
+        history.calendar = calendar
+        history.touched.clear()
+        return history.quarters
 
-        return result
-
-    def _derive_ttm_for_concept(
+    def _derive_slot(
         self,
         spec: Concept | CompositeSpec,
+        slots: _FiscalYearSlots,
+        upper_end: date | None,
+        *,
+        start_days: Sequence[int],
+        dur_entries: Sequence[_Entry],
+        period_map: Mapping[_PeriodKey, PeriodValue],
         fy_periods: set[tuple[date, date]],
-        period_map: Mapping[tuple[date | None, date], PeriodValue],
-        quarters_map: Mapping[tuple[date, int], PeriodValue],
-    ) -> dict[date, PeriodValue]:
-        """Return ``period_end -> PeriodValue`` for trailing 12-month series."""
-        result: dict[date, PeriodValue] = {}
-        if not period_map and not quarters_map:
-            return result
+    ) -> dict[tuple[date, int], PeriodValue]:
+        is_eps = spec.name in {"eps_diluted", "eps_basic"}
+        s = slots.start
+        q1 = _pick_direct_3m(start_days, dur_entries, s, s, (-3, 15), expected_end=slots.e1, upper_end=upper_end)
+        e1_ref = q1.period_end if q1 is not None else slots.e1
+        q2 = _pick_direct_3m(
+            start_days,
+            dur_entries,
+            e1_ref + timedelta(days=1) if e1_ref is not None else None,
+            s,
+            (74, 108),
+            expected_end=slots.e2,
+            upper_end=upper_end,
+        )
+        if q2 is None and spec.additive:
+            ytd6 = _pick_ytd(start_days, dur_entries, s, 168, 196)
+            ytd3 = _pick_ytd(start_days, dur_entries, s, 77, 105)
+            if ytd6 is not None and ytd3 is not None:
+                q2 = self._subtract_ytd(spec, ytd6, ytd3, "ytd_difference")
+        e2_ref = q2.period_end if q2 is not None else slots.e2
+        q3 = _pick_direct_3m(
+            start_days,
+            dur_entries,
+            e2_ref + timedelta(days=1) if e2_ref is not None else None,
+            s,
+            (165, 199),
+            expected_end=slots.e3,
+            upper_end=upper_end,
+        )
+        if q3 is None and spec.additive:
+            ytd9 = _pick_ytd(start_days, dur_entries, s, 259, 287)
+            ytd6 = _pick_ytd(start_days, dur_entries, s, 168, 196)
+            if ytd9 is not None and ytd6 is not None:
+                q3 = self._subtract_ytd(spec, ytd9, ytd6, "ytd_difference")
 
-        fy_by_end = _annual_values_by_end(fy_periods, period_map)
-
-        usable_quarters_by_end: dict[date, PeriodValue] = {}
-        for (ps, pe), pv in period_map.items():
-            if ps is not None and 77 <= _inclusive_days(ps, pe) <= 105 and pv.usable:
-                usable_quarters_by_end[pe] = pv
-        for pv in quarters_map.values():
-            if pv.usable:
-                usable_quarters_by_end[pv.period_end] = pv
-        quarter_ends = sorted(end.toordinal() for end in usable_quarters_by_end)
-
-        candidate_ends: set[date] = set(fy_by_end) | {pv.period_end for pv in quarters_map.values()}
-        if spec.additive:
-            ytd_by_end: dict[date, list[PeriodValue]] = {}
-            periods_by_start: dict[int, list[tuple[int, int, PeriodValue]]] = {}
-            for order, ((ps, pe), pv) in enumerate(period_map.items()):
-                if ps is None:
-                    continue
-                days = _inclusive_days(ps, pe)
-                in_ytd_range = 77 <= days <= 290
-                if in_ytd_range:
-                    candidate_ends.add(pe)
-                if pv.usable:
-                    periods_by_start.setdefault(ps.toordinal(), []).append((order, days, pv))
-                    if in_ytd_range:
-                        ytd_by_end.setdefault(pe, []).append(pv)
-            for ytd in ytd_by_end.values():
-                ytd.sort(
-                    key=lambda pv: _inclusive_days(pv.period_start or pv.period_end, pv.period_end),
-                    reverse=True,
+        e3_ref = q3.period_end if q3 is not None else slots.e3
+        q4 = _pick_direct_3m(
+            start_days,
+            dur_entries,
+            e3_ref + timedelta(days=1) if e3_ref is not None else None,
+            s,
+            (256, 290),
+            expected_end=slots.e4,
+            upper_end=upper_end,
+        )
+        if q4 is None and (spec.additive or is_eps):
+            fy_pv = _pick_ytd(start_days, dur_entries, s, 350, 380, fy_periods=fy_periods)
+            ytd9 = _pick_ytd(start_days, dur_entries, s, 259, 287)
+            if fy_pv is not None and ytd9 is not None:
+                q4 = self._subtract_ytd(
+                    spec,
+                    fy_pv,
+                    ytd9,
+                    "fy_minus_ytd_approx" if is_eps else "fy_minus_ytd",
+                    approx=is_eps,
                 )
-
-            annual_ends = sorted(end.toordinal() for end in fy_by_end)
-
-        for e in sorted(candidate_ends):
-            # 1. Fiscal year end -> reported/composite FY directly.
-            fy_pv = fy_by_end.get(e)
-            if fy_pv is not None and fy_pv.usable:
-                result[e] = PeriodValue(
-                    status=fy_pv.status,
-                    decimal_value=fy_pv.decimal_value,
-                    raw_value=fy_pv.raw_value,
-                    available_ns=fy_pv.available_ns,
-                    period_start=fy_pv.period_start,
-                    period_end=fy_pv.period_end,
-                    basis="fiscal_year",
-                    accessions=fy_pv.accessions,
-                    tag=fy_pv.tag,
-                    currency=fy_pv.currency,
-                    reference_date=fy_pv.reference_date,
-                )
-                continue
-
-            # 2. YTD bridge: FY_prev + YTD_cur(S, e) - YTD_prev(S_prev, e - 1y +-7d).
-            if spec.additive:
-                bridged = _ttm_bridge(e, ytd_by_end.get(e, ()), annual_ends, fy_by_end, periods_by_start)
-                if bridged is not None:
-                    result[e] = bridged
-                    continue
-
-            # 3. Sum of 4 contiguous quarters spanning 350..380 days.
-            quarter_sum = self._ttm_from_quarters(spec, e, usable_quarters_by_end, quarter_ends)
-            if quarter_sum is not None:
-                result[e] = quarter_sum
-                continue
-
-            if fy_pv is not None:
-                result[e] = PeriodValue(
-                    status=fy_pv.status,
-                    decimal_value=None,
-                    raw_value=None,
-                    available_ns=fy_pv.available_ns,
-                    period_start=fy_pv.period_start,
-                    period_end=fy_pv.period_end,
-                    basis="fiscal_year",
-                    accessions=fy_pv.accessions,
-                    tag=fy_pv.tag,
-                    currency=fy_pv.currency,
-                    reference_date=fy_pv.reference_date,
-                )
-
-        return result
+            elif (
+                is_eps
+                and fy_pv is not None
+                and q1 is not None
+                and q2 is not None
+                and q3 is not None
+                and q1.usable
+                and q2.usable
+                and q3.usable
+                and fy_pv.usable
+                and len({q1.currency, q2.currency, q3.currency, fy_pv.currency}) == 1
+            ):
+                d_start = q3.period_end + timedelta(days=1)
+                d_end = fy_pv.period_end
+                if 77 <= _inclusive_days(d_start, d_end) <= 105:
+                    assert (
+                        fy_pv.decimal_value is not None
+                        and q1.decimal_value is not None
+                        and q2.decimal_value is not None
+                        and q3.decimal_value is not None
+                    )
+                    target_ref = max(
+                        fy_pv.reference_date,
+                        q1.reference_date,
+                        q2.reference_date,
+                        q3.reference_date,
+                    )
+                    val = _scale_decimal_to_ref(fy_pv, spec.unit_kind, target_ref, self._split_factor_fn) - (
+                        _scale_decimal_to_ref(q1, spec.unit_kind, target_ref, self._split_factor_fn)
+                        + _scale_decimal_to_ref(q2, spec.unit_kind, target_ref, self._split_factor_fn)
+                        + _scale_decimal_to_ref(q3, spec.unit_kind, target_ref, self._split_factor_fn)
+                    )
+                    q4 = PeriodValue(
+                        status="approximate",
+                        decimal_value=val,
+                        raw_value=_format_decimal(val),
+                        available_ns=max(
+                            fy_pv.available_ns,
+                            q1.available_ns,
+                            q2.available_ns,
+                            q3.available_ns,
+                        ),
+                        period_start=d_start,
+                        period_end=d_end,
+                        basis="fy_minus_ytd_approx",
+                        accessions=_join_accessions(
+                            fy_pv.accessions,
+                            q1.accessions,
+                            q2.accessions,
+                            q3.accessions,
+                        ),
+                        tag=fy_pv.tag,
+                        currency=fy_pv.currency,
+                        reference_date=target_ref,
+                    )
+        # Preserve the existing concept-specific choices, including Q4's original Q3
+        # reference. Use the inferred weekly calendar only for missing usable quarters.
+        if spec.additive and slots.twelve_week_interims:
+            q3, q4 = self._fill_twelve_week_interims(
+                spec,
+                s,
+                q3,
+                q4,
+                period_map=period_map,
+                start_days=start_days,
+                dur_entries=dur_entries,
+                fy_periods=fy_periods,
+            )
+        return {(s, num): pv for num, pv in enumerate((q1, q2, q3, q4), 1) if pv is not None}
 
     def _update_quarter_ledger(
         self,
@@ -2200,212 +2517,144 @@ class IssuerStateMachine:
                         if self._record_revisions:
                             existing["revisions"].append((int(batch_clock), num))
 
-    def _is_currently_annual_only(self) -> bool:
-        has_annual = False
-        for v in self.current.values():
-            if v.form_base in PERIODIC_QUARTER_FORMS:
-                return False
-            if v.period_start is not None:
-                days = _inclusive_days(v.period_start, v.period_end)
-                if days < 350:
-                    return False
-                if self._is_annual_period_fact(v):
-                    has_annual = True
-        return has_annual
-
-    def _period_values(self) -> dict[str, dict[tuple[date | None, date], PeriodValue]]:
-        concept_periods: dict[str, dict[tuple[date | None, date], PeriodValue]] = {}
-        for key in self.by_period:
-            pv = self._base_values.get(key)
-            if pv is None:
-                pv = self._evaluate_base(*key)
-                if pv is None:
-                    continue
-                self._base_values[key] = pv
-            c_name, start, end = key
-            concept_periods.setdefault(c_name, {})[(start, end)] = pv
+    def _evaluate_stale(self) -> set[str]:
+        """Evaluate again what the batch touched; returns the concepts whose periods are not those of before."""
+        changed: set[str] = set()
+        keys_of: dict[str, list[_PeriodKey]] = {}
+        for key in self._stale:
+            name, period = key[0], (key[1], key[2])
+            changed.add(name)
+            keys_of.setdefault(name, []).append(period)
+            if key in self.by_period and (value := self._evaluate_base(*key)) is not None:
+                self._base[name][period] = value
+        self._stale.clear()
 
         has_nci = any(
             pv.usable and pv.decimal_value != 0
             for name in ("net_income_nci", "minority_interest")
-            for pv in concept_periods.get(name, {}).values()
+            for pv in self._base.get(name, {}).values()
         )
+        for name, spec in COMPOSITES.items():
+            if name in _NCI_COMPOSITES and has_nci != self._has_nci:
+                # Also those whose last fact this batch took away: their value has to go.
+                periods = list(self._reported)
+            else:
+                periods = [period for source in spec.inputs for period in keys_of.get(source, ())]
+            if self._evaluate_composite(name, spec, periods, has_nci):
+                changed.add(name)
+        self._has_nci = has_nci
+        return changed
 
-        # Use (start, end) order for ties in selectors that consume composite maps.
-        all_duration_keys = sorted({(ps, pe) for (_, ps, pe) in self._base_values if ps is not None})
-        all_instant_keys = sorted({(None, pe) for (_, ps, pe) in self._base_values if ps is None})
-        for comp_name, comp_spec in COMPOSITES.items():
-            keys = all_instant_keys if comp_spec.kind == "instant" else all_duration_keys
-            comp_map: dict[tuple[date | None, date], PeriodValue] = {}
-            for ps, pe in keys:
-                pv = self._evaluate_composite_period(comp_name, ps, pe, self._base_values, has_nci)
-                if pv is not None:
-                    comp_map[(ps, pe)] = pv
-            if comp_map:
-                concept_periods[comp_name] = comp_map
-        _fill_derived_fallbacks(concept_periods, all_duration_keys, all_instant_keys, has_nci)
-        _sanitize_unit_scales(concept_periods, self._split_factor_fn)
+    def _evaluate_composite(self, name: str, spec: CompositeSpec, periods: Iterable[_PeriodKey], has_nci: bool) -> bool:
+        values = self._composites[name]
+        known = len(values)
+        changed = False
+        for period in dict.fromkeys(periods):
+            if (period[0] is None) != (spec.kind == "instant"):
+                continue
+            pv = self._evaluate_composite_period(name, *period, has_nci)
+            if pv is not None:
+                values[period] = pv
+                changed = True
+            elif values.pop(period, None) is not None:
+                known -= 1
+                changed = True
+        if len(values) > known:
+            # Use (start, end) order for ties in selectors that consume composite maps.
+            self._composites[name] = {period: values[period] for period in sorted(values)}
+        return changed
+
+    def _period_values(self) -> _Periods:
+        """Every concept's periods as known now, corrected and with the derivable gaps filled."""
+        changed = self._evaluate_stale()
+        concept_periods = {
+            name: dict(periods) if name in _CORRECTED else periods
+            for name, periods in (*self._base.items(), *self._composites.items())
+            if periods
+        }
+        known = [period for period, count in self._reported.items() if count]
+        all_duration_keys = sorted(period for period in known if period[0] is not None)
+        all_instant_keys = sorted(period for period in known if period[0] is None)
+        has_nci = bool(self._has_nci)
+        _fill_derived_fallbacks(concept_periods, all_duration_keys, all_instant_keys, has_nci, self._reuse)
+        _sanitize_unit_scales(concept_periods, self._split_factor_fn, self._reuse)
+        for name, history in self._histories.items():
+            if name in changed or name in _CORRECTED:
+                history.update(concept_periods.get(name, {}))
         return concept_periods
 
-    def _quarter_views(
-        self,
-        needed_quarters: set[str],
-        slots_list: Sequence[_FiscalYearSlots],
-        fy_periods: set[tuple[date, date]],
-        concept_periods: Mapping[str, dict[tuple[date | None, date], PeriodValue]],
-    ) -> dict[str, dict[tuple[date, int], PeriodValue]]:
-        quarters_by_concept: dict[str, dict[tuple[date, int], PeriodValue]] = {}
-        for c_name in needed_quarters:
-            if c_name in CONCEPTS:
-                quarters_by_concept[c_name] = self._derive_quarters_for_concept(
-                    CONCEPTS[c_name],
-                    slots_list,
-                    fy_periods,
-                    concept_periods.get(c_name, {}),
-                )
-        for c_name in needed_quarters:
-            if c_name in COMPOSITES:
-                comp_q = self._derive_quarters_for_concept(
-                    COMPOSITES[c_name],
-                    slots_list,
-                    fy_periods,
-                    concept_periods.get(c_name, {}),
-                )
-                if c_name in {"fcf", "ebitda"}:
-                    leg_a, leg_b, sign, basis_label = (
-                        ("operating_cash_flow", "capex", -1, "ocf_minus_capex")
-                        if c_name == "fcf"
-                        else ("operating_income", "d_and_a", 1, "oi_plus_da")
-                    )
-                    qa_map = quarters_by_concept.get(leg_a, {})
-                    qb_map = quarters_by_concept.get(leg_b, {})
-                    for q_key in sorted(qa_map.keys() & qb_map.keys()):
-                        if q_key in comp_q:
-                            continue
-                        pa_v, pb_v = qa_map[q_key], qb_map[q_key]
-                        if (
-                            pa_v.usable
-                            and pb_v.usable
-                            and pa_v.currency == pb_v.currency
-                            and pa_v.period_start is not None
-                            and pb_v.period_start is not None
-                            and abs((pa_v.period_start - pb_v.period_start).days) <= 3
-                            and abs((pa_v.period_end - pb_v.period_end).days) <= 3
-                        ):
-                            assert pa_v.decimal_value is not None and pb_v.decimal_value is not None
-                            val = pa_v.decimal_value + pb_v.decimal_value * sign
-                            st = "approximate" if "approximate" in {pa_v.status, pb_v.status} else "ok"
-                            comp_q[q_key] = PeriodValue(
-                                status=st,
-                                decimal_value=val,
-                                raw_value=_format_decimal(val),
-                                available_ns=max(pa_v.available_ns, pb_v.available_ns),
-                                period_start=pa_v.period_start,
-                                period_end=pa_v.period_end,
-                                basis=basis_label,
-                                accessions=_join_accessions(pa_v.accessions, pb_v.accessions),
-                                tag=pa_v.tag,
-                                currency=pa_v.currency,
-                                reference_date=max(pa_v.reference_date, pb_v.reference_date),
-                            )
-                quarters_by_concept[c_name] = comp_q
+    def _quarter_views(self, calendar: _Calendar) -> dict[str, _Quarters]:
+        quarters_by_concept = {
+            name: self._derive_quarters_for_concept(ALL_CONCEPTS[name], self._histories[name], calendar)
+            for name in self._quarter_names
+        }
+        for name, (leg_a, leg_b, sign, basis) in _LEGS.items():
+            if name in quarters_by_concept:
+                history = self._histories[name]
+                made_from = (quarters_by_concept[name], quarters_by_concept[leg_a], quarters_by_concept[leg_b])
+                if not _same_objects(history.legs, made_from):
+                    history.legs = made_from
+                    history.merged = self._add_leg_quarters(*made_from, sign=sign, basis=basis)
+                quarters_by_concept[name] = history.merged
         return quarters_by_concept
+
+    def _add_leg_quarters(
+        self,
+        own: Mapping[tuple[date, int], PeriodValue],
+        qa_map: Mapping[tuple[date, int], PeriodValue],
+        qb_map: Mapping[tuple[date, int], PeriodValue],
+        *,
+        sign: int,
+        basis: str,
+    ) -> _Quarters:
+        merged = _Quarters(own)
+        for q_key in sorted(qa_map.keys() & qb_map.keys()):
+            if q_key in merged:
+                continue
+            pa_v, pb_v = qa_map[q_key], qb_map[q_key]
+            if (
+                pa_v.usable
+                and pb_v.usable
+                and pa_v.currency == pb_v.currency
+                and pa_v.period_start is not None
+                and pb_v.period_start is not None
+                and abs((pa_v.period_start - pb_v.period_start).days) <= 3
+                and abs((pa_v.period_end - pb_v.period_end).days) <= 3
+            ):
+                merged[q_key] = self._reuse(basis, (pa_v, pb_v), partial(_leg_sum, pa_v, pb_v, sign, basis))
+        return merged
 
     def _trailing_views(
         self,
-        needed_ttm: set[str],
         fy_periods: set[tuple[date, date]],
-        concept_periods: Mapping[str, dict[tuple[date | None, date], PeriodValue]],
-        quarters_by_concept: Mapping[str, dict[tuple[date, int], PeriodValue]],
-    ) -> dict[str, dict[date, PeriodValue]]:
-        ttm_by_concept: dict[str, dict[date, PeriodValue]] = {}
-        for c_name in needed_ttm:
-            if c_name in CONCEPTS:
-                ttm_by_concept[c_name] = self._derive_ttm_for_concept(
-                    CONCEPTS[c_name],
-                    fy_periods,
-                    concept_periods.get(c_name, {}),
-                    quarters_by_concept.get(c_name, {}),
-                )
-        for c_name in needed_ttm:
-            if c_name in COMPOSITES:
-                comp_ttm = self._derive_ttm_for_concept(
-                    COMPOSITES[c_name],
-                    fy_periods,
-                    concept_periods.get(c_name, {}),
-                    quarters_by_concept.get(c_name, {}),
-                )
-                if c_name in {"fcf", "ebitda"}:
-                    leg_a, leg_b, sign, basis_label = (
-                        ("operating_cash_flow", "capex", -1, "ocf_minus_capex")
-                        if c_name == "fcf"
-                        else ("operating_income", "d_and_a", 1, "oi_plus_da")
-                    )
-                    ta_map = ttm_by_concept.get(leg_a, {})
-                    tb_map = ttm_by_concept.get(leg_b, {})
-                    for e_a, pa_v in ta_map.items():
-                        if e_a in comp_ttm or not pa_v.usable:
-                            continue
-                        matching_b = [
-                            pb_v
-                            for e_b, pb_v in tb_map.items()
-                            if pb_v.usable
-                            and abs((e_a - e_b).days) <= 3
-                            and pa_v.currency == pb_v.currency
-                            and pa_v.period_start is not None
-                            and pb_v.period_start is not None
-                            and abs((pa_v.period_start - pb_v.period_start).days) <= 3
-                        ]
-                        if matching_b:
-                            pb_v = min(
-                                matching_b,
-                                key=lambda cand: abs((cand.period_end - e_a).days),
-                            )
-                            assert pa_v.decimal_value is not None and pb_v.decimal_value is not None
-                            val = pa_v.decimal_value + pb_v.decimal_value * sign
-                            st = "approximate" if "approximate" in {pa_v.status, pb_v.status} else "ok"
-                            comp_ttm[e_a] = PeriodValue(
-                                status=st,
-                                decimal_value=val,
-                                raw_value=_format_decimal(val),
-                                available_ns=max(pa_v.available_ns, pb_v.available_ns),
-                                period_start=pa_v.period_start,
-                                period_end=pa_v.period_end,
-                                basis=basis_label,
-                                accessions=_join_accessions(pa_v.accessions, pb_v.accessions),
-                                tag=pa_v.tag,
-                                currency=pa_v.currency,
-                                reference_date=max(pa_v.reference_date, pb_v.reference_date),
-                            )
-                ttm_by_concept[c_name] = comp_ttm
-        return ttm_by_concept
+        quarters_by_concept: Mapping[str, _Quarters],
+    ) -> dict[str, _TrailingYears]:
+        trailing: dict[str, _TrailingYears] = {}
+        for name in self._trailing_names:
+            history, quarters = self._histories[name], quarters_by_concept[name]
+            last = history.trailing
+            if last is None or not _same_objects(last.made_from, (history.periods, fy_periods, quarters)):
+                last = _TrailingYears(ALL_CONCEPTS[name], history, fy_periods, quarters, self._split_factor_fn)
+                history.trailing = last
+            trailing[name] = last
+        for name, (leg_a, leg_b, sign, basis) in _LEGS.items():
+            if name in trailing:
+                legs = (trailing[name], trailing[leg_a], trailing[leg_b])
+                pair = self._pairs.get(name)
+                if pair is None or not _same_objects(pair.made_from, legs):
+                    pair = self._pairs[name] = _TrailingPair(*legs, sign=sign, basis=basis)
+                trailing[name] = pair
+        return trailing
 
     def _refresh_views(self, batch_clock: int) -> None:
-        is_annual_only = self._is_currently_annual_only()
+        is_annual_only = self._fiscal.annual_only
         if not self.annual_only_steps or self.annual_only_steps[-1][1] != is_annual_only:
             self.annual_only_steps.append((batch_clock, is_annual_only))
 
         concept_periods = self._period_values()
-
-        slots_list, fy_periods = self._build_fiscal_calendar() if self._needs_fiscal_calendar else ([], set())
-
-        needed_ttm = {c_name for _, c_name, suffix in self._parsed_views if suffix in {"ttm", "ttm_yoy"}}
-        if "fcf" in needed_ttm:
-            needed_ttm.update({"operating_cash_flow", "capex"})
-        if "ebitda" in needed_ttm:
-            needed_ttm.update({"operating_income", "d_and_a"})
-
-        needed_quarters = (
-            {c_name for _, c_name, suffix in self._parsed_views if suffix in {"q", "q_yoy", "ttm", "ttm_yoy"}}
-            | set(self.record_quarters)
-            | needed_ttm
-        )
-        if "fcf" in needed_quarters:
-            needed_quarters.update({"operating_cash_flow", "capex"})
-        if "ebitda" in needed_quarters:
-            needed_quarters.update({"operating_income", "d_and_a"})
-
-        quarters_by_concept = self._quarter_views(needed_quarters, slots_list, fy_periods, concept_periods)
+        calendar = self._fiscal.calendar() if self._needs_fiscal_calendar else _NO_CALENDAR
+        slots_list, fy_periods = calendar
+        quarters_by_concept = self._quarter_views(calendar)
 
         if self._snapshot_callback is not None:
             self._snapshot_callback(batch_clock, quarters_by_concept, concept_periods)
@@ -2413,18 +2662,38 @@ class IssuerStateMachine:
         if self._update_ledger:
             self._update_quarter_ledger(batch_clock, slots_list, concept_periods, quarters_by_concept)
 
-        ttm_by_concept = self._trailing_views(needed_ttm, fy_periods, concept_periods, quarters_by_concept)
+        ttm_by_concept = self._trailing_views(fy_periods, quarters_by_concept)
 
+        # A view stays as last emitted while nothing that it is chosen from has changed.
+        changed: dict[str, tuple[_PeriodHistory, _Quarters, _TrailingYears | None]] = {}
+        for c_name in self._followed:
+            history = self._histories[c_name]
+            source = (history, quarters_by_concept.get(c_name, _NO_QUARTERS), ttm_by_concept.get(c_name))
+            inputs = (history.periods, *source[1:], fy_periods, is_annual_only)
+            if not _same_objects(self._seen.get(c_name, ()), inputs):
+                self._seen[c_name] = inputs
+                changed[c_name] = source
+
+        current: dict[tuple[str, str], PeriodValue | None] = {}
         for view_name, c_name, suffix in self._parsed_views:
-            chosen = self._select_view_state(
-                c_name,
-                suffix,
-                concept_periods.get(c_name, {}),
-                quarters_by_concept.get(c_name, {}),
-                ttm_by_concept.get(c_name, {}),
-                fy_periods=fy_periods,
-                is_annual_only=is_annual_only,
-            )
+            if c_name not in changed:
+                continue
+            base_suffix = suffix.removesuffix("_yoy")
+            if (c_name, base_suffix) not in current:
+                current[(c_name, base_suffix)] = self._select_view_state(
+                    base_suffix, *changed[c_name], fy_periods=fy_periods, is_annual_only=is_annual_only
+                )
+            chosen = current[(c_name, base_suffix)]
+            if chosen is not None and base_suffix != suffix:
+                chosen = self._select_yoy_state(
+                    c_name,
+                    base_suffix,
+                    chosen,
+                    history=changed[c_name][0],
+                    quarters=changed[c_name][1],
+                    trailing=changed[c_name][2],
+                    fy_periods=fy_periods,
+                )
             if chosen is None:
                 if view_name in self.last_emitted and self.last_emitted[view_name][0] != "metric_missing":
                     tombstone = (
@@ -2494,140 +2763,50 @@ class IssuerStateMachine:
 
     def _select_view_state(
         self,
-        c_name: str,
         suffix: str,
-        p_map: Mapping[tuple[date | None, date], PeriodValue],
-        q_map: Mapping[tuple[date, int], PeriodValue],
-        ttm_map: Mapping[date, PeriodValue],
+        history: _PeriodHistory,
+        quarters: _Quarters,
+        trailing: _TrailingYears | None,
         *,
         fy_periods: set[tuple[date, date]],
         is_annual_only: bool,
     ) -> PeriodValue | None:
-        if suffix.endswith("_yoy"):
-            return self._select_yoy_state(
-                c_name,
-                suffix[:-4],
-                p_map,
-                q_map,
-                ttm_map,
-                fy_periods=fy_periods,
-                is_annual_only=is_annual_only,
-            )
-
+        p_map = history.periods
         if suffix == "i":
-            instants = [pv for (ps, _), pv in p_map.items() if ps is None]
-            if not instants:
-                return None
-            return max(instants, key=lambda pv: pv.period_end)
+            return history.instants[history.instant_ends[-1]] if history.instant_ends else None
 
+        status = "period_unavailable"
         if suffix == "fy":
-            fys = [pv for (ps, pe), pv in p_map.items() if ps is not None and (ps, pe) in fy_periods]
-            if not fys:
-                if p_map:
-                    latest = max(p_map.values(), key=lambda pv: pv.period_end)
-                    return PeriodValue(
-                        status="period_unavailable",
-                        decimal_value=None,
-                        raw_value=None,
-                        available_ns=latest.available_ns,
-                        period_start=latest.period_start,
-                        period_end=latest.period_end,
-                        basis="",
-                        accessions=latest.accessions,
-                        tag=latest.tag,
-                        currency=latest.currency,
-                        reference_date=latest.reference_date,
-                    )
-                return None
-            return max(fys, key=lambda pv: (pv.period_end, pv.period_start or date.min))
-
-        if suffix == "q":
+            for day in reversed(history.ends):
+                if fiscal_years := history.fiscal_years(day, fy_periods):
+                    return max(fiscal_years, key=lambda pv: pv.period_start or date.min)
+        elif suffix == "q":
             if is_annual_only:
-                if p_map:
-                    latest = max(p_map.values(), key=lambda pv: pv.period_end)
-                    return PeriodValue(
-                        status="annual_only",
-                        decimal_value=None,
-                        raw_value=None,
-                        available_ns=latest.available_ns,
-                        period_start=latest.period_start,
-                        period_end=latest.period_end,
-                        basis="",
-                        accessions=latest.accessions,
-                        tag=latest.tag,
-                        currency=latest.currency,
-                        reference_date=latest.reference_date,
-                    )
-                return None
-            if q_map:
-                return max(
-                    q_map.values(),
-                    key=lambda pv: (pv.period_end, pv.period_start or date.min),
-                )
-            if p_map:
-                latest = max(p_map.values(), key=lambda pv: pv.period_end)
-                return PeriodValue(
-                    status="period_unavailable",
-                    decimal_value=None,
-                    raw_value=None,
-                    available_ns=latest.available_ns,
-                    period_start=latest.period_start,
-                    period_end=latest.period_end,
-                    basis="",
-                    accessions=latest.accessions,
-                    tag=latest.tag,
-                    currency=latest.currency,
-                    reference_date=latest.reference_date,
-                )
+                status = "annual_only"
+            elif quarters:
+                return max(quarters.by_end[max(quarters.by_end)], key=lambda pv: pv.period_start or date.min)
+        elif suffix == "ttm":
+            newest = trailing.newest() if trailing is not None else None
+            if newest is not None:
+                return newest
+        else:
             return None
-
-        if suffix == "ttm":
-            usable_ttms = [pv for pv in ttm_map.values() if pv.usable]
-            if usable_ttms:
-                return max(usable_ttms, key=lambda pv: pv.period_end)
-            if ttm_map:
-                return max(ttm_map.values(), key=lambda pv: pv.period_end)
-            if p_map:
-                latest = max(p_map.values(), key=lambda pv: pv.period_end)
-                return PeriodValue(
-                    status="period_unavailable",
-                    decimal_value=None,
-                    raw_value=None,
-                    available_ns=latest.available_ns,
-                    period_start=latest.period_start,
-                    period_end=latest.period_end,
-                    basis="",
-                    accessions=latest.accessions,
-                    tag=latest.tag,
-                    currency=latest.currency,
-                    reference_date=latest.reference_date,
-                )
+        if not p_map:
             return None
-
-        return None
+        latest = max(p_map.values(), key=lambda pv: pv.period_end)
+        return replace(latest, status=status, decimal_value=None, raw_value=None, basis="")
 
     def _select_yoy_state(
         self,
         c_name: str,
         base_suffix: str,
-        p_map: Mapping[tuple[date | None, date], PeriodValue],
-        q_map: Mapping[tuple[date, int], PeriodValue],
-        ttm_map: Mapping[date, PeriodValue],
+        cur: PeriodValue,
         *,
+        history: _PeriodHistory,
+        quarters: _Quarters,
+        trailing: _TrailingYears | None,
         fy_periods: set[tuple[date, date]],
-        is_annual_only: bool,
     ) -> PeriodValue | None:
-        cur = self._select_view_state(
-            c_name,
-            base_suffix,
-            p_map,
-            q_map,
-            ttm_map,
-            fy_periods=fy_periods,
-            is_annual_only=is_annual_only,
-        )
-        if cur is None:
-            return None
         if not cur.usable:
             return PeriodValue(
                 status=cur.status,
@@ -2643,20 +2822,19 @@ class IssuerStateMachine:
                 reference_date=cur.reference_date,
             )
 
+        ends: Sequence[int] = history.ends
+        at_end: Callable[[int], Sequence[PeriodValue]]
         if base_suffix == "i":
-            candidates = [pv for (ps, _), pv in p_map.items() if ps is None]
+            ends, at_end = history.instant_ends, lambda day: (history.instants[day],)
         elif base_suffix == "fy":
-            candidates = [pv for (ps, pe), pv in p_map.items() if ps is not None and (ps, pe) in fy_periods]
+            at_end = partial(history.fiscal_years, fy_periods=fy_periods)
         elif base_suffix == "ttm":
-            candidates = list(ttm_map.values())
+            assert trailing is not None
+            ends, at_end = trailing.ends, trailing.at_end
         else:  # "q"
-            pool: dict[tuple[date | None, date], PeriodValue] = {}
-            for (ps, pe), pv in p_map.items():
-                if ps is not None and 77 <= _inclusive_days(ps, pe) <= 105:
-                    pool[(ps, pe)] = pv
-            for pv in q_map.values():
-                pool[(pv.period_start, pv.period_end)] = pv
-            candidates = list(pool.values())
+            ends = sorted({*history.ends, *quarters.by_end})
+            at_end = partial(_quarters_ending, history, quarters)
+        candidates = _values_before(cur.period_end, ends, at_end)
 
         exp_end = _prev_year_date(cur.period_end)
         near_end = [
@@ -2956,13 +3134,8 @@ def _format_state_frame(
     return frame
 
 
-def _state_cache_paths(
-    version_or_material: Any,
-    *,
-    time_policy: str,
-    ciks: Sequence[str] | None,
-    target_views: Sequence[str] | None,
-) -> tuple[Path, Path] | None:
+def _version_cache(version_or_material: Any) -> Path | None:
+    """Where what is derived from this dataset alone is kept, None when it has no cache."""
     if isinstance(version_or_material, Mapping):
         cache_root = version_or_material.get("cache_dir")
         manifest = version_or_material.get("manifest", {})
@@ -2973,15 +3146,26 @@ def _state_cache_paths(
         cache_root = getattr(client, "cache_dir", None)
         dataset_id = getattr(version_or_material, "id", None)
         manifest_sha = getattr(version_or_material, "manifest_sha256", None)
-
     if not cache_root or not dataset_id or not manifest_sha:
         return None
+    return Path(cache_root) / "derived" / str(dataset_id) / str(manifest_sha)
 
+
+def _state_cache_paths(
+    version_or_material: Any,
+    *,
+    time_policy: str,
+    ciks: Sequence[str] | None,
+    target_views: Sequence[str] | None,
+) -> tuple[Path, Path] | None:
+    cache = _version_cache(version_or_material)
+    if cache is None:
+        return None
     wanted_ciks = "ALL" if ciks is None else sorted({c for c in (_valid_cik(x) for x in ciks) if c is not None})
     views_key = "ALL" if target_views is None else list(target_views)
     payload = json.dumps({"ciks": wanted_ciks, "views": views_key}, sort_keys=True)
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
-    directory = Path(cache_root) / "derived" / str(dataset_id) / str(manifest_sha) / time_policy / DERIVATION_VERSION
+    directory = cache / time_policy / DERIVATION_VERSION
     return directory / f"{digest}.parquet", directory / f"{digest}.meta.json"
 
 
@@ -3251,10 +3435,130 @@ def derive_states_ahead(version: Any, ciks: Sequence[str], *, time_policy: str, 
     fundamental_states(version, time_policy=time_policy, ciks=ciks, views=views)
 
 
+def _facts_by_cik(
+    version_or_material: Any,
+    ciks: Sequence[str] | None,
+    *,
+    time_policy: str,
+    concepts: Collection[str] | None,
+    drops: Counter[tuple[str, str]] | None = None,
+) -> dict[str, list[FactVersion]]:
+    """The facts of every issuer that has any, in the order in which they became available."""
+    manifest, frames = _iter_fact_frames(version_or_material, ciks)
+    zones = manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
+    by_cik: dict[str, list[FactVersion]] = {}
+    for chunk in frames:
+        if chunk is None or chunk.empty:
+            continue
+        versions, _ = normalize_facts(
+            chunk, time_policy=time_policy, source_timezones=zones, concepts=concepts, issuer_drops=drops
+        )
+        for fact in versions:
+            by_cik.setdefault(fact.cik, []).append(fact)
+    for facts in by_cik.values():
+        facts.sort(key=lambda v: (v.available_ns, v.observation_sequence))
+    return by_cik
+
+
+def _fact_tables(version_or_material: Any, ciks: Sequence[str]) -> Iterable[pa.Table]:
+    """The frozen rows of ``ciks``, as they lie in the dataset."""
+    reader = getattr(version_or_material, "iter_fundamentals_tables", None)
+    if callable(reader):
+        yield from reader(ciks)
+        return
+    for frame in _iter_fact_frames(version_or_material, ciks)[1]:
+        if frame is not None and not frame.empty:
+            yield pa.Table.from_pandas(frame, preserve_index=False)
+
+
+def _issuer_shelf(
+    version_or_material: Any,
+    ciks: Sequence[str] | None,
+    request: Mapping[str, Any],
+    *,
+    splits: Mapping[str, Sequence[tuple[date, float]]],
+) -> issuer_shelf.IssuerShelf:
+    """Where the results of ``request`` are kept by issuer; nowhere for a version without a cache."""
+    cache = _version_cache(version_or_material)
+    if cache is None or ciks is None:
+        return issuer_shelf.IssuerShelf({})
+    manifest, _ = _extract_manifest_and_universe(version_or_material)
+    zones = manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
+    formulas = manifest.get("derived_columns") or {} if isinstance(manifest, Mapping) else {}
+    source = version_or_material
+    client = source if isinstance(source, Mapping) else getattr(source, "_client", None)
+    shared = (
+        client.get("issuer_results_dir") if isinstance(client, Mapping) else getattr(client, "issuer_results_dir", None)
+    )
+    return issuer_shelf.open_shelf(
+        Path(shared) if shared else cache / "issuers",
+        ciks,
+        request={**request, "source_timezones": dict(zones), "derived": dict(formulas.get("fundamentals") or {})},
+        splits=splits,
+        digests=cache / "facts",
+        tables=partial(_fact_tables, version_or_material),
+    )
+
+
+class _Replayed(NamedTuple):
+    """What replaying one issuer gave, None when it has no facts to replay."""
+
+    result: Any
+    dropped: dict[str, int]
+
+
+def _replayed_issuers(
+    version_or_material: Any,
+    ciks: Sequence[str] | None,
+    request: Mapping[str, Any],
+    replay: Callable[[str, list[FactVersion]], Any],
+    *,
+    concepts: Collection[str] | None,
+    splits: Mapping[str, Sequence[tuple[date, float]]],
+) -> Iterator[tuple[str, _Replayed]]:
+    """``replay(cik, facts)`` of every issuer in order, taken from the shelf where the same replay was done before."""
+    shelf = _issuer_shelf(version_or_material, ciks, request, splits=splits)
+    found = {} if ciks is None else {cik: kept for cik in ciks if (kept := shelf.get(cik)) is not None}
+    missing = None if ciks is None else [cik for cik in ciks if cik not in found]
+    drops: Counter[tuple[str, str]] = Counter()
+    facts = (
+        _facts_by_cik(version_or_material, missing, time_policy=request["time_policy"], concepts=concepts, drops=drops)
+        if missing is None or missing
+        else {}
+    )
+    dropped: dict[str, dict[str, int]] = {}
+    for (cik, reason), count in drops.items():
+        dropped.setdefault(cik, {})[reason] = count
+    for cik in sorted({*found, *(missing or ()), *facts, *dropped}):
+        if cik in found:
+            yield cik, found.pop(cik)
+            continue
+        # An issuer is replayed once. Its facts are released before the next one's states accumulate.
+        versions = facts.pop(cik, None)
+        issuer = _Replayed(None if versions is None else replay(cik, versions), dropped.get(cik, {}))
+        shelf.put(cik, issuer)
+        yield cik, issuer
+
+
 def state_cache_directory(version: Any, *, time_policy: str) -> Path | None:
     """Where the derived states of ``version`` are kept, None when it has no cache."""
     paths = _state_cache_paths(version, time_policy=time_policy, ciks=None, target_views=None)
     return None if paths is None else paths[0].parent
+
+
+def _issuer_states(
+    cik: str,
+    facts: list[FactVersion],
+    *,
+    splits: Mapping[str, Sequence[tuple[date, float]]],
+    target_views: Sequence[str] | None,
+) -> tuple[_StateColumns, Sequence[tuple[int, bool]]]:
+    """The issuer's state rows, and the instants at which it began or ceased to report annually only."""
+    events = splits.get(cik)
+    split_fn = (lambda d0, d1: _split_ratio_between(events, d0, d1)) if events else None
+    machine = IssuerStateMachine(cik, target_views=target_views, split_factor_fn=split_fn)
+    machine.ingest(facts)
+    return _StateColumns.of(machine.rows), machine.annual_only_steps
 
 
 def _derive_issuer_states(
@@ -3274,40 +3578,28 @@ def _derive_issuer_states(
         else (set(base_needed) | {"revenue_total", "revenue_contracts", "net_income_parent"})
     )
     out = _IssuerStates(set(), [], {}, Counter())
-    split_events_by_cik = _cik_split_events(version_or_material, ciks)
+    splits = _cik_split_events(version_or_material, ciks)
+    views = None if target_views is None else list(target_views)
     for cik_batch in _cik_batches_for_facts(version_or_material, ciks, batch_size=128):
-        manifest, frames = _iter_fact_frames(version_or_material, cik_batch)
-        zones = manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
-        by_cik_buffer: dict[str, list[FactVersion]] = {}
-        for chunk in frames:
-            if chunk is None or chunk.empty:
-                continue
-            versions, _ = normalize_facts(
-                chunk,
-                time_policy=time_policy,
-                source_timezones=zones,
-                concepts=norm_concepts,
-                issuer_drops=out.drops,
-            )
-            for fact in versions:
-                by_cik_buffer.setdefault(fact.cik, []).append(fact)
-            versions.clear()
-
+        issuers = _replayed_issuers(
+            version_or_material,
+            cik_batch,
+            {"kind": "states", "time_policy": time_policy, "views": views},
+            partial(_issuer_states, splits=splits, target_views=target_views),
+            concepts=norm_concepts,
+            splits=splits,
+        )
         batch_rows: list[_StateRow] = []
-        for cik in sorted(by_cik_buffer):
-            # An issuer is replayed once. Release its facts before accumulating more states.
-            issuer_versions = by_cik_buffer.pop(cik)
-            issuer_versions.sort(key=lambda v: (v.available_ns, v.observation_sequence))
-            evs = split_events_by_cik.get(cik)
-            split_fn = (lambda d0, d1, _evs=evs: _split_ratio_between(_evs, d0, d1)) if evs else None
-            machine = IssuerStateMachine(cik, target_views=target_views, split_factor_fn=split_fn)
-            machine.ingest(issuer_versions)
+        for cik, issuer in issuers:
+            for reason, count in issuer.dropped.items():
+                out.drops[cik, reason] += count
+            if issuer.result is None:
+                continue
+            states, annual_only_steps = issuer.result
             out.covered.add(cik)
-            batch_rows.extend(machine.rows)
-            if machine.annual_only_steps:
-                out.annual_only_steps[cik] = machine.annual_only_steps
-            del issuer_versions, machine
-        by_cik_buffer.clear()
+            batch_rows.extend(states.rows())
+            if annual_only_steps:
+                out.annual_only_steps[cik] = annual_only_steps
         if batch_rows:
             out.frames.append(
                 _format_state_frame(
@@ -3402,43 +3694,61 @@ def _fiscal_quarter_ledger(
         "revenue_contracts",
         "net_income_parent",
     }
-    ledger_rows: list[dict[str, Any]] = []
-    for cik_batch in _cik_batches_for_facts(version_or_material, ciks, batch_size=128):
-        manifest, frames = _iter_fact_frames(version_or_material, cik_batch)
-        zones = manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
-        by_cik_buffer: dict[str, list[FactVersion]] = {}
-        for chunk in frames:
-            if chunk is None or chunk.empty:
-                continue
-            versions, _ = normalize_facts(
-                chunk,
-                time_policy=time_policy,
-                source_timezones=zones,
-                concepts=base_needed,
-            )
-            for fact in versions:
-                by_cik_buffer.setdefault(fact.cik, []).append(fact)
-            versions.clear()
+    wanted = None if ciks is None else sorted({c for c in (_valid_cik(x) for x in ciks) if c is not None})
+    states = state_cache_directory(version_or_material, time_policy=time_policy)
+    if states is not None and wanted:
+        issuer_pool.settle(states, quarter_cache_name(concept_list, record_revisions=record_revisions), wanted)
+    ledger_rows = [
+        row
+        for cik_batch in _cik_batches_for_facts(version_or_material, wanted, batch_size=128)
+        for _, issuer in _replayed_issuers(
+            version_or_material,
+            cik_batch,
+            {
+                "kind": "quarters",
+                "time_policy": time_policy,
+                "concepts": list(concept_list),
+                "revisions": record_revisions,
+            },
+            partial(_issuer_quarters, concepts=concept_list, record_revisions=record_revisions),
+            concepts=base_needed,
+            splits={},
+        )
+        for row in issuer.result or ()
+    ]
+    return _quarter_frame(ledger_rows, time_policy=time_policy, concepts=concept_list, revisions=record_revisions)
 
-        for cik in sorted(by_cik_buffer):
-            issuer_versions = by_cik_buffer.pop(cik)
-            issuer_versions.sort(key=lambda v: (v.available_ns, v.observation_sequence))
-            machine = IssuerStateMachine(
-                cik,
-                target_views=(),
-                record_quarters=concept_list,
-                record_revisions=record_revisions,
-            )
-            machine.ingest(issuer_versions)
-            for _, entry in sorted(machine.quarter_ledger.items()):
-                row = {col: entry[col] for col in FISCAL_QUARTER_COLUMNS}
-                if record_revisions:
-                    row["revisions"] = tuple(entry["revisions"])
-                ledger_rows.append(row)
-            del issuer_versions, machine
-        by_cik_buffer.clear()
 
-    out_columns = list(FISCAL_QUARTER_COLUMNS) + (["revisions"] if record_revisions else [])
+def derive_quarters_ahead(version: Any, ciks: Sequence[str], *, time_policy: str, concepts: Sequence[str]) -> None:
+    """Leave the quarters of ``ciks`` in the cache, for a later ``fiscal_quarters`` of the same concepts."""
+    fiscal_quarters(version, time_policy=time_policy, concepts=concepts, ciks=ciks)
+
+
+def quarter_cache_name(concepts: Sequence[str], *, record_revisions: bool = False) -> str:
+    """The cache keeps quarters by the concepts asked for together: these decide an issuer's fiscal calendar."""
+    request = json.dumps({"concepts": list(dict.fromkeys(concepts)), "revisions": record_revisions})
+    return f"quarters-{hashlib.sha256(request.encode('utf-8')).hexdigest()[:16]}"
+
+
+def _issuer_quarters(
+    cik: str, facts: list[FactVersion], *, concepts: Sequence[str], record_revisions: bool
+) -> list[dict[str, Any]]:
+    """The issuer's ledger rows."""
+    machine = IssuerStateMachine(cik, target_views=(), record_quarters=concepts, record_revisions=record_revisions)
+    machine.ingest(facts)
+    rows = []
+    for _, entry in sorted(machine.quarter_ledger.items()):
+        row = {col: entry[col] for col in FISCAL_QUARTER_COLUMNS}
+        if record_revisions:
+            row["revisions"] = tuple(entry["revisions"])
+        rows.append(row)
+    return rows
+
+
+def _quarter_frame(
+    ledger_rows: list[dict[str, Any]], *, time_policy: str, concepts: Sequence[str], revisions: bool
+) -> pd.DataFrame:
+    out_columns = list(FISCAL_QUARTER_COLUMNS) + (["revisions"] if revisions else [])
     if not ledger_rows:
         empty = pd.DataFrame(columns=out_columns)
         empty["available_at_first"] = pd.to_datetime(empty["available_at_first"], utc=True).dt.as_unit("ns")
@@ -3449,7 +3759,7 @@ def _fiscal_quarter_ledger(
         empty.attrs.update(
             time_policy=time_policy,
             derivation_version=DERIVATION_VERSION,
-            concepts=list(concept_list),
+            concepts=list(concepts),
         )
         return empty
 
@@ -3465,7 +3775,7 @@ def _fiscal_quarter_ledger(
     out.attrs.update(
         time_policy=time_policy,
         derivation_version=DERIVATION_VERSION,
-        concepts=list(concept_list),
+        concepts=list(concepts),
     )
     return out
 
