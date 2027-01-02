@@ -58,7 +58,7 @@ constraint-dependencies = [
   "openai-codex==0.180.0",
   "opentelemetry-sdk==1.46.2",
   "pandas==3.1.2",
-  "pillow==13.0.0",
+  "pillow==13.1.0",
   "protobuf==7.37.1",
   "pyarrow==27.0.0",
   # From 2.0 (still so in 2.3) it brings a model runtime and page-layout models that the converter does not use.
