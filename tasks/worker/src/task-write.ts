@@ -84,7 +84,7 @@ const relatedTimer = `focus_timer WHERE id='timer' AND state<>'idle' AND day<=? 
 /**
  * Keep the first membership even after the task leaves this week or commits to a later one. A commitment is in the
  * calendar's week it is written in, and a Saturday's for the week after in that one. Around a reset the owner moved,
- * collectDay adds the later weeks an open one stays in. An edit of completed work commits to nothing (`chosen`).
+ * collectDay adds the later weeks an open one stays in. Only a choice (`chosen`) counts completed work, or a week ahead.
  */
 function recordCommitment(
   db: D1Database,
@@ -93,9 +93,9 @@ function recordCommitment(
   now: number,
   chosen: boolean,
 ): D1PreparedStatement[] {
-  if (row.stage !== 'committed' || !row.committed_week || (row.completed && !chosen)) return [];
   const calendar = planningWeekId(today);
-  const ahead = row.committed_week > calendar && today === addDays(calendar, 5);
+  const ahead = today === addDays(calendar, 5) && row.committed_week === addDays(calendar, 7);
+  if (row.stage !== 'committed' || !row.committed_week || (!chosen && (row.completed || ahead))) return [];
   return [
     db
       .prepare('INSERT OR IGNORE INTO gtd_week_commitments(week_start,task_id,created_at) VALUES(?,?,?)')

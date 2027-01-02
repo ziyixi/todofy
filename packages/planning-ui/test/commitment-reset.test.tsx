@@ -83,6 +83,18 @@ it('says on the last day before it that the marked commitments stay', async () =
   expect(panel().getByText(/Those marked “Kept for next week” in the weekly review stay\./u)).toBeTruthy();
 });
 
+it('names the commitments already kept beside those of the last day', async () => {
+  const actions = createPrototype();
+  const load = actions.load.bind(actions);
+  actions.load = async (...args) => {
+    const data = await load(...args);
+    return { ...data, plan: { ...data.plan, nextWeekTaskIds: ['task-1'] } };
+  };
+  const committed = await openPlan(actions);
+  fireEvent.click(committed.getByRole('button', { name: 'Resets Sun, Oct 18' }));
+  expect(panel().getByText(/Those already kept for next week and those chosen on Sat, Oct 17 stay\./u)).toBeTruthy();
+});
+
 it('says nothing about the reset while the Worker does not answer one', async () => {
   const actions = createPrototype();
   const load = actions.load.bind(actions);

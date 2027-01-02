@@ -72,6 +72,8 @@ const edit = (task: Task, change: Record<string, unknown>, day: string) =>
     at(day),
     ZONE,
   );
+const complete = ({ name, etag }: Task, day: string) =>
+  completeTask(harness.db, create(CompleteTaskRequestSchema, { name, etag, requestId: randomUUID() }), at(day), ZONE);
 async function stages(day: string): Promise<Record<string, string>> {
   const list = await listTasks(harness.db, create(ListTasksRequestSchema, { view: 'all' }), ZONE, at(day));
   return Object.fromEntries(list.tasks.map((task) => [task.title, task.stage]));
@@ -208,17 +210,43 @@ test('GTD counts a commitment in every calendar week an early or late reset hold
   await move('2030-04-16', '', '2030-04-15');
   const open = await commit('Still open', '2030-04-17');
   const done = await commit('Done on Thursday', '2030-04-17');
-  const finished = await completeTask(
-    harness.db,
-    create(CompleteTaskRequestSchema, { name: done.name, etag: done.etag, requestId: randomUUID() }),
-    at('2030-04-18'),
-    ZONE,
-  );
+  const finished = await complete(done, '2030-04-18');
   await collectDays('2030-04-18', '2030-04-23');
   expect(await weeks(open.id)).toEqual(['2030-04-15', '2030-04-22']);
   // Its later edit is no commitment of that week.
   await edit(finished, { area: 'work' }, '2030-04-23');
   expect(await weeks(done.id)).toEqual(['2030-04-15']);
+});
+
+test('GTD counts a Saturday choice in no week that never saw it, also after two early resets', async () => {
+  await move('2030-04-18', '', '2030-04-16');
+  await move('2030-04-20', '1', FRIDAY);
+  const task = await commit('Chosen on Saturday', '2030-04-20');
+  await collectDays('2030-04-21', '2030-04-22');
+  await complete(task, '2030-04-22');
+  await collectDays('2030-04-23', '2030-04-30');
+  expect(await weeks(task.id)).toEqual(['2030-04-15', '2030-04-22']);
+});
+
+test('GTD counts one kept for a reset that was then moved back, and no later week for a Saturday edit', async () => {
+  await move('2030-04-16', '', '2030-04-15');
+  await move('2030-04-17', '1', '2030-04-16');
+  const kept = await commit('Kept on Tuesday', '2030-04-16');
+  await move(NEXT_SUNDAY, '2', '2030-04-16');
+  const edited = await edit(await commit('Chosen on Friday', FRIDAY), { area: 'work' }, '2030-04-20');
+  await complete(edited, '2030-04-20');
+  await collectDays('2030-04-17', '2030-04-25');
+  expect(await weeks(kept.id)).toEqual(['2030-04-15', '2030-04-22']);
+  expect(await weeks(edited.id)).toEqual(['2030-04-15']);
+});
+
+test('a move can be taken back however far early resets have put its Sunday', async () => {
+  let etag = '';
+  for (const day of ['2030-04-16', '2030-04-17', '2030-04-18', '2030-04-19', '2030-04-20'])
+    etag = (await move(day, etag, addDays(day, -1))).etag;
+  const back = await move('2030-05-19', etag, FRIDAY);
+  expect(back).toMatchObject({ resetDate: '2030-05-19', usualDate: '2030-05-19' });
+  await expect(move('2030-05-18', back.etag, FRIDAY)).rejects.toMatchObject({ reason: 'PRECONDITION_FAILED' });
 });
 
 test('GTD counts a Saturday choice in the later weeks a far reset holds it over', async () => {

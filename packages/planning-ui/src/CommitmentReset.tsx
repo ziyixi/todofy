@@ -66,7 +66,7 @@ export function CommitmentReset({ plan, language, busy, run, actions }: Props) {
           aria-label={text.title}
           className="planning-reset-panel"
         >
-          <ResetPanel today={plan.today} reset={reset} language={language} onPick={move} />
+          <ResetPanel plan={plan} reset={reset} language={language} onPick={move} />
         </Popover>
       </KitLanguageScope>
     </>
@@ -75,12 +75,12 @@ export function CommitmentReset({ plan, language, busy, run, actions }: Props) {
 
 /** What the reset does, the month to choose its day from and, once it was moved, the way back to its Sunday. */
 function ResetPanel({
-  today,
+  plan,
   reset,
   language,
   onPick,
 }: {
-  today: string;
+  plan: PlanState;
   reset: Reset;
   language: Language;
   onPick: (date: string) => void;
@@ -90,6 +90,7 @@ function ResetPanel({
     // The reset's day takes the focus as the panel opens, as in the kit's DateField, so the arrows work at once.
     panel.current?.querySelector<HTMLElement>('.pc-calendar-day[tabindex="0"]')?.focus({ preventScroll: true });
   }, []);
+  const { today } = plan;
   const text = resetWords(language);
   const day = (date: string) => readableDate(date, language);
   const before = addDays(reset.date, -1);
@@ -97,7 +98,7 @@ function ResetPanel({
     <div className="planning-reset-body" ref={panel}>
       <div className="planning-reset-text">
         <strong>{text.title}</strong>
-        <p>{text.what(day(reset.date), before === today ? text.marked : text.chosenOn(day(before)))}</p>
+        <p>{text.what(day(reset.date), text.stay(day(before), before === today, plan.nextWeekTaskIds.length > 0))}</p>
       </div>
       <Calendar
         value={reset.date}

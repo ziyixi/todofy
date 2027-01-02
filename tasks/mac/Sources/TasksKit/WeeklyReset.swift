@@ -7,16 +7,23 @@ public enum WeeklyReset {
 
     public static func label(_ date: String, today: String) -> String { "Resets \(TaskDates.shortDate(date, today: today))" }
 
-    public static func what(_ date: String, today: String) -> String {
+    /// `kept` says that Plan names commitments it already keeps over this reset.
+    public static func what(_ date: String, today: String, kept: Bool) -> String {
         let before = TaskDates.shift(date, days: -1)
-        // On that day itself: what was chosen before the reset was moved to tonight is not marked.
+        // On the last day itself the review's marks say it: what was chosen before a move to tonight does not stay.
         let stay = before == today ? "Those marked “Kept for next week” in the weekly review"
-            : "Those chosen on \(TaskDates.shortDate(before, today: today))"
+            : "Those \(kept ? "already kept for next week and those " : "")chosen on \(TaskDates.shortDate(before, today: today))"
         return "As \(TaskDates.shortDate(date, today: today)) begins, unfinished commitments go back to Week. "
             + "\(stay) stay. Later resets are on Sundays."
     }
 
     public static func back(_ usual: String, today: String) -> String { "Back to \(TaskDates.shortDate(usual, today: today))" }
+
+    /// Plan's kept commitments after `task` was written on the last day before the reset, until the next read names
+    /// them (planning-ui's withNextWeek): one chosen then is kept, one no longer committed is not.
+    public static func kept(_ ids: [String], task: String, chosen: Bool, committed: Bool) -> [String] {
+        ids.filter { $0 != task } + (chosen || (committed && ids.contains(task)) ? [task] : [])
+    }
 
     public struct ReviewLine: Equatable {
         /// The commitments to keep: on the last day before the reset, and only then.

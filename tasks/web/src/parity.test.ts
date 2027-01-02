@@ -245,18 +245,18 @@ it("moves what waits to Review's Blocked lane as the fixtures say", () => {
 });
 
 interface WeeklyResetFixture {
-  words: { today: string; date: string; usual: string; label: string; what: string; back: string }[];
+  words: { today: string; date: string; usual: string; kept: boolean; label: string; what: string; back: string }[];
   review: { about: string; today: string; week: string; reset: string; keep: boolean; bets: string }[];
 }
 
 it("says when the weekly reset is and what it does in the fixtures' words", () => {
   const text = resetWords('en');
-  for (const { today, date, usual, label, what, back } of fixture<WeeklyResetFixture>('weekly-reset').words) {
+  for (const { today, date, usual, kept, label, what, back } of fixture<WeeklyResetFixture>('weekly-reset').words) {
     vi.useFakeTimers({ now: Date.parse(`${today}T12:00:00Z`), toFake: ['Date'] });
     const day = (value: string) => readableDate(value, 'en');
     const before = addDays(date, -1);
     expect(text.resets(day(date))).toBe(label);
-    expect(text.what(day(date), before === today ? text.marked : text.chosenOn(day(before)))).toBe(what);
+    expect(text.what(day(date), text.stay(day(before), before === today, kept))).toBe(what);
     expect(date === usual ? '' : text.back(day(usual))).toBe(back);
     vi.useRealTimers();
   }

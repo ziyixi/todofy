@@ -62,8 +62,9 @@ export async function updateCommitmentReset(
   const moved = current.moved_reset ?? '';
   // Sending the saved day again answers it as saved.
   if (nextReset(today, moved) === day) return resetMessage(current, today);
-  if (day <= today || day > addDays(today, MAX_RESET_DAYS))
-    precondition(`The next reset is tomorrow or up to ${String(MAX_RESET_DAYS)} days ahead`);
+  // A move can always be taken back, however far several early resets have put the usual Sunday.
+  const tooFar = day > addDays(today, MAX_RESET_DAYS) && day !== usualReset(today, moved);
+  if (day <= today || tooFar) precondition(`The next reset is tomorrow or up to ${String(MAX_RESET_DAYS)} days ahead`);
   if (input.etag !== (current.reset_revision === null ? '' : String(current.reset_revision))) conflict();
   const { held, on, next } = moveReset(today, moved, day);
   const written = await storage(() =>
@@ -85,10 +86,10 @@ export async function updateCommitmentReset(
 /**
  * A moved reset holds commitments in Committed over a new calendar week, or begins their week before the calendar's:
  * GTD counts those still open on day ?2 in its calendar week ?1 too (recordCommitment counts the ones written in it).
- * One kept for a week that has not begun waits for it.
+ * Not on a Saturday, whose choices are for the week after: the others were counted the days before.
  */
 export const RECORD_HELD = `INSERT OR IGNORE INTO gtd_week_commitments(week_start,task_id,created_at)
   SELECT ?1,t.id,?3 FROM (SELECT CASE WHEN ?2<reset_on THEN held_week ELSE max(?1,next_week) END AS week
-    FROM commitment_reset WHERE id='reset') AS counting CROSS JOIN tasks AS t INDEXED BY tasks_committed
+    FROM commitment_reset WHERE id='reset' AND ?2<date(?1,'+5 days')) AS counting CROSS JOIN tasks AS t INDEXED BY tasks_committed
   WHERE t.stage='committed' AND t.deleted_at IS NULL AND t.completed=0 AND t.recurrence=''
-    AND t.committed_week BETWEEN counting.week AND max(?1,counting.week)`;
+    AND t.committed_week>=counting.week`;

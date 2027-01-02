@@ -422,9 +422,9 @@ export function resetWords(language: Language) {
       change: '改这一次重置的日期',
       title: '下一次重置',
       what: (date: string, stay: string) => `${date} 0 点，没做完的承诺回到本周待选；${stay}留下。再往后还是每周日。`,
-      chosenOn: (day: string) => `${day}当天选的承诺`,
-      // On that day itself: what was chosen before the reset was moved to tonight is not marked.
-      marked: '周回顾里标着“已留到下周”的',
+      // On the last day itself the review's marks say it: what was chosen before a move to tonight does not stay.
+      stay: (day: string, tonight: boolean, kept: boolean) =>
+        tonight ? '周回顾里标着“已留到下周”的' : `${kept ? '已留到下周的和' : ''}${day}当天选的承诺`,
       back: (date: string) => `改回 ${date}`,
       // The weekly review's fifth line.
       nextWeek: '下周承诺与目标',
@@ -441,9 +441,11 @@ export function resetWords(language: Language) {
     title: 'Next weekly reset',
     what: (date: string, stay: string) =>
       `As ${date} begins, unfinished commitments go back to Week. ${stay} stay. Later resets are on Sundays.`,
-    chosenOn: (day: string) => `Those chosen on ${day}`,
-    // On that day itself: what was chosen before the reset was moved to tonight is not marked.
-    marked: 'Those marked “Kept for next week” in the weekly review',
+    // On the last day itself the review's marks say it: what was chosen before a move to tonight does not stay.
+    stay: (day: string, tonight: boolean, kept: boolean) =>
+      tonight
+        ? 'Those marked “Kept for next week” in the weekly review'
+        : `Those ${kept ? 'already kept for next week and those ' : ''}chosen on ${day}`,
     back: (date: string) => `Back to ${date}`,
     // The weekly review's fifth line.
     nextWeek: "Next week's commitments and goals",

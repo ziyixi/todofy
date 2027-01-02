@@ -63,7 +63,7 @@ private struct CommitmentResetPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Next weekly reset").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
-                Text(WeeklyReset.what(date, today: today))
+                Text(WeeklyReset.what(date, today: today, kept: !model.plan.nextWeekTaskIds.isEmpty))
                     .font(.system(size: 12)).foregroundStyle(Palette.muted).lineSpacing(2.5)
                     .fixedSize(horizontal: false, vertical: true)
             }
