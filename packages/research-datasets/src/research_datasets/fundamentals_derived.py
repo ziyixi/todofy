@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 from bisect import bisect_left, bisect_right, insort
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
@@ -3232,8 +3233,9 @@ def _save_cached_states(frame: pd.DataFrame, parquet_path: Path, meta_path: Path
             else:
                 cols[col] = frame[col]
         serializable = pd.DataFrame(cols, index=frame.index, copy=False)
-        tmp_pq = parquet_path.with_suffix(".parquet.tmp")
-        tmp_meta = meta_path.with_suffix(".json.tmp")
+        # Another process may be writing the same states.
+        tmp_pq = parquet_path.with_suffix(f".parquet.{os.getpid()}.tmp")
+        tmp_meta = meta_path.with_suffix(f".json.{os.getpid()}.tmp")
         serializable.to_parquet(tmp_pq, index=False, engine="pyarrow")
         del serializable, cols
         tmp_meta.write_text(json.dumps(dict(frame.attrs), indent=2) + "\n", "utf-8")
@@ -3264,7 +3266,7 @@ def _save_state_request(path: Path, ciks: Sequence[str], drops: Mapping[tuple[st
     for (cik, reason), count in sorted(drops.items()):
         by_cik.setdefault(cik, {})[reason] = int(count)
     try:
-        tmp = path.with_suffix(".json.tmp")
+        tmp = path.with_suffix(f".json.{os.getpid()}.tmp")
         tmp.write_text(json.dumps({"ciks": list(ciks), "dropped": by_cik}) + "\n", "utf-8")
         tmp.replace(path)
     except OSError:

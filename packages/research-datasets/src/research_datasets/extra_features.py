@@ -450,28 +450,23 @@ def _series_snapshot_at(
         lag21_val = float(prep.values[k - 22]) if k >= 22 else np.nan
         return (latest_val, lag21_val, age)
 
-    mask = prep.avail_ns <= decision_ns
-    if not mask.any():
+    usable = np.flatnonzero(prep.avail_ns <= decision_ns)
+    if not len(usable):
         return (np.nan, np.nan, None)
-    idxs = np.flatnonzero(mask)
-    # Deduplicate by observation date keeping the last (highest sequence) usable row.
-    dedup_dates: list[date] = []
-    dedup_vals: list[float] = []
-    for idx in idxs.tolist():
-        d_cur = prep.dates[idx]
-        v_cur = float(prep.values[idx])
-        if dedup_dates and dedup_dates[-1] == d_cur:
-            dedup_vals[-1] = v_cur
-        else:
-            dedup_dates.append(d_cur)
-            dedup_vals.append(v_cur)
-    latest_date = dedup_dates[-1]
+    latest_date = prep.dates[usable[-1]]
     age = (decision_date - latest_date).days
     if max_age_days is not None and age > max_age_days:
         return (np.nan, np.nan, age)
-    latest_val = dedup_vals[-1]
-    lag21_val = dedup_vals[-22] if len(dedup_vals) >= 22 else np.nan
-    return (latest_val, lag21_val, age)
+    # The rows are in the order of their days, and of one day's usable rows the last counts. So the value 21 observation
+    # days back is the first one met of the 22nd day, going back from the end.
+    lag21_val, day, days_met = np.nan, latest_date, 1
+    for idx in usable[::-1]:
+        if prep.dates[idx] != day:
+            day, days_met = prep.dates[idx], days_met + 1
+            if days_met == 22:
+                lag21_val = float(prep.values[idx])
+                break
+    return (float(prep.values[usable[-1]]), lag21_val, age)
 
 
 def reference_features(

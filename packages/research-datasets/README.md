@@ -155,7 +155,7 @@ verified prefix available. The index version does not change the feature or labe
 ### How a server bundle replays filings
 
 Most of a bundle's time goes into replaying each issuer's filing history, which depends on that issuer alone. The
-SDK uses this in three ways, and all give the output of a serial cold build byte for byte:
+SDK uses this in three ways. They and the side process below give the output of a serial cold build byte for byte:
 
 - `fundamental_states` keeps its frames in `cache_dir/derived/…` together with the issuers each one covers. A request
   for the same views reads the issuers that any earlier request derived and replays only the others, so the prospective
@@ -163,14 +163,24 @@ SDK uses this in three ways, and all give the output of a serial cold build byte
   decide an issuer's fiscal calendar.
 - `issuer_pool` shares the replay out to processes of 32 issuers a turn. While they derive the statement states, the
   build goes on with the groups that do not read statements. One core stays with the build, and each process needs
-  700 MiB beyond a reserve of 2.5 GiB in the container (`memory.max`) and on the machine; with less room, a version that
-  cannot be pickled, or a process that dies or cannot start, the build does the work itself. Nothing needs to be set,
-  but a script of your own needs the usual `if __name__ == "__main__":`, since each process imports it again.
+  700 MiB of what is left in the container (`memory.max`) and on the machine once the build has grown to 3 GiB and
+  900 MiB stay free. With less room, a version that cannot be pickled, or a process that dies or cannot start, the
+  build does the work itself. Nothing needs to be set, but a script of your own needs the usual
+  `if __name__ == "__main__":`, since each process imports it again.
 - `issuer_shelf` keeps what one replay of one issuer gave, under a name made of everything it follows from: the
   issuer's frozen fact rows, its split events, the request, and the code and library versions of the replay. Set
   `issuer_results_dir` on the client to share these results between datasets: the next weekly build then replays only
   the issuers that filed, were corrected or split. Without it each dataset keeps its own in `cache_dir`.
   `issuer_shelf.prune` deletes results that no build used for 30 days, and those of all but the last two releases.
+
+What needs nothing that the build is still working on goes to one more process, `side_process`: the groups listed in
+`feature_groups.STANDALONE_GROUPS`, which open the saved stores and write their parts, then the prospective day. The
+process takes the last group of the recipe first, while the build comes from the front, and whatever it has not begun
+when the build gets there is done by the build. It needs more than two cores and 1.75 GiB of the same memory. Where that
+is not enough for both, as in a container of 8 GiB, the issuer processes go first and this one starts before the next
+group once they are done. It knows only the built-in groups, so a build with groups of the caller's own does without
+it, and so does a build inside a daemon process. A group that reads another group's part or the statement states does
+not belong on that list.
 
 Feature groups work on 256 assets at a time whenever a panel is wider than that, also for a single day.
 

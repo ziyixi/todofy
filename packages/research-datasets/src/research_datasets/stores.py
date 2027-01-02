@@ -34,6 +34,7 @@ from .extra_features import (
 )
 from .fund_replay import FUND_CHANNELS, issuer_snapshots
 from .price_reader import projected_prices as _project_prices
+from .reactions import Reactions, ReactionWindows
 from .release_features import default_extractor_version as _default_extractor_version
 
 PRICE_CHANNELS: tuple[str, ...] = (
@@ -803,84 +804,6 @@ def _cutoff_close_ns(cal: clocks.Calendar, max_date: str | date | None) -> int |
     return int(cal.closes[pos])
 
 
-def _reaction_window_metrics(
-    asset_idx: int,
-    public_ns: int,
-    price_store: PriceStore | None,
-    cal: clocks.Calendar,
-    *,
-    max_decision_ns: int | None = None,
-) -> tuple[float, float, float, int, int]:
-    """Return market-adjusted ``(pre_ret_21d, post_1d_ret, post_3d_ret, ready_1d_ns, ready_3d_ns)``."""
-    if price_store is None or asset_idx < 0 or public_ns == NAT or not len(cal.days):
-        return (float("nan"), float("nan"), float("nan"), NEVER, NEVER)
-    n_sess = min(len(cal.days), price_store.data.shape[1])
-    if n_sess <= 0:
-        return (float("nan"), float("nan"), float("nan"), NEVER, NEVER)
-    close_adj = price_store.channel("close_adj")[asset_idx]
-    tr_lvl = price_store.channel("tr_index")[asset_idx]
-    has_tr = bool(np.any(np.isfinite(tr_lvl[:n_sess]) & (tr_lvl[:n_sess] > 0)))
-    lvl = tr_lvl if has_tr else close_adj
-    inv_ch = price_store.channel("bar_invalid")[asset_idx]
-    inv = np.isfinite(inv_ch) & (inv_ch > 0.5)
-
-    bench_idx = price_store.benchmark_idx
-    use_bench = bench_idx >= 0 and bench_idx < price_store.data.shape[0] and bench_idx != asset_idx
-    b_lvl: np.ndarray | None = None
-    b_inv: np.ndarray | None = None
-    if use_bench:
-        b_tr = price_store.channel("tr_index")[bench_idx]
-        b_adj = price_store.channel("close_adj")[bench_idx]
-        b_has_tr = bool(np.any(np.isfinite(b_tr[:n_sess]) & (b_tr[:n_sess] > 0)))
-        b_lvl = b_tr if b_has_tr else b_adj
-        b_inv_ch = price_store.channel("bar_invalid")[bench_idx]
-        b_inv = np.isfinite(b_inv_ch) & (b_inv_ch > 0.5)
-
-    def _valid_at(arr: np.ndarray, bad: np.ndarray, i: int) -> bool:
-        return bool(0 <= i < n_sess and not bad[i] and np.isfinite(arr[i]) and arr[i] > 0)
-
-    r0_idx = int(np.searchsorted(cal.closes[:n_sess], int(public_ns), side="right"))
-    pre_idx = r0_idx - 1
-    while pre_idx >= 0 and not _valid_at(lvl, inv, pre_idx):
-        pre_idx -= 1
-    pre_ret = float("nan")
-    if pre_idx >= 21 and _valid_at(lvl, inv, pre_idx - 21) and _valid_at(lvl, inv, pre_idx):
-        pre_ret = float(lvl[pre_idx]) / float(lvl[pre_idx - 21]) - 1.0
-        if (
-            b_lvl is not None
-            and b_inv is not None
-            and _valid_at(b_lvl, b_inv, pre_idx - 21)
-            and _valid_at(b_lvl, b_inv, pre_idx)
-        ):
-            pre_ret -= float(b_lvl[pre_idx]) / float(b_lvl[pre_idx - 21]) - 1.0
-
-    def _post(k: int) -> tuple[float, int]:
-        # r0_idx is the 1st reaction session close after public_ns (k=1 -> r0_idx, k=3 -> r0_idx+2).
-        idx = r0_idx + k - 1
-        while idx < n_sess and not _valid_at(lvl, inv, idx):
-            idx += 1
-        if idx >= n_sess:
-            return float("nan"), NEVER
-        ready_ns = int(cal.closes[idx])
-        if max_decision_ns is not None and ready_ns > max_decision_ns:
-            return float("nan"), NEVER
-        if pre_idx < 0 or not _valid_at(lvl, inv, pre_idx):
-            return float("nan"), ready_ns
-        ret = float(lvl[idx]) / float(lvl[pre_idx]) - 1.0
-        if (
-            b_lvl is not None
-            and b_inv is not None
-            and _valid_at(b_lvl, b_inv, pre_idx)
-            and _valid_at(b_lvl, b_inv, idx)
-        ):
-            ret -= float(b_lvl[idx]) / float(b_lvl[pre_idx]) - 1.0
-        return ret, ready_ns
-
-    p1_ret, r1_ns = _post(1)
-    p3_ret, r3_ns = _post(3)
-    return pre_ret, p1_ret, p3_ret, r1_ns, r3_ns
-
-
 def _parse_optional_iso_day(value: Any) -> date | None:
     if value is None or (isinstance(value, float) and math.isnan(value)):
         return None
@@ -944,12 +867,10 @@ def build_fund_store(
             totals[reason] += count
     assets = primary_asset_of_cik or {}
     asset_of_issuer = [assets.get(cik, -1) for cik in unique_ciks]
-    public_ns = np.concatenate([part.public_ns for part in parts])
-    reactions = [
-        _reaction_window_metrics(asset_of_issuer[issuer], public, price_store, cal, max_decision_ns=max_ns)
-        for issuer, public in zip(snap_cik_idx.tolist(), public_ns.tolist(), strict=True)
-    ]
-    pre_ret, post_1d, post_3d, ready_1d, ready_3d = zip(*reactions, strict=True) if reactions else ((),) * 5
+    windows = ReactionWindows(price_store, cal, max_decision_ns=max_ns)
+    reactions = Reactions.join(
+        [windows.at(asset, part.public_ns) for asset, part in zip(asset_of_issuer, parts, strict=True)]
+    )
     return FundStore(
         ciks=unique_ciks,
         snap_cik_idx=snap_cik_idx.astype(np.int32),
@@ -960,11 +881,11 @@ def build_fund_store(
         quarter_values=np.concatenate([part.values for part in parts], axis=0),
         quarter_period_end_ordinals=np.concatenate([part.period_end_ordinals for part in parts]),
         quarter_public_ns=np.concatenate([part.quarter_public_ns for part in parts]),
-        snap_pre_ret_21d=np.asarray(pre_ret, dtype=np.float32),
-        snap_post_1d_ret=np.asarray(post_1d, dtype=np.float32),
-        snap_post_3d_ret=np.asarray(post_3d, dtype=np.float32),
-        snap_post_1d_ready_ns=np.asarray(ready_1d, dtype=np.int64),
-        snap_post_3d_ready_ns=np.asarray(ready_3d, dtype=np.int64),
+        snap_pre_ret_21d=reactions.pre_ret_21d.astype(np.float32),
+        snap_post_1d_ret=reactions.post_1d_ret.astype(np.float32),
+        snap_post_3d_ret=reactions.post_3d_ret.astype(np.float32),
+        snap_post_1d_ready_ns=reactions.ready_1d_ns,
+        snap_post_3d_ready_ns=reactions.ready_3d_ns,
         cik_snap_starts=cik_ends - counts,
         cik_snap_ends=cik_ends,
         time_policy=time_policy,
@@ -1344,54 +1265,34 @@ def _pack_event_store(
     time_policy: str,
     max_ns: int | None,
 ) -> EventStore:
-    offsets = np.zeros(len(asset_list) + 1, dtype=np.int64)
-    flat_pub: list[int] = []
-    flat_avail: list[int] = []
-    flat_src: list[int] = []
-    flat_kind: list[int] = []
-    flat_ord: list[int] = []
-    flat_val: list[float] = []
-    flat_pre: list[float] = []
-    flat_p1: list[float] = []
-    flat_p3: list[float] = []
-    flat_r1: list[int] = []
-    flat_r3: list[int] = []
-
+    windows = ReactionWindows(price_store, cal, max_decision_ns=max_ns)
+    offsets = np.cumsum([0, *map(len, per_asset)], dtype=np.int64)
+    ordered: list[tuple[int, int, int, int, float, int]] = []
+    found: list[Reactions] = []
     for a_idx, rows in enumerate(per_asset):
         rows.sort(key=lambda r: (r[0], r[1], r[2], r[3]))
-        for pb, av, src_id, k_id, val, ev_ord in rows:
-            pre_r, p1_r, p3_r, r1_ns, r3_ns = _reaction_window_metrics(
-                a_idx, pb, price_store, cal, max_decision_ns=max_ns
-            )
-            flat_pub.append(pb)
-            flat_avail.append(av)
-            flat_src.append(src_id)
-            flat_kind.append(k_id)
-            flat_ord.append(ev_ord)
-            flat_val.append(val)
-            flat_pre.append(pre_r)
-            flat_p1.append(p1_r)
-            flat_p3.append(p3_r)
-            flat_r1.append(r1_ns)
-            flat_r3.append(r3_ns)
-        offsets[a_idx + 1] = len(flat_pub)
+        ordered += rows
+        if rows:
+            found.append(windows.at(a_idx, [row[0] for row in rows]))
+    reactions = Reactions.join(found)
+    published, available, sources, kinds, values, days = zip(*ordered, strict=True) if ordered else ((),) * 6
 
     inv_kinds = [name for name, _ in sorted(kinds_map.items(), key=lambda kv: kv[1])]
     return EventStore(
         assets=asset_list,
         asset_offsets=offsets,
-        public_at_ns=np.asarray(flat_pub, dtype=np.int64),
-        available_at_ns=np.asarray(flat_avail, dtype=np.int64),
-        source_id=np.asarray(flat_src, dtype=np.uint8),
-        kind_code=np.asarray(flat_kind, dtype=np.int32),
+        public_at_ns=np.asarray(published, dtype=np.int64),
+        available_at_ns=np.asarray(available, dtype=np.int64),
+        source_id=np.asarray(sources, dtype=np.uint8),
+        kind_code=np.asarray(kinds, dtype=np.int32),
         kinds=inv_kinds,
-        event_date_ordinals=np.asarray(flat_ord, dtype=np.int32),
-        numeric_value=np.asarray(flat_val, dtype=np.float32),
-        pre_ret_21d=np.asarray(flat_pre, dtype=np.float32),
-        post_1d_ret=np.asarray(flat_p1, dtype=np.float32),
-        post_3d_ret=np.asarray(flat_p3, dtype=np.float32),
-        post_1d_ready_ns=np.asarray(flat_r1, dtype=np.int64),
-        post_3d_ready_ns=np.asarray(flat_r3, dtype=np.int64),
+        event_date_ordinals=np.asarray(days, dtype=np.int32),
+        numeric_value=np.asarray(values, dtype=np.float32),
+        pre_ret_21d=reactions.pre_ret_21d.astype(np.float32),
+        post_1d_ret=reactions.post_1d_ret.astype(np.float32),
+        post_3d_ret=reactions.post_3d_ret.astype(np.float32),
+        post_1d_ready_ns=reactions.ready_1d_ns,
+        post_3d_ready_ns=reactions.ready_3d_ns,
         time_policy=time_policy,
     )
 
@@ -1561,32 +1462,20 @@ def _crypto_latest_value(
     """Strictly causal latest finite observation with ``avail_ns <= decision_ns`` and date bounds."""
     if prep is None or decision_ns == NAT or len(prep.avail_ns) == 0:
         return float("nan")
-    mask = prep.avail_ns <= decision_ns
-    if not mask.any():
-        return float("nan")
-    idxs = np.flatnonzero(mask)
-    best_date: date | None = None
-    best_val = float("nan")
-    # Rows in _PreparedSeries are ordered by (_day, _seq, _eff_ns); iterating keeps latest seq per day.
-    for idx in idxs.tolist():
-        d_cur = prep.dates[idx]
-        if exact_obs_date is not None and d_cur != exact_obs_date:
+    earliest = max((d for d in (exact_obs_date, min_obs_date) if d is not None), default=date.min)
+    latest = min((d for d in (exact_obs_date, max_obs_date) if d is not None), default=date.max)
+    # Rows in _PreparedSeries are ordered by (_day, _seq, _eff_ns): going back, the first usable one is the latest.
+    for idx in np.flatnonzero(prep.avail_ns <= decision_ns)[::-1]:
+        found = prep.dates[idx]
+        if found < earliest:
+            break
+        value = float(prep.values[idx])
+        if found > latest or not math.isfinite(value) or value <= 0.0:
             continue
-        if max_obs_date is not None and d_cur > max_obs_date:
-            continue
-        if min_obs_date is not None and d_cur < min_obs_date:
-            continue
-        v_cur = float(prep.values[idx])
-        if not math.isfinite(v_cur) or v_cur <= 0.0:
-            continue
-        if best_date is None or d_cur >= best_date:
-            best_date = d_cur
-            best_val = v_cur
-    if best_date is None:
-        return float("nan")
-    if max_age_ref is not None and max_age_days is not None and (max_age_ref - best_date).days > max_age_days:
-        return float("nan")
-    return best_val
+        if max_age_ref is not None and max_age_days is not None and (max_age_ref - found).days > max_age_days:
+            break
+        return value
+    return float("nan")
 
 
 def _build_crypto_macro_columns(

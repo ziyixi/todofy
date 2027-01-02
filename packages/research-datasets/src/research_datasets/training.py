@@ -20,8 +20,10 @@ import sys
 import time
 import warnings
 from collections.abc import Callable, Collection, Mapping, Sequence
+from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from datetime import date
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -30,10 +32,11 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from . import candidates, clocks, risk
+from . import candidates, clocks, risk, side_process
 from .cells import object_cells
 from .client import DatasetError
 from .feature_groups import FEATURE_GROUPS, ensure_builtin_groups_loaded, group_columns
+from .group_parts import Beside
 from .labels import (
     RESIDUAL_FORWARD_SUFFIXES,
     _weight_basis,
@@ -57,7 +60,7 @@ from .splits import (
     label_uniqueness_weights,
     staggered_non_overlapping_folds,
 )
-from .stores import PRICE_CHANNELS, Anchors, MacroStore, PriceStore, compute_anchor_order_sha256
+from .stores import PRICE_CHANNELS, Anchors, MacroStore, PriceStore, Stores, compute_anchor_order_sha256
 from .training_reuse import (
     DEFAULT_REUSE_TAIL_SESSIONS,
     PrefixHasher,
@@ -1030,24 +1033,26 @@ def _stream_tier1_x_shards(
     return x_parts, n, len(tier1_columns), tier1_columns, col_types, first_finite_session
 
 
-def _prepare_prospective_tail(
+TailParts = tuple[date, date, pd.DataFrame, pd.DataFrame, pd.DataFrame, np.ndarray]
+
+
+def _prospective_tail(
     dataset: Any,
+    stores: Stores,
     *,
     prospective_next_session: str | date | None,
-    anc_sampling: str,
     norm_yaml: str,
     cache_dir: str | Path | None,
     eff_benchmark: str | None,
     universe: str,
     horizons: tuple[int, ...],
-    stores: Any,
-) -> tuple[date, date, pd.DataFrame, pd.DataFrame, pd.DataFrame, np.ndarray] | None:
+) -> TailParts | None:
     """Materialize the single prospective final anchor on the server reusing in-memory Stores."""
     if prospective_next_session is None:
         return None
     mode, tail_day = _anchor_reuse_mode(
         dataset,
-        anc_sampling,
+        str(stores.anchors.sampling),
         prospective_next_session,
         include_final_session=True,
     )
@@ -1084,8 +1089,14 @@ def _prepare_prospective_tail(
     )
 
 
+def _prospective_tail_beside(dataset: Any, *, stores_dir: Path, settings: Mapping[str, Any]) -> TailParts | None:
+    """The same in the side process, from the stores on disk."""
+    stores = side_process.once(f"tail {stores_dir}", partial(Stores.load, stores_dir, mmap=True))
+    return _prospective_tail(dataset, stores, **settings)
+
+
 def _finalize_prospective_tail(
-    tail_raw: tuple[date, date, pd.DataFrame, pd.DataFrame, pd.DataFrame, np.ndarray] | None,
+    tail_raw: TailParts | None,
     *,
     tier1_columns: Sequence[str],
     eff_allow_news: bool,
@@ -1328,6 +1339,7 @@ def _materialize_bundle_stages(
     reuse_tail_sessions: int,
     on_progress: Callable[[str, str, int, int], None] | None,
     cancel_check: Callable[[], bool] | None,
+    beside: Beside,
 ) -> dict[str, Any]:
     if not use_reuse_flow:
         mat = materialize(
@@ -1341,6 +1353,7 @@ def _materialize_bundle_stages(
             return_matrix=False,
             on_progress=on_progress,
             cancel_check=cancel_check,
+            _beside=beside,
         )
         assert mat.stores is not None and mat.y is not None
         if on_progress is not None:
@@ -1543,6 +1556,52 @@ def _emit_tier1_x_parts(
     )
 
 
+def _write_store_shards(
+    stores: Stores,
+    out_dir: Path,
+    *,
+    price_shard_raw_bytes: int,
+    on_progress: Callable[[str, str, int, int], None] | None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The macro and price tensors: what the bundle says of them, and their files."""
+    prices, macro = stores.prices, stores.macro
+    if on_progress is not None:
+        on_progress("writing_training_bundle", "macro_store.parquet", 3, 4)
+    macro_sessions = [d.isoformat() for d in macro.sessions]
+    macro_df = pd.DataFrame(macro.data.astype(np.float32, copy=False), columns=list(macro.columns))
+    macro_df.insert(0, "session", macro_sessions)
+    macro_path = out_dir / "macro_store.parquet"
+    pq.write_table(
+        pa.Table.from_pandas(macro_df, preserve_index=False),
+        macro_path,
+        compression="zstd",
+        compression_level=6,
+    )
+    macro_sha256, macro_bytes = _sha256_file(macro_path)
+    del macro_df
+
+    if on_progress is not None:
+        on_progress("writing_training_bundle", "price_store.bin.zst", 4, 4)
+    price_shards = _write_zstd_tensor_shards(
+        prices.data,
+        out_dir,
+        prefix="price_store",
+        target_shard_bytes=price_shard_raw_bytes,
+    )
+    return {
+        "price_shape": [int(d) for d in prices.data.shape],
+        "price_channels": list(prices.channels),
+        "price_assets": list(prices.assets),
+        "price_sessions": [d.isoformat() for d in prices.sessions],
+        "benchmark_idx": int(prices.benchmark_idx),
+        "macro_columns": list(macro.columns),
+        "macro_sessions": macro_sessions,
+    }, {
+        "macro_store": {"filename": macro_path.name, "sha256": macro_sha256, "size_bytes": macro_bytes},
+        "price_shards": price_shards,
+    }
+
+
 def build_server_training_bundle(
     dataset: Any,
     output_dir: str | Path,
@@ -1607,81 +1666,53 @@ def build_server_training_bundle(
                 write_reuse_index(reuse_index_out, whole_index)
             return whole_meta
 
-    staged = _materialize_bundle_stages(
-        dataset,
-        out_dir,
-        norm_yaml=norm_yaml,
-        cache_dir=cache_dir,
-        eff_benchmark=eff_benchmark,
-        universe=universe,
-        horizons=horizons,
-        label_step=label_step,
-        use_reuse_flow=use_reuse_flow,
-        config_fp=config_fp,
-        prior_bundle=prior_bundle,
-        reuse_index_out=reuse_index_out,
-        reuse_tail_sessions=reuse_tail_sessions,
-        on_progress=on_progress,
-        cancel_check=cancel_check,
-    )
-    stores = staged["stores"]
+    tail_settings: dict[str, Any] = {
+        "prospective_next_session": prospective_next_session,
+        "norm_yaml": norm_yaml,
+        "cache_dir": cache_dir,
+        "eff_benchmark": eff_benchmark,
+        "universe": universe,
+        "horizons": horizons,
+    }
+    tails: list[Future[TailParts | None] | None] = []
+    with side_process.SideProcess(dataset) as process:
+
+        def _begin_tail(stores_dir: Path) -> None:
+            if prospective_next_session is not None:
+                tails.append(process.submit(_prospective_tail_beside, stores_dir=stores_dir, settings=tail_settings))
+
+        staged = _materialize_bundle_stages(
+            dataset,
+            out_dir,
+            norm_yaml=norm_yaml,
+            cache_dir=cache_dir,
+            eff_benchmark=eff_benchmark,
+            universe=universe,
+            horizons=horizons,
+            label_step=label_step,
+            use_reuse_flow=use_reuse_flow,
+            config_fp=config_fp,
+            prior_bundle=prior_bundle,
+            reuse_index_out=reuse_index_out,
+            reuse_tail_sessions=reuse_tail_sessions,
+            on_progress=on_progress,
+            cancel_check=cancel_check,
+            beside=Beside(process, _begin_tail),
+        )
+        gc.collect()
+        pa.default_memory_pool().release_unused()
+        # 3. Write MacroStore & PriceStore shards BEFORE Tier-1 X and release all Stores
+        # (PriceStore + FundStore + EventStore + MacroStore) to keep peak RSS well under 2 GiB.
+        store_meta, store_artifacts = _write_store_shards(
+            staged["stores"], out_dir, price_shard_raw_bytes=price_shard_raw_bytes, on_progress=on_progress
+        )
+        if on_progress is not None and prospective_next_session is not None:
+            on_progress("writing_training_bundle", "prospective_tail", 0, 0)
+        done, tail_raw = side_process.settle(tails[0] if tails else None)
+        if not done:
+            tail_raw = _prospective_tail(dataset, staged["stores"], **tail_settings)
     anchors = staged["anchors"]
-    anc_frame = anchors.frame
-    anc_order_sha = str(anchors.order_sha256)
-    anc_sampling = str(anchors.sampling)
-    anc_time_policy = str(anchors.time_policy)
-    gc.collect()
-    pa.default_memory_pool().release_unused()
-
-    # 3. Write MacroStore & PriceStore shards BEFORE Tier-1 X and release all Stores
-    # (PriceStore + FundStore + EventStore + MacroStore) to keep peak RSS well under 2 GiB.
-    pstore = stores.prices
-    mstore = stores.macro
-    if on_progress is not None:
-        on_progress("writing_training_bundle", "macro_store.parquet", 3, 4)
-    price_shape = [int(d) for d in pstore.data.shape]
-    price_channels = list(pstore.channels)
-    price_assets = list(pstore.assets)
-    price_sessions = [d.isoformat() for d in pstore.sessions]
-    benchmark_idx = int(pstore.benchmark_idx)
-    macro_columns = list(mstore.columns)
-    macro_sessions = [d.isoformat() for d in mstore.sessions]
-
-    macro_df = pd.DataFrame(mstore.data.astype(np.float32, copy=False), columns=macro_columns)
-    macro_df.insert(0, "session", macro_sessions)
-    m_path = out_dir / "macro_store.parquet"
-    pq.write_table(
-        pa.Table.from_pandas(macro_df, preserve_index=False),
-        m_path,
-        compression="zstd",
-        compression_level=6,
-    )
-    m_sha, m_size = _sha256_file(m_path)
-    del macro_df
-
-    if on_progress is not None:
-        on_progress("writing_training_bundle", "price_store.bin.zst", 4, 4)
-    price_shards = _write_zstd_tensor_shards(
-        pstore.data,
-        out_dir,
-        prefix="price_store",
-        target_shard_bytes=price_shard_raw_bytes,
-    )
-    if on_progress is not None and prospective_next_session is not None:
-        on_progress("writing_training_bundle", "prospective_tail", 0, 0)
-    tail_raw = _prepare_prospective_tail(
-        dataset,
-        prospective_next_session=prospective_next_session,
-        anc_sampling=anc_sampling,
-        norm_yaml=norm_yaml,
-        cache_dir=cache_dir,
-        eff_benchmark=eff_benchmark,
-        universe=universe,
-        horizons=horizons,
-        stores=stores,
-    )
     staged["stores"] = None
-    del stores, pstore, mstore
     gc.collect()
     pa.default_memory_pool().release_unused()
 
@@ -1689,7 +1720,7 @@ def build_server_training_bundle(
     try:
         x_parts, n_rows, n_features_tier1, tier1_columns, col_types, first_finite_session = _emit_tier1_x_parts(
             staged["ordered_groups"],
-            anc_frame,
+            anchors.frame,
             staged["x_target_anchors"].frame,
             out_dir,
             x_rows_per_part=x_rows_per_part,
@@ -1735,32 +1766,21 @@ def build_server_training_bundle(
         "bundle_id": bundle_id,
         "dataset_id": str(dataset.id),
         "recipe_sha256": r_sha,
-        "anchor_order_sha256": anc_order_sha,
-        "sampling": anc_sampling,
-        "time_policy": anc_time_policy,
+        "anchor_order_sha256": str(anchors.order_sha256),
+        "sampling": str(anchors.sampling),
+        "time_policy": str(anchors.time_policy),
         "horizons": list(horizons),
         "n_rows": int(n_rows),
         "n_features_tier1": n_features_tier1,
         "tier1_columns": tier1_columns,
         "column_types": col_types,
         "label_columns": staged["label_columns"],
-        "price_shape": price_shape,
-        "price_channels": price_channels,
-        "price_assets": price_assets,
-        "price_sessions": price_sessions,
-        "benchmark_idx": benchmark_idx,
-        "macro_columns": macro_columns,
-        "macro_sessions": macro_sessions,
+        **store_meta,
         "artifacts": {
             "anchors_parts": staged["anchors_parts"],
             "x_tier1_parts": x_parts,
             "labels_parts": staged["labels_parts"],
-            "macro_store": {
-                "filename": "macro_store.parquet",
-                "sha256": m_sha,
-                "size_bytes": m_size,
-            },
-            "price_shards": price_shards,
+            **store_artifacts,
         },
         **({"prospective_tail": prospective_tail_meta} if prospective_tail_meta is not None else {}),
     }

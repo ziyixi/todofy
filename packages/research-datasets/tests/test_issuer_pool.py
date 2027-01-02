@@ -16,7 +16,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from research_datasets import clocks, issuer_pool
+from research_datasets import clocks, issuer_pool, process_memory
 from research_datasets import fundamentals_derived as derived
 from research_datasets.materialize import PublicSecFilings
 from research_datasets.stores import build_fund_store
@@ -178,7 +178,7 @@ class IssuerPoolTest(unittest.TestCase):
         with self.two_processes(), issuer_pool.IssuerPool({}, len(CIKS)) as pool:
             results = list(pool.map(_out_of_memory_elsewhere, [CIKS[:3], CIKS[3:]], home=os.getpid()))
         self.assertEqual(results, [CIKS[:3], CIKS[3:]])
-        with patch.object(issuer_pool, "free_memory_mib", return_value=issuer_pool.LOWEST_MIB - 1):
+        with patch.object(process_memory, "free_memory_mib", return_value=issuer_pool.LOWEST_MIB - 1):
             self.assertRaises(MemoryError, issuer_pool._run, _dies_elsewhere, CIKS, {"home": os.getpid()})
 
     def test_an_error_of_the_work_itself_is_raised(self) -> None:
@@ -204,20 +204,25 @@ class IssuerPoolTest(unittest.TestCase):
             meminfo, cgroup = Path(tmp) / "meminfo", Path(tmp) / "cgroup"
             cgroup.mkdir()
             meminfo.write_text("MemTotal: 16000000 kB\nMemAvailable: 8192000 kB\n")
-            self.assertEqual(issuer_pool.free_memory_mib(meminfo=meminfo, cgroup=cgroup), 8000)
+            self.assertEqual(process_memory.free_memory_mib(meminfo=meminfo, cgroup=cgroup), 8000)
             (cgroup / "memory.max").write_text("max\n")
-            self.assertEqual(issuer_pool.free_memory_mib(meminfo=meminfo, cgroup=cgroup), 8000)
+            self.assertEqual(process_memory.free_memory_mib(meminfo=meminfo, cgroup=cgroup), 8000)
             (cgroup / "memory.max").write_text(f"{4096 * 2**20}\n")
-            self.assertEqual(issuer_pool.free_memory_mib(meminfo=meminfo, cgroup=cgroup), 0)
+            self.assertEqual(process_memory.free_memory_mib(meminfo=meminfo, cgroup=cgroup), 0)
             stat = {"anon": 2000, "file": 900, "shmem": 300, "kernel": 250, "slab_reclaimable": 50}
             (cgroup / "memory.stat").write_text("".join(f"{k} {v * 2**20}\n" for k, v in stat.items()))
-            self.assertEqual(issuer_pool.free_memory_mib(meminfo=meminfo, cgroup=cgroup), 4096 - 2500)
-            self.assertEqual(issuer_pool.free_memory_mib(meminfo=Path(tmp) / "none", cgroup=cgroup), 0)
-        room = issuer_pool.RESERVE_MIB + 2 * issuer_pool.WORKER_MIB
+            self.assertEqual(process_memory.free_memory_mib(meminfo=meminfo, cgroup=cgroup), 4096 - 2500)
+            self.assertEqual(process_memory.free_memory_mib(meminfo=Path(tmp) / "none", cgroup=cgroup), 0)
+            status = Path(tmp) / "status"
+            status.write_text("VmRSS:\t  900000 kB\nRssAnon:\t  512000 kB\n")
+            self.assertEqual(process_memory.own_memory_mib(status=status), 500)
+            self.assertEqual(process_memory.own_memory_mib(status=Path(tmp) / "none"), 0)
+        reserve = process_memory.SPARE_MIB + process_memory.CALLER_MIB
+        room = reserve + 2 * issuer_pool.WORKER_MIB
         for free, cores, tasks, workers in (
             (room, 8, 100, 2),
             (room - 1, 8, 100, 1),
-            (issuer_pool.RESERVE_MIB, 8, 100, 0),
+            (reserve, 8, 100, 0),
             (0, 8, 100, 0),
             (10 * room, 4, 100, 3),
             (10 * room, 1, 100, 0),
@@ -225,10 +230,16 @@ class IssuerPoolTest(unittest.TestCase):
         ):
             with (
                 self.subTest(free=free, cores=cores, tasks=tasks),
-                patch.object(issuer_pool, "free_memory_mib", return_value=free),
+                patch.multiple(process_memory, free_memory_mib=lambda free=free: free, own_memory_mib=lambda: 0),
                 patch.object(issuer_pool.os, "sched_getaffinity", return_value=set(range(cores)), create=True),
             ):
                 self.assertEqual(issuer_pool.worker_count(tasks), workers)
+        for own, kept in ((1000, 2072), (3000, process_memory.GROWTH_MIB), (9000, process_memory.GROWTH_MIB)):
+            with (
+                self.subTest(own=own),
+                patch.multiple(process_memory, free_memory_mib=lambda: 5000, own_memory_mib=lambda own=own: own),
+            ):
+                self.assertEqual(process_memory.memory_to_share_mib(), 5000 - process_memory.SPARE_MIB - kept)
 
 
 if __name__ == "__main__":

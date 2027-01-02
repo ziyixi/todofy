@@ -10,6 +10,7 @@ from datetime import date, timedelta
 from typing import Any
 from unittest.mock import patch
 
+import numpy as np
 import pandas as pd
 
 import research_datasets
@@ -32,6 +33,8 @@ from research_datasets import (
     short_interest_features,
     text_change_features,
 )
+from research_datasets.extra_features import _PreparedSeries, _series_snapshot_at
+from research_datasets.stores import _crypto_latest_value
 from tests import test_sdk as fixture
 
 ASSET_1 = "11111111-1111-4111-8111-111111111111"
@@ -195,6 +198,58 @@ def _make_candidates(sessions: list[date], asset_ids: list[str]) -> pd.DataFrame
                 }
             )
     return pd.DataFrame(rows)
+
+
+class SeriesSnapshotTest(unittest.TestCase):
+    """25 observation days, each first known the day after; day 24 was not known in time and day 3 was corrected."""
+
+    def setUp(self) -> None:
+        self.days = [date(2026, 1, 1) + timedelta(days=i) for i in range(25)]
+        rows = [(i, float(i + 1), i + 1) for i in range(25)]
+        rows[24] = (24, 25.0, 90)
+        rows.insert(4, (3, 400.0, 10))
+        rows.insert(5, (3, 4000.0, 90))
+        self.series = _PreparedSeries(
+            dates=[self.days[day] for day, _, _ in rows],
+            values=np.array([value for _, value, _ in rows]),
+            avail_ns=np.array([known for _, _, known in rows], dtype="int64"),
+            seqs=np.arange(len(rows)),
+            monotonic_unrevised=False,
+        )
+
+    def test_each_day_counts_once_with_the_last_value_known(self) -> None:
+        for known, latest, lag21, age in (
+            (24, 24.0, 3.0, 1),  # day 23, and day 2 is 21 observation days before it
+            (22, 22.0, 1.0, 3),  # day 21 is the 22nd day: day 0 is the earliest there is
+            (21, 21.0, math.nan, 4),
+            (1, 1.0, math.nan, 24),
+            (90, 25.0, 4000.0, 0),
+        ):
+            with self.subTest(known=known):
+                found = _series_snapshot_at(self.series, known, self.days[24], max_age_days=None)
+                np.testing.assert_equal(found, (latest, lag21, age))
+        for known, max_age, found in ((24, 0, (math.nan, math.nan, 1)), (0, 10, (math.nan, math.nan, None))):
+            with self.subTest(known=known, max_age=max_age):
+                snapshot = _series_snapshot_at(self.series, known, self.days[24], max_age_days=max_age)
+                np.testing.assert_equal(snapshot, found)
+
+    def test_the_latest_usable_value_within_the_dates(self) -> None:
+        self.series.values[24] = -1.0  # day 22
+        for known, bounds, value in (
+            (24, {}, 24.0),
+            (23, {}, 22.0),  # day 22 has no usable value
+            (24, {"max_obs_date": self.days[10]}, 11.0),
+            (24, {"exact_obs_date": self.days[3]}, 400.0),
+            (9, {"exact_obs_date": self.days[3]}, 4.0),
+            (24, {"exact_obs_date": self.days[22]}, math.nan),
+            (24, {"min_obs_date": self.days[24]}, math.nan),
+            (24, {"min_obs_date": self.days[20], "max_obs_date": self.days[22]}, 22.0),
+            (23, {"max_age_ref": self.days[24], "max_age_days": 2}, math.nan),
+            (23, {"max_age_ref": self.days[24], "max_age_days": 3}, 22.0),
+            (0, {}, math.nan),
+        ):
+            with self.subTest(known=known, bounds=bounds):
+                np.testing.assert_equal(_crypto_latest_value(self.series, known, **bounds), value)
 
 
 class ExtraFeaturesTest(unittest.TestCase):
