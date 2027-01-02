@@ -44,10 +44,24 @@
       "waits_for": ["b-permit"]
     },
     { "id": "b-unlocked", "board_stage": "monthly", "stage": "monthly", "done_waits_for": ["b-permit"] },
+    {
+      "id": "b-unlocked-low",
+      "board_stage": "quarterly",
+      "stage": "quarterly",
+      "priority": 3,
+      "done_waits_for": ["b-permit"]
+    },
+    {
+      "id": "b-unlocked-high",
+      "board_stage": "quarterly",
+      "stage": "quarterly",
+      "priority": 1,
+      "done_waits_for": ["b-permit"]
+    },
     { "id": "b-free", "board_stage": "weekly", "stage": "weekly" }
   ],
   "lanes": {
-    "parked": ["b-unlocked"],
+    "parked": ["b-unlocked-high", "b-unlocked-low", "b-unlocked"],
     "waiting": [
       "b-party",
       "b-launch",

@@ -37,7 +37,7 @@ extension PlanLogic {
                   visibility.waiting.contains(task.id) || isParked(task) || staged.contains(task.id)
                     || ready(task, today: today) else { return nil }
             let horizon = isParked(task) ? horizons.count : horizons.firstIndex(of: lane(outcome(of: task, byId))) ?? 0
-            return ((horizon, task.deadline.isEmpty ? "9999" : task.deadline, task.priority == 0 ? 4 : task.priority, offset), task)
+            return ((horizon, task.deadline.isEmpty ? "9999" : task.deadline, task.priorityRank, offset), task)
         }
         return cards.sorted { $0.key < $1.key }.map(\.task)
     }

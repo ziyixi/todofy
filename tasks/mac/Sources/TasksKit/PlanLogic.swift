@@ -105,7 +105,10 @@ public enum PlanLogic {
         let plan = visibility(tasks)
         let shown = plan.tasks
         let readyTasks = shown.filter { lane($0) != "committed" && ready($0, today: today) }
-            .sorted { ($0.deadline.isEmpty ? "9999" : $0.deadline, 5 - $0.priority) < ($1.deadline.isEmpty ? "9999" : $1.deadline, 5 - $1.priority) }
+            .sorted {
+                ($0.deadline.isEmpty ? "9999" : $0.deadline, $0.priorityRank)
+                    < ($1.deadline.isEmpty ? "9999" : $1.deadline, $1.priorityRank)
+            }
         let readyIds = Set(readyTasks.map(\.id))
         let parked = shown.filter(isParked).sorted {
             ($0.updateTime ?? .distantFuture) < ($1.updateTime ?? .distantFuture)
@@ -173,7 +176,7 @@ public enum PlanLogic {
             let (dayA, dayB) = (String(a.dueDate.prefix(10)), String(b.dueDate.prefix(10)))
             if dayA.isEmpty != dayB.isEmpty { return !dayA.isEmpty }
             if dayA != dayB { return dayA < dayB }
-            if a.priority != b.priority { return a.priority > b.priority }
+            if a.priorityRank != b.priorityRank { return a.priorityRank < b.priorityRank }
             return left.offset < right.offset
         }.map(\.element)
     }

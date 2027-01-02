@@ -1,5 +1,5 @@
 {
-  "about": "Plan's Quick tasks (web weekly-review.ts quickTasks/quickTray, Mac PlanLogic.quickTasks/quickTray). Synthetic tasks; quick lists the filter's order, tray what the Week view's tray shows.",
+  "about": "Plan's Quick tasks (web weekly-review.ts quickTasks/quickTray, Mac PlanLogic.quickTasks/quickTray). Synthetic tasks; quick lists the filter's order, tray what the Week view's tray shows. priority is the API's, 1 the highest.",
   "today": "2026-10-20",
   "tasks": [
     {
@@ -9,7 +9,7 @@
       "due": "",
       "deadline": "",
       "leadDays": 0,
-      "priority": 1
+      "priority": 4
     },
     {
       "id": "q-today",
@@ -18,7 +18,7 @@
       "due": "2026-10-20",
       "deadline": "",
       "leadDays": 0,
-      "priority": 2
+      "priority": 3
     },
     {
       "id": "q-today-high",
@@ -27,7 +27,7 @@
       "due": "2026-10-20",
       "deadline": "",
       "leadDays": 0,
-      "priority": 4
+      "priority": 1
     },
     {
       "id": "q-overdue",
@@ -36,7 +36,7 @@
       "due": "2026-10-18",
       "deadline": "",
       "leadDays": 0,
-      "priority": 1
+      "priority": 4
     },
     {
       "id": "q-far",
@@ -45,7 +45,7 @@
       "due": "2026-10-25",
       "deadline": "",
       "leadDays": 0,
-      "priority": 1
+      "priority": 4
     },
     {
       "id": "q-far-deadline",
@@ -54,7 +54,7 @@
       "due": "2026-10-25",
       "deadline": "2026-10-22",
       "leadDays": 3,
-      "priority": 1
+      "priority": 4
     },
     {
       "id": "q-deadline-later",
@@ -63,7 +63,7 @@
       "due": "",
       "deadline": "2026-10-30",
       "leadDays": 2,
-      "priority": 1
+      "priority": 4
     },
     {
       "id": "q-deadline-active",
@@ -72,7 +72,7 @@
       "due": "",
       "deadline": "2026-10-30",
       "leadDays": 2,
-      "priority": 1
+      "priority": 4
     },
     {
       "id": "not-quick",
@@ -81,7 +81,7 @@
       "due": "2026-10-20",
       "deadline": "",
       "leadDays": 0,
-      "priority": 1
+      "priority": 4
     },
     {
       "id": "q-deadline-nolead",
@@ -90,7 +90,7 @@
       "due": "",
       "deadline": "2026-10-20",
       "leadDays": 0,
-      "priority": 3
+      "priority": 2
     },
     {
       "id": "q-parked",
@@ -99,7 +99,7 @@
       "due": "2026-10-19",
       "deadline": "",
       "leadDays": 0,
-      "priority": 1
+      "priority": 4
     }
   ],
   "quick": [

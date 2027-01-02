@@ -40,9 +40,8 @@ public enum TodayPlan {
     public static func due(_ tasks: [TaskItem], today: String) -> [TaskItem] {
         let due = tasks.filter { TaskDates.due($0) == today }
         let offered = Set(due.map(\.id))
-        let rank = { (task: TaskItem) in task.priority == 0 ? 4 : task.priority }
         return due.filter { $0.kind != "step" || !offered.contains($0.parentId) }.enumerated()
-            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+            .sorted { ($0.element.priorityRank, $0.offset) < ($1.element.priorityRank, $1.offset) }
             .map(\.element)
     }
 }
