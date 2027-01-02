@@ -1024,6 +1024,7 @@ def _feature_group_plan(
 # The concepts that a group asks fiscal_quarters for.
 _QUARTER_CONCEPTS = {
     "earnings_pead_sue": ("eps_diluted", "eps_basic", "revenue"),
+    "llm_release_guidance": ("revenue",),
 }
 
 

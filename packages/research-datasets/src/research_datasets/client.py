@@ -2044,6 +2044,12 @@ class Dataset:
                 table = _add_derived(table, derived, proj)
                 yield table.to_pandas().reset_index(drop=True)
 
+    def iter_fundamentals_tables(self, ciks: Sequence[str]) -> Iterator[pa.Table]:
+        """Yield the frozen ``fundamentals`` rows of ``ciks`` part by part, every column as it is stored."""
+        for item in self._family_parts("fundamentals", identities=list(ciks)):
+            part = pads.dataset([str(self._client._part(item))], format="parquet")
+            yield part.to_table(filter=pads.field("cik").isin(list(ciks)))
+
     def financial_checks(
         self,
         symbols: str | Sequence[str] | None = None,

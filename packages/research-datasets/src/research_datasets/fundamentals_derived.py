@@ -5,12 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
-import pickle
 from bisect import bisect_left, bisect_right, insort
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from contextlib import suppress
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -23,8 +20,9 @@ from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
-from . import asof, clocks, issuer_pool
+from . import asof, clocks, issuer_pool, issuer_shelf
 from .cells import object_cells
 from .concepts import (
     ALL_CONCEPTS,
@@ -68,6 +66,34 @@ class _StateRow(NamedTuple):
 
 
 STATE_COLUMNS = _StateRow._fields
+
+
+class _StateColumns(NamedTuple):
+    """State rows by column: the two numbers of each row, and every other column as its distinct values and codes."""
+
+    available_at: np.ndarray
+    value: np.ndarray
+    coded: dict[str, tuple[list[Any], np.ndarray]]
+
+    @classmethod
+    def of(cls, rows: Sequence[_StateRow]) -> _StateColumns:
+        coded = {}
+        for name in STATE_COLUMNS:
+            if name not in ("available_at", "value"):
+                index: dict[Any, int] = {}
+                codes = [index.setdefault(getattr(row, name), len(index)) for row in rows]
+                coded[name] = (list(index), np.asarray(codes, dtype=np.int32))
+        return cls(
+            available_at=np.asarray([row.available_at for row in rows], dtype=np.int64),
+            value=np.asarray([row.value for row in rows], dtype=np.float64),
+            coded=coded,
+        )
+
+    def rows(self) -> Iterator[_StateRow]:
+        columns = {name: [values[code] for code in codes.tolist()] for name, (values, codes) in self.coded.items()}
+        columns |= {"available_at": self.available_at.tolist(), "value": self.value.tolist()}
+        return map(_StateRow._make, zip(*(columns[name] for name in STATE_COLUMNS), strict=True))
+
 
 DROP_REASONS: tuple[str, ...] = (
     "dropped_unknown_clock_versions",
@@ -3106,13 +3132,8 @@ def _format_state_frame(
     return frame
 
 
-def _state_cache_paths(
-    version_or_material: Any,
-    *,
-    time_policy: str,
-    ciks: Sequence[str] | None,
-    target_views: Sequence[str] | None,
-) -> tuple[Path, Path] | None:
+def _version_cache(version_or_material: Any) -> Path | None:
+    """Where what is derived from this dataset alone is kept, None when it has no cache."""
     if isinstance(version_or_material, Mapping):
         cache_root = version_or_material.get("cache_dir")
         manifest = version_or_material.get("manifest", {})
@@ -3123,15 +3144,26 @@ def _state_cache_paths(
         cache_root = getattr(client, "cache_dir", None)
         dataset_id = getattr(version_or_material, "id", None)
         manifest_sha = getattr(version_or_material, "manifest_sha256", None)
-
     if not cache_root or not dataset_id or not manifest_sha:
         return None
+    return Path(cache_root) / "derived" / str(dataset_id) / str(manifest_sha)
 
+
+def _state_cache_paths(
+    version_or_material: Any,
+    *,
+    time_policy: str,
+    ciks: Sequence[str] | None,
+    target_views: Sequence[str] | None,
+) -> tuple[Path, Path] | None:
+    cache = _version_cache(version_or_material)
+    if cache is None:
+        return None
     wanted_ciks = "ALL" if ciks is None else sorted({c for c in (_valid_cik(x) for x in ciks) if c is not None})
     views_key = "ALL" if target_views is None else list(target_views)
     payload = json.dumps({"ciks": wanted_ciks, "views": views_key}, sort_keys=True)
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
-    directory = Path(cache_root) / "derived" / str(dataset_id) / str(manifest_sha) / time_policy / DERIVATION_VERSION
+    directory = cache / time_policy / DERIVATION_VERSION
     return directory / f"{digest}.parquet", directory / f"{digest}.meta.json"
 
 
@@ -3401,10 +3433,129 @@ def derive_states_ahead(version: Any, ciks: Sequence[str], *, time_policy: str, 
     fundamental_states(version, time_policy=time_policy, ciks=ciks, views=views)
 
 
+def _facts_by_cik(
+    version_or_material: Any,
+    ciks: Sequence[str] | None,
+    *,
+    time_policy: str,
+    concepts: Collection[str] | None,
+    drops: Counter[tuple[str, str]] | None = None,
+) -> dict[str, list[FactVersion]]:
+    """The facts of every issuer that has any, in the order in which they became available."""
+    manifest, frames = _iter_fact_frames(version_or_material, ciks)
+    zones = manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
+    by_cik: dict[str, list[FactVersion]] = {}
+    for chunk in frames:
+        if chunk is None or chunk.empty:
+            continue
+        versions, _ = normalize_facts(
+            chunk, time_policy=time_policy, source_timezones=zones, concepts=concepts, issuer_drops=drops
+        )
+        for fact in versions:
+            by_cik.setdefault(fact.cik, []).append(fact)
+    for facts in by_cik.values():
+        facts.sort(key=lambda v: (v.available_ns, v.observation_sequence))
+    return by_cik
+
+
+def _fact_tables(version_or_material: Any, ciks: Sequence[str]) -> Iterable[pa.Table]:
+    """The frozen rows of ``ciks``, as they lie in the dataset."""
+    reader = getattr(version_or_material, "iter_fundamentals_tables", None)
+    if callable(reader):
+        yield from reader(ciks)
+        return
+    for frame in _iter_fact_frames(version_or_material, ciks)[1]:
+        if frame is not None and not frame.empty:
+            yield pa.Table.from_pandas(frame, preserve_index=False)
+
+
+def _issuer_shelf(
+    version_or_material: Any,
+    ciks: Sequence[str] | None,
+    request: Mapping[str, Any],
+    *,
+    splits: Mapping[str, Sequence[tuple[date, float]]],
+) -> issuer_shelf.IssuerShelf:
+    """Where the results of ``request`` are kept by issuer; nowhere for a version without a cache."""
+    cache = _version_cache(version_or_material)
+    if cache is None or ciks is None:
+        return issuer_shelf.IssuerShelf({})
+    manifest, _ = _extract_manifest_and_universe(version_or_material)
+    zones = manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
+    source = version_or_material
+    client = source if isinstance(source, Mapping) else getattr(source, "_client", None)
+    shared = (
+        client.get("issuer_results_dir") if isinstance(client, Mapping) else getattr(client, "issuer_results_dir", None)
+    )
+    return issuer_shelf.open_shelf(
+        Path(shared) if shared else cache / "issuers",
+        ciks,
+        request={**request, "source_timezones": dict(zones)},
+        splits=splits,
+        digests=cache / "facts",
+        tables=partial(_fact_tables, version_or_material),
+    )
+
+
+class _Replayed(NamedTuple):
+    """What replaying one issuer gave, None when it has no facts to replay."""
+
+    result: Any
+    dropped: dict[str, int]
+
+
+def _replayed_issuers(
+    version_or_material: Any,
+    ciks: Sequence[str] | None,
+    request: Mapping[str, Any],
+    replay: Callable[[str, list[FactVersion]], Any],
+    *,
+    concepts: Collection[str] | None,
+    splits: Mapping[str, Sequence[tuple[date, float]]],
+) -> Iterator[tuple[str, _Replayed]]:
+    """``replay(cik, facts)`` of every issuer in order, taken from the shelf where the same replay was done before."""
+    shelf = _issuer_shelf(version_or_material, ciks, request, splits=splits)
+    found = {} if ciks is None else {cik: kept for cik in ciks if (kept := shelf.get(cik)) is not None}
+    missing = None if ciks is None else [cik for cik in ciks if cik not in found]
+    drops: Counter[tuple[str, str]] = Counter()
+    facts = (
+        _facts_by_cik(version_or_material, missing, time_policy=request["time_policy"], concepts=concepts, drops=drops)
+        if missing is None or missing
+        else {}
+    )
+    dropped: dict[str, dict[str, int]] = {}
+    for (cik, reason), count in drops.items():
+        dropped.setdefault(cik, {})[reason] = count
+    for cik in sorted({*found, *(missing or ()), *facts, *dropped}):
+        if cik in found:
+            yield cik, found.pop(cik)
+            continue
+        # An issuer is replayed once. Its facts are released before the next one's states accumulate.
+        versions = facts.pop(cik, None)
+        issuer = _Replayed(None if versions is None else replay(cik, versions), dropped.get(cik, {}))
+        shelf.put(cik, issuer)
+        yield cik, issuer
+
+
 def state_cache_directory(version: Any, *, time_policy: str) -> Path | None:
     """Where the derived states of ``version`` are kept, None when it has no cache."""
     paths = _state_cache_paths(version, time_policy=time_policy, ciks=None, target_views=None)
     return None if paths is None else paths[0].parent
+
+
+def _issuer_states(
+    cik: str,
+    facts: list[FactVersion],
+    *,
+    splits: Mapping[str, Sequence[tuple[date, float]]],
+    target_views: Sequence[str] | None,
+) -> tuple[_StateColumns, Sequence[tuple[int, bool]]]:
+    """The issuer's state rows, and the instants at which it began or ceased to report annually only."""
+    events = splits.get(cik)
+    split_fn = (lambda d0, d1: _split_ratio_between(events, d0, d1)) if events else None
+    machine = IssuerStateMachine(cik, target_views=target_views, split_factor_fn=split_fn)
+    machine.ingest(facts)
+    return _StateColumns.of(machine.rows), machine.annual_only_steps
 
 
 def _derive_issuer_states(
@@ -3424,40 +3575,28 @@ def _derive_issuer_states(
         else (set(base_needed) | {"revenue_total", "revenue_contracts", "net_income_parent"})
     )
     out = _IssuerStates(set(), [], {}, Counter())
-    split_events_by_cik = _cik_split_events(version_or_material, ciks)
+    splits = _cik_split_events(version_or_material, ciks)
+    views = None if target_views is None else list(target_views)
     for cik_batch in _cik_batches_for_facts(version_or_material, ciks, batch_size=128):
-        manifest, frames = _iter_fact_frames(version_or_material, cik_batch)
-        zones = manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
-        by_cik_buffer: dict[str, list[FactVersion]] = {}
-        for chunk in frames:
-            if chunk is None or chunk.empty:
-                continue
-            versions, _ = normalize_facts(
-                chunk,
-                time_policy=time_policy,
-                source_timezones=zones,
-                concepts=norm_concepts,
-                issuer_drops=out.drops,
-            )
-            for fact in versions:
-                by_cik_buffer.setdefault(fact.cik, []).append(fact)
-            versions.clear()
-
+        issuers = _replayed_issuers(
+            version_or_material,
+            cik_batch,
+            {"kind": "states", "time_policy": time_policy, "views": views},
+            partial(_issuer_states, splits=splits, target_views=target_views),
+            concepts=norm_concepts,
+            splits=splits,
+        )
         batch_rows: list[_StateRow] = []
-        for cik in sorted(by_cik_buffer):
-            # An issuer is replayed once. Release its facts before accumulating more states.
-            issuer_versions = by_cik_buffer.pop(cik)
-            issuer_versions.sort(key=lambda v: (v.available_ns, v.observation_sequence))
-            evs = split_events_by_cik.get(cik)
-            split_fn = (lambda d0, d1, _evs=evs: _split_ratio_between(_evs, d0, d1)) if evs else None
-            machine = IssuerStateMachine(cik, target_views=target_views, split_factor_fn=split_fn)
-            machine.ingest(issuer_versions)
+        for cik, issuer in issuers:
+            for reason, count in issuer.dropped.items():
+                out.drops[cik, reason] += count
+            if issuer.result is None:
+                continue
+            states, annual_only_steps = issuer.result
             out.covered.add(cik)
-            batch_rows.extend(machine.rows)
-            if machine.annual_only_steps:
-                out.annual_only_steps[cik] = machine.annual_only_steps
-            del issuer_versions, machine
-        by_cik_buffer.clear()
+            batch_rows.extend(states.rows())
+            if annual_only_steps:
+                out.annual_only_steps[cik] = annual_only_steps
         if batch_rows:
             out.frames.append(
                 _format_state_frame(
@@ -3550,27 +3689,27 @@ def _fiscal_quarter_ledger(
         "net_income_parent",
     }
     wanted = None if ciks is None else sorted({c for c in (_valid_cik(x) for x in ciks) if c is not None})
-    directory = None
-    if wanted is not None:
-        directory = _quarter_cache_directory(version_or_material, time_policy, concept_list, record_revisions)
-    rows_by_cik: dict[str, list[dict[str, Any]]] = {}
-    if directory is not None and wanted:
-        issuer_pool.settle(directory.parent, directory.name, wanted)
-        rows_by_cik = _cached_quarters(directory, wanted)
-    missing = None if wanted is None else [cik for cik in wanted if cik not in rows_by_cik]
-    if missing is None or missing:
-        derived = _derive_quarter_rows(
+    states = state_cache_directory(version_or_material, time_policy=time_policy)
+    if states is not None and wanted:
+        issuer_pool.settle(states, quarter_cache_name(concept_list, record_revisions=record_revisions), wanted)
+    ledger_rows = [
+        row
+        for cik_batch in _cik_batches_for_facts(version_or_material, wanted, batch_size=128)
+        for _, issuer in _replayed_issuers(
             version_or_material,
-            time_policy=time_policy,
-            concepts=concept_list,
-            base_needed=base_needed,
-            ciks=missing,
-            record_revisions=record_revisions,
+            cik_batch,
+            {
+                "kind": "quarters",
+                "time_policy": time_policy,
+                "concepts": list(concept_list),
+                "revisions": record_revisions,
+            },
+            partial(_issuer_quarters, concepts=concept_list, record_revisions=record_revisions),
+            concepts=base_needed,
+            splits={},
         )
-        if directory is not None and missing:
-            _save_quarters(directory, {cik: derived.get(cik, []) for cik in missing})
-        rows_by_cik.update(derived)
-    ledger_rows = [row for cik in sorted(rows_by_cik) for row in rows_by_cik[cik]]
+        for row in issuer.result or ()
+    ]
     return _quarter_frame(ledger_rows, time_policy=time_policy, concepts=concept_list, revisions=record_revisions)
 
 
@@ -3585,79 +3724,19 @@ def quarter_cache_name(concepts: Sequence[str], *, record_revisions: bool = Fals
     return f"quarters-{hashlib.sha256(request.encode('utf-8')).hexdigest()[:16]}"
 
 
-def _quarter_cache_directory(
-    version_or_material: Any, time_policy: str, concepts: Sequence[str], record_revisions: bool
-) -> Path | None:
-    states = state_cache_directory(version_or_material, time_policy=time_policy)
-    return None if states is None else states / quarter_cache_name(concepts, record_revisions=record_revisions)
-
-
-def _cached_quarters(directory: Path, ciks: Sequence[str]) -> dict[str, list[dict[str, Any]]]:
-    """What an earlier request for the same concepts derived for ``ciks``, an issuer without quarters included."""
-    found: dict[str, list[dict[str, Any]]] = {}
-    for cik in ciks:
-        # A file that is missing, cut short or of another release is derived again.
-        with suppress(OSError, EOFError, pickle.UnpicklingError, AttributeError, ImportError):
-            found[cik] = pickle.loads((directory / f"{cik}.pickle").read_bytes())
-    return found
-
-
-def _save_quarters(directory: Path, rows_by_cik: Mapping[str, list[dict[str, Any]]]) -> None:
-    with suppress(OSError):
-        directory.mkdir(parents=True, exist_ok=True)
-        for cik, rows in rows_by_cik.items():
-            tmp = directory / f"{cik}.{os.getpid()}.tmp"
-            tmp.write_bytes(pickle.dumps(rows, protocol=pickle.HIGHEST_PROTOCOL))
-            tmp.replace(directory / f"{cik}.pickle")
-
-
-def _derive_quarter_rows(
-    version_or_material: Any,
-    *,
-    time_policy: str,
-    concepts: Sequence[str],
-    base_needed: set[str],
-    ciks: Sequence[str] | None,
-    record_revisions: bool,
-) -> dict[str, list[dict[str, Any]]]:
-    """The ledger rows of every issuer with facts, by replaying its filings."""
-    rows_by_cik: dict[str, list[dict[str, Any]]] = {}
-    for cik_batch in _cik_batches_for_facts(version_or_material, ciks, batch_size=128):
-        manifest, frames = _iter_fact_frames(version_or_material, cik_batch)
-        zones = manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
-        by_cik_buffer: dict[str, list[FactVersion]] = {}
-        for chunk in frames:
-            if chunk is None or chunk.empty:
-                continue
-            versions, _ = normalize_facts(
-                chunk,
-                time_policy=time_policy,
-                source_timezones=zones,
-                concepts=base_needed,
-            )
-            for fact in versions:
-                by_cik_buffer.setdefault(fact.cik, []).append(fact)
-            versions.clear()
-
-        for cik in sorted(by_cik_buffer):
-            issuer_versions = by_cik_buffer.pop(cik)
-            issuer_versions.sort(key=lambda v: (v.available_ns, v.observation_sequence))
-            machine = IssuerStateMachine(
-                cik,
-                target_views=(),
-                record_quarters=concepts,
-                record_revisions=record_revisions,
-            )
-            machine.ingest(issuer_versions)
-            ledger_rows = rows_by_cik.setdefault(cik, [])
-            for _, entry in sorted(machine.quarter_ledger.items()):
-                row = {col: entry[col] for col in FISCAL_QUARTER_COLUMNS}
-                if record_revisions:
-                    row["revisions"] = tuple(entry["revisions"])
-                ledger_rows.append(row)
-            del issuer_versions, machine
-        by_cik_buffer.clear()
-    return rows_by_cik
+def _issuer_quarters(
+    cik: str, facts: list[FactVersion], *, concepts: Sequence[str], record_revisions: bool
+) -> list[dict[str, Any]]:
+    """The issuer's ledger rows."""
+    machine = IssuerStateMachine(cik, target_views=(), record_quarters=concepts, record_revisions=record_revisions)
+    machine.ingest(facts)
+    rows = []
+    for _, entry in sorted(machine.quarter_ledger.items()):
+        row = {col: entry[col] for col in FISCAL_QUARTER_COLUMNS}
+        if record_revisions:
+            row["revisions"] = tuple(entry["revisions"])
+        rows.append(row)
+    return rows
 
 
 def _quarter_frame(

@@ -157,7 +157,7 @@ verified prefix available. The index version does not change the feature or labe
 ### How a server bundle replays filings
 
 Most of a bundle's time goes into replaying each issuer's filing history, which depends on that issuer alone. The
-SDK uses this in two ways, and both give the output of a serial cold build byte for byte:
+SDK uses this in three ways, and all give the output of a serial cold build byte for byte:
 
 - `fundamental_states` keeps its frames in `cache_dir/derived/…` together with the issuers each one covers. A request
   for the same views reads the issuers that any earlier request derived and replays only the others, so the prospective
@@ -167,6 +167,11 @@ SDK uses this in two ways, and both give the output of a serial cold build byte 
   build goes on with the groups that do not read statements. One core stays with the build, and each process needs
   700 MiB beyond a reserve of 2.5 GiB in the container (`memory.max`) and on the machine; with less room, a version that
   cannot be pickled or a process that dies, the build does the work itself. Nothing needs to be set.
+- `issuer_shelf` keeps what one replay of one issuer gave, under a name made of everything it follows from: the
+  issuer's frozen fact rows, its split events, the request, and the code and library versions of the replay. Set
+  `issuer_results_dir` on the client to share these results between datasets: the next weekly build then replays only
+  the issuers that filed, were corrected or split. Without it each dataset keeps its own in `cache_dir`.
+  `issuer_shelf.prune` deletes results that no build used for 30 days, and those of all but the last two releases.
 
 Feature groups work on 256 assets at a time whenever a panel is wider than that, also for a single day.
 

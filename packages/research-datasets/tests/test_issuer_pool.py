@@ -112,19 +112,6 @@ class IssuerPoolTest(unittest.TestCase):
         pd.testing.assert_frame_equal(quarters, ledger, check_exact=True)
         self.assertEqual(quarters.attrs, ledger.attrs)
 
-    def test_a_damaged_quarter_entry_is_derived_again(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            material = make_material(_facts(), cache_dir=tmp, manifest_sha256="e" * 64)
-            material["manifest"]["dataset_id"] = "ds-damaged"
-            first = derived.fiscal_quarters(material, time_policy=POLICY, ciks=CIKS, concepts=QUARTERS)
-            entries = sorted(Path(tmp).rglob("*.pickle"))
-            self.assertEqual([entry.stem for entry in entries], CIKS)
-            entries[0].write_bytes(entries[0].read_bytes()[:20])
-            entries[1].unlink()
-            again = derived.fiscal_quarters(material, time_policy=POLICY, ciks=CIKS, concepts=QUARTERS)
-            self.assertEqual(len(list(Path(tmp).rglob("*.pickle"))), len(CIKS))
-        pd.testing.assert_frame_equal(again, first, check_exact=True)
-
     def test_work_nobody_waits_for_is_given_up(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, self.two_processes():
             with issuer_pool.IssuerPool({}, len(CIKS)) as pool:
