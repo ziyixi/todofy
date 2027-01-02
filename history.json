@@ -1,6 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
+{"checked_at": "2027-01-02T02:00:42Z", "merged_at": "2027-01-02T01:51:23Z", "source": "78ae430463eb68e28fce17c33d043bd94babe508", "units": {"c034e5e1c379cbd6": "2027-01-02T02:06:06Z"}},
 {"checked_at": "2027-01-02T00:58:58Z", "merged_at": "2027-01-02T00:50:10Z", "source": "14c11963d6533aebe69141965e82a0adc3bea8cb", "units": {"api": "2027-01-02T01:01:32Z", "c034e5e1c379cbd6": "2027-01-02T01:04:07Z", "newsletter-console": "2027-01-02T01:00:32Z", "personal-mcp": "2027-01-02T01:01:32Z", "tasks": "2027-01-02T01:00:38Z"}},
 {"checked_at": "2027-01-02T00:47:18Z", "merged_at": "2027-01-02T00:46:18Z", "source": "534aaf399bdc3e4bdeba69e13f3cdf79939a38e1", "units": {"c034e5e1c379cbd6": "2027-01-02T00:53:07Z"}},
 {"checked_at": "2027-01-01T23:59:02Z", "merged_at": "2027-01-01T23:54:46Z", "source": "807381dbb0efb4f01ad78de10ce94b2b7dba31c7", "units": {"c034e5e1c379cbd6": "2027-01-02T00:05:33Z"}},
