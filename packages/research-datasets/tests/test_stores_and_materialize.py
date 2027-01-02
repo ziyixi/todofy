@@ -831,6 +831,17 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             self.assertEqual(rebuilt.report["recomputed_groups"], enabled)
             pd.testing.assert_frame_equal(rebuilt.X, warm_excl.X, check_exact=True)
 
+    def test_without_features_the_matrix_has_rows_and_no_columns(self) -> None:
+        objects, _ = fixture._build_synthetic_bundle()
+        with tempfile.TemporaryDirectory() as tmp:
+            archive_root = _write_local_archive(Path(tmp) / "archive", objects)
+            ds = research_datasets.load_local(archive_root)
+            full = ds.materialize(cache_dir=Path(tmp) / "full")
+            bare = research_datasets.materialize(ds, cache_dir=Path(tmp) / "bare", compute_features=False)
+        self.assertEqual(bare.X.shape, (len(full.X), 0))
+        pd.testing.assert_index_equal(bare.X.index, full.X.index)
+        self.assertEqual(bare.report["recomputed_groups"], [])
+
     def test_load_local_and_dataset_recipe_yaml(self) -> None:
         objects, _ = fixture._build_synthetic_bundle()
         all_tbl = pq.read_table(io.BytesIO(objects[f"datasets/{fixture.DATASET_ID}/all/part-0000.parquet"])).to_pandas()

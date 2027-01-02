@@ -1089,7 +1089,7 @@ def _materialize_features(
     standalone.hand_over()  # what follows the groups, if there was no memory for it before
     X = (
         pd.DataFrame(mat, index=anchors.frame.index, columns=all_cols, copy=False)
-        if mat is not None and all_cols
+        if mat is not None and mat.shape[1]
         else pd.DataFrame(index=anchors.frame.index)
     )
     del mat
