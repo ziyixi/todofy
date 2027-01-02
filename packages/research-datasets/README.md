@@ -26,9 +26,7 @@ ds = research_datasets.load(
 audit = ds.audit(symbols=["AAPL", "MSFT", "GOOG", "GOOGL"], strict=True)
 
 # Read frozen data families as pandas DataFrames.
-bars = ds.prices(
-    ["AAPL", "MSFT"], start="2025-12-01", end="2026-10-30", adjusted="both"
-)
+bars = ds.prices(["AAPL", "MSFT"], start="2025-12-01", end="2026-10-30", adjusted="both")
 close_wide = ds.prices(["AAPL", "MSFT"], wide="close")
 quarterly_facts = ds.fundamentals(
     ["GOOG", "GOOGL"],
@@ -166,7 +164,8 @@ SDK uses this in three ways, and all give the output of a serial cold build byte
 - `issuer_pool` shares the replay out to processes of 32 issuers a turn. While they derive the statement states, the
   build goes on with the groups that do not read statements. One core stays with the build, and each process needs
   700 MiB beyond a reserve of 2.5 GiB in the container (`memory.max`) and on the machine; with less room, a version that
-  cannot be pickled or a process that dies, the build does the work itself. Nothing needs to be set.
+  cannot be pickled, or a process that dies or cannot start, the build does the work itself. Nothing needs to be set,
+  but a script of your own needs the usual `if __name__ == "__main__":`, since each process imports it again.
 - `issuer_shelf` keeps what one replay of one issuer gave, under a name made of everything it follows from: the
   issuer's frozen fact rows, its split events, the request, and the code and library versions of the replay. Set
   `issuer_results_dir` on the client to share these results between datasets: the next weekly build then replays only

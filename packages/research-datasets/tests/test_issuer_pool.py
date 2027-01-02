@@ -161,6 +161,19 @@ class IssuerPoolTest(unittest.TestCase):
             self.assertTrue(pool.parallel)
             self.assertEqual(list(pool.map(_dies_elsewhere, batches, home=os.getpid())), batches)
 
+    def test_processes_that_cannot_start_are_not_tried_for_every_batch(self) -> None:
+        batches = [[cik] for cik in CIKS]
+        with (
+            self.two_processes(),
+            patch.object(issuer_pool.ProcessPoolExecutor, "submit", side_effect=BrokenPipeError) as submit,
+            self.assertLogs("research_datasets.issuer_pool", "WARNING") as logs,
+            issuer_pool.IssuerPool({}, len(CIKS)) as pool,
+        ):
+            self.assertEqual(list(pool.map(lambda _version, ciks: ciks, batches)), batches)
+            self.assertFalse(pool.parallel)
+        submit.assert_called_once()
+        self.assertEqual(len(logs.output), 1)
+
     def test_a_process_short_of_memory_gives_its_batches_back(self) -> None:
         with self.two_processes(), issuer_pool.IssuerPool({}, len(CIKS)) as pool:
             results = list(pool.map(_out_of_memory_elsewhere, [CIKS[:3], CIKS[3:]], home=os.getpid()))

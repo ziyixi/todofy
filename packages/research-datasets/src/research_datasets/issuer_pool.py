@@ -107,6 +107,7 @@ class IssuerPool:
     def __init__(self, version: Any, issuers: int) -> None:
         self._version = version
         self._executor: ProcessPoolExecutor | None = None
+        self._failed = False
         self._directory = ""
         self._running: list[Future[Any]] = []
         workers = worker_count(issuers // ISSUERS_PER_TASK)
@@ -136,14 +137,16 @@ class IssuerPool:
 
     @property
     def parallel(self) -> bool:
-        return self._executor is not None
+        return self._executor is not None and not self._failed
 
     def _submit(self, task: Callable[..., Any], ciks: Sequence[str], fixed: dict[str, Any]) -> Future[Any] | None:
-        if self._executor is None:
+        if self._executor is None or self._failed:
             return None
         try:
             return self._executor.submit(_run, task, ciks, fixed)
         except (OSError, BrokenProcessPool) as err:
+            # What stopped this process from starting stops the next one too: the caller does the rest.
+            self._failed = True
             LOGGER.warning("issuer process not available: %s", type(err).__name__)
             return None
 
