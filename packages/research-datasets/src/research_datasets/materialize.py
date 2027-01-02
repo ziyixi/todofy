@@ -976,8 +976,7 @@ def _issuers_ahead(
             if str(record.get("asset_id") or "") in used and str(record.get("cik") or "").strip().isdigit()
         }
     )
-    extra = {"beside": 1, "beside_mib": side_process.PROCESS_MIB} if beside else {}
-    pool = issuer_pool.IssuerPool(version, len(ciks), **extra)
+    pool = issuer_pool.IssuerPool(version, len(ciks), beside_mib=side_process.PROCESS_MIB if beside else 0)
     view_sets = [
         tuple(_fund.DEFAULT_VIEWS),
         *(_valuation.STATE_VIEW_SETS if wanted - {"fundamentals_pit", "fundamental_quality"} else ()),

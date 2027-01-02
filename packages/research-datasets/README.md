@@ -176,7 +176,7 @@ What needs nothing that the build is still working on goes to one more process, 
 `feature_groups.STANDALONE_GROUPS`, which open the saved stores and write their parts, then the prospective day. The
 process takes the last group of the recipe first, while the build comes from the front, and whatever it has not begun
 when the build gets there is done by the build. It starts with more than two cores and 1.75 GiB beyond the reserve, and
-the issuer processes count its core and memory as taken. A group that reads another group's part or the statement
+the issuer processes count its memory as taken. A group that reads another group's part or the statement
 states does not belong on that list.
 
 Feature groups work on 256 assets at a time whenever a panel is wider than that, also for a single day.
