@@ -24,11 +24,13 @@ import pyarrow.compute as pc
 
 from .provenance import PACKAGE_DIRECTORY, environment
 
-# Every module that a replay runs through. Which securities count as common equity (valuation.py) only picks the split
-# events, and these are in the name themselves.
+# Every module that a replay runs through, and the two that read the facts for it: the rows in the name are the stored
+# ones, before the reader adds what it derives. Which securities count as common equity (valuation.py) only picks the
+# split events, and these are in the name themselves.
 REPLAY_MODULES = (
     "asof.py",
     "cells.py",
+    "client.py",
     "clocks.py",
     "concepts.py",
     "constants.py",
@@ -37,6 +39,7 @@ REPLAY_MODULES = (
     "issuer_pool.py",
     "issuer_shelf.py",
     "provenance.py",
+    "surrogates.py",
 )
 UNUSED_DAYS = 30
 RELEASES_KEPT = 2
@@ -60,12 +63,18 @@ def _issuer_slices(table: pa.Table) -> Iterable[tuple[str, pa.Table]]:
 
 
 def rows_digests(tables: Iterable[pa.Table]) -> dict[str, str]:
-    """SHA-256 of each issuer's rows, whatever other issuers and however many parts they lie among."""
+    """SHA-256 of each issuer's rows and of where a part ended among them, whatever other issuers lie around.
+
+    Facts are read part by part, and an observation replaces the one before it only within its part.
+    """
     found: dict[str, list[pa.Table]] = {}
-    for table in tables:
+    cuts: dict[str, dict[int, int]] = {}
+    for part, table in enumerate(tables):
         if table.num_rows:
             for cik, rows in _issuer_slices(table):
                 found.setdefault(cik, []).append(rows)
+                held = cuts.setdefault(cik, {})
+                held[part] = held.get(part, 0) + rows.num_rows
     digests = {}
     for cik, slices in found.items():
         # The empty slice makes even a single run a fresh copy: a view would carry bits of the rows around it.
@@ -73,7 +82,9 @@ def rows_digests(tables: Iterable[pa.Table]) -> dict[str, str]:
         sink = pa.BufferOutputStream()
         with pa.ipc.new_stream(sink, rows.schema) as writer:
             writer.write_table(rows)
-        digests[cik] = hashlib.sha256(sink.getvalue()).hexdigest()
+        digest = hashlib.sha256(json.dumps(list(cuts[cik].values())).encode())
+        digest.update(sink.getvalue())
+        digests[cik] = digest.hexdigest()
     return digests
 
 

@@ -3483,6 +3483,7 @@ def _issuer_shelf(
         return issuer_shelf.IssuerShelf({})
     manifest, _ = _extract_manifest_and_universe(version_or_material)
     zones = manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
+    formulas = manifest.get("derived_columns") or {} if isinstance(manifest, Mapping) else {}
     source = version_or_material
     client = source if isinstance(source, Mapping) else getattr(source, "_client", None)
     shared = (
@@ -3491,7 +3492,7 @@ def _issuer_shelf(
     return issuer_shelf.open_shelf(
         Path(shared) if shared else cache / "issuers",
         ciks,
-        request={**request, "source_timezones": dict(zones)},
+        request={**request, "source_timezones": dict(zones), "derived": dict(formulas.get("fundamentals") or {})},
         splits=splits,
         digests=cache / "facts",
         tables=partial(_fact_tables, version_or_material),

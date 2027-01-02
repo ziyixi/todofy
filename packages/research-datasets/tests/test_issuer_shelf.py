@@ -60,7 +60,7 @@ def _facts(**revenue: int) -> list[dict[str, Any]]:
                 period_kind="instant",
                 **filing,
             ),
-            make_fact(f"odd-{i}", "Revenues", "not a number", "2025-01-01", "2025-03-31", **filing),
+            make_fact(f"odd-{i}", "Revenues", "not a number", "2024-01-01", "2024-03-31", **filing),
         ]
     return rows
 
@@ -164,6 +164,8 @@ class IssuerShelfTest(unittest.TestCase):
                 alone = _everything(_week(self.root / "alone", name, facts, splits=splits))
                 self.assert_same(found, alone)
         self.assertEqual(len(first["states"]), len(VIEWS) * len(CIKS))
+        self.assertEqual(first["quarters"]["value_first"].tolist(), [100.0, 101.0, 102.0, 103.0])
+        self.assertEqual(found["quarters"]["value_first"].tolist(), [100.0, 90.0, 102.0, 103.0])
         self.assertEqual(first["states"].attrs, found["states"].attrs)
 
     def test_another_request_has_results_of_its_own(self) -> None:
@@ -195,7 +197,33 @@ class IssuerShelfTest(unittest.TestCase):
         pd.testing.assert_frame_equal(again, first, check_exact=True)
         self.assertEqual([path.name for path in self.root.iterdir()], ["a"])
 
-    def test_neighbours_and_parts_do_not_change_the_digest_of_rows(self) -> None:
+    def test_a_part_that_ends_inside_an_issuer_gives_it_another_name(self) -> None:
+        """A correction with the same public instant is dropped only where it lies in the part of the first value."""
+        facts = _facts()
+        facts.insert(1, {**facts[0], "value": "90", "observation_sequence": 2})
+        results = {}
+        for name, parts in (("a", [facts]), ("b", [facts[:1], facts[1:]])):
+            version: Any = _week(self.root, name, facts)
+            frames = [pd.DataFrame(part) for part in parts]
+            alone: Any = _week(self.root / "alone", name, facts)
+            for each in (version, alone):
+                each.iter_fundamentals = lambda ciks=None, frames=frames, **_: iter(
+                    [frame[frame["cik"].isin(ciks)].reset_index(drop=True) for frame in frames]
+                )
+            results[name] = _everything(version)
+            self.assert_same(results[name], _everything(alone))
+        self.assertEqual(results["a"]["quarters"]["value_first"].tolist(), [100.0, 101.0, 102.0, 103.0])
+        self.assertEqual(results["b"]["quarters"]["value_first"].tolist(), [90.0, 101.0, 102.0, 103.0])
+
+    def test_another_formula_of_a_derived_column_has_results_of_its_own(self) -> None:
+        for name, formula, again in (("a", "one-v1", CIKS), ("b", "one-v1", []), ("c", "two-v1", CIKS)):
+            version = _week(self.root, name, _facts())
+            version.manifest = {**version.manifest, "derived_columns": {"fundamentals": {"fact_id": formula}}}
+            with self.subTest(week=name), _Replays() as replayed:
+                derived.fiscal_quarters(version, time_policy=POLICY, ciks=CIKS, concepts=QUARTERS)
+            self.assertEqual(sorted(replayed), again)
+
+    def test_only_a_cut_inside_an_issuer_changes_the_digest_of_its_rows(self) -> None:
         rows = pa.table(
             {
                 "cik": ["1", "1", "1", "2", "2", "3"],
@@ -206,9 +234,12 @@ class IssuerShelfTest(unittest.TestCase):
         )
         whole = issuer_shelf.rows_digests([rows])
         self.assertEqual(sorted(whole), ["0000000001", "0000000002", "0000000003"])
-        for cuts in ((0, 1, 6), (0, 2, 4, 6), (0, 3, 3, 5, 6)):
-            parts = [rows.slice(start, end - start) for start, end in pairwise(cuts)]
-            self.assertEqual(issuer_shelf.rows_digests(parts), whole)
+        digests = []
+        for cuts, cut in (((0, 3, 3, 5, 6), ""), ((0, 1, 6), "1"), ((0, 2, 6), "1"), ((0, 2, 4, 6), "12")):
+            digests.append(issuer_shelf.rows_digests([rows.slice(at, end - at) for at, end in pairwise(cuts)]))
+            other = {cik for cik, digest in digests[-1].items() if digest != whole[cik]}
+            self.assertEqual(other, {f"000000000{cik}" for cik in cut})
+        self.assertEqual(len({each["0000000001"] for each in digests}), 3)
         alone = issuer_shelf.rows_digests([rows.take([3, 4])])
         self.assertEqual(alone, {"0000000002": whole["0000000002"]})
         for column, changed in (("value", ["40", "51"]), ("value", ["40", None]), ("late", [True, None])):
@@ -218,7 +249,8 @@ class IssuerShelfTest(unittest.TestCase):
         self.assertNotEqual(issuer_shelf.rows_digests([rows.take([4, 3])]), alone)
 
     def test_every_module_that_a_replay_runs_through_is_in_the_name(self) -> None:
-        reached, waiting = set(), ["fundamentals_derived.py", "fund_replay.py"]
+        # The dataset is handed in, so its reader is not among the imports.
+        reached, waiting = {"client.py", "surrogates.py"}, ["fundamentals_derived.py", "fund_replay.py"]
         while waiting:
             name = waiting.pop()
             if name in reached or name == "valuation.py":
