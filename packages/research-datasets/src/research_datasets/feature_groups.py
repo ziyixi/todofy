@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import gc
 import hashlib
 import inspect
@@ -70,6 +71,25 @@ class FeatureGroupSpec:
 FEATURE_GROUPS: dict[str, FeatureGroupSpec] = {}
 
 
+# Groups that another one computes too, to blend them in.
+_BLENDED_IN = frozenset({"embedding_peer_spillover"})
+
+
+def _once_in_context(
+    name: str, builder: Callable[[GroupBuildContext, Mapping[str, Any]], pd.DataFrame], defaults: Mapping[str, Any]
+) -> Callable[[GroupBuildContext, Mapping[str, Any]], pd.DataFrame]:
+    @functools.wraps(builder)
+    def built(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+        # A parameter that starts with an underscore only tells parts apart; no builder reads it.
+        read = {key: value for key, value in {**defaults, **params}.items() if not key.startswith("_")}
+        key = f"{name} {json.dumps(read, sort_keys=True, default=str)}"
+        if key not in ctx.built_once:
+            ctx.built_once[key] = builder(ctx, params)
+        return ctx.built_once[key]
+
+    return built
+
+
 def register_feature_group(
     name: str,
     *,
@@ -87,6 +107,8 @@ def register_feature_group(
     def _decorator(
         fn: Callable[[GroupBuildContext, Mapping[str, Any]], pd.DataFrame],
     ) -> Callable[[GroupBuildContext, Mapping[str, Any]], pd.DataFrame]:
+        if name in _BLENDED_IN:
+            fn = _once_in_context(name, fn, dict(default_params or {}))
         FEATURE_GROUPS[name] = FeatureGroupSpec(
             name=name,
             builder=fn,
@@ -126,6 +148,18 @@ MCAP_GROUPS = frozenset(
 )
 
 
+# Long ones that read neither of these nor another group's part, in the order in which a second process takes them:
+# the last in the recipe first, so that it meets the caller coming from the front as late as possible.
+STANDALONE_GROUPS = (
+    "llm_filing_semantics",
+    "embedding_peer_spillover",
+    "stock_macro_interactions",
+    "macro_sensitivity_crisis",
+    "sec_shock_interaction",
+    "peer_spillover",
+)
+
+
 class GroupBuildContext:
     """Lazily cached shared inputs across feature groups for one materialize run."""
 
@@ -155,6 +189,8 @@ class GroupBuildContext:
         self._mcap_cache: pd.Series | None = None
         self._derived_cache: dict[tuple[Any, ...], pd.DataFrame] = {}
         self._batches_cache: dict[int, list[tuple[list[str], np.ndarray]]] = {}
+        # The parts of _BLENDED_IN, for the second time they are asked for.
+        self.built_once: dict[str, pd.DataFrame] = {}
         # Group diagnostics surfaced in the materialize report (only when a group writes one).
         self.report: dict[str, Any] = {}
         # Set by materialize: reads an already-verified part of a built group, or None.

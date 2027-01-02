@@ -60,13 +60,20 @@ def free_memory_mib(*, meminfo: Path = Path("/proc/meminfo"), cgroup: Path = Pat
     return max(0, free if limited is None else min(free, limited)) // 2**20
 
 
-def worker_count(tasks: int) -> int:
-    """Processes worth starting for ``tasks``: one core stays with the caller, and memory decides the rest."""
+def worker_count(tasks: int, *, beside: int = 0, beside_mib: int = 0) -> int:
+    """Processes worth starting for ``tasks``: one core stays with the caller, and memory decides the rest.
+
+    ``beside`` more processes take a core each too, and may still grow to ``beside_mib``. A process that was started
+    for a caller starts none itself: the caller counted on that.
+    """
+    if _version is not None:
+        return 0
     try:
         cores = len(os.sched_getaffinity(0))
     except AttributeError:
         cores = os.cpu_count() or 1
-    return max(0, min(cores - 1, tasks // 2, (free_memory_mib() - RESERVE_MIB) // WORKER_MIB))
+    memory = free_memory_mib() - RESERVE_MIB - beside_mib
+    return max(0, min(cores - 1 - beside, tasks // 2, memory // WORKER_MIB))
 
 
 def _leave_with(parent: int) -> None:
@@ -75,7 +82,8 @@ def _leave_with(parent: int) -> None:
     os._exit(1)
 
 
-def _open_worker(payload: bytes, parent: int) -> None:
+def open_version(payload: bytes, parent: int) -> None:
+    """What a process starts with: the dataset its calls read, and the end of its caller as its own."""
     global _version
     import pyarrow as pa
 
@@ -85,6 +93,10 @@ def _open_worker(payload: bytes, parent: int) -> None:
         os.nice(5)
     pa.set_cpu_count(1)
     _version = pickle.loads(payload)
+
+
+def opened_version() -> Any:
+    return _version
 
 
 def _run(task: Callable[..., Any], ciks: Sequence[str], fixed: dict[str, Any]) -> Any:
@@ -104,13 +116,13 @@ def _run(task: Callable[..., Any], ciks: Sequence[str], fixed: dict[str, Any]) -
 class IssuerPool:
     """Runs ``task(version, ciks, **fixed)`` for batches of issuers; with no processes, here and now."""
 
-    def __init__(self, version: Any, issuers: int) -> None:
+    def __init__(self, version: Any, issuers: int, **beside: int) -> None:
         self._version = version
         self._executor: ProcessPoolExecutor | None = None
         self._failed = False
         self._directory = ""
         self._running: list[Future[Any]] = []
-        workers = worker_count(issuers // ISSUERS_PER_TASK)
+        workers = worker_count(issuers // ISSUERS_PER_TASK, **beside)
         if workers < 2:
             return
         try:
@@ -118,7 +130,7 @@ class IssuerPool:
             self._executor = ProcessPoolExecutor(
                 workers,
                 mp_context=multiprocessing.get_context("spawn"),
-                initializer=_open_worker,
+                initializer=open_version,
                 initargs=(payload, os.getpid()),
             )
         except (OSError, TypeError, AttributeError, pickle.PicklingError, NotImplementedError) as err:

@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import ctypes
 import gc
 import hashlib
 import json
 import re
-import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import suppress
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 from datetime import date
 from functools import partial
@@ -25,7 +23,7 @@ import pyarrow.parquet as pq
 import yaml
 
 from . import candidates as _candidates
-from . import clocks, issuer_pool
+from . import clocks, issuer_pool, side_process
 from . import fundamentals_derived as _fund
 from . import labels as _labels
 from . import valuation as _valuation
@@ -41,6 +39,7 @@ from .feature_groups import (
     ensure_builtin_groups_loaded,
     group_columns,
 )
+from .group_parts import Beside, GroupPart, PartOrigin, build_beside, clear_version_cache, release_memory
 from .panels import _return_inputs, _series
 from .stores import (
     Anchors,
@@ -213,6 +212,10 @@ def recipe_sec_clock(recipe: Mapping[str, Any]) -> str:
     return str(value)
 
 
+def _as_it_is(version: Any) -> Any:
+    return version
+
+
 def sec_clock_version(version: Any, recipe: Mapping[str, Any]) -> Any:
     """The version as the recipe's `sec_clock` reads it."""
     return PublicSecFilings(version) if recipe_sec_clock(recipe) == "public" else version
@@ -322,82 +325,6 @@ class MaterializedDataset:
     X: pd.DataFrame
     y: pd.DataFrame | None
     report: dict[str, Any] = field(default_factory=dict)
-
-
-def _part_path(parts_dir: Path, group_name: str, op_hash: str) -> Path:
-    return parts_dir / f"{group_name}__{op_hash[:16]}.parquet"
-
-
-def _write_verified_part(
-    part_path: Path,
-    frame: pd.DataFrame,
-    declared_cols: Sequence[str],
-    *,
-    anchor_order_sha256: str,
-    manifest_sha256: str,
-    time_policy: str,
-    op_hash: str,
-) -> None:
-    part_path.parent.mkdir(parents=True, exist_ok=True)
-    arrays = {col: pa.array(frame[col].to_numpy(dtype=np.float32), type=pa.float32()) for col in declared_cols}
-    table = pa.table(arrays)
-    existing_meta = dict(table.schema.metadata or {})
-    existing_meta.update(
-        {
-            b"anchor_order_sha256": anchor_order_sha256.encode("utf-8"),
-            b"manifest_sha256": manifest_sha256.encode("utf-8"),
-            b"time_policy": time_policy.encode("utf-8"),
-            b"operator_hash": op_hash.encode("utf-8"),
-            b"declared_columns": json.dumps(list(declared_cols)).encode("utf-8"),
-        }
-    )
-    table = table.replace_schema_metadata(existing_meta)
-    tmp_path = part_path.with_suffix(".parquet.tmp")
-    pq.write_table(table, tmp_path, compression="zstd")
-    tmp_path.replace(part_path)
-
-
-def _read_verified_part(
-    part_path: Path,
-    *,
-    group_name: str,
-    expected_rows: int,
-    anchor_order_sha256: str,
-    manifest_sha256: str,
-    time_policy: str,
-    op_hash: str,
-    kept_columns: Sequence[str],
-) -> pd.DataFrame:
-    pf = pq.ParquetFile(part_path)
-    if pf.metadata.num_rows != expected_rows:
-        raise DatasetError(
-            "INTEGRITY",
-            f"ANCHOR_ORDER_MISMATCH: {group_name} part has {pf.metadata.num_rows} rows != anchors {expected_rows}",
-        )
-    meta = pf.schema_arrow.metadata or {}
-    got_order = meta.get(b"anchor_order_sha256", b"").decode("utf-8")
-    if got_order != anchor_order_sha256:
-        raise DatasetError(
-            "INTEGRITY",
-            f"ANCHOR_ORDER_MISMATCH: {group_name} part anchor_order_sha256 {got_order[:12]} "
-            f"!= {anchor_order_sha256[:12]}",
-        )
-    if meta.get(b"manifest_sha256", b"").decode("utf-8") != manifest_sha256:
-        raise DatasetError("INTEGRITY", f"{group_name} part manifest_sha256 mismatch")
-    if meta.get(b"time_policy", b"").decode("utf-8") != time_policy:
-        raise DatasetError("INTEGRITY", f"{group_name} part time_policy mismatch")
-    if meta.get(b"operator_hash", b"").decode("utf-8") != op_hash:
-        raise DatasetError("INTEGRITY", f"{group_name} part operator_hash mismatch")
-    if not kept_columns:
-        return pd.DataFrame(index=pd.RangeIndex(expected_rows))
-    table = pf.read(columns=list(kept_columns))
-    return table.to_pandas()
-
-
-def _clear_version_cache(version: Any) -> None:
-    clear_fn = getattr(version, "clear_cache", None)
-    if callable(clear_fn):
-        clear_fn()
 
 
 def _trailing_dvol_21d(
@@ -732,7 +659,7 @@ def _compute_labels(
         list(dict.fromkeys([*asset_ids, *([bench_id] if bench_id else [])])),
     )
     del inputs
-    _clear_version_cache(version)
+    clear_version_cache(version)
     manifest_cutoff = clocks.day(version.manifest["cutoff_date"])
     eff_cutoff = min(manifest_cutoff, max_date) if max_date is not None else manifest_cutoff
     y_base = _labels.label_frame(
@@ -748,7 +675,7 @@ def _compute_labels(
         static=rule is None,
     )
     del series
-    _clear_version_cache(version)
+    clear_version_cache(version)
     gc.collect()
     pa.default_memory_pool().release_unused()
     rf_arr: np.ndarray | None = None
@@ -907,7 +834,7 @@ def _build_store_components(
         # the FundStore and EventStore builds do not stack their memory on top of it.
         pstore.save(stores_dir)
         del pstore
-        _clear_version_cache(version)
+        clear_version_cache(version)
         gc.collect()
         pa.default_memory_pool().release_unused()
         pstore = PriceStore.load(stores_dir, mmap=True)
@@ -930,7 +857,7 @@ def _build_store_components(
             max_date=max_d,
         )
         fstore.save(stores_dir)
-        _clear_version_cache(version)
+        clear_version_cache(version)
         gc.collect()
         pa.default_memory_pool().release_unused()
 
@@ -949,7 +876,7 @@ def _build_store_components(
             max_date=max_d,
         )
         estore.save(stores_dir)
-        _clear_version_cache(version)
+        clear_version_cache(version)
         gc.collect()
         pa.default_memory_pool().release_unused()
 
@@ -967,7 +894,7 @@ def _build_store_components(
             max_date=max_d,
         )
         mstore.save(stores_dir)
-        _clear_version_cache(version)
+        clear_version_cache(version)
         gc.collect()
         pa.default_memory_pool().release_unused()
     return pstore, fstore, estore, mstore
@@ -976,7 +903,7 @@ def _build_store_components(
 def _feature_group_plan(
     recipe: Mapping[str, Any], sec_clock: str, parts_dir: Path, exclude_set: set[str]
 ) -> tuple[
-    list[tuple[str, Any, dict[str, Any], list[str], str, Path, list[str]]],
+    list[GroupPart],
     list[str],
     dict[str, str],
     dict[str, list[str]],
@@ -986,7 +913,7 @@ def _feature_group_plan(
     declared_by_group: dict[str, list[str]] = {}
     ordered_groups: list[tuple[str, str, list[str]]] = []
 
-    active_specs: list[tuple[str, Any, dict[str, Any], list[str], str, Path, list[str]]] = []
+    active_parts: list[GroupPart] = []
     all_cols: list[str] = []
     op_hash_by_group: dict[str, str] = {}
     for gname, gcfg in _order_by_dependencies(
@@ -1006,19 +933,19 @@ def _feature_group_plan(
         declared = list(group_columns(gname, merged_params))
         op_hash = spec.operator_hash(merged_params)
         op_hash_by_group[gname] = op_hash
-        p_path = _part_path(parts_dir, gname, op_hash)
+        path = parts_dir / f"{gname}__{op_hash[:16]}.parquet"
         kept = [c for c in declared if c not in exclude_set]
-        part_paths[gname] = str(p_path)
+        part_paths[gname] = str(path)
         declared_by_group[gname] = declared
-        ordered_groups.append((gname, str(p_path), list(kept)))
-        active_specs.append((gname, spec, merged_params, declared, op_hash, p_path, kept))
+        ordered_groups.append((gname, str(path), list(kept)))
+        active_parts.append(GroupPart(gname, merged_params, declared, kept, op_hash, path))
         all_cols.extend(kept)
 
     # Enforce hard physical barrier: pointer columns & forbidden tokens never enter X
     hits = audit_features(list(all_cols))
     if not hits.empty:
         raise DatasetError("INTEGRITY", f"特征矩阵审计未通过：{hits.to_dict('records')}")
-    return active_specs, all_cols, part_paths, declared_by_group, ordered_groups
+    return active_parts, all_cols, part_paths, declared_by_group, ordered_groups
 
 
 # The concepts that a group asks fiscal_quarters for.
@@ -1031,11 +958,13 @@ _QUARTER_CONCEPTS = {
 def _issuers_ahead(
     version: Any,
     stores: Stores,
-    active_specs: Sequence[tuple[str, Any, dict[str, Any], list[str], str, Path, list[str]]],
+    active_parts: Sequence[GroupPart],
     eff_policy: str,
+    *,
+    beside: bool,
 ) -> issuer_pool.IssuerPool:
     """Processes that derive the statement states the groups still to build will read, while others are built."""
-    to_build = {name for name, *_, path, _kept in active_specs if not path.is_file()}
+    to_build = {part.name for part in active_parts if not part.path.is_file()}
     wanted = to_build & (DERIVED_GROUPS | MCAP_GROUPS | _QUARTER_CONCEPTS.keys())
     if not wanted or "fundamentals" not in _candidates.families(version):
         return issuer_pool.IssuerPool(version, 0)
@@ -1047,7 +976,8 @@ def _issuers_ahead(
             if str(record.get("asset_id") or "") in used and str(record.get("cik") or "").strip().isdigit()
         }
     )
-    pool = issuer_pool.IssuerPool(version, len(ciks))
+    extra = {"beside": 1, "beside_mib": side_process.PROCESS_MIB} if beside else {}
+    pool = issuer_pool.IssuerPool(version, len(ciks), **extra)
     view_sets = [
         tuple(_fund.DEFAULT_VIEWS),
         *(_valuation.STATE_VIEW_SETS if wanted - {"fundamentals_pit", "fundamental_quality"} else ()),
@@ -1072,130 +1002,98 @@ def _issuers_ahead(
 
 
 def _materialize_parts(
-    version: Any,
-    stores: Stores,
-    anchors: Anchors,
+    context: Callable[[], GroupBuildContext],
+    origin: PartOrigin,
+    active_parts: Sequence[GroupPart],
+    elsewhere: Mapping[str, Future[None]],
     *,
-    active_specs: list[tuple[str, Any, dict[str, Any], list[str], str, Path, list[str]]],
-    all_cols: list[str],
-    compute_features: bool,
     return_matrix: bool,
-    eff_policy: str,
-    bench_id: str | None,
-    horizons: tuple[int, ...],
     _emit: Callable[[str, str, int, int], None],
     _check_cancel: Callable[[], None],
-) -> tuple[pd.DataFrame, dict[str, Any], list[str], list[str]]:
+) -> tuple[np.ndarray | None, dict[str, Any], list[str], list[str]]:
+    """Build every part that is not there yet; ``elsewhere`` are those that the side process may have built."""
     ctx: GroupBuildContext | None = None
     cached_groups: list[str] = []
     recomputed_groups: list[str] = []
-    n_rows = len(anchors.frame)
     # Allocate monolithic (C, N).T float32 buffer only when callers request in-memory mat.X.
-    mat: np.ndarray | None = None
-    if compute_features and return_matrix:
-        mat = (
-            np.empty((len(all_cols), n_rows), dtype=np.float32).T
-            if all_cols
-            else np.empty((n_rows, 0), dtype=np.float32)
-        )
+    width = sum(len(part.kept) for part in active_parts)
+    mat = np.empty((width, origin.rows), dtype=np.float32).T if return_matrix else None
     col_offset = 0
-    built_parts: dict[str, tuple[Path, str, list[str]]] = {}
+    built_parts: dict[str, GroupPart] = {}
 
     def _dependency_part(name: str, cols: Sequence[str]) -> pd.DataFrame | None:
-        info = built_parts.get(name)
-        if info is None:
-            return None
-        dep_path, dep_hash, dep_declared = info
-        return _read_verified_part(
-            dep_path,
-            group_name=name,
-            expected_rows=n_rows,
-            anchor_order_sha256=anchors.order_sha256,
-            manifest_sha256=str(version.manifest_sha256),
-            time_policy=eff_policy,
-            op_hash=dep_hash,
-            kept_columns=[c for c in cols if c in dep_declared],
-        )
+        part = built_parts.get(name)
+        return None if part is None else part.read(origin, [c for c in cols if c in part.declared])
 
-    for idx_g, (
-        gname,
-        spec,
-        merged_params,
-        declared,
-        op_hash,
-        p_path,
-        kept,
-    ) in enumerate(active_specs if compute_features else ()):
+    for idx_g, part in enumerate(active_parts):
         _check_cancel()
-        _emit("building_features", gname, idx_g + 1, len(active_specs))
-        remaining_groups = {item[0] for item in active_specs[idx_g + 1 :]}
-        if p_path.is_file():
-            part_df = _read_verified_part(
-                p_path,
-                group_name=gname,
-                expected_rows=n_rows,
-                anchor_order_sha256=anchors.order_sha256,
-                manifest_sha256=str(version.manifest_sha256),
-                time_policy=eff_policy,
-                op_hash=op_hash,
-                kept_columns=kept if return_matrix else (),
-            )
-            cached_groups.append(gname)
-            built_parts[gname] = (p_path, op_hash, declared)
-            if mat is not None:
-                for j, c in enumerate(kept):
-                    mat[:, col_offset + j] = part_df[c].to_numpy(dtype=np.float32, copy=False)
-                col_offset += len(kept)
-            del part_df
+        _emit("building_features", part.name, idx_g + 1, len(active_parts))
+        built_elsewhere, _ = side_process.settle(elsewhere.get(part.name))
+        if part.path.is_file():
+            frame = part.read(origin, part.kept if return_matrix else ())
+            (recomputed_groups if built_elsewhere else cached_groups).append(part.name)
         else:
             if ctx is None:
-                ctx = GroupBuildContext(
-                    version=version,
-                    stores=stores,
-                    time_policy=eff_policy,
-                    benchmark_id=bench_id,
-                    horizons=horizons,
-                )
+                ctx = context()
                 ctx.part_reader = _dependency_part
-            built = spec.builder(ctx, merged_params)
-            missing_cols = [c for c in declared if c not in built.columns]
-            if missing_cols:
-                raise DatasetError("INTEGRITY", f"{gname} 缺少声明列：{missing_cols}")
-            _write_verified_part(
-                p_path,
-                built,
-                declared,
-                anchor_order_sha256=anchors.order_sha256,
-                manifest_sha256=str(version.manifest_sha256),
-                time_policy=eff_policy,
-                op_hash=op_hash,
-            )
-            built_parts[gname] = (p_path, op_hash, declared)
-            if mat is not None:
-                for j, c in enumerate(kept):
-                    mat[:, col_offset + j] = built[c].to_numpy(dtype=np.float32, copy=False)
-                col_offset += len(kept)
-            recomputed_groups.append(gname)
-            del built
-            ctx.release_derived_if_unused(remaining_groups)
-            _clear_version_cache(version)
-            gc.collect()
-            pa.default_memory_pool().release_unused()
-            if sys.platform.startswith("linux"):
-                with suppress(Exception):
-                    ctypes.CDLL("libc.so.6").malloc_trim(0)
+            frame = part.build(ctx, origin)
+            recomputed_groups.append(part.name)
+        built_parts[part.name] = part
+        if mat is not None:
+            for j, c in enumerate(part.kept):
+                mat[:, col_offset + j] = frame[c].to_numpy(dtype=np.float32, copy=False)
+            col_offset += len(part.kept)
+        del frame
+        if ctx is not None:
+            ctx.release_derived_if_unused({later.name for later in active_parts[idx_g + 1 :]})
+            release_memory(ctx.version)
+    return mat, dict(ctx.report) if ctx is not None else {}, cached_groups, recomputed_groups
 
-    if mat is not None and all_cols:
-        X = pd.DataFrame(mat, index=anchors.frame.index, columns=all_cols, copy=False)
-    else:
-        X = pd.DataFrame(index=anchors.frame.index)
-    group_reports = dict(ctx.report) if ctx is not None else {}
-    del mat, ctx
-    gc.collect()
-    pa.default_memory_pool().release_unused()
-    if sys.platform.startswith("linux"):
-        with suppress(Exception):
-            ctypes.CDLL("libc.so.6").malloc_trim(0)
+
+def _materialize_features(
+    version: Any,
+    stores: Stores,
+    active_parts: Sequence[GroupPart],
+    all_cols: list[str],
+    settings: dict[str, Any],
+    *,
+    beside: Beside | None,
+    saved_stores: Path | None,
+    return_matrix: bool,
+    _emit: Callable[[str, str, int, int], None],
+    _check_cancel: Callable[[], None],
+) -> tuple[pd.DataFrame, dict[str, Any], list[str], list[str]]:
+    anchors = stores.anchors
+    policy = settings["time_policy"]
+    origin = PartOrigin(len(anchors.frame), anchors.order_sha256, str(version.manifest_sha256), policy)
+    elsewhere: dict[str, Future[Any]] = {}
+    if beside is not None and saved_stores is not None and active_parts and beside.process.open:
+        elsewhere = build_beside(
+            beside.process,
+            active_parts,
+            origin,
+            view=PublicSecFilings if isinstance(version, PublicSecFilings) else _as_it_is,
+            stores_dir=saved_stores,
+            settings=settings,
+        )
+        beside.then(saved_stores)
+    with _issuers_ahead(version, stores, active_parts, policy, beside=beside is not None and beside.process.open):
+        mat, group_reports, cached_groups, recomputed_groups = _materialize_parts(
+            partial(GroupBuildContext, version=version, stores=stores, **settings),
+            origin,
+            active_parts,
+            elsewhere,
+            return_matrix=return_matrix,
+            _check_cancel=_check_cancel,
+            _emit=_emit,
+        )
+    X = (
+        pd.DataFrame(mat, index=anchors.frame.index, columns=all_cols, copy=False)
+        if mat is not None and active_parts
+        else pd.DataFrame(index=anchors.frame.index)
+    )
+    del mat
+    release_memory(version)
     return X, group_reports, cached_groups, recomputed_groups
 
 
@@ -1241,7 +1139,7 @@ def _materialize_labels(
         tmp_y.replace(labels_path)
         if cat_cols:
             del y_serializable
-        _clear_version_cache(version)
+        clear_version_cache(version)
         gc.collect()
         pa.default_memory_pool().release_unused()
     return y_df
@@ -1275,6 +1173,7 @@ def materialize(
     _preloaded_event_store: EventStore | None = None,
     _preloaded_macro_store: Any | None = None,
     _preloaded_anchors: Anchors | None = None,
+    _beside: Beside | None = None,
 ) -> MaterializedDataset:
     """Materialize Stores and features; explicit next_session enables a forecast-only final anchor.
 
@@ -1346,6 +1245,7 @@ def materialize(
     cal_sessions = [d for d in version.calendar if clocks.day(d) <= max_d] if max_d is not None else version.calendar
     cal = _candidates.calendar(version, cal_sessions, next_session=next_d)
     dedup_dropped = 0
+    stores_saved = False
     (use_preloaded_price, use_preloaded_macro, use_preloaded_fund, use_preloaded_event, use_preloaded_anchors) = (
         _compatible_stores(
             cal,
@@ -1372,6 +1272,7 @@ def materialize(
         _emit("building_stores", "cache_hit", 5, 5)
         stores = Stores.load(stores_dir, mmap=True)
         anchors = stores.anchors
+        stores_saved = True
     else:
         if use_preloaded_price:
             assert _preloaded_price_store is not None
@@ -1430,40 +1331,33 @@ def materialize(
             # Write anchors last so anchors.meta.json acts as the atomic cache-complete marker.
             anchors.save(stores_dir)
             del pstore, fstore, estore, mstore, anchors, stores
-            _clear_version_cache(version)
-            gc.collect()
-            pa.default_memory_pool().release_unused()
-            if sys.platform.startswith("linux"):
-                with suppress(Exception):
-                    ctypes.CDLL("libc.so.6").malloc_trim(0)
+            release_memory(version)
             stores = Stores.load(stores_dir, mmap=True)
             anchors = stores.anchors
+            stores_saved = True
 
     if max_d is not None:
         stores.assert_cutoff(max_d)
 
     exclude_set = {str(c) for c in (recipe.get("exclude_columns") or ())}
-    active_specs, all_cols, part_paths, declared_by_group, ordered_groups = _feature_group_plan(
+    active_parts, all_cols, part_paths, declared_by_group, ordered_groups = _feature_group_plan(
         recipe,
         sec_clock,
         parts_dir,
         exclude_set,
     )
-    with _issuers_ahead(version, stores, active_specs if compute_features else (), eff_policy):
-        X, group_reports, cached_groups, recomputed_groups = _materialize_parts(
-            version,
-            stores,
-            anchors,
-            active_specs=active_specs,
-            all_cols=all_cols,
-            compute_features=compute_features,
-            return_matrix=return_matrix,
-            eff_policy=eff_policy,
-            bench_id=bench_id,
-            horizons=horizons,
-            _check_cancel=_check_cancel,
-            _emit=_emit,
-        )
+    X, group_reports, cached_groups, recomputed_groups = _materialize_features(
+        version,
+        stores,
+        active_parts if compute_features else [],
+        all_cols,
+        {"time_policy": eff_policy, "benchmark_id": bench_id, "horizons": horizons},
+        beside=_beside,
+        saved_stores=stores_dir if stores_saved else None,
+        return_matrix=return_matrix,
+        _check_cancel=_check_cancel,
+        _emit=_emit,
+    )
 
     y_df: pd.DataFrame | None = None
     if include_labels and "daily_returns" in _candidates.families(version):
