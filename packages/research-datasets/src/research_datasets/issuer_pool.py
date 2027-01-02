@@ -21,12 +21,13 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Self
 
+from . import process_memory
+
 LOGGER = logging.getLogger(__name__)
 
 ISSUERS_PER_TASK = 32
-# What one process holds at its peak, and what the caller itself may still grow by.
+# What one process holds at its peak.
 WORKER_MIB = 700
-RESERVE_MIB = 2560
 # With less than this left, a process gives its next batch back to the caller instead of starting it.
 LOWEST_MIB = 1536
 
@@ -35,46 +36,18 @@ _version: Any = None
 _ahead: dict[str, list[tuple[Future[Any], Hashable, frozenset[str]]]] = {}
 
 
-def _cgroup_free_bytes(root: Path) -> int | None:
-    """What the container may still allocate: its limit less what the kernel cannot drop. None without a limit."""
-    try:
-        limit = int((root / "memory.max").read_text())
-    except (OSError, ValueError):  # no such counter outside a container, `max` without a limit
-        return None
-    try:
-        rows = dict(line.split() for line in (root / "memory.stat").read_text().splitlines())
-        held = int(rows["anon"]) + int(rows["shmem"]) + int(rows["kernel"]) - int(rows["slab_reclaimable"])
-    except (OSError, KeyError, ValueError):
-        return 0
-    return limit - held
-
-
-def free_memory_mib(*, meminfo: Path = Path("/proc/meminfo"), cgroup: Path = Path("/sys/fs/cgroup")) -> int:
-    """Memory this process could still use, 0 where the system does not say."""
-    try:
-        fields = dict(line.split(":", 1) for line in meminfo.read_text().splitlines())
-        free = int(fields["MemAvailable"].split()[0]) * 1024
-    except (OSError, KeyError, ValueError):
-        return 0
-    limited = _cgroup_free_bytes(cgroup)
-    return max(0, free if limited is None else min(free, limited)) // 2**20
-
-
-def worker_count(tasks: int, *, beside_mib: int = 0) -> int:
+def worker_count(tasks: int) -> int:
     """Processes worth starting for ``tasks``: one core stays with the caller, and memory decides the rest.
 
-    Another process of the caller's may still grow to ``beside_mib``. It takes no core from these: the caller mostly
-    waits for them while they run. A process that was started for a caller starts none itself: the caller counted on
-    that.
+    A process that was started for a caller starts none itself: the caller counted on that. A daemon may not have any.
     """
-    if _version is not None:
+    if _version is not None or multiprocessing.current_process().daemon:
         return 0
     try:
         cores = len(os.sched_getaffinity(0))
     except AttributeError:
         cores = os.cpu_count() or 1
-    memory = free_memory_mib() - RESERVE_MIB - beside_mib
-    return max(0, min(cores - 1, tasks // 2, memory // WORKER_MIB))
+    return max(0, min(cores - 1, tasks // 2, process_memory.memory_to_share_mib() // WORKER_MIB))
 
 
 def _leave_with(parent: int) -> None:
@@ -103,7 +76,7 @@ def opened_version() -> Any:
 def _run(task: Callable[..., Any], ciks: Sequence[str], fixed: dict[str, Any]) -> Any:
     import pyarrow as pa
 
-    if free_memory_mib() < LOWEST_MIB:
+    if process_memory.free_memory_mib() < LOWEST_MIB:
         raise MemoryError("the memory left belongs to the caller")
     try:
         return task(_version, ciks, **fixed)
@@ -117,13 +90,14 @@ def _run(task: Callable[..., Any], ciks: Sequence[str], fixed: dict[str, Any]) -
 class IssuerPool:
     """Runs ``task(version, ciks, **fixed)`` for batches of issuers; with no processes, here and now."""
 
-    def __init__(self, version: Any, issuers: int, *, beside_mib: int = 0) -> None:
+    def __init__(self, version: Any, issuers: int) -> None:
         self._version = version
         self._executor: ProcessPoolExecutor | None = None
         self._failed = False
         self._directory = ""
         self._running: list[Future[Any]] = []
-        workers = worker_count(issuers // ISSUERS_PER_TASK, beside_mib=beside_mib)
+        self._claimed_mib = 0
+        workers = worker_count(issuers // ISSUERS_PER_TASK)
         if workers < 2:
             return
         try:
@@ -134,6 +108,7 @@ class IssuerPool:
                 initializer=open_version,
                 initargs=(payload, os.getpid()),
             )
+            self._claimed_mib = workers * WORKER_MIB
         except (OSError, TypeError, AttributeError, pickle.PicklingError, NotImplementedError) as err:
             LOGGER.info("issuers stay in one process: %s", type(err).__name__)
 
@@ -151,6 +126,11 @@ class IssuerPool:
     @property
     def parallel(self) -> bool:
         return self._executor is not None and not self._failed
+
+    @property
+    def claimed_mib(self) -> int:
+        """What its processes may still grow to, while they have calls of ``derive_ahead`` left."""
+        return 0 if all(future.done() for future in self._running) else self._claimed_mib
 
     def _submit(self, task: Callable[..., Any], ciks: Sequence[str], fixed: dict[str, Any]) -> Future[Any] | None:
         if self._executor is None or self._failed:

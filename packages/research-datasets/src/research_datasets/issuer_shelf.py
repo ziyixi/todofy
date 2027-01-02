@@ -38,6 +38,7 @@ REPLAY_MODULES = (
     "fundamentals_derived.py",
     "issuer_pool.py",
     "issuer_shelf.py",
+    "process_memory.py",
     "provenance.py",
     "surrogates.py",
 )

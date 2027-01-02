@@ -40,6 +40,7 @@ py_library(
         "ml_publish.py",
         "panels.py",
         "price_reader.py",
+        "process_memory.py",
         "provenance.py",
         "raw_diagnostics.py",
         "reactions.py",

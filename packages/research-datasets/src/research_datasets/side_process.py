@@ -14,10 +14,9 @@ import os
 import pickle
 from collections.abc import Callable
 from concurrent.futures import Future, ProcessPoolExecutor
-from concurrent.futures.process import BrokenProcessPool
 from typing import Any, Self
 
-from . import issuer_pool
+from . import issuer_pool, process_memory
 
 LOGGER = logging.getLogger(__name__)
 
@@ -37,18 +36,23 @@ def once(name: str, make: Callable[[], Any]) -> Any:
 
 
 def _run(task: Callable[..., Any], fixed: dict[str, Any]) -> Any:
-    if issuer_pool.free_memory_mib() < issuer_pool.LOWEST_MIB:
+    version = issuer_pool.opened_version()
+    growth = max(PROCESS_MIB - process_memory.own_memory_mib(), 0)
+    if process_memory.free_memory_mib() < process_memory.SPARE_MIB + growth:
+        # The caller does it then, and needs what was kept here for the next call.
+        _kept.clear()
+        process_memory.release_memory(version)
         raise MemoryError("the memory left belongs to the caller")
-    return task(issuer_pool.opened_version(), **fixed)
+    return task(version, **fixed)
 
 
 class SideProcess:
-    """Runs ``task(version, **fixed)`` one after the other next to the caller; without the memory for it, not at all."""
+    """Runs ``task(version, **fixed)`` one after the other next to the caller, from ``start`` on."""
 
     def __init__(self, version: Any) -> None:
         self._version = version
         self._executor: ProcessPoolExecutor | None = None
-        self._asked = False
+        self._failed = False
 
     def __enter__(self) -> Self:
         return self
@@ -62,13 +66,15 @@ class SideProcess:
             self._executor.shutdown(wait=True, cancel_futures=True)
             self._executor = None
 
-    @property
-    def open(self) -> bool:
-        """Whether there is such a process; the first time it is asked, the memory left decides."""
-        if not self._asked:
-            self._asked = True
+    def start(self, *, claimed_mib: int = 0) -> bool:
+        """Whether there is such a process, now that it is asked for.
+
+        It needs a core and its memory, beside the ``claimed_mib`` that others may still take. Without them there is
+        none yet, and the caller asks again later. A daemon may not have any.
+        """
+        if self._executor is None and not self._failed and not multiprocessing.current_process().daemon:
             cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-            if cores > 2 and issuer_pool.free_memory_mib() >= issuer_pool.RESERVE_MIB + PROCESS_MIB:
+            if cores > 2 and process_memory.memory_to_share_mib() - claimed_mib >= PROCESS_MIB:
                 self._start()
         return self._executor is not None
 
@@ -81,14 +87,18 @@ class SideProcess:
                 initargs=(pickle.dumps(self._version), os.getpid()),
             )
         except (OSError, TypeError, AttributeError, pickle.PicklingError, NotImplementedError) as err:
+            self._failed = True
             LOGGER.info("everything stays in one process: %s", type(err).__name__)
 
     def submit(self, task: Callable[..., Any], **fixed: Any) -> Future[Any] | None:
-        if not self.open or self._executor is None:
+        if self._executor is None:
             return None
         try:
             return self._executor.submit(_run, task, fixed)
-        except (OSError, BrokenProcessPool) as err:
+        except (OSError, RuntimeError) as err:  # a process that died is a RuntimeError, a thread that cannot start too
+            # What stopped this process from starting stops the next one too.
+            self._executor.shutdown(wait=False, cancel_futures=True)
+            self._executor, self._failed = None, True
             LOGGER.warning("side process not available: %s", type(err).__name__)
             return None
 

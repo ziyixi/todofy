@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-import ctypes
-import gc
 import json
 import os
-import sys
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future
-from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -22,24 +18,9 @@ import pyarrow.parquet as pq
 
 from . import side_process
 from .client import DatasetError
-from .feature_groups import FEATURE_GROUPS, STANDALONE_GROUPS, GroupBuildContext, ensure_builtin_groups_loaded
+from .feature_groups import FEATURE_GROUPS, STANDALONE_GROUPS, GroupBuildContext, all_built_in
+from .process_memory import release_memory
 from .stores import Stores
-
-
-def clear_version_cache(version: Any) -> None:
-    clear_fn = getattr(version, "clear_cache", None)
-    if callable(clear_fn):
-        clear_fn()
-
-
-def release_memory(version: Any) -> None:
-    """Give back what the last step read and freed, to the system too."""
-    clear_version_cache(version)
-    gc.collect()
-    pa.default_memory_pool().release_unused()
-    if sys.platform.startswith("linux"):
-        with suppress(Exception):
-            ctypes.CDLL("libc.so.6").malloc_trim(0)
 
 
 class PartOrigin(NamedTuple):
@@ -130,31 +111,56 @@ def _build(
 def _open_context(
     version: Any, *, view: Callable[[Any], Any], stores_dir: Path, settings: Mapping[str, Any]
 ) -> GroupBuildContext:
-    ensure_builtin_groups_loaded()
     return GroupBuildContext(version=view(version), stores=Stores.load(stores_dir, mmap=True), **settings)
 
 
-def build_beside(
-    beside: side_process.SideProcess,
-    parts: Sequence[GroupPart],
-    origin: PartOrigin,
-    *,
-    view: Callable[[Any], Any],
-    stores_dir: Path,
-    settings: Mapping[str, Any],
-) -> dict[str, Future[Any]]:
-    """Hand the groups that stand alone to the side process, which opens the saved stores for them.
+class StandaloneParts:
+    """The groups that stand alone: built by the side process from the moment it can be started.
 
-    ``view`` makes of the process's dataset the version that the caller builds with.
+    ``view`` makes of the process's dataset the version that the caller builds with. ``stores_dir`` holds the saved
+    stores, which the process opens. A build with groups that the caller registered itself stays in one process, since
+    the other one would not know them.
     """
-    waiting = {part.name: part for part in parts if not part.path.is_file()}
-    open_context = partial(_open_context, view=view, stores_dir=stores_dir, settings=dict(settings))
-    handed: dict[str, Future[Any]] = {}
-    for name in STANDALONE_GROUPS:
-        if name in waiting:
-            future = beside.submit(
-                _build, part=waiting[name], origin=origin, open_context=open_context, name=str(stores_dir)
+
+    def __init__(
+        self,
+        beside: Beside | None,
+        parts: Sequence[GroupPart],
+        origin: PartOrigin,
+        *,
+        view: Callable[[Any], Any],
+        stores_dir: Path | None,
+        settings: Mapping[str, Any],
+    ) -> None:
+        self._beside = beside
+        self._parts = {part.name: part for part in parts}
+        self._origin = origin
+        self._view = view
+        self._stores_dir = stores_dir
+        self._settings = dict(settings)
+        self._handed: dict[str, Future[Any]] = {}
+
+    def hand_over(self, *, claimed_mib: int = 0) -> None:
+        """Give the process everything not built yet, once: when the memory that others leave is enough for it."""
+        if self._beside is None or self._stores_dir is None or not self._parts or not all_built_in(self._parts):
+            return
+        process, then = self._beside
+        if not process.start(claimed_mib=claimed_mib):
+            return
+        self._beside = None
+        open_context = partial(_open_context, view=self._view, stores_dir=self._stores_dir, settings=self._settings)
+        for name in STANDALONE_GROUPS:
+            part = self._parts.get(name)
+            if part is None or part.path.is_file():
+                continue
+            future = process.submit(
+                _build, part=part, origin=self._origin, open_context=open_context, name=str(self._stores_dir)
             )
             if future is not None:
-                handed[name] = future
-    return handed
+                self._handed[name] = future
+        then(self._stores_dir)
+
+    def built(self, name: str) -> bool:
+        """Whether the process built it. What it has not begun is the caller's after this."""
+        done, _ = side_process.settle(self._handed.pop(name, None))
+        return done

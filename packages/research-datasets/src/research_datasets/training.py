@@ -1091,7 +1091,6 @@ def _prospective_tail(
 
 def _prospective_tail_beside(dataset: Any, *, stores_dir: Path, settings: Mapping[str, Any]) -> TailParts | None:
     """The same in the side process, from the stores on disk."""
-    ensure_builtin_groups_loaded()
     stores = side_process.once(f"tail {stores_dir}", partial(Stores.load, stores_dir, mmap=True))
     return _prospective_tail(dataset, stores, **settings)
 

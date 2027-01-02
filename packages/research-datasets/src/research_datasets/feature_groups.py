@@ -7,7 +7,7 @@ import gc
 import hashlib
 import inspect
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -69,6 +69,7 @@ class FeatureGroupSpec:
 
 
 FEATURE_GROUPS: dict[str, FeatureGroupSpec] = {}
+_BUILT_IN: dict[str, FeatureGroupSpec] = {}
 
 
 # Groups that another one computes too, to blend them in.
@@ -126,6 +127,17 @@ def register_feature_group(
 def ensure_builtin_groups_loaded() -> None:
     """Import built-in group modules so ``FEATURE_GROUPS`` is fully populated."""
     from . import groups as _groups  # noqa: F401
+
+    if not _BUILT_IN:
+        _BUILT_IN.update(FEATURE_GROUPS)
+
+
+def all_built_in(names: Iterable[str]) -> bool:
+    """Whether a process that only imports the package has the same groups under these names.
+
+    A caller may have registered groups of its own, also in the place of a built-in one.
+    """
+    return all(name in _BUILT_IN and FEATURE_GROUPS.get(name) is _BUILT_IN[name] for name in names)
 
 
 def group_columns(name: str, params: Mapping[str, Any] | None = None) -> tuple[str, ...]:

@@ -8,7 +8,6 @@ import json
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import Future
 from dataclasses import dataclass, field
 from datetime import date
 from functools import partial
@@ -23,7 +22,7 @@ import pyarrow.parquet as pq
 import yaml
 
 from . import candidates as _candidates
-from . import clocks, issuer_pool, side_process
+from . import clocks, issuer_pool
 from . import fundamentals_derived as _fund
 from . import labels as _labels
 from . import valuation as _valuation
@@ -39,8 +38,9 @@ from .feature_groups import (
     ensure_builtin_groups_loaded,
     group_columns,
 )
-from .group_parts import Beside, GroupPart, PartOrigin, build_beside, clear_version_cache, release_memory
+from .group_parts import Beside, GroupPart, PartOrigin, StandaloneParts
 from .panels import _return_inputs, _series
+from .process_memory import clear_version_cache, release_memory
 from .stores import (
     Anchors,
     EventStore,
@@ -960,8 +960,6 @@ def _issuers_ahead(
     stores: Stores,
     active_parts: Sequence[GroupPart],
     eff_policy: str,
-    *,
-    beside: bool,
 ) -> issuer_pool.IssuerPool:
     """Processes that derive the statement states the groups still to build will read, while others are built."""
     to_build = {part.name for part in active_parts if not part.path.is_file()}
@@ -976,7 +974,7 @@ def _issuers_ahead(
             if str(record.get("asset_id") or "") in used and str(record.get("cik") or "").strip().isdigit()
         }
     )
-    pool = issuer_pool.IssuerPool(version, len(ciks), beside_mib=side_process.PROCESS_MIB if beside else 0)
+    pool = issuer_pool.IssuerPool(version, len(ciks))
     view_sets = [
         tuple(_fund.DEFAULT_VIEWS),
         *(_valuation.STATE_VIEW_SETS if wanted - {"fundamentals_pit", "fundamental_quality"} else ()),
@@ -1004,13 +1002,14 @@ def _materialize_parts(
     context: Callable[[], GroupBuildContext],
     origin: PartOrigin,
     active_parts: Sequence[GroupPart],
-    elsewhere: Mapping[str, Future[None]],
+    standalone: StandaloneParts,
+    pool: issuer_pool.IssuerPool,
     *,
     return_matrix: bool,
     _emit: Callable[[str, str, int, int], None],
     _check_cancel: Callable[[], None],
 ) -> tuple[np.ndarray | None, dict[str, Any], list[str], list[str]]:
-    """Build every part that is not there yet; ``elsewhere`` are those that the side process may have built."""
+    """Build every part that is not there yet; the side process may have built the standalone ones."""
     ctx: GroupBuildContext | None = None
     cached_groups: list[str] = []
     recomputed_groups: list[str] = []
@@ -1027,7 +1026,9 @@ def _materialize_parts(
     for idx_g, part in enumerate(active_parts):
         _check_cancel()
         _emit("building_features", part.name, idx_g + 1, len(active_parts))
-        built_elsewhere, _ = side_process.settle(elsewhere.get(part.name))
+        # The issuers come first: what the pool derives holds up the groups that take longest.
+        standalone.hand_over(claimed_mib=pool.claimed_mib)
+        built_elsewhere = standalone.built(part.name)
         if part.path.is_file():
             frame = part.read(origin, part.kept if return_matrix else ())
             (recomputed_groups if built_elsewhere else cached_groups).append(part.name)
@@ -1044,7 +1045,8 @@ def _materialize_parts(
             col_offset += len(part.kept)
         del frame
         if ctx is not None:
-            ctx.release_derived_if_unused({later.name for later in active_parts[idx_g + 1 :]})
+            to_build = {later.name for later in active_parts[idx_g + 1 :] if not later.path.is_file()}
+            ctx.release_derived_if_unused(to_build)
             release_memory(ctx.version)
     return mat, dict(ctx.report) if ctx is not None else {}, cached_groups, recomputed_groups
 
@@ -1065,30 +1067,29 @@ def _materialize_features(
     anchors = stores.anchors
     policy = settings["time_policy"]
     origin = PartOrigin(len(anchors.frame), anchors.order_sha256, str(version.manifest_sha256), policy)
-    elsewhere: dict[str, Future[Any]] = {}
-    if beside is not None and saved_stores is not None and active_parts and beside.process.open:
-        elsewhere = build_beside(
-            beside.process,
-            active_parts,
-            origin,
-            view=PublicSecFilings if isinstance(version, PublicSecFilings) else _as_it_is,
-            stores_dir=saved_stores,
-            settings=settings,
-        )
-        beside.then(saved_stores)
-    with _issuers_ahead(version, stores, active_parts, policy, beside=beside is not None and beside.process.open):
+    standalone = StandaloneParts(
+        beside,
+        active_parts,
+        origin,
+        view=PublicSecFilings if isinstance(version, PublicSecFilings) else _as_it_is,
+        stores_dir=saved_stores,
+        settings=settings,
+    )
+    with _issuers_ahead(version, stores, active_parts, policy) as pool:
         mat, group_reports, cached_groups, recomputed_groups = _materialize_parts(
             partial(GroupBuildContext, version=version, stores=stores, **settings),
             origin,
             active_parts,
-            elsewhere,
+            standalone,
+            pool,
             return_matrix=return_matrix,
             _check_cancel=_check_cancel,
             _emit=_emit,
         )
+    standalone.hand_over()  # what follows the groups, if there was no memory for it before
     X = (
         pd.DataFrame(mat, index=anchors.frame.index, columns=all_cols, copy=False)
-        if mat is not None and active_parts
+        if mat is not None and all_cols
         else pd.DataFrame(index=anchors.frame.index)
     )
     del mat

@@ -1462,32 +1462,20 @@ def _crypto_latest_value(
     """Strictly causal latest finite observation with ``avail_ns <= decision_ns`` and date bounds."""
     if prep is None or decision_ns == NAT or len(prep.avail_ns) == 0:
         return float("nan")
-    mask = prep.avail_ns <= decision_ns
-    if not mask.any():
-        return float("nan")
-    idxs = np.flatnonzero(mask)
-    best_date: date | None = None
-    best_val = float("nan")
-    # Rows in _PreparedSeries are ordered by (_day, _seq, _eff_ns); iterating keeps latest seq per day.
-    for idx in idxs.tolist():
-        d_cur = prep.dates[idx]
-        if exact_obs_date is not None and d_cur != exact_obs_date:
+    earliest = max((d for d in (exact_obs_date, min_obs_date) if d is not None), default=date.min)
+    latest = min((d for d in (exact_obs_date, max_obs_date) if d is not None), default=date.max)
+    # Rows in _PreparedSeries are ordered by (_day, _seq, _eff_ns): going back, the first usable one is the latest.
+    for idx in np.flatnonzero(prep.avail_ns <= decision_ns)[::-1]:
+        found = prep.dates[idx]
+        if found < earliest:
+            break
+        value = float(prep.values[idx])
+        if found > latest or not math.isfinite(value) or value <= 0.0:
             continue
-        if max_obs_date is not None and d_cur > max_obs_date:
-            continue
-        if min_obs_date is not None and d_cur < min_obs_date:
-            continue
-        v_cur = float(prep.values[idx])
-        if not math.isfinite(v_cur) or v_cur <= 0.0:
-            continue
-        if best_date is None or d_cur >= best_date:
-            best_date = d_cur
-            best_val = v_cur
-    if best_date is None:
-        return float("nan")
-    if max_age_ref is not None and max_age_days is not None and (max_age_ref - best_date).days > max_age_days:
-        return float("nan")
-    return best_val
+        if max_age_ref is not None and max_age_days is not None and (max_age_ref - found).days > max_age_days:
+            break
+        return value
+    return float("nan")
 
 
 def _build_crypto_macro_columns(
