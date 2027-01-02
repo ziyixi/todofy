@@ -102,8 +102,8 @@
       "state": "converged"
     },
     "private": {
-      "desired": "78ae430463eb68e28fce17c33d043bd94babe508",
-      "observed": "914efb4a5db9dab0aca14b6ded399e5937949737",
+      "desired": "d04d2efc593cbdb1408bfb6ce30cf775d3ea2c32",
+      "observed": "78ae430463eb68e28fce17c33d043bd94babe508",
       "state": "due"
     },
     "recall": {
@@ -161,14 +161,14 @@
   "failures": {},
   "format": "deploy-desired-v1",
   "green": {
-    "id": 53232001158,
-    "run": "https://github.com/ziyixi/todofy/actions/runs/53232001158",
-    "source": "78ae430463eb68e28fce17c33d043bd94babe508",
-    "tree": "edc2670ca7a32e19a4ec32c23a56e8cc6118ca5e"
+    "id": 53244953804,
+    "run": "https://github.com/ziyixi/todofy/actions/runs/53244953804",
+    "source": "d04d2efc593cbdb1408bfb6ce30cf775d3ea2c32",
+    "tree": "82df4e52bb94fa6a10123117d57f5381f1cb0440"
   },
   "holds": [],
   "retried": {},
-  "run": 53232950345,
+  "run": 53245053840,
   "units": {
     "api": {
       "kind": "worker",
@@ -338,10 +338,10 @@
       "source": "8e5ff0d74404b75ef74eca260fb3f5727721b96b"
     },
     "private": {
-      "gitlink": "9155c49a3fb21bdef766261e96c3c3ced3efe560",
+      "gitlink": "9d96b86974591ed77bc6b6a5a3d6c48d5e294bba",
       "kind": "private",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/53232001158",
-      "source": "78ae430463eb68e28fce17c33d043bd94babe508"
+      "run": "https://github.com/ziyixi/todofy/actions/runs/53244953804",
+      "source": "d04d2efc593cbdb1408bfb6ce30cf775d3ea2c32"
     },
     "recall": {
       "check": {
