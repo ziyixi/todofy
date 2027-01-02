@@ -5,9 +5,11 @@ from __future__ import annotations
 import tempfile
 import unittest
 import warnings
+from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest import mock
 
 import numpy as np
@@ -38,6 +40,8 @@ GROUPS = (
     "stock_macro_interactions",
     "peer_spillover",
 )
+# Stands in for the stores and the context, of which a builder reads only a few fields.
+Stub: Any = SimpleNamespace
 
 
 def _prices(rng: np.random.Generator) -> PriceStore:
@@ -62,7 +66,7 @@ def _prices(rng: np.random.Generator) -> PriceStore:
     return PriceStore(data, assets=[f"a{i}" for i in range(N_ASSETS)], sessions=SESSIONS, benchmark_idx=BENCHMARK)
 
 
-def _context(benchmark_idx: int = BENCHMARK) -> SimpleNamespace:
+def _context(benchmark_idx: int = BENCHMARK) -> Any:
     rng = np.random.default_rng(11)
     prices = _prices(rng)
     prices.benchmark_idx = benchmark_idx
@@ -91,7 +95,7 @@ def _context(benchmark_idx: int = BENCHMARK) -> SimpleNamespace:
     per_asset = 12
     event_days = rng.integers(0, len(SESSIONS), N_ASSETS * per_asset)
     closes = pd.to_datetime(pd.Series(SESSIONS), utc=True).dt.as_unit("ns").astype("int64").to_numpy()
-    events = SimpleNamespace(
+    events = Stub(
         kinds=["officer_director_change", "bankruptcy", "shelf_registration", "merger_proxy", "other"],
         asset_offsets=np.arange(0, len(event_days) + 1, per_asset),
         source_id=np.zeros(len(event_days), dtype=np.int8),
@@ -102,15 +106,15 @@ def _context(benchmark_idx: int = BENCHMARK) -> SimpleNamespace:
     stores = Stores(
         anchors=Anchors(frame, "", prices.assets, tuple(SESSIONS), "public_reconstructed", "weekly"),
         prices=prices,
-        fundamentals=SimpleNamespace(snap_offsets=np.zeros(1, dtype=np.int64)),
+        fundamentals=Stub(snap_offsets=np.zeros(1, dtype=np.int64)),
         events=events,
-        macro=SimpleNamespace(
+        macro=Stub(
             data=np.abs(rng.normal(1, 0.1, (len(SESSIONS), len(macro_columns)))).astype(np.float32),
             columns=macro_columns,
             sessions=SESSIONS,
         ),
     )
-    return SimpleNamespace(
+    return Stub(
         stores=stores,
         families=frozenset(),
         version=None,
@@ -127,7 +131,7 @@ class AssetBlockTests(unittest.TestCase):
         industry = mock.patch.object(
             signals,
             "_industry",
-            SimpleNamespace(
+            Stub(
                 industry=lambda _v, samples, **_k: pd.DataFrame(
                     {"ff12": [f"I{int(a[1:]) % 3}" if a[1:].isdigit() else "" for a in samples["asset_id"]]}
                 )
@@ -163,7 +167,7 @@ class AssetBlockTests(unittest.TestCase):
     def test_a_builder_never_holds_more_than_a_block(self) -> None:
         seen: list[int] = []
 
-        def build(ctx: SimpleNamespace, _params: dict) -> pd.DataFrame:
+        def build(ctx: Any, _params: Mapping[str, Any]) -> pd.DataFrame:
             seen.append(len(ctx.stores.prices.data))
             return pd.DataFrame({"x": ctx.stores.anchors.frame["asset_idx"].to_numpy()})
 
