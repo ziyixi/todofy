@@ -1179,7 +1179,8 @@ def _fund_part(version: Any, ciks: Sequence[str], *, time_policy: str, max_ns: i
             values.append(mat)
 
         if versions:
-            _replay_by_instant(cik, versions, cur_snap_day, split_fn, _on_snapshot)
+            split_days = [ex_d for ex_d, _ in raw_splits]
+            _replay_by_instant(cik, versions, cur_snap_day, split_fn, _on_snapshot, split_days=split_days)
         snapshots.append(len(epochs) - before)
     return _FundPart(
         snapshots=snapshots,
@@ -1199,6 +1200,8 @@ def _replay_by_instant(
     day_box: list[date | None],
     split_fn: Any,
     on_snapshot: Callable[..., None],
+    *,
+    split_days: Sequence[date],
 ) -> None:
     """Feed an issuer's facts to the state machine, all facts of one instant together."""
     versions.sort(key=lambda v: (v.available_ns, v.observation_sequence))
@@ -1214,14 +1217,19 @@ def _replay_by_instant(
         snapshot_callback=on_snapshot,
         update_ledger=False,
     )
-    idx = 0
+    idx = splits_seen = 0
     total_v = len(versions)
     while idx < total_v:
         epoch_ns = int(versions[idx].available_ns)
         end_idx = idx + 1
         while end_idx < total_v and int(versions[end_idx].available_ns) == epoch_ns:
             end_idx += 1
-        day_box[0] = pd.Timestamp(epoch_ns, unit="ns", tz="UTC").tz_convert(clocks.NEW_YORK).date()
+        day = pd.Timestamp(epoch_ns, unit="ns", tz="UTC").tz_convert(clocks.NEW_YORK).date()
+        day_box[0] = day
+        splits_known = sum(ex_d <= day for ex_d in split_days)
+        if splits_known != splits_seen:
+            machine.forget()  # ``split_fn`` counts the splits up to this day, so it answers differently from here on.
+            splits_seen = splits_known
         machine._apply_batch(versions[idx:end_idx], epoch_ns)
         idx = end_idx
 

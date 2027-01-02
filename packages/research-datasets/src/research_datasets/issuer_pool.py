@@ -14,7 +14,7 @@ import os
 import pickle
 import threading
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Hashable, Iterator, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import suppress
@@ -31,8 +31,8 @@ RESERVE_MIB = 2560
 LOWEST_MIB = 1536
 
 _version: Any = None
-# State timelines being derived in the background, by the cache directory they are written to.
-_ahead: dict[str, list[tuple[Future[Any], tuple[str, ...], frozenset[str]]]] = {}
+# What is being derived in the background, by the cache directory it is written to.
+_ahead: dict[str, list[tuple[Future[Any], Hashable, frozenset[str]]]] = {}
 
 
 def _cgroup_free_bytes(root: Path) -> int | None:
@@ -163,35 +163,34 @@ class IssuerPool:
 
     def derive_ahead(
         self,
-        task: Callable[..., Any],
         ciks: Sequence[str],
         directory: Path | None,
-        view_sets: Sequence[tuple[str, ...]],
-        **fixed: Any,
+        tasks: Sequence[tuple[Hashable, Callable[..., Any], dict[str, Any]]],
     ) -> None:
-        """Fill the state cache in ``directory`` while the caller goes on with other work; the pool's last task."""
+        """Fill the cache in ``directory`` while the caller goes on with other work; the pool's last calls.
+
+        Each of ``tasks`` is the name that ``settle`` waits for, the function and its arguments, in the order in which
+        the caller will need them.
+        """
         if self._executor is None or directory is None:
             return
         self._directory = str(directory)
         running = _ahead.setdefault(self._directory, [])
-        for views in view_sets:
+        for name, task, fixed in tasks:
             for start in range(0, len(ciks), ISSUERS_PER_TASK):
                 batch = list(ciks[start : start + ISSUERS_PER_TASK])
-                future = self._submit(task, batch, {**fixed, "views": views})
+                future = self._submit(task, batch, fixed)
                 if future is not None:
                     self._running.append(future)
-                    running.append((future, views, frozenset(batch)))
+                    running.append((future, name, frozenset(batch)))
         # The processes leave, and give their memory back, as soon as nothing is left to take.
         self._executor.shutdown(wait=False)
 
 
-def settle(directory: Path, views: Sequence[str] | None, ciks: Sequence[str]) -> None:
-    """Wait until no process is still deriving ``views`` of ``ciks``; what failed is left to the caller."""
-    running = _ahead.get(str(directory))
-    if not running or views is None:
-        return
-    key, wanted = tuple(views), set(ciks)
-    for future, their_views, batch in running:
-        if their_views == key and wanted & batch:
+def settle(directory: Path, name: Hashable, ciks: Sequence[str]) -> None:
+    """Wait until no process is still deriving ``name`` for ``ciks``; what failed is left to the caller."""
+    wanted = set(ciks)
+    for future, their_name, batch in _ahead.get(str(directory), ()):
+        if their_name == name and wanted & batch:
             with suppress(Exception):
                 future.result()

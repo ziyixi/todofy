@@ -26,6 +26,8 @@ from tests.test_stores_and_materialize import _nyse_sessions, _SyntheticVersion
 POLICY = "public_reconstructed"
 CIKS = [f"{i:010d}" for i in range(1, 7)]
 VIEWS = ("revenue_q", "cash_i")
+QUARTERS = ("revenue",)
+NO_FACTS = f"{99:010d}"
 
 
 def _facts() -> list[dict[str, Any]]:
@@ -64,8 +66,8 @@ def _out_of_memory_elsewhere(version: Any, ciks: Sequence[str], *, home: int) ->
     return list(ciks)
 
 
-def _naps(version: Any, ciks: Sequence[str], *, views: Sequence[str]) -> None:
-    del version, ciks, views
+def _naps(version: Any, ciks: Sequence[str]) -> None:
+    del version, ciks
     time.sleep(0.2)
 
 
@@ -84,24 +86,49 @@ class IssuerPoolTest(unittest.TestCase):
             material["manifest"]["dataset_id"] = "ds-ahead"
             with issuer_pool.IssuerPool(material, len(CIKS)) as pool:
                 pool.derive_ahead(
-                    derived.derive_states_ahead,
                     CIKS,
                     derived.state_cache_directory(material, time_policy=POLICY),
-                    [VIEWS],
-                    time_policy=POLICY,
+                    [
+                        (VIEWS, derived.derive_states_ahead, {"time_policy": POLICY, "views": VIEWS}),
+                        (
+                            derived.quarter_cache_name(QUARTERS),
+                            derived.derive_quarters_ahead,
+                            {"time_policy": POLICY, "concepts": QUARTERS},
+                        ),
+                    ],
                 )
                 with patch.object(derived.IssuerStateMachine, "ingest", side_effect=AssertionError("derived here")):
                     ahead = derived.fundamental_states(material, time_policy=POLICY, ciks=CIKS, views=VIEWS)
+                    # Any issuers, in any order: each has a cache entry of its own, the one without facts too.
+                    asked = [*reversed(CIKS[1:]), NO_FACTS]
+                    quarters = derived.fiscal_quarters(material, time_policy=POLICY, ciks=asked, concepts=QUARTERS)
             self.assertEqual(issuer_pool._ahead, {})
         serial = derived.fundamental_states(make_material(_facts()), time_policy=POLICY, ciks=CIKS, views=VIEWS)
         self.assertEqual(len(serial), 2 * len(CIKS))
         pd.testing.assert_frame_equal(ahead, serial, check_exact=True)
         self.assertEqual(ahead.attrs, serial.attrs)
+        ledger = derived.fiscal_quarters(make_material(_facts()), time_policy=POLICY, ciks=asked, concepts=QUARTERS)
+        self.assertEqual(list(ledger["cik"]), CIKS[1:])
+        pd.testing.assert_frame_equal(quarters, ledger, check_exact=True)
+        self.assertEqual(quarters.attrs, ledger.attrs)
+
+    def test_a_damaged_quarter_entry_is_derived_again(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            material = make_material(_facts(), cache_dir=tmp, manifest_sha256="e" * 64)
+            material["manifest"]["dataset_id"] = "ds-damaged"
+            first = derived.fiscal_quarters(material, time_policy=POLICY, ciks=CIKS, concepts=QUARTERS)
+            entries = sorted(Path(tmp).rglob("*.pickle"))
+            self.assertEqual([entry.stem for entry in entries], CIKS)
+            entries[0].write_bytes(entries[0].read_bytes()[:20])
+            entries[1].unlink()
+            again = derived.fiscal_quarters(material, time_policy=POLICY, ciks=CIKS, concepts=QUARTERS)
+            self.assertEqual(len(list(Path(tmp).rglob("*.pickle"))), len(CIKS))
+        pd.testing.assert_frame_equal(again, first, check_exact=True)
 
     def test_work_nobody_waits_for_is_given_up(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, self.two_processes():
             with issuer_pool.IssuerPool({}, len(CIKS)) as pool:
-                pool.derive_ahead(_naps, CIKS, Path(tmp), [(str(i),) for i in range(40)])
+                pool.derive_ahead(CIKS, Path(tmp), [(i, _naps, {}) for i in range(40)])
                 running = list(pool._running)
             self.assertEqual(len(running), 40 * 3)
             self.assertTrue(all(future.done() for future in running))

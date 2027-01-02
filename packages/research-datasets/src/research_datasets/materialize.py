@@ -1021,6 +1021,12 @@ def _feature_group_plan(
     return active_specs, all_cols, part_paths, declared_by_group, ordered_groups
 
 
+# The concepts that a group asks fiscal_quarters for.
+_QUARTER_CONCEPTS = {
+    "earnings_pead_sue": ("eps_diluted", "eps_basic", "revenue"),
+}
+
+
 def _issuers_ahead(
     version: Any,
     stores: Stores,
@@ -1029,7 +1035,7 @@ def _issuers_ahead(
 ) -> issuer_pool.IssuerPool:
     """Processes that derive the statement states the groups still to build will read, while others are built."""
     to_build = {name for name, *_, path, _kept in active_specs if not path.is_file()}
-    wanted = to_build & (DERIVED_GROUPS | MCAP_GROUPS)
+    wanted = to_build & (DERIVED_GROUPS | MCAP_GROUPS | _QUARTER_CONCEPTS.keys())
     if not wanted or "fundamentals" not in _candidates.families(version):
         return issuer_pool.IssuerPool(version, 0)
     used = {stores.anchors.assets[i] for i in np.unique(stores.anchors.frame["asset_idx"].to_numpy())}
@@ -1041,15 +1047,25 @@ def _issuers_ahead(
         }
     )
     pool = issuer_pool.IssuerPool(version, len(ciks))
+    view_sets = [
+        tuple(_fund.DEFAULT_VIEWS),
+        *(_valuation.STATE_VIEW_SETS if wanted - {"fundamentals_pit", "fundamental_quality"} else ()),
+    ]
+    ledgers = [concepts for name, concepts in _QUARTER_CONCEPTS.items() if name in to_build]
     pool.derive_ahead(
-        _fund.derive_states_ahead,
         ciks,
         _fund.state_cache_directory(version, time_policy=eff_policy),
         [
-            tuple(_fund.DEFAULT_VIEWS),
-            *(_valuation.STATE_VIEW_SETS if wanted - {"fundamentals_pit", "fundamental_quality"} else ()),
+            *((views, _fund.derive_states_ahead, {"time_policy": eff_policy, "views": views}) for views in view_sets),
+            *(
+                (
+                    _fund.quarter_cache_name(concepts),
+                    _fund.derive_quarters_ahead,
+                    {"time_policy": eff_policy, "concepts": concepts},
+                )
+                for concepts in ledgers
+            ),
         ],
-        time_policy=eff_policy,
     )
     return pool
 
