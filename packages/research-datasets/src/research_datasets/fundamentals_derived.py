@@ -1700,7 +1700,7 @@ class _TrailingYears:
             if bridged is not None:
                 return bridged
         # 3. Sum of 4 contiguous quarters spanning 350..380 days.
-        if self._spec.additive or day in self._quarters:
+        if self._spec.additive or fiscal_year is not None or day in self._quarters:
             quarter_sum = self._quarter_sum(day)
             if quarter_sum is not None:
                 return quarter_sum
@@ -2536,7 +2536,8 @@ class IssuerStateMachine:
         )
         for name, spec in COMPOSITES.items():
             if name in _NCI_COMPOSITES and has_nci != self._has_nci:
-                periods = [period for period, count in self._reported.items() if count]
+                # Also those whose last fact this batch took away: their value has to go.
+                periods = list(self._reported)
             else:
                 periods = [period for source in spec.inputs for period in keys_of.get(source, ())]
             if self._evaluate_composite(name, spec, periods, has_nci):

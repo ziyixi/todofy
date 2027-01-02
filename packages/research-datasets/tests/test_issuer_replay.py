@@ -10,13 +10,18 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
+import pandas as pd
+
 from research_datasets.concepts import CONCEPTS, Concept
 from research_datasets.fundamentals_derived import (
     DEFAULT_VIEWS,
     FactVersion,
     IssuerStateMachine,
     _split_ratio_between,
+    fiscal_quarters,
+    fundamental_states,
 )
+from tests.test_fundamentals_derived import make_fact
 
 CIK = "0000000001"
 LEDGER = ("revenue", "eps_diluted", "net_income", "fcf", "shares_weighted_diluted")
@@ -130,6 +135,14 @@ class _Filer:
             self.facts.append(
                 replace(fact, available_ns=clock, order_key=clock, observation_sequence=sequence, **change)
             )
+        for withdrawn in self.random.sample(sorted({fact.accession for fact in self.facts}), 3):
+            filing = [fact for fact in self.facts if fact.accession == withdrawn]
+            clock = max(fact.available_ns for fact in filing) + _clock(date(1970, 1, 11))
+            for fact in filing:
+                sequence = len(self.facts) + 1
+                self.facts.append(
+                    replace(fact, available_ns=clock, order_key=clock, observation_sequence=sequence, is_retracted=True)
+                )
 
 
 def _replay(kind: type[IssuerStateMachine], facts: list[FactVersion], **settings: Any) -> dict[str, str]:
@@ -182,6 +195,63 @@ class IssuerReplayTest(unittest.TestCase):
             return repr(machine.rows)
 
         self.assertEqual(replay(IssuerStateMachine), replay(_Forgetful))
+
+    def test_a_withdrawn_filing_takes_its_total_with_it(self) -> None:
+        """The only filing with noncontrolling interests goes: every total is read anew, also the one that ended."""
+        second = {"accession": "a-2", "public_at": "2019-08-01T12:00:00Z"}
+        withdrawn = {**second, "observed_at": "2019-09-10T12:00:00Z", "observation_sequence": 2, "is_retracted": True}
+        facts = [
+            make_fact("q1", "ProfitLoss", "100", "2019-01-01", "2019-03-31", public_at="2019-05-01T12:00:00Z"),
+            *(
+                make_fact(name, tag, value, "2019-04-01", "2019-06-30", **filing)
+                for filing in (second, withdrawn)
+                for name, tag, value in (
+                    ("q2", "ProfitLoss", "200"),
+                    ("nci", "NetIncomeLossAttributableToNoncontrollingInterest", "5"),
+                )
+            ),
+            make_fact(
+                "q6",
+                "ProfitLoss",
+                "300",
+                "2020-04-01",
+                "2020-06-30",
+                accession="a-3",
+                public_at="2020-08-01T12:00:00Z",
+            ),
+        ]
+        version = {"manifest": {}, "universe": [], "fundamentals": pd.DataFrame(facts)}
+        states = fundamental_states(version, time_policy="observed_content", ciks=[CIK], views=["net_income_q"])
+        self.assertEqual(states["value"].tolist(), [100.0, 195.0, 100.0, 300.0])
+        ledger = fiscal_quarters(version, time_policy="observed_content", ciks=[CIK], concepts=["net_income"])
+        self.assertTrue(ledger["prior_year_value_first"].isna().all())
+
+    def test_four_quarters_stand_in_for_an_ambiguous_year(self) -> None:
+        """Also once the next fiscal year overlaps the last quarter by a day and so takes it out of its slot."""
+        tag, per_share = "EarningsPerShareDiluted", {"unit": "USD/shares"}
+        annual = {"form": "10-K", "period_kind": "annual", "public_at": "2020-02-20T12:00:00Z"}
+        facts = [
+            make_fact("q1", tag, "0.10", "2019-01-01", "2019-03-31", public_at="2019-05-01T12:00:00Z", **per_share),
+            make_fact("q2", tag, "0.10", "2019-04-01", "2019-06-30", public_at="2019-08-01T12:00:00Z", **per_share),
+            make_fact("q3", tag, "0.10", "2019-07-01", "2019-09-30", public_at="2019-11-01T12:00:00Z", **per_share),
+            make_fact("q4", tag, "0.10", "2019-10-01", "2019-12-31", accession="k-1", **annual, **per_share),
+            make_fact("y1", tag, "0.40", "2019-01-01", "2019-12-31", accession="k-1", **annual, **per_share),
+            make_fact("y2", tag, "0.45", "2019-01-01", "2019-12-31", accession="k-2", **annual, **per_share),
+            make_fact(
+                "next",
+                "Revenues",
+                "10",
+                "2019-12-31",
+                "2020-12-31",
+                accession="k-3",
+                **{**annual, "public_at": "2021-02-20T12:00:00Z"},
+            ),
+        ]
+        version = {"manifest": {}, "universe": [], "fundamentals": pd.DataFrame(facts)}
+        states = fundamental_states(version, time_policy="public_reconstructed", ciks=[CIK], views=["eps_diluted_ttm"])
+        last = states.iloc[-1]
+        self.assertEqual((last["value"], last["basis"]), (0.4, "quarter_sum"))
+        self.assertEqual(last["available_at"], pd.Timestamp("2020-02-20T12:00:00Z"))
 
 
 if __name__ == "__main__":
