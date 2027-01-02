@@ -41,8 +41,9 @@ Work 摘要保存必要的决定、结果和来源引用，不复制整封邮件
   下周的一条 Bet：先 `plan_get` 取 `week_start`（下周加 7 天）和该 Bet 的 etag，没有 Bet 时 etag 为空；空文字表示清除。
   你拟的目标先给用户确认再保存。`ETAG_MISMATCH` 表示已被改动，重新读取并再次确认。不要用 `stage` 代替 Bets。
 - Steps 写成可执行的小动作，通常少于两小时；较大工作先拆解。创建 Step 不会自动承诺、排日队列或完成它。
-- 不自动把本周承诺延续到下周。使用 Tasks 返回的周状态；周六再次写入 `stage: "committed"` 会把承诺留到下周；规划周
-  按账户时区从周日开始，周日选择属于当前新周，只有用户明确选择时才这样做。
+- 不自动把本周承诺延续到下周。使用 Tasks 返回的周状态；未完成的承诺在 `plan_get` 返回的
+  `plan.commitment_reset.reset_date` 当天 0 点（通常是周日，用户可以改这一次）回到 `weekly`，只有在它前一天再次写入
+  `stage: "committed"` 才会留过这次，其他日子写入不会。规划周按账户时区从周日开始，只有用户明确选择时才这样做。
 - 循环任务（`recurrence` 非空）自动就是 Routine，服务端强制 `stage: "none"` 且不进入周/月规划看板；不要手工传 `routine` 标记。`tasks_create_inbox` 和 `tasks_update` 都支持完整 RFC 5545 `RRULE` 与自然英文短语（按月多日 `BYMONTHDAY=1,15`、月末 `BYMONTHDAY=-1`、第 N/最后一个星期几或工作日/周末日 `BYDAY=+1SA`/`-1FR`/`MO,TU,WE,TH,FR;BYSETPOS=-1`、按年多月 `BYMONTH=1,4,7,10`，以及结束条件 `UNTIL=YYYYMMDD` / `COUNT=N`、`until YYYY-MM-DD` / `for N times`；建任务只传 `recurrence` 不传 `due_date` 时自动填入首个匹配日期）。
 
 | 需要 | 工具与要点 |

@@ -8,9 +8,12 @@ public enum WeeklyReset {
     public static func label(_ date: String, today: String) -> String { "Resets \(TaskDates.shortDate(date, today: today))" }
 
     public static func what(_ date: String, today: String) -> String {
-        let before = TaskDates.shortDate(TaskDates.shift(date, days: -1), today: today)
+        let before = TaskDates.shift(date, days: -1)
+        // On that day itself: what was chosen before the reset was moved to tonight is not marked.
+        let stay = before == today ? "Those marked “Kept for next week” in the weekly review"
+            : "Those chosen on \(TaskDates.shortDate(before, today: today))"
         return "As \(TaskDates.shortDate(date, today: today)) begins, unfinished commitments go back to Week. "
-            + "Those chosen on \(before) stay. Later resets are on Sundays."
+            + "\(stay) stay. Later resets are on Sundays."
     }
 
     public static func back(_ usual: String, today: String) -> String { "Back to \(TaskDates.shortDate(usual, today: today))" }

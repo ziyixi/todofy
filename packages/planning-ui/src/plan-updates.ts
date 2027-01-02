@@ -238,9 +238,12 @@ export function withNextWeek(
   };
 }
 
-/** Void results (completion, new steps) are shown only by a re-read. */
+/**
+ * Void results (completion, new steps) are shown only by a re-read. A moved reset shows at once, and the re-read says
+ * which commitments it now keeps.
+ */
 export function rereadsAfter(confirmed: Confirmed): boolean {
-  return !confirmed;
+  return !confirmed || 'reset' in confirmed;
 }
 
 /** A Review card whose stage write is not yet confirmed. */

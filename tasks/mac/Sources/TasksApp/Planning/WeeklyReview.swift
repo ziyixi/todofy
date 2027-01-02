@@ -147,7 +147,7 @@ struct WeeklyReviewPanel: View {
 
     /// The last day before the weekly reset: each commitment, kept over it with a click.
     @ViewBuilder private func keepRows(_ committed: [TaskItem]) -> some View {
-        Text("Commitments chosen today stay; the rest go back to Week at midnight. Goals are saved for each week and never cleared.")
+        Text("Commitments kept for next week stay; the rest go back to Week at midnight. Goals are saved for each week and never cleared.")
             .font(.system(size: 12)).foregroundStyle(Palette.muted)
         ForEach(shown.contains(5) ? committed : [], id: \.id) { task in
             HStack {

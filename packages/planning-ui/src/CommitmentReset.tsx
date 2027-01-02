@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { Calendar, KitLanguageScope, Popover, type CloseReason } from '@ziyixi/ui-kit';
 import { addDays } from './domain';
 import { resetWords } from './i18n';
 import { readableDate } from './PlanningCalendar';
-import type { Language, PlanState, PlusActions, RunOperation } from './model';
+import type { CommitmentReset as Reset, Language, PlanState, PlusActions, RunOperation } from './model';
 
 /** How far ahead Tasks takes a moved reset (its MAX_RESET_DAYS). */
 const MAX_DAYS = 28;
@@ -31,7 +31,6 @@ export function CommitmentReset({ plan, language, busy, run, actions }: Props) {
   // A Worker from before the reset could move says nothing about it.
   if (!reset) return null;
   const text = resetWords(language);
-  const day = (date: string) => readableDate(date, language);
   const moved = reset.date !== reset.usualDate;
   const close = (reason: CloseReason | 'pick') => {
     setOpen(false);
@@ -54,7 +53,7 @@ export function CommitmentReset({ plan, language, busy, run, actions }: Props) {
         onClick={() => !busy && setOpen(!open)}
       >
         <RotateCcw size={12} aria-hidden="true" />
-        {text.resets(day(reset.date))}
+        {text.resets(readableDate(reset.date, language))}
       </button>
       <KitLanguageScope language={language}>
         {/* surface: plan.reset */}
@@ -67,27 +66,54 @@ export function CommitmentReset({ plan, language, busy, run, actions }: Props) {
           aria-label={text.title}
           className="planning-reset-panel"
         >
-          <div className="planning-reset-text">
-            <strong>{text.title}</strong>
-            <p>{text.what(day(reset.date), day(addDays(reset.date, -1)))}</p>
-          </div>
-          <Calendar
-            value={reset.date}
-            onChange={move}
-            min={addDays(plan.today, 1)}
-            max={addDays(plan.today, MAX_DAYS)}
-            today={plan.today}
-            label={text.title}
-          />
-          {moved && (
-            <div className="planning-reset-foot">
-              <button type="button" className="pc-link" onClick={() => move(reset.usualDate)}>
-                {text.back(day(reset.usualDate))}
-              </button>
-            </div>
-          )}
+          <ResetPanel today={plan.today} reset={reset} language={language} onPick={move} />
         </Popover>
       </KitLanguageScope>
     </>
+  );
+}
+
+/** What the reset does, the month to choose its day from and, once it was moved, the way back to its Sunday. */
+function ResetPanel({
+  today,
+  reset,
+  language,
+  onPick,
+}: {
+  today: string;
+  reset: Reset;
+  language: Language;
+  onPick: (date: string) => void;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The reset's day takes the focus as the panel opens, as in the kit's DateField, so the arrows work at once.
+    panel.current?.querySelector<HTMLElement>('.pc-calendar-day[tabindex="0"]')?.focus({ preventScroll: true });
+  }, []);
+  const text = resetWords(language);
+  const day = (date: string) => readableDate(date, language);
+  const before = addDays(reset.date, -1);
+  return (
+    <div className="planning-reset-body" ref={panel}>
+      <div className="planning-reset-text">
+        <strong>{text.title}</strong>
+        <p>{text.what(day(reset.date), before === today ? text.marked : text.chosenOn(day(before)))}</p>
+      </div>
+      <Calendar
+        value={reset.date}
+        onChange={onPick}
+        min={addDays(today, 1)}
+        max={addDays(today, MAX_DAYS)}
+        today={today}
+        label={text.title}
+      />
+      {reset.date !== reset.usualDate && (
+        <div className="planning-reset-foot">
+          <button type="button" className="pc-link" onClick={() => onPick(reset.usualDate)}>
+            {text.back(day(reset.usualDate))}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

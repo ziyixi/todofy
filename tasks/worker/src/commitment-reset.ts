@@ -23,9 +23,9 @@ export interface ResetRow {
 }
 export const resetColumns = `${movedReset},(SELECT revision FROM commitment_reset WHERE id='reset') AS reset_revision,
   (SELECT updated_at FROM commitment_reset WHERE id='reset') AS reset_updated_at`;
-/** planning.ts's commitmentWeek in SQL, of today (?) and its calendar week (?, ?). */
-export const COMMITMENT_WEEK = `COALESCE((SELECT CASE WHEN ?<reset_on THEN held_week ELSE max(?,next_week) END
-  FROM commitment_reset WHERE id='reset'),?)`;
+/** The week the next reset begins, in SQL of today (?) and its calendar week (?, ?): the reset keeps one for it. */
+export const KEPT_WEEK = `COALESCE((SELECT CASE WHEN ?<reset_on THEN next_week
+  ELSE date(max(?,next_week),'+7 days') END FROM commitment_reset WHERE id='reset'),date(?,'+7 days'))`;
 
 /** The moved reset as planning.ts reads it from a task's row. */
 export async function readMovedReset(db: D1Database): Promise<string> {
@@ -83,10 +83,12 @@ export async function updateCommitmentReset(
 }
 
 /**
- * While a moved reset holds last week's commitments in Committed, they are in the calendar's week too: GTD counts
- * those still open on its day ?2, a day of week ?1 (recordCommitment records the ones written meanwhile).
+ * A moved reset holds commitments in Committed over a new calendar week, or begins their week before the calendar's:
+ * GTD counts those still open on day ?2 in its calendar week ?1 too (recordCommitment counts the ones written in it).
+ * One kept for a week that has not begun waits for it.
  */
 export const RECORD_HELD = `INSERT OR IGNORE INTO gtd_week_commitments(week_start,task_id,created_at)
-  SELECT ?1,id,?3 FROM tasks INDEXED BY tasks_committed WHERE stage='committed' AND deleted_at IS NULL AND completed=0
-  AND recurrence='' AND committed_week=(SELECT held_week FROM commitment_reset
-    WHERE id='reset' AND held_week<?1 AND reset_on>?2)`;
+  SELECT ?1,t.id,?3 FROM (SELECT CASE WHEN ?2<reset_on THEN held_week ELSE max(?1,next_week) END AS week
+    FROM commitment_reset WHERE id='reset') AS counting CROSS JOIN tasks AS t INDEXED BY tasks_committed
+  WHERE t.stage='committed' AND t.deleted_at IS NULL AND t.completed=0 AND t.recurrence=''
+    AND t.committed_week BETWEEN counting.week AND max(?1,counting.week)`;

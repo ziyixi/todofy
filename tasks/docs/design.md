@@ -342,9 +342,10 @@ Plan shows when unfinished commitments next return to Week, and the owner can mo
 of `reset_on` commitments are for `held_week`, and from then on for `next_week` until the calendar's own week is later.
 So a reset moved past its Sunday keeps every commitment until the new day, one moved before it ends the week early and
 what is chosen after it stays over that Sunday, and every later reset is a Sunday again with no write or job. The choices
-of the last day before the reset stay, as Saturday's do. Without a row nothing is moved. Goals and the calendar keep
-their weeks. GTD counts a commitment in each calendar week it is held in (`gtd_week_commitments`, filled by the day's
-count). The next reset's date answers in GetPlan (`commitment_reset`) with the day it would be unmoved.
+of the last day before the reset stay, as Saturday's do; when the reset is moved to tomorrow, what was chosen earlier
+today is not one of them until it is kept in the weekly review, which marks what stays. Without a row nothing is moved.
+Goals and the calendar keep their weeks. GTD counts a commitment in each calendar week it is held in
+(`gtd_week_commitments`, filled by the day's count). The next reset's date answers in GetPlan (`commitment_reset`) with the day it would be unmoved.
 
 Plan's weekly goals (`weekly_bets`, one line per week and area, this and next week writable) and the owner's
 order of each Review lane (`plan_board`, one document) are read by GetPlan with next week's commitments, in

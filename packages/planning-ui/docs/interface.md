@@ -146,7 +146,7 @@ Start ahead 接受真实 Deadline 前 0–365 天，按 Tasks 的账户日期及
 
 ### 下一次每周重置
 
-Committed 的标题行右端写着未完成的承诺下一次什么时候回到 Week，例如“1月3日周日 0 点重置”／`Resets Sun, Jan 3`；Review 和 Week 都有（`CommitmentReset.tsx`，数据是 GetPlan 的 `commitment_reset`，Worker 还没有这一项时不显示）。点开是一个小面板：几句话说明那天 0 点会发生什么、前一天选的承诺留下、再往后还是每周日，下面是月历，可选明天到 28 天内的一天，选中就保存并关上（UpdateCommitmentReset，带 etag，同一天重发不再写）。改过的日期用强调色，面板底部多一个“改回 1月3日周日”。只改这一次，之后仍是每周日；周目标、GTD 的周和日历不跟着动。规则见 [Tasks 设计](../../../tasks/docs/design.md#the-next-weekly-reset)。
+Committed 的标题行右端写着未完成的承诺下一次什么时候回到 Week，例如“1月3日周日 0 点重置”／`Resets Sun, Jan 3`；Review 和 Week 都有（`CommitmentReset.tsx`，数据是 GetPlan 的 `commitment_reset`，Worker 还没有这一项时不显示）。点开是一个小面板：几句话说明那天 0 点会发生什么、前一天选的承诺留下、再往后还是每周日（就是前一天时改说周回顾里标着“已留到下周”的留下，因为改到今晚之前选的不算），下面是月历，焦点在重置那天，可选明天到 28 天内的一天，选中就保存并关上（UpdateCommitmentReset，带 etag，同一天重发不再写）。改过的日期用强调色，面板底部多一个“改回 1月3日周日”。只改这一次，之后仍是每周日；周目标、GTD 的周和日历不跟着动。规则见 [Tasks 设计](../../../tasks/docs/design.md#the-next-weekly-reset)。
 
 ### 周六选择留到下周
 
@@ -252,7 +252,7 @@ Plan、规划事实、依赖、Focus 的队列、计时和用时记录都是 Tas
 | 拖入／移出搁置、移出计划 | UpdateTask，mask `planning_flags`（移出计划清掉已有的 `stage` 和 `parked`）：新加 `parked` 时 Tasks 去掉规划范围和 `active` | 保存的任务，合并单任务                                |
 | 调整列内顺序         | ReorderTasks：`lane_order` 是这一列的新顺序（Week 的承诺排序就是本周承诺一列）；`positions` 是移动卡片的兄弟任务交换后的位置，带 Plan 持有的 etag，不先读取，搁置时为空 | 保存的列顺序和这些任务新的位置与 etag，直接合并 |
 | 保存、清空、沿用目标，关联目标 | UpdateWeeklyBet：`weeklyBets/{周一}-{work\|personal}` 的 `text` 或 `key_result_id`，带 etag，只写 D1，不写任务 | 返回的 WeeklyBet 直接合并；冲突时重读一次 GetPlan     |
-| 改下一次每周重置     | UpdateCommitmentReset：`commitmentReset` 的 `reset_date`，带 Plan 持有的 etag，不写任务 | 返回的日期直接合并 |
+| 改下一次每周重置     | UpdateCommitmentReset：`commitmentReset` 的 `reset_date`，带 Plan 持有的 etag，不写任务 | 返回的日期直接合并，再读一次哪些承诺会留下 |
 | 删除小步骤           | DeleteTask，Plan 持有的 etag 与固定 request ID | 确认后后台重新读取任务和 Focus |
 | 创建小步骤           | 每个步骤一次 CreateTask（`kind=step`、`duration_minutes`）                                       | 新步骤的 ID（按输入顺序），后台再读取                 |
 | 切周                 | ListFocusDays（七天，一次）                                                                      | 那周的队列与记录、它们提到的任务（并入 `FocusState.tasks`） |

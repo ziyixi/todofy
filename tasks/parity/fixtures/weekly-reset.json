@@ -16,6 +16,14 @@
       "label": "Resets Sun, Jan 13",
       "what": "As Sun, Jan 13 begins, unfinished commitments go back to Week. Those chosen on Sat, Jan 12 stay. Later resets are on Sundays.",
       "back": "Back to Sun, Jan 6"
+    },
+    {
+      "today": "2030-01-05",
+      "date": "2030-01-06",
+      "usual": "2030-01-06",
+      "label": "Resets Sun, Jan 6",
+      "what": "As Sun, Jan 6 begins, unfinished commitments go back to Week. Those marked “Kept for next week” in the weekly review stay. Later resets are on Sundays.",
+      "back": ""
     }
   ],
   "review": [

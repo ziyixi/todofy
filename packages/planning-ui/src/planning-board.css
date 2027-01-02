@@ -111,7 +111,7 @@
   color: var(--plus-accent);
 }
 /* The panel floats in the page's body, outside Plan: the library's own tokens. */
-.planning-reset-panel {
+.planning-reset-body {
   display: grid;
   gap: 8px;
   width: min-content;

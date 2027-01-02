@@ -35,6 +35,8 @@ it("moves the next reset from Committed's title row, and back to its Sunday", as
   const trigger = committed.getByRole('button', { name: 'Resets Sun, Oct 18' });
   expect(trigger.classList.contains('is-moved')).toBe(false);
   fireEvent.click(trigger);
+  // The reset's day has the focus, so the arrows work at once.
+  expect(document.activeElement?.getAttribute('data-day')).toBe('2026-10-18');
   expect(
     panel().getByText(/As Sun, Oct 18 begins, .* Those chosen on Sat, Oct 17 stay\. Later resets are on Sundays\./u),
   ).toBeTruthy();
@@ -69,6 +71,16 @@ it("shows the reset in Week's Committed too, in the page's language", async () =
   const committed = await openPlan(createPrototype(), 'zh');
   fireEvent.click(committed.getByRole('button', { name: '10月18日周日 0 点重置' }));
   expect(screen.getByRole('dialog', { name: '下一次重置' }).textContent).toContain('10月17日周六当天选的承诺留下');
+});
+
+it('says on the last day before it that the marked commitments stay', async () => {
+  const committed = await openPlan(createPrototype());
+  fireEvent.click(committed.getByRole('button', { name: 'Resets Sun, Oct 18' }));
+  fireEvent.click(panel().getByRole('gridcell', { name: /Oct 14/u }));
+  const moved = await committed.findByRole('button', { name: 'Resets Wed, Oct 14' });
+  await waitFor(() => expect(moved.getAttribute('aria-disabled')).toBeNull());
+  fireEvent.click(moved);
+  expect(panel().getByText(/Those marked “Kept for next week” in the weekly review stay\./u)).toBeTruthy();
 });
 
 it('says nothing about the reset while the Worker does not answer one', async () => {

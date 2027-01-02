@@ -19,8 +19,8 @@ secret, credential or binding to another app; "Infra apply" created the bucket (
   `tasks` section: the applied migration, Tasks' change sequence when the job planned and when it ended, and each
   table with its columns, key, row count and the SHA-256 of every part. Then `latest.json` names the new backup.
 - Every table a restore needs is included (`BACKUP_TABLES`): projects, sections, labels, filters, tasks with their
-  planning columns, dependencies, completions and request receipts; the Goals tables; Plan's weekly goals and lane
-  orders; Focus's day queues, time records and timer; the mail categories, the GTD days, the weekly commitments and
+  planning columns, dependencies, completions and request receipts; the Goals tables; Plan's weekly goals, lane
+  orders and moved weekly reset; Focus's day queues, time records and timer; the mail categories, the GTD days, the weekly commitments and
   reviews, TaskInbox's routes and daily counts, and reminder preferences. The restore rebuilds `task_labels`
   and starts a new change feed. Device subscriptions, push keys and the jobs object's own clock stay local.
 - A job runs in steps a second apart, each at most 4 MiB of rows stored as one part per table, then the manifest. A

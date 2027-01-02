@@ -159,7 +159,7 @@ const en = {
   slotsOf: (count: number, limit: number) => `${count} of ${limit}`,
   commitments: (area: string) => `${area} commitments`,
   lastDayRule:
-    'Commitments chosen today stay; the rest go back to Week at midnight. Goals are saved for each week and never cleared.',
+    'Commitments kept for next week stay; the rest go back to Week at midnight. Goals are saved for each week and never cleared.',
   // Focus's logged time and its records.
   est: (minutes: string) => `Est. ${minutes}`,
   logged: (time: string) => `${time} logged`,
@@ -340,7 +340,7 @@ const zh: typeof en = {
   betTitle: (area: 'work' | 'personal') => (area === 'work' ? '工作目标' : '生活目标'),
   slotsOf: (count: number, limit: number) => `${count}/${limit}`,
   commitments: (area: string) => `${area}承诺`,
-  lastDayRule: '今天选的承诺会留下，其余的今晚 0 点回到本周待选。目标按周保存，不会被清除。',
+  lastDayRule: '标着“已留到下周”的承诺会留下，其余的今晚 0 点回到本周待选。目标按周保存，不会被清除。',
   est: (minutes: string) => `预计 ${minutes}`,
   logged: (time: string) => `已用 ${time}`,
   otherTime: '其他用时',
@@ -421,8 +421,10 @@ export function resetWords(language: Language) {
       resets: (date: string) => `${date} 0 点重置`,
       change: '改这一次重置的日期',
       title: '下一次重置',
-      what: (date: string, before: string) =>
-        `${date} 0 点，没做完的承诺回到本周待选；${before}当天选的承诺留下。再往后还是每周日。`,
+      what: (date: string, stay: string) => `${date} 0 点，没做完的承诺回到本周待选；${stay}留下。再往后还是每周日。`,
+      chosenOn: (day: string) => `${day}当天选的承诺`,
+      // On that day itself: what was chosen before the reset was moved to tonight is not marked.
+      marked: '周回顾里标着“已留到下周”的',
       back: (date: string) => `改回 ${date}`,
       // The weekly review's fifth line.
       nextWeek: '下周承诺与目标',
@@ -437,8 +439,11 @@ export function resetWords(language: Language) {
     resets: (date: string) => `Resets ${date}`,
     change: 'Change the day of this reset',
     title: 'Next weekly reset',
-    what: (date: string, before: string) =>
-      `As ${date} begins, unfinished commitments go back to Week. Those chosen on ${before} stay. Later resets are on Sundays.`,
+    what: (date: string, stay: string) =>
+      `As ${date} begins, unfinished commitments go back to Week. ${stay} stay. Later resets are on Sundays.`,
+    chosenOn: (day: string) => `Those chosen on ${day}`,
+    // On that day itself: what was chosen before the reset was moved to tonight is not marked.
+    marked: 'Those marked “Kept for next week” in the weekly review',
     back: (date: string) => `Back to ${date}`,
     // The weekly review's fifth line.
     nextWeek: "Next week's commitments and goals",

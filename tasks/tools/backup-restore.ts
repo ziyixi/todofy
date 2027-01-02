@@ -29,6 +29,7 @@
  * A copy made before 0017_completion_recurrence.sql has no completions.recurrence column and restores it empty.
  * One made before 0018_timer_ask.sql restores a session that never asks whether it still goes on, and records without
  * what the clock showed.
+ * One made before 0019_commitment_reset.sql restores no moved weekly reset: the resets are on Sundays.
  *
  *   node tools/backup-restore.ts download --out <outside>/restore --remote
  *   node tools/backup-restore.ts config --database-name tasks-restore --database-id <uuid> --out <outside>/restore.toml

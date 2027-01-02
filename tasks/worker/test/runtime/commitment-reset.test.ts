@@ -7,18 +7,20 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import {
+  CompleteTaskRequestSchema,
   CreateTaskRequestSchema,
   GetPlanRequestSchema,
   ListTasksRequestSchema,
   UpdateCommitmentResetRequestSchema,
   UpdateTaskRequestSchema,
 } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
+import type { Task } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import { addDays } from '@ziyixi/task-dates';
-import { COMMITMENT_WEEK, RECORD_HELD, updateCommitmentReset } from '../../src/commitment-reset.ts';
+import { KEPT_WEEK, RECORD_HELD, updateCommitmentReset } from '../../src/commitment-reset.ts';
 import { getPlan } from '../../src/plan.ts';
-import { commitmentWeek, moveReset, planningWeekId } from '../../src/planning.ts';
+import { commitmentWeek, moveReset, nextReset, planningWeekId } from '../../src/planning.ts';
 import { listTasks } from '../../src/task-read.ts';
-import { createTask, updateTask } from '../../src/task-write.ts';
+import { completeTask, createTask, updateTask } from '../../src/task-write.ts';
 import { startHarness, type Harness } from './harness.ts';
 
 const ZONE = 'America/Los_Angeles';
@@ -55,6 +57,18 @@ const commit = (title: string, day: string) =>
   createTask(
     harness.db,
     fromWire(CreateTaskRequestSchema, { task: { title, stage: 'committed' }, request_id: randomUUID() }).message,
+    at(day),
+    ZONE,
+  );
+const edit = (task: Task, change: Record<string, unknown>, day: string) =>
+  updateTask(
+    harness.db,
+    fromWire(UpdateTaskRequestSchema, {
+      task: { name: task.name, ...change },
+      etag: task.etag,
+      update_mask: Object.keys(change).join(','),
+      request_id: randomUUID(),
+    }).message,
     at(day),
     ZONE,
   );
@@ -104,17 +118,7 @@ test('a reset moved a week later keeps the commitments until then, and Sundays g
   expect((await plan(NEXT_SUNDAY)).commitmentReset).toMatchObject({ resetDate: '2030-05-05', usualDate: '2030-05-05' });
   expect((await stages('2030-05-05'))['Chosen the day before']).toBe('weekly');
   // An edit while it is held keeps it committed, and GTD counts it in both weeks.
-  const edited = await updateTask(
-    harness.db,
-    fromWire(UpdateTaskRequestSchema, {
-      task: { name: friday.name, area: 'work' },
-      etag: friday.etag,
-      update_mask: 'area',
-      request_id: randomUUID(),
-    }).message,
-    at('2030-04-23'),
-    ZONE,
-  );
+  const edited = await edit(friday, { area: 'work' }, '2030-04-23');
   expect(edited.stage).toBe('committed');
   expect(await weeks(friday.id)).toEqual(['2030-04-15', '2030-04-22']);
 });
@@ -154,9 +158,79 @@ test('the next reset is a real day from tomorrow to four weeks ahead', async () 
   await expect(move('2030-05-17', '', FRIDAY)).resolves.toMatchObject({ resetDate: '2030-05-17' });
 });
 
+const collect = (day: string) => harness.db.prepare(RECORD_HELD).bind(planningWeekId(day), day, at(day)).run();
+async function collectDays(from: string, to: string) {
+  for (let day = from; day <= to; day = addDays(day, 1)) await collect(day);
+}
+
+test('a choice kept over one reset is not shown as kept over a later one', async () => {
+  const saturday = '2030-04-20';
+  const task = await commit('Chosen on Saturday', saturday);
+  expect((await plan(saturday)).nextWeekTaskIds).toEqual([task.id]);
+  await move(NEXT_SUNDAY, '', saturday);
+  for (const day of [saturday, '2030-04-27']) expect((await plan(day)).nextWeekTaskIds, day).toEqual([]);
+  // The last day before the moved reset offers it again, and then it stays.
+  await edit(task, { stage: 'committed' }, '2030-04-27');
+  expect((await plan('2030-04-27')).nextWeekTaskIds).toEqual([task.id]);
+  expect(await stages(NEXT_SUNDAY)).toEqual({ 'Chosen on Saturday': 'committed' });
+  // Taken back to its Sunday, a move leaves Saturday's choice kept.
+  const other = await commit('Chosen on the next Saturday', '2030-05-04');
+  const { etag } = await move('2030-05-12', '1', '2030-05-04');
+  await move('2030-05-05', etag, '2030-05-04');
+  expect((await plan('2030-05-04')).nextWeekTaskIds).toEqual([other.id]);
+});
+
+test('what was chosen before the reset was moved to tomorrow goes back unless it is kept', async () => {
+  await commit('Chosen before the move', FRIDAY);
+  const kept = await commit('Kept after the move', FRIDAY);
+  await move('2030-04-20', '', FRIDAY);
+  expect((await plan(FRIDAY)).nextWeekTaskIds).toEqual([]);
+  await edit(kept, { stage: 'committed' }, FRIDAY);
+  expect((await plan(FRIDAY)).nextWeekTaskIds).toEqual([kept.id]);
+  expect(await stages('2030-04-20')).toEqual({
+    'Chosen before the move': 'weekly',
+    'Kept after the move': 'committed',
+  });
+});
+
+test('after an early reset the next one is moved from, and back to, the Sunday it is on', async () => {
+  const tuesday = '2030-04-16';
+  await move('2030-04-18', '', tuesday);
+  await commit('Chosen after it', FRIDAY);
+  const again = await move('2030-04-24', '1', FRIDAY);
+  expect(again).toMatchObject({ resetDate: '2030-04-24', usualDate: NEXT_SUNDAY });
+  expect(await move(again.usualDate, '2', FRIDAY)).toMatchObject({ resetDate: NEXT_SUNDAY, usualDate: NEXT_SUNDAY });
+  expect(await stages('2030-04-27')).toEqual({ 'Chosen after it': 'committed' });
+  expect(await stages(NEXT_SUNDAY)).toEqual({ 'Chosen after it': 'weekly' });
+});
+
+test('GTD counts a commitment in every calendar week an early or late reset holds it in, until it is done', async () => {
+  await move('2030-04-16', '', '2030-04-15');
+  const open = await commit('Still open', '2030-04-17');
+  const done = await commit('Done on Thursday', '2030-04-17');
+  const finished = await completeTask(
+    harness.db,
+    create(CompleteTaskRequestSchema, { name: done.name, etag: done.etag, requestId: randomUUID() }),
+    at('2030-04-18'),
+    ZONE,
+  );
+  await collectDays('2030-04-18', '2030-04-23');
+  expect(await weeks(open.id)).toEqual(['2030-04-15', '2030-04-22']);
+  // Its later edit is no commitment of that week.
+  await edit(finished, { area: 'work' }, '2030-04-23');
+  expect(await weeks(done.id)).toEqual(['2030-04-15']);
+});
+
+test('GTD counts a Saturday choice in the later weeks a far reset holds it over', async () => {
+  const saturday = '2030-04-20';
+  const task = await commit('Chosen on Saturday', saturday);
+  await move('2030-05-08', '', saturday);
+  await collectDays(saturday, '2030-05-09');
+  expect(await weeks(task.id)).toEqual(['2030-04-22', '2030-04-29', '2030-05-06']);
+});
+
 test('the daily count records the untouched commitments a moved reset holds over a new week', async () => {
   const held = await commit('Chosen on Friday', FRIDAY);
-  const collect = (day: string) => harness.db.prepare(RECORD_HELD).bind(planningWeekId(day), day, at(day)).run();
   await collect(SUNDAY);
   expect(await weeks(held.id)).toEqual(['2030-04-15']);
   await move('2030-04-24', '', FRIDAY);
@@ -167,15 +241,16 @@ test('the daily count records the untouched commitments a moved reset holds over
   expect(await weeks(held.id)).toEqual(['2030-04-15', '2030-04-22']);
 });
 
-test('the week GetPlan compares in SQL is the one every task is read with', async () => {
+test('the week GetPlan compares in SQL is the one that the next reset begins', async () => {
   for (const day of ['2030-04-17', SUNDAY, '2030-04-24', NEXT_SUNDAY, '2030-05-02']) {
     await harness.db.prepare('DELETE FROM commitment_reset').run();
     const { held, on, next } = moveReset('2030-04-16', '', day);
     await move(day, '', '2030-04-16');
     for (let today = '2030-04-16'; today < '2030-05-12'; today = addDays(today, 1)) {
       const week = planningWeekId(today);
-      const read = await harness.db.prepare(`SELECT ${COMMITMENT_WEEK} AS week`).bind(today, week, week).first('week');
-      expect(read, `${day} on ${today}`).toBe(commitmentWeek(today, held + on + next));
+      const read = await harness.db.prepare(`SELECT ${KEPT_WEEK} AS week`).bind(today, week, week).first('week');
+      const moved = held + on + next;
+      expect(read, `${day} on ${today}`).toBe(commitmentWeek(nextReset(today, moved), moved));
     }
   }
 });

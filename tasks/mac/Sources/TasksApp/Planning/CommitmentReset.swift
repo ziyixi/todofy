@@ -27,6 +27,7 @@ struct CommitmentReset: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(KitHoverFill(radius: 6))
+            .disabled(model.busy.contains("reset"))
             .fixedSize()
             .padding(.vertical, -3)
             .kitAnchor(anchor)

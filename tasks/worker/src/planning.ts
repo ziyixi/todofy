@@ -64,7 +64,7 @@ function movedDays(moved: string) {
 /**
  * The planning week commitments count in on `today`; one for an earlier week reads as weekly. It is the calendar's
  * Sunday-to-Saturday week but around the one reset the owner moved: until that day the week before it goes on, and
- * from that day the week after it has begun, early or not. COMMITMENT_WEEK (plan.ts) is the same rule in SQL.
+ * from that day the week after it has begun, early or not.
  */
 export function commitmentWeek(today: string, moved = ''): string {
   const week = planningWeekId(today);
@@ -77,9 +77,15 @@ export function nextReset(today: string, moved = ''): string {
   const { on } = movedDays(moved);
   return today < on ? on : addDays(commitmentWeek(today, moved), 6);
 }
-/** Where that reset would be had it not been moved: this Sunday; the same day once a moved one is over. */
+/**
+ * Where that reset would be had it not been moved: the Sunday after the week it ends, or this Sunday when it is held
+ * past that one; the same day once a moved one is over.
+ */
 export function usualReset(today: string, moved = ''): string {
-  return today < movedDays(moved).on ? addDays(planningWeekId(today), 6) : nextReset(today, moved);
+  const { held, on } = movedDays(moved);
+  if (today >= on) return nextReset(today, moved);
+  const week = planningWeekId(today);
+  return addDays(held > week ? held : week, 6);
 }
 /** The reset moved to `day`, as commitment_reset keeps it: the week it ends, its day and the week it begins. */
 export function moveReset(today: string, moved: string, day: string) {

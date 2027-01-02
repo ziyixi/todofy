@@ -15,7 +15,7 @@ import {
 } from '@ziyixi/proto/tasks/ui/v1/plan_pb';
 import type { GetPlanRequest, UpdateWeeklyBetRequest } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { localDate, validDate } from '@ziyixi/task-dates';
-import { COMMITMENT_WEEK, resetColumns, resetMessage, type ResetRow } from './commitment-reset.ts';
+import { KEPT_WEEK, resetColumns, resetMessage, type ResetRow } from './commitment-reset.ts';
 import { conflict, invalid, precondition, storage } from './errors.ts';
 import type { Check } from './focus.ts';
 import { selectableKeyResult, validateKeyResultLink } from './goal-validation.ts';
@@ -71,7 +71,7 @@ export async function getPlan(db: D1Database, input: GetPlanRequest, zone: strin
       db
         .prepare(
           `SELECT id FROM tasks INDEXED BY tasks_committed WHERE stage='committed' AND deleted_at IS NULL
-          AND committed_week>${COMMITMENT_WEEK} AND completed=0 AND recurrence='' ORDER BY committed_week LIMIT ${String(NEXT_WEEK_TASKS)}`,
+          AND committed_week>=${KEPT_WEEK} AND completed=0 AND recurrence='' ORDER BY committed_week LIMIT ${String(NEXT_WEEK_TASKS)}`,
         )
         .bind(today, week, week),
     ]),

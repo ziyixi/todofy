@@ -504,9 +504,12 @@ final class PlanningModel {
     // MARK: Weekly reset
 
     // feature: plan.reset
-    /// Moves the next weekly reset of Committed to `day`; the ones after it stay on Sundays.
+    /// Moves the next weekly reset of Committed to `day`; the ones after it stay on Sundays. The new day shows at
+    /// once, and Plan is read again for the commitments it now keeps.
     func moveReset(to day: String) async {
-        guard let current = plan.commitmentReset, current.resetDate != day else { return }
+        guard let current = plan.commitmentReset, current.resetDate != day, !busy.contains("reset") else { return }
+        busy.insert("reset")
+        defer { busy.remove("reset") }
         do {
             plan.commitmentReset = try await api.updateCommitmentReset(.with {
                 $0.commitmentReset = .with {
@@ -516,6 +519,7 @@ final class PlanningModel {
                 $0.updateMask = ["reset_date"]
                 $0.etag = current.etag
             })
+            if let value = try? await api.getPlan(.with { $0.name = "plan" }) { plan = value }
         } catch let failure as RpcStatusError where failure.reason == "ETAG_MISMATCH" {
             error = "The reset was moved elsewhere. It has been read again."
             if let value = try? await api.getPlan(.with { $0.name = "plan" }) { plan = value }

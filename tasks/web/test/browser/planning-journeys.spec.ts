@@ -114,6 +114,7 @@ test('the next weekly reset moves to another day and back to its Sunday', async 
   // Week shows the same date, beside the count; it goes back from there, by keyboard.
   await page.getByRole('tab', { name: 'Week' }).click();
   await page.getByRole('button', { name: `Resets ${day(later)}` }).press('Enter');
+  await expect(panel.locator(`[data-day="${later}"]`)).toBeFocused();
   await panel.getByRole('button', { name: `Back to ${day(sunday!)}` }).press('Enter');
   await expect(page.getByRole('button', { name: `Resets ${day(sunday!)}` })).toBeFocused();
   expect((await reset()).reset_date).toBe(sunday);
